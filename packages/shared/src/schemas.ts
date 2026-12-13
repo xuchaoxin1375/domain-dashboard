@@ -253,6 +253,7 @@ export const operationAcceptedSchema = z.object({
 export type OperationAccepted = z.infer<typeof operationAcceptedSchema>;
 
 export const authStatusSchema = z.object({
+  authMode: z.enum(["off", "password"]),
   setupRequired: z.boolean(),
   authenticated: z.boolean(),
   user: z.object({ id: z.string(), label: z.string() }).nullable(),

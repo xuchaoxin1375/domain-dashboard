@@ -37,7 +37,7 @@ export function App() {
     );
   }
 
-  if (!auth.data?.authenticated || auth.data.setupRequired) {
+  if (auth.data?.authMode !== "off" && (!auth.data?.authenticated || auth.data?.setupRequired)) {
     return <LoginPage setupRequired={Boolean(auth.data?.setupRequired)} />;
   }
 

@@ -16,8 +16,8 @@
 - 空值：允许为空的字段显式返回 `null`，不省略字段
 - 分页：`page` 从 1 开始，`pageSize` 1–200，默认 25；响应包含 `items`、`page`、`pageSize`、`total`
 - 排序：字段白名单由服务端定义；不把用户输入直接拼进 SQL
-- 认证：除 `/health`、`/auth/status`、`/auth/setup`、`/auth/login` 外，全部要求登录会话
-- 写保护：`POST/PUT/PATCH/DELETE` 要求 `X-CSRF-Token`；批量写要求 `Idempotency-Key`
+- 认证：默认 `DD_AUTH_MODE=off` 为本地免密模式，除公开路径外的 API 自动建立本地会话；`DD_AUTH_MODE=password` 时，除 `/health`、`/auth/status`、`/auth/setup`、`/auth/login` 外均要求登录会话
+- 写保护：`POST/PUT/PATCH/DELETE` 要求 `X-CSRF-Token`；批量写要求 `Idempotency-Key`；免密模式同样保留 CSRF 校验
 - 本地边界：默认只监听 `127.0.0.1`；不提供公网部署模式
 - 日志：Authorization、Cookie、API Key、Secret、密码、CSRF Token 不得进入日志
 
@@ -227,14 +227,24 @@ interface StatsSummary {
 
 ## 认证
 
+认证模式由启动环境变量 `DD_AUTH_MODE` 决定：
+
+| 值 | 行为 |
+| --- | --- |
+| `off`（默认） | 本地免密免登录；自动建立会话并返回 CSRF Token；只允许绑定回环地址 |
+| `password` | 首次设置密码后登录；保留 scrypt 哈希、会话 Cookie、登录限流 |
+
+无论哪种模式，写请求都要求 CSRF Token。`off` 模式不能用于公网或共享接口；启动时若发现非回环 `HOST` 会直接拒绝。
+
 ### `GET /auth/status`
 
-无需登录。用于首屏判断是否已完成设置、是否已登录，并在已登录时返回 CSRF Token。
+无需登录。用于首屏判断认证模式、是否已完成设置、是否已登录，并在已登录或免密模式下返回 CSRF Token。
 
 响应：
 
 ```json
 {
+  "authMode": "off",
   "setupRequired": false,
   "authenticated": true,
   "user": { "id": "local", "label": "本地管理员" },
@@ -242,11 +252,11 @@ interface StatsSummary {
 }
 ```
 
-未登录时 `user` 为 `null`，不返回 `csrfToken`。
+`password` 模式下未登录时 `user` 为 `null`，不返回 `csrfToken`，`setupRequired` 表示是否仍需首次设置。
 
 ### `POST /auth/setup`
 
-无需登录；只能调用一次。
+仅在 `DD_AUTH_MODE=password` 时可用；只能调用一次。`off` 模式返回 `409 AUTH_DISABLED`。
 
 请求：
 
@@ -266,6 +276,8 @@ interface StatsSummary {
 同时建立会话 Cookie。密码使用 Node `crypto.scrypt` 加盐哈希，不引入原生密码库。
 
 ### `POST /auth/login`
+
+仅在 `DD_AUTH_MODE=password` 时可用；`off` 模式返回 `409 AUTH_DISABLED`。
 
 请求：
 
@@ -290,7 +302,7 @@ interface StatsSummary {
 
 ### `GET /auth/me`
 
-要求登录。响应：
+`password` 模式要求登录；`off` 模式返回当前本地会话。响应：
 
 ```json
 {

@@ -6,6 +6,7 @@ import {
   setupRequestSchema,
 } from "@domain-dashboard/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { AuthMode } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { getSetting, setSetting } from "../db/settings.js";
 import { HttpError } from "../http/errors.js";
@@ -27,14 +28,38 @@ export function requireAuthenticated(request: FastifyRequest): string {
   return token;
 }
 
+export async function ensureOfflineSession(request: FastifyRequest): Promise<string> {
+  const session = sessionData(request);
+  if (!session.csrfToken) {
+    session.csrfToken = randomBytes(32).toString("base64url");
+    await request.session.save();
+  }
+  return session.csrfToken;
+}
+
 function sessionResponse(token: string): AuthSession {
   return { user: LOCAL_USER, csrfToken: token };
 }
 
-export function registerAuthRoutes(app: FastifyInstance, database: AppDatabase): void {
+export function registerAuthRoutes(
+  app: FastifyInstance,
+  database: AppDatabase,
+  authMode: AuthMode,
+): void {
   app.get("/status", async (request): Promise<AuthStatus> => {
+    if (authMode === "off") {
+      return {
+        authMode,
+        setupRequired: false,
+        authenticated: true,
+        user: LOCAL_USER,
+        csrfToken: await ensureOfflineSession(request),
+      };
+    }
+
     const token = sessionData(request).csrfToken;
     return {
+      authMode,
       setupRequired: !getSetting(database, "auth.password_hash"),
       authenticated: Boolean(token),
       user: token ? LOCAL_USER : null,
@@ -43,6 +68,13 @@ export function registerAuthRoutes(app: FastifyInstance, database: AppDatabase):
   });
 
   app.post("/setup", async (request, reply) => {
+    if (authMode === "off") {
+      throw new HttpError(
+        409,
+        "AUTH_DISABLED",
+        "Password authentication is disabled for this local instance.",
+      );
+    }
     const parsed = setupRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new HttpError(400, "VALIDATION_ERROR", "Invalid password.", parsed.error.issues);
@@ -63,6 +95,13 @@ export function registerAuthRoutes(app: FastifyInstance, database: AppDatabase):
     "/login",
     { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } },
     async (request) => {
+      if (authMode === "off") {
+        throw new HttpError(
+          409,
+          "AUTH_DISABLED",
+          "Password authentication is disabled for this local instance.",
+        );
+      }
       const parsed = loginRequestSchema.safeParse(request.body);
       if (!parsed.success) {
         throw new HttpError(401, "INVALID_CREDENTIALS", "Incorrect password.");
@@ -84,7 +123,8 @@ export function registerAuthRoutes(app: FastifyInstance, database: AppDatabase):
   });
 
   app.get("/me", async (request) => {
-    const token = requireAuthenticated(request);
+    const token =
+      authMode === "off" ? await ensureOfflineSession(request) : requireAuthenticated(request);
     return sessionResponse(token);
   });
 }

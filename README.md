@@ -2,7 +2,7 @@
 
 本地单用户域名控制台，用 Cloudflare-inspired 面板统一管理多家注册商的域名资产、状态与 **NS(Name Server, 域名服务器) 委派变更**。
 
-当前版本已用 Mock Provider 实现可验收的 Phase 0：认证、概览、域名清单/详情、账号管理与连接测试、NS 批量变更（预览/确认/逐域名执行/回读/部分失败）、CSV 导出。真实注册商 API 尚未接入。
+当前版本已用 Mock Provider 实现可验收的 Phase 0：默认免密本地访问（可选密码模式）、概览、域名清单/详情、账号管理与连接测试、NS 批量变更（预览/确认/逐域名执行/回读/部分失败）、CSV 导出。真实注册商 API 尚未接入。
 
 ### 快速开始
 
@@ -12,15 +12,16 @@ pnpm build
 pnpm start
 ```
 
-打开 <http://127.0.0.1:8765/>。首次访问需要创建本地密码；数据写入被 `.gitignore` 排除的 `data/`。开发模式使用 `pnpm dev`，完整检查使用 `pnpm check`。
+打开 <http://127.0.0.1:8765/>。默认 `DD_AUTH_MODE=off`，只监听回环地址，打开即进入，不需要创建密码；数据写入被 `.gitignore` 排除的 `data/`。需要密码登录时设置 `DD_AUTH_MODE=password` 后启动。开发模式使用 `pnpm dev`，完整检查使用 `pnpm check`。
 
 ### 已实现
 
-- 本地密码登录、scrypt 哈希、HttpOnly 会话 Cookie、CSRF 校验、登录限流。
+- 默认免密本地访问；可选密码模式（scrypt 哈希、HttpOnly 会话 Cookie、登录限流）。两种模式都保留 CSRF 校验。
 - 3 个 Mock 账号、1,000 条演示域名；凭据 AES-256-GCM 加密保存，前端不可见。
 - 概览：状态指标、需要关注、账号健康、到期与注册商分布。
 - 域名：服务端分页/筛选/排序、底部批量条、详情抽屉、CSV 导出。
 - 表格：表头短分隔线（可切换整列线）、列宽拖动/键盘/数值/±8/重置/持久化、密度、列显隐、可选列顺序。
+- 外壳：展开 248/图标轨 56，实例行与导航之间用分隔线，悬停/聚焦 peek 只覆盖内容不推挤；底部固定/收起按钮与 `[` 快捷键，Esc 收起；收起态保留实例状态与分组分隔线。
 - 账号：新增/编辑、只读/可写切换、连接测试、Mock 域名导入。
 - NS 变更：三步向导 + 结果页、预览 diff、风险提示、幂等键、逐域名回读、部分失败与重试入口。
 - 窄屏：侧栏抽屉、表格转卡片、卡片保留排序/列显隐/全选/分页等价入口。
@@ -42,6 +43,7 @@ pnpm start
 ### 文档
 
 - [重设计规格](docs/design/console-redesign.md)
+- [本地认证模式](docs/design/auth-mode.md)
 - [API 契约](docs/design/api-contract.md)
 - [设计令牌与组件规则](DESIGN.md)
 - [多注册商域名管理面板调研报告](docs/multi-registrar-domain-panel-research.md)

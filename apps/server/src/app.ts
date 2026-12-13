@@ -7,7 +7,7 @@ import session from "@fastify/session";
 import staticPlugin from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
 import { constantTimeEqual } from "./auth/csrf.js";
-import { registerAuthRoutes, requireAuthenticated } from "./auth/routes.js";
+import { ensureOfflineSession, registerAuthRoutes, requireAuthenticated } from "./auth/routes.js";
 import { SqliteSessionStore } from "./auth/session-store.js";
 import type { AppConfig } from "./config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "./db/client.js";
@@ -112,7 +112,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!pathname.startsWith("/api/v1")) return;
     if (PUBLIC_API_PATHS.has(pathname)) return;
 
-    const token = requireAuthenticated(request);
+    const token =
+      options.config.authMode === "off"
+        ? await ensureOfflineSession(request)
+        : requireAuthenticated(request);
     if (WRITE_METHODS.has(request.method)) {
       const header = request.headers["x-csrf-token"];
       if (typeof header !== "string" || !constantTimeEqual(header, token)) {
@@ -134,7 +137,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await app.register(
     async (instance) => {
-      registerAuthRoutes(instance, database);
+      registerAuthRoutes(instance, database, options.config.authMode);
     },
     { prefix: "/api/v1/auth" },
   );

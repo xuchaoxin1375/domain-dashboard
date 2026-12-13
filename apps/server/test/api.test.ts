@@ -15,6 +15,7 @@ const config: AppConfig = {
   masterKey: Buffer.alloc(32, 7),
   staticRoot: "",
   logger: false,
+  authMode: "password",
 };
 
 let app: FastifyInstance;
@@ -151,6 +152,81 @@ describe("accounts", () => {
       headers: await loginHeader(),
     });
     expect(accounts.json().items).toHaveLength(4);
+  });
+});
+
+describe("offline auth mode", () => {
+  let offlineApp: FastifyInstance;
+  let offlineDir: string;
+  let offlineCookie = "";
+  let offlineCsrf = "";
+
+  beforeAll(async () => {
+    offlineDir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-offline-"));
+    offlineApp = await buildApp({
+      config: {
+        ...config,
+        dbPath: path.join(offlineDir, "offline.sqlite"),
+        authMode: "off",
+      },
+      seed: true,
+      staticRoot: null,
+    });
+    const status = await offlineApp.inject({ method: "GET", url: "/api/v1/auth/status" });
+    expect(status.statusCode).toBe(200);
+    const body = status.json();
+    expect(body.authMode).toBe("off");
+    expect(body.authenticated).toBe(true);
+    expect(body.setupRequired).toBe(false);
+    offlineCsrf = body.csrfToken;
+    const session = status.cookies.find((item) => item.name === "dd_session");
+    offlineCookie = `dd_session=${session?.value ?? ""}`;
+  });
+
+  afterAll(async () => {
+    await offlineApp.close();
+    rmSync(offlineDir, { recursive: true, force: true });
+  });
+
+  it("serves protected data without a password session", async () => {
+    const response = await offlineApp.inject({
+      method: "GET",
+      url: "/api/v1/domains?pageSize=1",
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().total).toBe(1000);
+  });
+
+  it("keeps CSRF enforcement for writes", async () => {
+    const response = await offlineApp.inject({
+      method: "POST",
+      url: "/api/v1/accounts/test-connection",
+      headers: { cookie: offlineCookie },
+      payload: { provider: "spaceship" },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe("CSRF_INVALID");
+  });
+
+  it("accepts writes with the offline session token", async () => {
+    const response = await offlineApp.inject({
+      method: "POST",
+      url: "/api/v1/accounts/test-connection",
+      headers: { cookie: offlineCookie, "x-csrf-token": offlineCsrf },
+      payload: { provider: "spaceship" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().ok).toBe(true);
+  });
+
+  it("rejects password setup while auth is off", async () => {
+    const response = await offlineApp.inject({
+      method: "POST",
+      url: "/api/v1/auth/setup",
+      payload: { password: "test-password-123" },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe("AUTH_DISABLED");
   });
 });
 

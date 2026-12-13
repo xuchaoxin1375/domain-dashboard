@@ -2,9 +2,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "../api/client.js";
-import { useAccounts, useStats } from "../api/queries.js";
+import { useAccounts, useAuthStatus, useStats } from "../api/queries.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon, type IconName } from "../lib/icons.js";
+import { useMediaQuery } from "../lib/use-media.js";
+import { Sidebar, type SidebarNavGroup } from "./Sidebar.js";
 
 const NAV: Array<{
   group: string;
@@ -39,9 +41,18 @@ export function AppShell() {
   const queryClient = useQueryClient();
   const accounts = useAccounts();
   const stats = useStats({});
-  const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem("domain-dashboard.sidebar-collapsed") === "true",
-  );
+  const auth = useAuthStatus();
+  const passwordMode = auth.data?.authMode !== "off";
+  const isWide = useMediaQuery("(min-width: 1025px)");
+  const isMobile = useMediaQuery("(max-width: 768px)");
+  const [pinned, setPinned] = useState(() => {
+    const stored = localStorage.getItem("domain-dashboard.sidebar-pinned");
+    if (stored !== null) return stored !== "false";
+    const legacy = localStorage.getItem("domain-dashboard.sidebar-collapsed");
+    if (legacy !== null) return legacy !== "true";
+    return true;
+  });
+  const sidebarCollapsed = isWide ? !pinned : !isMobile;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState("");
 
@@ -51,10 +62,13 @@ export function AppShell() {
   }, [mobileOpen]);
 
   useEffect(() => {
-    localStorage.setItem("domain-dashboard.sidebar-collapsed", String(collapsed));
-    document.body.classList.toggle("sidebar-collapsed", collapsed);
+    localStorage.setItem("domain-dashboard.sidebar-pinned", String(pinned));
+  }, [pinned]);
+
+  useEffect(() => {
+    document.body.classList.toggle("sidebar-collapsed", sidebarCollapsed);
     return () => document.body.classList.remove("sidebar-collapsed");
-  }, [collapsed]);
+  }, [sidebarCollapsed]);
 
   async function handleLogout() {
     try {
@@ -74,8 +88,21 @@ export function AppShell() {
     navigate(query ? `/domains?q=${encodeURIComponent(query)}` : "/domains");
   }
 
+  const navGroups: SidebarNavGroup[] = NAV.map((group) => ({
+    label: group.group,
+    items: group.items.map(({ badge, ...item }) => ({
+      ...item,
+      badge:
+        badge === "domains"
+          ? stats.data?.total
+          : badge === "accounts"
+            ? accounts.data?.items.length
+            : undefined,
+    })),
+  }));
+
   return (
-    <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
+    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       <header className="topbar">
         <div className="brand-slot">
           <button
@@ -93,14 +120,6 @@ export function AppShell() {
             <div className="brand-name">Domain Dashboard</div>
             <span className="brand-sub">本地域名控制台</span>
           </div>
-          <button
-            className="icon-btn brand-toggle"
-            type="button"
-            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
-            onClick={() => setCollapsed((value) => !value)}
-          >
-            <Icon name={collapsed ? "panelOpen" : "panelClose"} size={16} />
-          </button>
         </div>
         <div className="topbar-main">
           <div className="breadcrumbs">
@@ -127,6 +146,12 @@ export function AppShell() {
               <i />
               Mock 数据
             </span>
+            {passwordMode ? null : (
+              <span className="mock-pill" title="DD_AUTH_MODE=off，仅监听 127.0.0.1">
+                <i />
+                免密模式
+              </span>
+            )}
             <span className="topbar-status">
               <Icon name="clock" size={14} /> 最后检查{" "}
               {relativeTime(stats.data?.latestSyncedAt ?? null)}
@@ -140,9 +165,16 @@ export function AppShell() {
                   <strong>本地管理员</strong>
                   <span>单用户 · 127.0.0.1</span>
                 </div>
-                <button type="button" onClick={() => void handleLogout()}>
-                  <Icon name="logout" size={15} /> 退出登录
-                </button>
+                {passwordMode ? (
+                  <button type="button" onClick={() => void handleLogout()}>
+                    <Icon name="logout" size={15} /> 退出登录
+                  </button>
+                ) : (
+                  <div className="user-menu-note">
+                    <strong>本地免密模式</strong>
+                    <span>无需登录，仅监听 127.0.0.1</span>
+                  </div>
+                )}
               </div>
             </details>
           </div>
@@ -155,86 +187,18 @@ export function AppShell() {
         aria-label="关闭导航"
         onClick={() => setMobileOpen(false)}
       />
-      <aside className="sidebar" aria-label="主导航">
-        <div className="sidebar-inner">
-          <div className="mobile-drawer-head">
-            <span>导航</span>
-            <button
-              className="icon-btn"
-              type="button"
-              aria-label="关闭导航"
-              onClick={() => setMobileOpen(false)}
-            >
-              <Icon name="x" size={18} />
-            </button>
-          </div>
-          <div className="local-card">
-            <strong>
-              <span className="status-dot" style={{ background: "var(--c-success)" }} />
-              本地实例
-            </strong>
-            <code>127.0.0.1:8765</code>
-            所有数据保存在本机 SQLite
-          </div>
-          <nav className="nav-scroll" aria-label="控制台导航">
-            {NAV.map((group) => (
-              <div className="nav-group" key={group.group}>
-                <div className="nav-group-label">{group.group}</div>
-                {group.items.map((item) => {
-                  const active =
-                    location.pathname === item.path ||
-                    (item.path === "/domains" && location.pathname.startsWith("/domains"));
-                  const badge =
-                    item.badge === "domains"
-                      ? stats.data?.total
-                      : item.badge === "accounts"
-                        ? accounts.data?.items.length
-                        : undefined;
-                  return (
-                    <button
-                      className={`nav-item ${active ? "active" : ""}`}
-                      type="button"
-                      key={item.path}
-                      onClick={() => {
-                        setMobileOpen(false);
-                        navigate(item.path);
-                      }}
-                      title={item.label}
-                    >
-                      <span className="nav-icon">
-                        <Icon name={item.icon} size={18} />
-                      </span>
-                      <span className="nav-label">{item.label}</span>
-                      {badge !== undefined ? (
-                        <span className="nav-badge">{badge.toLocaleString("zh-CN")}</span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-          </nav>
-          <div className="sidebar-footer">
-            <div className="sidebar-footer-row">
-              <button className="sidebar-user" type="button" title="本地管理员">
-                <span className="avatar">LA</span>
-                <span className="sidebar-user-copy">
-                  <strong>本地管理员</strong>
-                  <span>只读保护由账号控制</span>
-                </span>
-              </button>
-              <button
-                className="icon-btn sidebar-footer-toggle"
-                type="button"
-                aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
-                onClick={() => setCollapsed((value) => !value)}
-              >
-                <Icon name={collapsed ? "panelOpen" : "panelClose"} size={16} />
-              </button>
-            </div>
-          </div>
-        </div>
-      </aside>
+      <Sidebar
+        groups={navGroups}
+        pathname={location.pathname}
+        pinned={pinned}
+        isWide={isWide}
+        isMobile={isMobile}
+        mobileOpen={mobileOpen}
+        passwordMode={passwordMode}
+        onTogglePinned={() => setPinned((value) => !value)}
+        onCloseMobile={() => setMobileOpen(false)}
+        onNavigate={(path) => navigate(path)}
+      />
 
       <main className="main" id="main">
         <div className="main-inner">

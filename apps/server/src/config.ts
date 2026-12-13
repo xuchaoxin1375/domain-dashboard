@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+export type AuthMode = "off" | "password";
+
 export interface AppConfig {
   host: string;
   port: number;
@@ -10,6 +12,16 @@ export interface AppConfig {
   masterKey: Buffer;
   staticRoot: string;
   logger: boolean;
+  authMode: AuthMode;
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+function readAuthMode(): AuthMode {
+  const value = (process.env.DD_AUTH_MODE ?? "off").trim().toLowerCase();
+  if (value === "password" || value === "on") return "password";
+  if (value === "off" || value === "disabled" || value === "none") return "off";
+  throw new Error(`Invalid DD_AUTH_MODE "${value}". Use "off" or "password".`);
 }
 
 function readOrCreateSecret(filePath: string, bytes: number): Buffer {
@@ -35,13 +47,22 @@ export function loadConfig(): AppConfig {
   const staticRoot = path.resolve(process.cwd(), "apps/web/dist");
 
   const port = Number(process.env.PORT ?? "8765");
+  const host = process.env.HOST ?? "127.0.0.1";
+  const authMode = readAuthMode();
+  if (authMode === "off" && !LOOPBACK_HOSTS.has(host)) {
+    throw new Error(
+      `DD_AUTH_MODE=off only supports a loopback HOST, got "${host}". Use DD_AUTH_MODE=password for shared interfaces.`,
+    );
+  }
+
   return {
-    host: process.env.HOST ?? "127.0.0.1",
+    host,
     port: Number.isInteger(port) && port > 0 ? port : 8765,
     dbPath,
     sessionSecret,
     masterKey,
     staticRoot,
     logger: process.env.NODE_ENV !== "test",
+    authMode,
   };
 }
