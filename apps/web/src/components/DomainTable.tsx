@@ -1,7 +1,8 @@
 import type { DomainSort, DomainSummary, SortOrder } from "@domain-dashboard/shared";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { daysUntil, formatDateShort, splitDomain } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { tableMinWidth } from "../lib/table-geometry.js";
 import {
   type ColumnConfig,
   type ColumnKey,
@@ -10,111 +11,11 @@ import {
 } from "../lib/table-prefs.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
+import { ColumnResizer } from "./table/ColumnResizer.js";
+import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
 const SELECT_COLUMN_WIDTH = 44;
 const ACTIONS_COLUMN_WIDTH = 76;
-
-function Resizer({ column, prefs }: { column: ColumnConfig; prefs: TablePrefsController }) {
-  const width = prefs.prefs.widths[column.key];
-  const drag = useRef<{ x: number; width: number } | null>(null);
-  const [active, setActive] = useState(false);
-
-  useEffect(() => {
-    if (!active) return;
-    document.body.classList.add("col-resizing");
-    const stop = () => {
-      drag.current = null;
-      setActive(false);
-    };
-    const onVisibility = () => {
-      if (document.hidden) stop();
-    };
-    window.addEventListener("blur", stop);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      document.body.classList.remove("col-resizing");
-      window.removeEventListener("blur", stop);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [active]);
-
-  function onPointerDown(event: React.PointerEvent<HTMLSpanElement>) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { x: event.clientX, width };
-    setActive(true);
-  }
-
-  function onPointerMove(event: React.PointerEvent<HTMLSpanElement>) {
-    if (!drag.current) return;
-    prefs.setWidth(column.key, drag.current.width + event.clientX - drag.current.x);
-  }
-
-  function onPointerUp() {
-    if (!drag.current) return;
-    drag.current = null;
-    setActive(false);
-  }
-
-  function onPointerCancel() {
-    if (!drag.current) return;
-    prefs.setWidth(column.key, drag.current.width);
-    drag.current = null;
-    setActive(false);
-  }
-
-  function onLostPointerCapture() {
-    if (!drag.current) return;
-    prefs.setWidth(column.key, drag.current.width);
-    drag.current = null;
-    setActive(false);
-  }
-
-  function onKeyDown(event: React.KeyboardEvent<HTMLSpanElement>) {
-    if (event.key === "Escape" && drag.current) {
-      event.preventDefault();
-      prefs.setWidth(column.key, drag.current.width);
-      drag.current = null;
-      setActive(false);
-      return;
-    }
-    const step = event.shiftKey ? 32 : 8;
-    let next = width;
-    if (event.key === "ArrowLeft") next -= step;
-    else if (event.key === "ArrowRight") next += step;
-    else if (event.key === "Home") next = column.min;
-    else if (event.key === "End") next = column.max;
-    else if (event.key === "Enter") next = column.width;
-    else return;
-    event.preventDefault();
-    prefs.setWidth(column.key, next);
-  }
-
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: the handle is an interactive separator, not a thematic break
-    <span
-      className="col-resizer"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={`调整${column.label}列宽`}
-      aria-valuemin={column.min}
-      aria-valuemax={column.max}
-      aria-valuenow={width}
-      tabIndex={0}
-      data-active={active || undefined}
-      title="拖动调整列宽；双击恢复默认；方向键 8px，Shift 32px，Home 最小，End 最大，Enter 恢复"
-      onDoubleClick={() => prefs.setWidth(column.key, column.width)}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
-      onLostPointerCapture={onLostPointerCapture}
-      onKeyDown={onKeyDown}
-    />
-  );
-}
 
 function SortHeader({
   column,
@@ -150,7 +51,14 @@ function SortHeader({
           <Icon name={active && order === "asc" ? "chevronUp" : "chevronDown"} size={13} />
         </span>
       </button>
-      <Resizer column={column} prefs={prefs} />
+      <ColumnResizer
+        label={column.label}
+        width={prefs.prefs.widths[column.key]}
+        min={column.min}
+        max={column.max}
+        defaultWidth={column.width}
+        onChange={(value) => prefs.setWidth(column.key, value)}
+      />
     </th>
   );
 }
@@ -159,7 +67,14 @@ function PlainHeader({ column, prefs }: { column: ColumnConfig; prefs: TablePref
   return (
     <th scope="col" className="data-col" style={{ width: prefs.prefs.widths[column.key] }}>
       <span className="th-label">{column.label}</span>
-      <Resizer column={column} prefs={prefs} />
+      <ColumnResizer
+        label={column.label}
+        width={prefs.prefs.widths[column.key]}
+        min={column.min}
+        max={column.max}
+        defaultWidth={column.width}
+        onChange={(value) => prefs.setWidth(column.key, value)}
+      />
     </th>
   );
 }
@@ -416,21 +331,20 @@ export function DomainTable({
       <table
         className="data-table"
         style={{
-          minWidth:
-            SELECT_COLUMN_WIDTH +
-            ACTIONS_COLUMN_WIDTH +
-            columns.reduce((sum, column) => sum + prefs.prefs.widths[column.key], 0),
+          minWidth: tableMinWidth(
+            columns,
+            prefs.prefs.widths,
+            SELECT_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH,
+          ),
         }}
       >
         <caption className="sr-only">域名列表</caption>
-        <colgroup>
-          <col style={{ width: SELECT_COLUMN_WIDTH }} />
-          {columns.map((column) => (
-            <col key={column.key} style={{ width: prefs.prefs.widths[column.key] }} />
-          ))}
-          <col />
-          <col style={{ width: ACTIONS_COLUMN_WIDTH }} />
-        </colgroup>
+        <ResizableColgroup
+          columns={columns}
+          widths={prefs.prefs.widths}
+          leadingWidth={SELECT_COLUMN_WIDTH}
+          trailingWidth={ACTIONS_COLUMN_WIDTH}
+        />
         <thead>
           <tr>
             <th scope="col" className="col-check">
@@ -460,7 +374,7 @@ export function DomainTable({
                 <PlainHeader key={column.key} column={column} prefs={prefs} />
               ),
             )}
-            <th scope="col" className="col-filler" />
+            <FillerHeaderCell />
             <th scope="col" className="col-actions">
               <span className="sr-only">操作</span>
             </th>
@@ -488,7 +402,7 @@ export function DomainTable({
                   onCopy={() => onCopy(domain)}
                 />
               ))}
-              <td className="col-filler" />
+              <FillerBodyCell />
               <td className="col-actions">
                 <span className="table-actions">
                   <button

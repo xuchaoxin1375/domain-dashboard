@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { useAuthStatus } from "./api/queries.js";
 import { AppShell } from "./components/AppShell.js";
@@ -7,6 +8,10 @@ import { DashboardPage } from "./pages/DashboardPage.js";
 import { DomainsPage } from "./pages/DomainsPage.js";
 import { LoginPage } from "./pages/LoginPage.js";
 import { NameserverWizardPage } from "./pages/NameserverWizardPage.js";
+
+const TableLabPage = lazy(() =>
+  import("./pages/TableLabPage.js").then((module) => ({ default: module.TableLabPage })),
+);
 
 export function App() {
   const auth = useAuthStatus();
@@ -43,6 +48,21 @@ export function App() {
 
   return (
     <Routes>
+      <Route
+        path="design/table-lab"
+        element={
+          <Suspense
+            fallback={
+              <div className="loader-screen">
+                <Icon name="loader" size={20} className="spin" />
+                正在加载表格实验…
+              </div>
+            }
+          >
+            <TableLabPage />
+          </Suspense>
+        }
+      />
       <Route element={<AppShell />}>
         <Route index element={<DashboardPage />} />
         <Route path="domains" element={<DomainsPage />} />
