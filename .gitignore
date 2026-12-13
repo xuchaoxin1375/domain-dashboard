@@ -45,6 +45,10 @@ coverage/
 playwright-report/
 test-results/
 
+# Source lib directories are code, not build output
+!apps/web/src/lib/
+!apps/web/src/lib/**
+
 # OS and editor
 .DS_Store
 Thumbs.db
