@@ -1,11 +1,11 @@
 ## 域名管理面板架构设计
 
-- 状态：Proposed（设计保留，暂不实现；认证方式待定）
+- 状态：Phase 0 walking skeleton 已实现（Mock Provider）；真实注册商适配器尚未接入。
 - 日期：2026-12-13
 - 关联决策：[ADR-0001：全 TypeScript 本地域名管理面板技术栈](adr/0001-tech-stack.md)
 - 关联调研：[多注册商域名管理面板调研报告](multi-registrar-domain-panel-research.md)
 - 工程档位：轻量工具、单人长期自用；按长期应用的最小基线执行，不引入多用户、分布式或 SLO 值班。
-- 当前决定：保留设计，暂不进入 Phase 0；未创建项目骨架，未调用真实注册商 API。
+- 当前决定：Phase 0 已实现本地 Fastify + React 骨架、SQLite 迁移、密码登录/会话、健康检查与 1,000 条 Mock 域名；未调用真实注册商 API。
 
 ### 目标与非目标
 

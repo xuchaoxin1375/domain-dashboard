@@ -1,10 +1,10 @@
 ## ADR-0001：全 TypeScript 本地域名管理面板技术栈
 
-- 状态：Proposed（设计保留，暂不实现；认证方式待定）
+- 状态：Accepted（Phase 0 walking skeleton 已启动；Phase 1 真实注册商接入前需重新确认接入资格）
 - 日期：2026-12-13
 - 决策范围：前端、后端、数据库、任务调度、测试与本地部署
 - 相关文档：[多注册商域名管理面板调研报告](../multi-registrar-domain-panel-research.md)
-- 当前决定：用户已选择保留设计、暂不进入 Phase 0；本记录不授权生产实现，后续恢复实现前需重新确认。
+- 当前决定：用户已批准按本文档从 Phase 0 walking skeleton 开始；设计决策保留，真实注册商 API 仍未调用。
 
 ### 背景
 
