@@ -1639,35 +1639,6 @@ button.stat:hover {
   margin-bottom: 0;
 }
 
-.display-tabs {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius-xs);
-  background: var(--c-surface-2);
-}
-
-.display-tab {
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--c-text-3);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
-.display-tab:hover {
-  color: var(--c-text);
-}
-
-.display-tab.active {
-  background: var(--c-surface);
-  color: var(--c-text);
-  box-shadow: var(--elev-1);
-}
-
 .display-section-label {
   margin: 8px 0 4px;
   color: var(--c-text-3);
@@ -1683,13 +1654,6 @@ button.stat:hover {
   background: var(--c-border);
 }
 
-.segmented-sm label {
-  min-width: 72px;
-  height: 26px;
-  font-size: 10.5px;
-}
-
-.width-list,
 .order-list {
   display: flex;
   flex-direction: column;
@@ -1698,7 +1662,6 @@ button.stat:hover {
   overflow-y: auto;
 }
 
-.width-row,
 .order-row {
   display: grid;
   align-items: center;
@@ -1706,47 +1669,19 @@ button.stat:hover {
   min-height: 34px;
   padding: 0 4px;
   border-radius: var(--radius-xs);
-}
-
-.width-row {
-  grid-template-columns: minmax(0, 1fr) 24px 64px 24px;
-}
-
-.order-row {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.width-row:hover,
 .order-row:hover {
   background: var(--c-surface-2);
 }
 
-.width-name,
 .order-name {
   font-size: var(--text-xs);
   color: var(--c-text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.width-input {
-  width: 64px;
-  height: 26px;
-  padding: 0 4px;
-  border: 1px solid var(--c-border);
-  border-radius: 4px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  text-align: right;
-}
-
-.width-input:focus {
-  border-color: var(--c-primary);
-  box-shadow: 0 0 0 2px var(--c-primary-soft);
-  outline: none;
 }
 
 .order-handle {
@@ -1917,7 +1852,6 @@ button.stat:hover {
 
 .data-table {
   width: 100%;
-  min-width: 1080px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
@@ -1936,10 +1870,9 @@ button.stat:hover {
 .data-table thead th {
   height: 40px;
   background: var(--c-surface);
-  color: var(--c-text-3);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  color: var(--c-text);
+  font-size: 14px;
+  font-weight: 500;
   border-bottom-color: var(--c-border);
 }
 
@@ -1975,15 +1908,12 @@ button.stat:hover {
   border-radius: 2px;
   background: var(--c-border-strong);
   transform: translate(-50%, -50%);
-  transition:
-    background var(--dur-fast),
-    height var(--dur-fast);
+  transition: background var(--dur-fast);
 }
 
 .col-resizer:hover::before,
 .col-resizer:focus-visible::before,
-body.col-resizing .col-resizer::before {
-  height: 26px;
+.col-resizer[data-active]::before {
   background: var(--c-primary);
 }
 
@@ -1993,21 +1923,6 @@ body.col-resizing .col-resizer::before {
   border-radius: 0;
 }
 
-.data-table.header-lines-full thead th.data-col {
-  border-right: 1px solid var(--c-border);
-}
-
-.data-table.header-lines-full .col-resizer::before {
-  opacity: 0;
-}
-
-.data-table.header-lines-full .col-resizer:hover::before,
-.data-table.header-lines-full .col-resizer:focus-visible::before,
-body.col-resizing .data-table.header-lines-full .col-resizer::before {
-  opacity: 1;
-  background: var(--c-primary);
-}
-
 body.col-resizing {
   cursor: col-resize;
   user-select: none;
@@ -2015,29 +1930,6 @@ body.col-resizing {
 
 .th-sort {
   padding-right: 8px;
-}
-
-.data-table.density-compact thead th {
-  height: 36px;
-}
-
-.data-table.density-compact tbody td {
-  height: 36px;
-  font-size: 12px;
-}
-
-.data-table.density-compact .domain-name {
-  font-size: 12px;
-}
-
-.data-table.density-compact .status {
-  height: 20px;
-  padding: 0 6px;
-  font-size: 10px;
-}
-
-.data-table.density-compact .col-resizer::before {
-  height: 16px;
 }
 
 .data-table tbody td {
@@ -2067,8 +1959,12 @@ body.col-resizing {
   z-index: 3;
 }
 
+.col-filler {
+  padding: 0 !important;
+}
+
 .col-actions {
-  width: 58px;
+  width: 76px;
   position: sticky;
   right: 0;
   z-index: 3;

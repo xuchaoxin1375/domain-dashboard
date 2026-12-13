@@ -1,5 +1,5 @@
 import type { DomainSort, DomainSummary, SortOrder } from "@domain-dashboard/shared";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { daysUntil, formatDateShort, splitDomain } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import {
@@ -11,30 +11,75 @@ import {
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 
+const SELECT_COLUMN_WIDTH = 44;
+const ACTIONS_COLUMN_WIDTH = 76;
+
 function Resizer({ column, prefs }: { column: ColumnConfig; prefs: TablePrefsController }) {
   const width = prefs.prefs.widths[column.key];
-  function onPointerDown(event: React.PointerEvent<HTMLSpanElement>) {
-    event.preventDefault();
-    const handle = event.currentTarget;
-    const startX = event.clientX;
-    const startWidth = width;
-    handle.focus({ preventScroll: true });
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const [active, setActive] = useState(false);
+
+  useEffect(() => {
+    if (!active) return;
     document.body.classList.add("col-resizing");
-    const onMove = (moveEvent: PointerEvent) => {
-      prefs.setWidth(column.key, startWidth + moveEvent.clientX - startX);
+    const stop = () => {
+      drag.current = null;
+      setActive(false);
     };
-    const finish = () => {
-      document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerup", finish);
-      document.removeEventListener("pointercancel", finish);
+    const onVisibility = () => {
+      if (document.hidden) stop();
+    };
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
       document.body.classList.remove("col-resizing");
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-    document.addEventListener("pointermove", onMove);
-    document.addEventListener("pointerup", finish);
-    document.addEventListener("pointercancel", finish);
+  }, [active]);
+
+  function onPointerDown(event: React.PointerEvent<HTMLSpanElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { x: event.clientX, width };
+    setActive(true);
+  }
+
+  function onPointerMove(event: React.PointerEvent<HTMLSpanElement>) {
+    if (!drag.current) return;
+    prefs.setWidth(column.key, drag.current.width + event.clientX - drag.current.x);
+  }
+
+  function onPointerUp() {
+    if (!drag.current) return;
+    drag.current = null;
+    setActive(false);
+  }
+
+  function onPointerCancel() {
+    if (!drag.current) return;
+    prefs.setWidth(column.key, drag.current.width);
+    drag.current = null;
+    setActive(false);
+  }
+
+  function onLostPointerCapture() {
+    if (!drag.current) return;
+    prefs.setWidth(column.key, drag.current.width);
+    drag.current = null;
+    setActive(false);
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLSpanElement>) {
+    if (event.key === "Escape" && drag.current) {
+      event.preventDefault();
+      prefs.setWidth(column.key, drag.current.width);
+      drag.current = null;
+      setActive(false);
+      return;
+    }
     const step = event.shiftKey ? 32 : 8;
     let next = width;
     if (event.key === "ArrowLeft") next -= step;
@@ -58,8 +103,14 @@ function Resizer({ column, prefs }: { column: ColumnConfig; prefs: TablePrefsCon
       aria-valuemax={column.max}
       aria-valuenow={width}
       tabIndex={0}
-      title="拖动调整列宽；方向键 8px，Shift 32px，Home 最小，End 最大，Enter 恢复"
+      data-active={active || undefined}
+      title="拖动调整列宽；双击恢复默认；方向键 8px，Shift 32px，Home 最小，End 最大，Enter 恢复"
+      onDoubleClick={() => prefs.setWidth(column.key, column.width)}
       onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onLostPointerCapture={onLostPointerCapture}
       onKeyDown={onKeyDown}
     />
   );
@@ -363,19 +414,22 @@ export function DomainTable({
     // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
     <section className="table-scroll" tabIndex={0} aria-label="域名列表，可横向滚动">
       <table
-        className={`data-table density-${prefs.prefs.density} header-lines-${prefs.prefs.headerLines}`}
+        className="data-table"
         style={{
           minWidth:
-            44 + 76 + columns.reduce((sum, column) => sum + prefs.prefs.widths[column.key], 0),
+            SELECT_COLUMN_WIDTH +
+            ACTIONS_COLUMN_WIDTH +
+            columns.reduce((sum, column) => sum + prefs.prefs.widths[column.key], 0),
         }}
       >
         <caption className="sr-only">域名列表</caption>
         <colgroup>
-          <col style={{ width: 44 }} />
+          <col style={{ width: SELECT_COLUMN_WIDTH }} />
           {columns.map((column) => (
             <col key={column.key} style={{ width: prefs.prefs.widths[column.key] }} />
           ))}
-          <col style={{ width: 76 }} />
+          <col />
+          <col style={{ width: ACTIONS_COLUMN_WIDTH }} />
         </colgroup>
         <thead>
           <tr>
@@ -406,6 +460,7 @@ export function DomainTable({
                 <PlainHeader key={column.key} column={column} prefs={prefs} />
               ),
             )}
+            <th scope="col" className="col-filler" />
             <th scope="col" className="col-actions">
               <span className="sr-only">操作</span>
             </th>
@@ -433,6 +488,7 @@ export function DomainTable({
                   onCopy={() => onCopy(domain)}
                 />
               ))}
+              <td className="col-filler" />
               <td className="col-actions">
                 <span className="table-actions">
                   <button
