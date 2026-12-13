@@ -1,0 +1,194 @@
+import type {
+  AccountConnectionTest,
+  AccountCreate,
+  AccountSummary,
+  AccountTestResult,
+  AccountUpdate,
+  AuthSession,
+  AuthStatus,
+  DomainDetail,
+  DomainListQuery,
+  DomainListResponse,
+  NameserverApplyRequest,
+  NameserverPreview,
+  NameserverPreviewRequest,
+  Operation,
+  StatsSummary,
+} from "@domain-dashboard/shared";
+
+let csrfToken = "";
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly details: unknown;
+
+  constructor(code: string, message: string, details?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function setCsrfToken(token: string): void {
+  csrfToken = token;
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
+  if (init.method && init.method !== "GET" && csrfToken) {
+    headers.set("x-csrf-token", csrfToken);
+  }
+  const response = await fetch(`/api/v1${path}`, {
+    ...init,
+    headers,
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    let payload: { error?: { code?: string; message?: string; details?: unknown } } = {};
+    try {
+      payload = (await response.json()) as typeof payload;
+    } catch {
+      /* non-JSON error */
+    }
+    throw new ApiError(
+      payload.error?.code ?? "HTTP_ERROR",
+      payload.error?.message ?? `Request failed with ${response.status}`,
+      payload.error?.details,
+    );
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+function queryString(filters: Partial<DomainListQuery> & Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value === undefined || value === null || value === "") continue;
+    params.set(key, String(value));
+  }
+  return params.toString();
+}
+
+export async function getAuthStatus(): Promise<AuthStatus> {
+  const status = await apiFetch<AuthStatus>("/auth/status");
+  if (status.csrfToken) setCsrfToken(status.csrfToken);
+  return status;
+}
+
+export async function setup(password: string): Promise<AuthSession> {
+  const session = await apiFetch<AuthSession>("/auth/setup", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+  setCsrfToken(session.csrfToken);
+  return session;
+}
+
+export async function login(password: string): Promise<AuthSession> {
+  const session = await apiFetch<AuthSession>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+  setCsrfToken(session.csrfToken);
+  return session;
+}
+
+export async function logout(): Promise<void> {
+  await apiFetch<void>("/auth/logout", { method: "POST" });
+  setCsrfToken("");
+}
+
+export function getAccounts(): Promise<{ items: AccountSummary[] }> {
+  return apiFetch("/accounts");
+}
+
+export function createAccount(input: AccountCreate): Promise<AccountSummary> {
+  return apiFetch("/accounts", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateAccount(id: string, input: AccountUpdate): Promise<AccountSummary> {
+  return apiFetch(`/accounts/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function testAccount(id: string): Promise<AccountTestResult> {
+  return apiFetch(`/accounts/${encodeURIComponent(id)}/test`, { method: "POST" });
+}
+
+export function testConnection(input: AccountConnectionTest): Promise<AccountTestResult> {
+  return apiFetch("/accounts/test-connection", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getDomains(filters: DomainListQuery): Promise<DomainListResponse> {
+  return apiFetch(`/domains?${queryString(filters)}`);
+}
+
+export function getStats(filters: Partial<DomainListQuery>): Promise<StatsSummary> {
+  return apiFetch(`/stats/summary?${queryString(filters)}`);
+}
+
+export function getDomain(id: string): Promise<DomainDetail> {
+  return apiFetch(`/domains/${encodeURIComponent(id)}`);
+}
+
+export function previewNameservers(input: NameserverPreviewRequest): Promise<NameserverPreview> {
+  return apiFetch("/nameservers/preview", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function applyNameservers(
+  input: NameserverApplyRequest,
+  idempotencyKey: string,
+): Promise<{ operationId: string; status: string }> {
+  return apiFetch("/nameservers/apply", {
+    method: "POST",
+    headers: { "idempotency-key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export function getOperation(id: string): Promise<Operation> {
+  return apiFetch(`/operations/${encodeURIComponent(id)}`);
+}
+
+export async function exportDomains(
+  filters: Partial<DomainListQuery> & { scope?: "filtered" | "selected"; ids?: string },
+): Promise<{ filename: string }> {
+  const response = await fetch(`/api/v1/export/domains.csv?${queryString(filters)}`, {
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    let payload: { error?: { code?: string; message?: string } } = {};
+    try {
+      payload = (await response.json()) as typeof payload;
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(
+      payload.error?.code ?? "HTTP_ERROR",
+      payload.error?.message ?? "Export failed.",
+    );
+  }
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename = match?.[1] ?? `domain-dashboard_domains_${Date.now()}.csv`;
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { filename };
+}

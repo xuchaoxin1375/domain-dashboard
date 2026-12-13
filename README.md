@@ -1,32 +1,53 @@
 ## domain-dashboard
 
-本地域名管理面板的调研与设计仓库。目标是用一个 WebUI 统一管理多家注册商的域名，核心能力是 **NS(Name Server, 域名服务器) 委派变更** 与 **域名状态统计**。
+本地单用户域名控制台，用 Cloudflare-inspired 面板统一管理多家注册商的域名资产、状态与 **NS(Name Server, 域名服务器) 委派变更**。
 
-当前处于设计阶段，尚未创建应用骨架，也不包含真实 API 凭据或生产数据。
+当前版本已用 Mock Provider 实现可验收的 Phase 0：认证、概览、域名清单/详情、账号管理与连接测试、NS 批量变更（预览/确认/逐域名执行/回读/部分失败）、CSV 导出。真实注册商 API 尚未接入。
+
+### 快速开始
+
+```bash
+pnpm install
+pnpm build
+pnpm start
+```
+
+打开 <http://127.0.0.1:8765/>。首次访问需要创建本地密码；数据写入被 `.gitignore` 排除的 `data/`。开发模式使用 `pnpm dev`，完整检查使用 `pnpm check`。
+
+### 已实现
+
+- 本地密码登录、scrypt 哈希、HttpOnly 会话 Cookie、CSRF 校验、登录限流。
+- 3 个 Mock 账号、1,000 条演示域名；凭据 AES-256-GCM 加密保存，前端不可见。
+- 概览：状态指标、需要关注、账号健康、到期与注册商分布。
+- 域名：服务端分页/筛选/排序、底部批量条、详情抽屉、CSV 导出。
+- 表格：表头短分隔线（可切换整列线）、列宽拖动/键盘/数值/±8/重置/持久化、密度、列显隐、可选列顺序。
+- 账号：新增/编辑、只读/可写切换、连接测试、Mock 域名导入。
+- NS 变更：三步向导 + 结果页、预览 diff、风险提示、幂等键、逐域名回读、部分失败与重试入口。
+- 窄屏：侧栏抽屉、表格转卡片、卡片保留排序/列显隐/全选/分页等价入口。
+
+### 本轮边界
+
+- 真实 Spaceship、Hostinger、OpenProvider、西部数码、Truehost 接入未执行。
+- 同步任务中心、完整审计页、设置页、深色模式、DNS 记录、通知、续费/注册/转移/删除未实现。
+- 西部数码与 Truehost 在账号页显示为待接入，需要代理/Reseller 资格。
+- Mock 模式不访问真实注册商；所有测试连接与 NS 变更只作用于本地 SQLite。
+
+### 工程
+
+- 全 TypeScript pnpm workspace：`apps/server`、`apps/web`、`packages/shared`。
+- Fastify + SQLite/Drizzle + React/Vite/Tailwind；Zod 契约在 `packages/shared`。
+- 服务只监听 `127.0.0.1:8765`；运行时数据、会话密钥与主密钥均在 `data/`，不进入版本库。
+- 验证：`pnpm check` 覆盖类型检查、Biome、shared/server 测试；生产构建后从实际入口走查。
 
 ### 文档
 
+- [重设计规格](docs/design/console-redesign.md)
+- [API 契约](docs/design/api-contract.md)
+- [设计令牌与组件规则](DESIGN.md)
 - [多注册商域名管理面板调研报告](docs/multi-registrar-domain-panel-research.md)
 - [ADR-0001：全 TypeScript 本地域名管理面板技术栈](docs/adr/0001-tech-stack.md)
 - [域名管理面板架构设计](docs/architecture.md)
-
-### 目标范围
-
-- 注册商：Spaceship、西部数码、Hostinger、OpenProvider、Truehost。
-- P0：统一域名清单、状态统计、NS 查看与批量变更、账号与凭据管理、同步与审计。
-- P1：DNS 记录、到期提醒、锁与隐私。
-- P2：续费、注册、转移、删除。
-
-### 当前状态
-
-- 技术栈与架构：`Proposed`，设计保留，暂不实现。
-- 登录方式：待定；密码登录为推荐方案。
-- 代码骨架：未创建。
-- 真实 API 调用：未执行。
-
-### 后续
-
-恢复实现前先确认登录方式与西部数码/Truehost 的接入资格，再从 Phase 0 的 walking skeleton 开始；Phase 0 先使用 Mock Provider，不接触真实账号。
+- [HTML 原型说明](prototype/README.md)
 
 ### License
 

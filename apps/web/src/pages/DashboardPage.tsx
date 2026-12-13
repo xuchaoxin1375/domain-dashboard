@@ -1,0 +1,339 @@
+import type { DomainSummary } from "@domain-dashboard/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
+import { useAccounts, useDomains, useStats } from "../api/queries.js";
+import { EmptyState } from "../components/EmptyState.js";
+import { LoadingScreen } from "../components/LoadingScreen.js";
+import { PageHeader } from "../components/PageHeader.js";
+import { ProviderBadge } from "../components/ProviderBadge.js";
+import { StatusBadge } from "../components/StatusBadge.js";
+import { daysUntil, formatDateShort, relativeTime } from "../lib/format.js";
+import { Icon } from "../lib/icons.js";
+
+const ATTENTION = new Set([
+  "expired",
+  "expiring",
+  "suspended",
+  "redemption",
+  "grace",
+  "pending_verification",
+]);
+
+function expiryText(domain: DomainSummary) {
+  const days = daysUntil(domain.expiresAt);
+  if (days === null) return "无到期数据";
+  if (days < 0) return `已过期 ${Math.abs(days)} 天`;
+  if (days === 0) return "今天到期";
+  return `${days} 天后`;
+}
+
+export function DashboardPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const statsQuery = useStats({});
+  const accountsQuery = useAccounts();
+  const attentionQuery = useDomains({
+    q: "",
+    attention: "true",
+    sort: "expiresAt",
+    order: "asc",
+    page: 1,
+    pageSize: 200,
+  });
+
+  if (statsQuery.isPending || accountsQuery.isPending) {
+    return <LoadingScreen label="正在加载概览…" />;
+  }
+  if (statsQuery.isError || accountsQuery.isError) {
+    return (
+      <div className="error-state">
+        <span className="error-icon">
+          <Icon name="alertCircle" size={20} />
+        </span>
+        <h3>概览加载失败</h3>
+        <p>本地数据库暂时不可读。检查服务进程后重试；不会影响已保存的数据。</p>
+        <button className="btn btn-primary" type="button" onClick={() => void statsQuery.refetch()}>
+          <Icon name="refresh" size={15} /> 重试
+        </button>
+      </div>
+    );
+  }
+
+  const stats = statsQuery.data;
+  const accounts = accountsQuery.data?.items ?? [];
+  if (accounts.length === 0) {
+    return (
+      <>
+        <PageHeader title="概览" description="本地 SQLite 中的域名资产与委派状态。" />
+        <EmptyState
+          icon="users"
+          title="还没有账号"
+          description="先添加一个 Mock 账号，概览才会有可统计的域名与账号健康数据。"
+          action={
+            <button className="btn btn-primary" type="button" onClick={() => navigate("/accounts")}>
+              <Icon name="plus" size={15} /> 添加账号
+            </button>
+          }
+        />
+      </>
+    );
+  }
+
+  const attentionGroups = new Map<string, DomainSummary[]>();
+  for (const domain of attentionQuery.data?.items ?? []) {
+    if (!ATTENTION.has(domain.statusNorm)) continue;
+    const group = attentionGroups.get(domain.statusNorm) ?? [];
+    group.push(domain);
+    attentionGroups.set(domain.statusNorm, group);
+  }
+  const attention: DomainSummary[] = [];
+  const order = ["expired", "expiring", "suspended", "redemption", "grace", "pending_verification"];
+  for (let round = 0; attention.length < 6; round += 1) {
+    let added = false;
+    for (const status of order) {
+      const domain = attentionGroups.get(status)?.[round];
+      if (domain) {
+        attention.push(domain);
+        added = true;
+        if (attention.length === 6) break;
+      }
+    }
+    if (!added) break;
+  }
+  const riskCount = stats.expiring7 + stats.suspended + stats.pendingVerification;
+  const maxProvider = Math.max(...stats.byProvider.map((entry) => entry.count), 1);
+  const buckets = stats.expiringBuckets;
+  const bucketTotal = Object.values(buckets).reduce((sum, value) => sum + value, 0) || 1;
+  const bucketParts = [
+    ["expired", "var(--c-danger)"],
+    ["within7", "var(--c-warning)"],
+    ["within14", "#d19a2a"],
+    ["within30", "#b58a3a"],
+    ["within90", "#7c9a63"],
+    ["beyond90", "var(--c-success)"],
+    ["unknown", "var(--c-text-3)"],
+  ] as const;
+
+  return (
+    <>
+      <PageHeader
+        title="概览"
+        description="本地 SQLite 中的域名资产、生命周期状态与名称服务器配置。"
+        actions={
+          <button
+            className="btn btn-secondary"
+            type="button"
+            onClick={() => {
+              void queryClient.invalidateQueries({ queryKey: ["stats"] });
+              void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+              void queryClient.invalidateQueries({ queryKey: ["domains"] });
+            }}
+          >
+            <Icon name="refresh" size={15} /> 刷新本地数据
+          </button>
+        }
+        meta={
+          <>
+            <span className="mock-pill">
+              <i />
+              Mock 数据
+            </span>
+            <span>最后检查 {relativeTime(stats.latestSyncedAt)}</span>
+            <span>{accounts.length} 个账号</span>
+          </>
+        }
+      />
+
+      {riskCount > 0 ? (
+        <div className="alert alert-warning dashboard-risk">
+          <Icon name="alert" size={17} />
+          <div>
+            <strong>{stats.expiring7} 个域名将在 7 天内到期</strong>，
+            {stats.suspended + stats.pendingVerification}{" "}
+            个域名处于停用或待验证状态。先处理高风险项，再执行批量变更。
+          </div>
+          <div className="alert-action">
+            <button
+              className="btn-link"
+              type="button"
+              onClick={() => navigate("/domains?attention=1")}
+            >
+              查看需要关注
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="stat-grid">
+        <button className="stat" type="button" onClick={() => navigate("/domains")}>
+          <span className="stat-label">全部域名</span>
+          <span className="stat-value">{stats.total.toLocaleString("zh-CN")}</span>
+          <span className="stat-hint">来自 {accounts.length} 个 Mock 账号</span>
+        </button>
+        <button className="stat" type="button" onClick={() => navigate("/domains?expiry=30d")}>
+          <span className="stat-label">30 天内到期</span>
+          <span className="stat-value">{stats.expiring30.toLocaleString("zh-CN")}</span>
+          <span className={`stat-hint ${stats.expiring7 > 0 ? "warn" : ""}`}>
+            {stats.expiring7} 个在 7 天内
+          </span>
+        </button>
+        <button className="stat" type="button" onClick={() => navigate("/domains?expiry=expired")}>
+          <span className="stat-label">已过期</span>
+          <span className="stat-value">{stats.expired.toLocaleString("zh-CN")}</span>
+          <span className={`stat-hint ${stats.expired > 0 ? "danger" : ""}`}>
+            {stats.grace + stats.redemption} 个在宽限/赎回期
+          </span>
+        </button>
+        <button className="stat" type="button" onClick={() => navigate("/domains?status=unknown")}>
+          <span className="stat-label">未知状态</span>
+          <span className="stat-value">{stats.unknown.toLocaleString("zh-CN")}</span>
+          <span className="stat-hint">缺少注册商状态字段</span>
+        </button>
+      </div>
+
+      <div className="dashboard-grid">
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">需要关注</h2>
+              <p className="card-subtitle">按风险优先级排序，点击行查看域名详情</p>
+            </div>
+            <button
+              className="btn-link"
+              type="button"
+              onClick={() => navigate("/domains?attention=1")}
+            >
+              查看全部
+            </button>
+          </div>
+          <div className="attention-list" style={{ marginTop: 8 }}>
+            {attention.length === 0 ? (
+              <div className="card-body muted">当前没有需要处理的域名。</div>
+            ) : (
+              attention.map((domain) => (
+                <button
+                  className="attention-row"
+                  type="button"
+                  key={domain.id}
+                  onClick={() => navigate(`/domains?domain=${encodeURIComponent(domain.id)}`)}
+                >
+                  <span className="attention-domain">{domain.name}</span>
+                  <span>
+                    <StatusBadge status={domain.statusNorm} />
+                  </span>
+                  <span className="attention-expiry">
+                    {formatDateShort(domain.expiresAt)}
+                    <span className="expiry-relative">{expiryText(domain)}</span>
+                  </span>
+                  <span className="attention-account">{domain.accountLabel}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">账号健康</h2>
+              <p className="card-subtitle">连接状态与写权限</p>
+            </div>
+            <button className="btn-link" type="button" onClick={() => navigate("/accounts")}>
+              管理账号
+            </button>
+          </div>
+          <div className="account-health" style={{ marginTop: 8 }}>
+            {accounts.map((account) => (
+              <div className="account-health-row" key={account.id}>
+                <div className="account-health-copy">
+                  <strong>{account.label}</strong>
+                  <span>
+                    <ProviderBadge provider={account.provider} /> ·{" "}
+                    <span
+                      className={`connection ${account.status === "connected" ? "ok" : account.status === "error" ? "bad" : "unknown"}`}
+                    >
+                      <span className="status-dot" />
+                      {account.status === "connected"
+                        ? "正常"
+                        : account.status === "error"
+                          ? "需要处理"
+                          : "未检查"}
+                    </span>{" "}
+                    · {account.mode === "read_write" ? "可写" : "只读"} ·{" "}
+                    {relativeTime(account.lastCheckedAt)}
+                  </span>
+                </div>
+                <span className="account-health-count">{account.domainCount}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <div className="distribution-grid" style={{ marginTop: 16 }}>
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">到期分布</h2>
+              <p className="card-subtitle">按到期时间分组，未知不并入正常</p>
+            </div>
+            <button
+              className="btn-link"
+              type="button"
+              onClick={() => navigate("/domains?expiry=30d")}
+            >
+              查看即将到期
+            </button>
+          </div>
+          <div className="card-body">
+            <div className="distribution-bar" role="img" aria-label="到期分布">
+              {bucketParts.map(([key, color]) => (
+                <span
+                  key={key}
+                  style={{ width: `${(buckets[key] / bucketTotal) * 100}%`, background: color }}
+                  title={`${key}: ${buckets[key]}`}
+                />
+              ))}
+            </div>
+            <div className="distribution-legend">
+              {[
+                ["已过期", buckets.expired, "var(--c-danger)"],
+                ["7 天内", buckets.within7, "var(--c-warning)"],
+                ["8–14 天", buckets.within14, "#d19a2a"],
+                ["15–30 天", buckets.within30, "#b58a3a"],
+                ["31–90 天", buckets.within90, "#7c9a63"],
+                ["90 天以上", buckets.beyond90, "var(--c-success)"],
+                ["未知", buckets.unknown, "var(--c-text-3)"],
+              ].map(([label, count, color]) => (
+                <span className="legend-item" key={String(label)}>
+                  <span className="legend-swatch" style={{ background: String(color) }} />
+                  {label}
+                  <strong>{count}</strong>
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">注册商分布</h2>
+              <p className="card-subtitle">按账号所属注册商统计</p>
+            </div>
+          </div>
+          <div className="card-body provider-list">
+            {stats.byProvider.map((entry) => (
+              <div className="provider-row" key={entry.provider}>
+                <ProviderBadge provider={entry.provider} />
+                <div className="provider-meter">
+                  <span style={{ width: `${Math.round((entry.count / maxProvider) * 100)}%` }} />
+                </div>
+                <strong>{entry.count}</strong>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}

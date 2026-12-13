@@ -1,0 +1,356 @@
+import { z } from "zod";
+import {
+  ACCOUNT_MODES,
+  ACCOUNT_STATUSES,
+  DOMAIN_SORTS,
+  EXPIRY_WINDOWS,
+  NORMALIZED_STATUSES,
+  OPERATION_ITEM_STATUSES,
+  OPERATION_STATUSES,
+  PROVIDERS,
+  SORT_ORDERS,
+} from "./status.js";
+
+const isoString = z.string().min(1);
+const nullableIso = isoString.nullable();
+const id = z.string().min(1).max(80);
+const name = z.string().min(1).max(253);
+
+export const nameserverSchema = z.object({
+  host: z.string().min(1).max(253),
+  provider: z.string().min(1).max(80).optional(),
+});
+export type Nameserver = z.infer<typeof nameserverSchema>;
+
+export const providerCapabilitiesSchema = z.object({
+  listDomains: z.boolean(),
+  getDomain: z.boolean(),
+  readNameservers: z.boolean(),
+  updateNameservers: z.boolean(),
+  dnsRecords: z.boolean(),
+  renew: z.boolean(),
+});
+export type ProviderCapabilitiesDto = z.infer<typeof providerCapabilitiesSchema>;
+
+export const accountSummarySchema = z.object({
+  id,
+  provider: z.enum(PROVIDERS),
+  label: z.string().min(1).max(80),
+  mode: z.enum(ACCOUNT_MODES),
+  status: z.enum(ACCOUNT_STATUSES),
+  capabilities: providerCapabilitiesSchema,
+  domainCount: z.number().int().nonnegative(),
+  lastCheckedAt: nullableIso,
+  lastListSyncAt: nullableIso,
+  createdAt: isoString,
+  updatedAt: isoString,
+});
+export type AccountSummary = z.infer<typeof accountSummarySchema>;
+
+export const accountListResponseSchema = z.object({
+  items: z.array(accountSummarySchema),
+});
+export type AccountListResponse = z.infer<typeof accountListResponseSchema>;
+
+export const domainSummarySchema = z.object({
+  id,
+  accountId: id,
+  accountLabel: z.string(),
+  accountMode: z.enum(ACCOUNT_MODES),
+  provider: z.enum(PROVIDERS),
+  name,
+  unicodeName: z.string().max(255).nullable(),
+  tld: z.string().min(2).max(63),
+  statusRaw: z.string(),
+  statusNorm: z.enum(NORMALIZED_STATUSES),
+  lifecycle: z.string().nullable(),
+  expiresAt: nullableIso,
+  renewalAt: nullableIso,
+  autoRenew: z.boolean(),
+  locked: z.boolean(),
+  privacy: z.boolean(),
+  nameservers: z.array(nameserverSchema),
+  lastSyncedAt: isoString,
+  detailSyncedAt: nullableIso,
+  syncError: z.string().nullable(),
+});
+export type DomainSummary = z.infer<typeof domainSummarySchema>;
+
+export const recentOperationSchema = z.object({
+  id,
+  action: z.literal("nameservers.update"),
+  status: z.enum(OPERATION_STATUSES),
+  createdAt: isoString,
+});
+export type RecentOperation = z.infer<typeof recentOperationSchema>;
+
+export const domainDetailSchema = domainSummarySchema.extend({
+  flags: z.record(z.string(), z.unknown()),
+  rawStatus: z.string(),
+  recentOperations: z.array(recentOperationSchema),
+});
+export type DomainDetail = z.infer<typeof domainDetailSchema>;
+
+export const domainListQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  provider: z.enum(PROVIDERS).optional(),
+  accountId: z.string().min(1).max(80).optional(),
+  status: z.enum(NORMALIZED_STATUSES).optional(),
+  expiry: z.enum(EXPIRY_WINDOWS).optional(),
+  attention: z.enum(["true", "1"]).optional(),
+  sort: z.enum(DOMAIN_SORTS).default("name"),
+  order: z.enum(SORT_ORDERS).default("asc"),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(25),
+});
+export type DomainListQuery = z.infer<typeof domainListQuerySchema>;
+
+export const domainListResponseSchema = z.object({
+  items: z.array(domainSummarySchema),
+  page: z.number().int().min(1),
+  pageSize: z.number().int().min(1).max(200),
+  total: z.number().int().nonnegative(),
+});
+export type DomainListResponse = z.infer<typeof domainListResponseSchema>;
+
+export const statsSummarySchema = z.object({
+  total: z.number().int().nonnegative(),
+  active: z.number().int().nonnegative(),
+  expiring7: z.number().int().nonnegative(),
+  expiring14: z.number().int().nonnegative(),
+  expiring30: z.number().int().nonnegative(),
+  expired: z.number().int().nonnegative(),
+  grace: z.number().int().nonnegative(),
+  redemption: z.number().int().nonnegative(),
+  suspended: z.number().int().nonnegative(),
+  pendingVerification: z.number().int().nonnegative(),
+  transferring: z.number().int().nonnegative(),
+  unknown: z.number().int().nonnegative(),
+  autoRenewOff: z.number().int().nonnegative(),
+  lockOff: z.number().int().nonnegative(),
+  privacyOff: z.number().int().nonnegative(),
+  byProvider: z.array(
+    z.object({ provider: z.enum(PROVIDERS), count: z.number().int().nonnegative() }),
+  ),
+  byAccount: z.array(
+    z.object({ accountId: id, label: z.string(), count: z.number().int().nonnegative() }),
+  ),
+  byTld: z.array(z.object({ tld: z.string(), count: z.number().int().nonnegative() })),
+  expiringBuckets: z.object({
+    expired: z.number().int().nonnegative(),
+    within7: z.number().int().nonnegative(),
+    within14: z.number().int().nonnegative(),
+    within30: z.number().int().nonnegative(),
+    within90: z.number().int().nonnegative(),
+    beyond90: z.number().int().nonnegative(),
+    unknown: z.number().int().nonnegative(),
+  }),
+  latestSyncedAt: nullableIso,
+  generatedAt: isoString,
+});
+export type StatsSummary = z.infer<typeof statsSummarySchema>;
+
+export const exportQuerySchema = domainListQuerySchema.omit({ page: true, pageSize: true }).extend({
+  scope: z.enum(["filtered", "selected"]).default("filtered"),
+  ids: z.string().max(20_000).optional(),
+});
+export type ExportQuery = z.infer<typeof exportQuerySchema>;
+
+export const nameserverPreviewRequestSchema = z.object({
+  domainIds: z.array(id).min(1).max(50),
+  targetNameservers: z.array(z.string().min(1).max(253)).min(2).max(6),
+});
+export type NameserverPreviewRequest = z.infer<typeof nameserverPreviewRequestSchema>;
+
+export const nameserverPreviewItemSchema = z.object({
+  domainId: id,
+  name: z.string(),
+  accountId: id,
+  accountLabel: z.string(),
+  provider: z.enum(PROVIDERS),
+  accountMode: z.enum(ACCOUNT_MODES),
+  statusNorm: z.enum(NORMALIZED_STATUSES),
+  currentNameservers: z.array(z.string()),
+  targetNameservers: z.array(z.string()),
+  changes: z.object({
+    added: z.number().int().nonnegative(),
+    removed: z.number().int().nonnegative(),
+    unchanged: z.number().int().nonnegative(),
+  }),
+  eligible: z.boolean(),
+  riskCodes: z.array(z.string()),
+});
+export type NameserverPreviewItem = z.infer<typeof nameserverPreviewItemSchema>;
+
+export const nameserverPreviewSchema = z.object({
+  id: id,
+  expiresAt: isoString,
+  targetNameservers: z.array(z.string()),
+  summary: z.object({
+    requested: z.number().int().nonnegative(),
+    eligible: z.number().int().nonnegative(),
+    ineligible: z.number().int().nonnegative(),
+    alreadyMatching: z.number().int().nonnegative(),
+    riskCount: z.number().int().nonnegative(),
+  }),
+  items: z.array(nameserverPreviewItemSchema),
+  risks: z.array(
+    z.object({
+      code: z.string(),
+      message: z.string(),
+      domainIds: z.array(id),
+    }),
+  ),
+});
+export type NameserverPreview = z.infer<typeof nameserverPreviewSchema>;
+
+export const nameserverApplyRequestSchema = z.object({
+  previewId: id,
+  confirmed: z.literal(true),
+});
+export type NameserverApplyRequest = z.infer<typeof nameserverApplyRequestSchema>;
+
+export const operationItemSchema = z.object({
+  id,
+  domainId: id.nullable(),
+  domainName: z.string(),
+  status: z.enum(OPERATION_ITEM_STATUSES),
+  before: z.object({ nameservers: z.array(z.string()) }).nullable(),
+  after: z.object({ nameservers: z.array(z.string()) }).nullable(),
+  readback: z
+    .object({
+      verified: z.boolean(),
+      nameservers: z.array(z.string()),
+    })
+    .nullable(),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  attempts: z.number().int().nonnegative(),
+});
+export type OperationItem = z.infer<typeof operationItemSchema>;
+
+export const operationSchema = z.object({
+  id,
+  action: z.literal("nameservers.update"),
+  status: z.enum(OPERATION_STATUSES),
+  createdAt: isoString,
+  startedAt: nullableIso,
+  finishedAt: nullableIso,
+  summary: z.object({
+    total: z.number().int().nonnegative(),
+    succeeded: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    unknown: z.number().int().nonnegative(),
+  }),
+  items: z.array(operationItemSchema),
+});
+export type Operation = z.infer<typeof operationSchema>;
+
+export const operationAcceptedSchema = z.object({
+  operationId: id,
+  status: z.enum(OPERATION_STATUSES),
+});
+export type OperationAccepted = z.infer<typeof operationAcceptedSchema>;
+
+export const authStatusSchema = z.object({
+  setupRequired: z.boolean(),
+  authenticated: z.boolean(),
+  user: z.object({ id: z.string(), label: z.string() }).nullable(),
+  csrfToken: z.string().optional(),
+});
+export type AuthStatus = z.infer<typeof authStatusSchema>;
+
+export const authSessionSchema = z.object({
+  user: z.object({ id: z.string(), label: z.string() }),
+  csrfToken: z.string(),
+});
+export type AuthSession = z.infer<typeof authSessionSchema>;
+
+export const setupRequestSchema = z.object({
+  password: z.string().min(10).max(200),
+});
+export const loginRequestSchema = z.object({
+  password: z.string().min(1).max(200),
+});
+
+export const metaSchema = z.object({
+  version: z.string(),
+  mockMode: z.boolean(),
+  maxNameserverBatch: z.number().int().positive(),
+  providers: z.array(
+    z.object({
+      id: z.enum(PROVIDERS),
+      label: z.string(),
+      available: z.boolean(),
+      reason: z.string().nullable(),
+      capabilities: providerCapabilitiesSchema,
+    }),
+  ),
+  statuses: z.array(z.object({ id: z.enum(NORMALIZED_STATUSES), label: z.string() })),
+});
+export type Meta = z.infer<typeof metaSchema>;
+
+export const accountCreateSchema = z.object({
+  provider: z.enum(PROVIDERS),
+  label: z.string().trim().min(1).max(80),
+  mode: z.enum(ACCOUNT_MODES).default("read_only"),
+  credentials: z
+    .object({
+      apiKey: z.string().min(1).max(500),
+      apiSecret: z.string().min(1).max(500),
+    })
+    .optional(),
+});
+export type AccountCreate = z.infer<typeof accountCreateSchema>;
+
+export const accountUpdateSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80).optional(),
+    mode: z.enum(ACCOUNT_MODES).optional(),
+    credentials: z
+      .object({
+        apiKey: z.string().min(1).max(500),
+        apiSecret: z.string().min(1).max(500),
+      })
+      .optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "At least one field is required.",
+  });
+export type AccountUpdate = z.infer<typeof accountUpdateSchema>;
+
+export const accountConnectionTestSchema = z.object({
+  provider: z.enum(PROVIDERS),
+  credentials: z
+    .object({
+      apiKey: z.string().min(1).max(500),
+      apiSecret: z.string().min(1).max(500),
+    })
+    .optional(),
+});
+export type AccountConnectionTest = z.infer<typeof accountConnectionTestSchema>;
+
+export const accountTestResultSchema = z.object({
+  ok: z.boolean(),
+  status: z.enum(ACCOUNT_STATUSES),
+  latencyMs: z.number().int().nonnegative(),
+  checkedAt: isoString,
+  message: z.string().nullable(),
+});
+export type AccountTestResult = z.infer<typeof accountTestResultSchema>;
+
+export const apiErrorSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    details: z.unknown().optional(),
+  }),
+});
+export type ApiError = z.infer<typeof apiErrorSchema>;
+
+export const healthSchema = z.object({
+  status: z.literal("ok"),
+  version: z.string(),
+  database: z.literal("ok"),
+  uptimeSeconds: z.number().nonnegative(),
+});

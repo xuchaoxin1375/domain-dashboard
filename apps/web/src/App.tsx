@@ -1,0 +1,56 @@
+import { Navigate, Route, Routes } from "react-router";
+import { useAuthStatus } from "./api/queries.js";
+import { AppShell } from "./components/AppShell.js";
+import { Icon } from "./lib/icons.js";
+import { AccountsPage } from "./pages/AccountsPage.js";
+import { DashboardPage } from "./pages/DashboardPage.js";
+import { DomainsPage } from "./pages/DomainsPage.js";
+import { LoginPage } from "./pages/LoginPage.js";
+import { NameserverWizardPage } from "./pages/NameserverWizardPage.js";
+
+export function App() {
+  const auth = useAuthStatus();
+
+  if (auth.isPending) {
+    return (
+      <div className="loader-screen">
+        <Icon name="loader" size={20} className="spin" />
+        正在加载本地控制台…
+      </div>
+    );
+  }
+
+  if (auth.isError) {
+    return (
+      <div className="login-shell">
+        <div className="login-card">
+          <div className="alert alert-danger">
+            <Icon name="alertCircle" size={16} />
+            <div>
+              <strong>无法连接本地服务</strong>
+              <br />
+              请确认服务正在 127.0.0.1:8765 运行。
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth.data?.authenticated || auth.data.setupRequired) {
+    return <LoginPage setupRequired={Boolean(auth.data?.setupRequired)} />;
+  }
+
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route index element={<DashboardPage />} />
+        <Route path="domains" element={<DomainsPage />} />
+        <Route path="accounts" element={<AccountsPage />} />
+        <Route path="nameservers/change" element={<NameserverWizardPage />} />
+        <Route path="login" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}

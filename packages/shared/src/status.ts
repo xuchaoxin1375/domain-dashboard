@@ -1,0 +1,148 @@
+export const PROVIDERS = ["spaceship", "hostinger", "openprovider", "westcn", "truehost"] as const;
+
+export type ProviderId = (typeof PROVIDERS)[number];
+
+export const PROVIDER_LABELS: Record<ProviderId, string> = {
+  spaceship: "Spaceship",
+  hostinger: "Hostinger",
+  openprovider: "OpenProvider",
+  westcn: "西部数码",
+  truehost: "Truehost",
+};
+
+export const PROVIDER_SHORT: Record<ProviderId, string> = {
+  spaceship: "S",
+  hostinger: "H",
+  openprovider: "O",
+  westcn: "西",
+  truehost: "T",
+};
+
+export const PROVIDER_AVAILABILITY: Record<
+  ProviderId,
+  { available: boolean; reason: string | null }
+> = {
+  spaceship: { available: true, reason: null },
+  hostinger: { available: true, reason: null },
+  openprovider: { available: true, reason: null },
+  westcn: {
+    available: false,
+    reason: "需要正式代理资格；本轮未接入。",
+  },
+  truehost: {
+    available: false,
+    reason: "需要 Reseller / WHMCS 资格；本轮未接入。",
+  },
+};
+
+export const NORMALIZED_STATUSES = [
+  "active",
+  "expiring",
+  "expired",
+  "grace",
+  "redemption",
+  "pending_delete",
+  "suspended",
+  "pending_verification",
+  "transferring",
+  "unknown",
+] as const;
+
+export type NormalizedStatus = (typeof NORMALIZED_STATUSES)[number];
+
+export const STATUS_LABELS: Record<NormalizedStatus, string> = {
+  active: "正常",
+  expiring: "即将到期",
+  expired: "已过期",
+  grace: "宽限期",
+  redemption: "赎回期",
+  pending_delete: "待删除",
+  suspended: "停用",
+  pending_verification: "待验证",
+  transferring: "转移中",
+  unknown: "未知",
+};
+
+export const STATUS_ORDER: Record<NormalizedStatus, number> = {
+  active: 0,
+  expiring: 1,
+  grace: 2,
+  redemption: 3,
+  expired: 4,
+  suspended: 5,
+  pending_verification: 6,
+  transferring: 7,
+  pending_delete: 8,
+  unknown: 9,
+};
+
+export const ACCOUNT_MODES = ["read_only", "read_write"] as const;
+export type AccountMode = (typeof ACCOUNT_MODES)[number];
+
+export const ACCOUNT_STATUSES = ["connected", "error", "unknown"] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
+export const OPERATION_STATUSES = [
+  "queued",
+  "running",
+  "succeeded",
+  "partial",
+  "failed",
+  "interrupted",
+] as const;
+export type OperationStatus = (typeof OPERATION_STATUSES)[number];
+
+export const OPERATION_ITEM_STATUSES = [
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+  "unknown",
+] as const;
+export type OperationItemStatus = (typeof OPERATION_ITEM_STATUSES)[number];
+
+export const EXPIRY_WINDOWS = [
+  "all",
+  "7d",
+  "14d",
+  "30d",
+  "expired",
+  "grace",
+  "redemption",
+] as const;
+export type ExpiryWindow = (typeof EXPIRY_WINDOWS)[number];
+
+export const DOMAIN_SORTS = ["name", "expiresAt", "status", "provider", "updatedAt"] as const;
+export type DomainSort = (typeof DOMAIN_SORTS)[number];
+
+export const SORT_ORDERS = ["asc", "desc"] as const;
+export type SortOrder = (typeof SORT_ORDERS)[number];
+
+export interface ProviderCapabilities {
+  listDomains: boolean;
+  getDomain: boolean;
+  readNameservers: boolean;
+  updateNameservers: boolean;
+  dnsRecords: boolean;
+  renew: boolean;
+}
+
+export const MOCK_CAPABILITIES: ProviderCapabilities = {
+  listDomains: true,
+  getDomain: true,
+  readNameservers: true,
+  updateNameservers: true,
+  dnsRecords: false,
+  renew: false,
+};
+
+export const UNAVAILABLE_CAPABILITIES: ProviderCapabilities = {
+  listDomains: false,
+  getDomain: false,
+  readNameservers: false,
+  updateNameservers: false,
+  dnsRecords: false,
+  renew: false,
+};
+
+export const MAX_NAMESERVER_BATCH = 50;

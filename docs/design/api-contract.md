@@ -1,0 +1,715 @@
+# 域名控制台 API 契约
+
+- 状态：Accepted，已用于 Phase 0 实现
+- 版本：`v1`
+- 日期：2026-12-13
+- 关联：[重设计规格](console-redesign.md)
+- 契约真源：实现阶段以 `packages/shared/src/contracts/` 下的 Zod schema 为准；本文是人可读的契约说明与示例。OpenAPI 文档由同一份 schema 生成，不单独手写第二套字段。
+
+## 总则
+
+- 基础路径：`/api/v1`
+- 传输：JSON UTF-8；CSV 导出使用 `text/csv; charset=utf-8`
+- 时间：ISO 8601 UTC 字符串，例如 `2026-12-13T08:30:00.000Z`；展示时转本地时区
+- ID：UUID 字符串；域名 ID 与注册商侧 ID 不混用
+- 布尔：JSON `true/false`；数据库内用 0/1
+- 空值：允许为空的字段显式返回 `null`，不省略字段
+- 分页：`page` 从 1 开始，`pageSize` 1–200，默认 25；响应包含 `items`、`page`、`pageSize`、`total`
+- 排序：字段白名单由服务端定义；不把用户输入直接拼进 SQL
+- 认证：除 `/health`、`/auth/status`、`/auth/setup`、`/auth/login` 外，全部要求登录会话
+- 写保护：`POST/PUT/PATCH/DELETE` 要求 `X-CSRF-Token`；批量写要求 `Idempotency-Key`
+- 本地边界：默认只监听 `127.0.0.1`；不提供公网部署模式
+- 日志：Authorization、Cookie、API Key、Secret、密码、CSRF Token 不得进入日志
+
+## 错误模型
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "One or more fields are invalid.",
+    "details": [
+      { "path": "targetNameservers[1]", "message": "Must be a valid FQDN." }
+    ]
+  }
+}
+```
+
+| HTTP | `code` | 含义 |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | 请求体、查询参数或字段校验失败 |
+| 400 | `INVALID_NAMESERVER` | 目标 NS 不是合法 FQDN、数量不在 2–6 或重复 |
+| 401 | `AUTH_REQUIRED` | 未登录或会话过期 |
+| 401 | `INVALID_CREDENTIALS` | 密码错误 |
+| 403 | `CSRF_INVALID` | CSRF Token 缺失或不匹配 |
+| 403 | `READ_ONLY_ACCOUNT` | 账号为只读，不允许写入 |
+| 403 | `FORBIDDEN` | 其他权限拒绝 |
+| 404 | `NOT_FOUND` | 资源不存在 |
+| 409 | `SETUP_ALREADY_COMPLETED` | 已完成首次设置 |
+| 409 | `PREVIEW_EXPIRED` | NS 预览已过期，需要重新预览 |
+| 409 | `PREVIEW_CONSUMED` | 预览已被使用 |
+| 409 | `INELIGIBLE_DOMAIN` | 预览中有域名不再满足写入条件 |
+| 409 | `BATCH_TOO_LARGE` | 超过批量上限 |
+| 409 | `IDEMPOTENCY_CONFLICT` | 同一幂等键对应不同请求 |
+| 422 | `PROVIDER_AUTH` | 注册商认证失败 |
+| 422 | `PROVIDER_RATE_LIMITED` | 注册商限流 |
+| 422 | `PROVIDER_ERROR` | 注册商返回不可分类错误 |
+| 429 | `RATE_LIMITED` | 登录或接口限流 |
+| 500 | `INTERNAL` | 未预期错误 |
+
+错误响应不返回堆栈、SQL、凭据或注册商原始敏感字段。`details` 只放可行动信息。
+
+## 枚举
+
+```ts
+type ProviderId = "spaceship" | "hostinger" | "openprovider" | "westcn" | "truehost";
+
+type AccountMode = "read_only" | "read_write";
+
+type AccountStatus = "connected" | "error" | "unknown";
+
+type NormalizedStatus =
+  | "active"
+  | "expiring"
+  | "expired"
+  | "grace"
+  | "redemption"
+  | "pending_delete"
+  | "suspended"
+  | "pending_verification"
+  | "transferring"
+  | "unknown";
+
+type OperationStatus =
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "partial"
+  | "failed"
+  | "interrupted";
+
+type OperationItemStatus =
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "unknown";
+```
+
+`unknown` 永远不并入 `active`。`expiring` 是派生状态，不覆盖注册商原始状态；`statusRaw` 始终保留。
+
+## 通用对象
+
+### ProviderCapabilities
+
+```ts
+interface ProviderCapabilities {
+  listDomains: boolean;
+  getDomain: boolean;
+  readNameservers: boolean;
+  updateNameservers: boolean;
+  dnsRecords: boolean;
+  renew: boolean;
+}
+```
+
+### Account
+
+```ts
+interface Account {
+  id: string;
+  provider: ProviderId;
+  label: string;
+  mode: AccountMode;
+  status: AccountStatus;
+  capabilities: ProviderCapabilities;
+  domainCount: number;
+  lastCheckedAt: string | null;
+  lastListSyncAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+```
+
+凭据、密文、密钥 ID 永远不出现在响应中。
+
+### Nameserver
+
+```ts
+interface Nameserver {
+  host: string;
+  provider?: string;
+}
+```
+
+### DomainSummary
+
+```ts
+interface DomainSummary {
+  id: string;
+  accountId: string;
+  accountLabel: string;
+  accountMode: AccountMode;
+  provider: ProviderId;
+  name: string;
+  unicodeName: string | null;
+  tld: string;
+  statusRaw: string;
+  statusNorm: NormalizedStatus;
+  lifecycle: string | null;
+  expiresAt: string | null;
+  renewalAt: string | null;
+  autoRenew: boolean;
+  locked: boolean;
+  privacy: boolean;
+  nameservers: Nameserver[];
+  lastSyncedAt: string;
+  detailSyncedAt: string | null;
+  syncError: string | null;
+}
+```
+
+### DomainDetail
+
+```ts
+interface DomainDetail extends DomainSummary {
+  accountMode: AccountMode;
+  flags: Record<string, unknown>;
+  rawStatus: string;
+  recentOperations: Array<{
+    id: string;
+    action: "nameservers.update";
+    status: OperationStatus;
+    createdAt: string;
+  }>;
+}
+```
+
+`flags` 是脱敏后的注册商补充字段；原始响应只存服务端，不整包下发。
+
+### StatsSummary
+
+```ts
+interface StatsSummary {
+  total: number;
+  active: number;
+  expiring7: number;
+  expiring14: number;
+  expiring30: number;
+  expired: number;
+  grace: number;
+  redemption: number;
+  suspended: number;
+  pendingVerification: number;
+  transferring: number;
+  unknown: number;
+  autoRenewOff: number;
+  lockOff: number;
+  privacyOff: number;
+  byProvider: Array<{ provider: ProviderId; count: number }>;
+  byAccount: Array<{ accountId: string; label: string; count: number }>;
+  byTld: Array<{ tld: string; count: number }>;
+  expiringBuckets: {
+    expired: number;
+    within7: number;
+    within14: number;
+    within30: number;
+    within90: number;
+    beyond90: number;
+    unknown: number;
+  };
+  latestSyncedAt: string | null;
+  generatedAt: string;
+}
+```
+
+统计接受与域名列表相同的筛选参数；`latestSyncedAt` 为筛选范围内最近一次同步时间。
+
+## 认证
+
+### `GET /auth/status`
+
+无需登录。用于首屏判断是否已完成设置、是否已登录，并在已登录时返回 CSRF Token。
+
+响应：
+
+```json
+{
+  "setupRequired": false,
+  "authenticated": true,
+  "user": { "id": "local", "label": "本地管理员" },
+  "csrfToken": "…"
+}
+```
+
+未登录时 `user` 为 `null`，不返回 `csrfToken`。
+
+### `POST /auth/setup`
+
+无需登录；只能调用一次。
+
+请求：
+
+```json
+{ "password": "至少 10 个字符" }
+```
+
+响应 `201`：
+
+```json
+{
+  "user": { "id": "local", "label": "本地管理员" },
+  "csrfToken": "…"
+}
+```
+
+同时建立会话 Cookie。密码使用 Node `crypto.scrypt` 加盐哈希，不引入原生密码库。
+
+### `POST /auth/login`
+
+请求：
+
+```json
+{ "password": "…" }
+```
+
+响应：
+
+```json
+{
+  "user": { "id": "local", "label": "本地管理员" },
+  "csrfToken": "…"
+}
+```
+
+失败统一返回 `401 INVALID_CREDENTIALS`；连续失败触发 `429 RATE_LIMITED`，并返回可读的等待时间。
+
+### `POST /auth/logout`
+
+要求 CSRF。响应 `204`，删除会话。
+
+### `GET /auth/me`
+
+要求登录。响应：
+
+```json
+{
+  "user": { "id": "local", "label": "本地管理员" },
+  "csrfToken": "…"
+}
+```
+
+## 元信息
+
+### `GET /meta`
+
+要求登录。返回可用 provider、批量上限、状态枚举与版本。用于 UI 渲染可用选项与禁用原因。
+
+```json
+{
+  "version": "0.2.0",
+  "mockMode": true,
+  "maxNameserverBatch": 50,
+  "providers": [
+    {
+      "id": "spaceship",
+      "label": "Spaceship",
+      "available": true,
+      "reason": null,
+      "capabilities": { "listDomains": true, "getDomain": true, "readNameservers": true, "updateNameservers": true, "dnsRecords": false, "renew": false }
+    },
+    {
+      "id": "westcn",
+      "label": "西部数码",
+      "available": false,
+      "reason": "需要正式代理资格；本轮未接入。",
+      "capabilities": { "listDomains": false, "getDomain": false, "readNameservers": false, "updateNameservers": false, "dnsRecords": false, "renew": false }
+    }
+  ],
+  "statuses": [
+    { "id": "active", "label": "正常" },
+    { "id": "expiring", "label": "即将到期" }
+  ]
+}
+```
+
+## 账号
+
+### `GET /accounts`
+
+响应：
+
+```json
+{
+  "items": [
+    {
+      "id": "a1b2…",
+      "provider": "spaceship",
+      "label": "个人主账号",
+      "mode": "read_write",
+      "status": "connected",
+      "capabilities": { "listDomains": true, "getDomain": true, "readNameservers": true, "updateNameservers": true, "dnsRecords": false, "renew": false },
+      "domainCount": 420,
+      "lastCheckedAt": "2026-12-13T08:30:00.000Z",
+      "lastListSyncAt": "2026-12-13T08:30:00.000Z",
+      "createdAt": "2026-12-01T02:00:00.000Z",
+      "updatedAt": "2026-12-13T08:30:00.000Z"
+    }
+  ]
+}
+```
+
+### `POST /accounts`
+
+请求：
+
+```json
+{
+  "provider": "spaceship",
+  "label": "个人主账号",
+  "mode": "read_only",
+  "credentials": {
+    "apiKey": "…",
+    "apiSecret": "…"
+  }
+}
+```
+
+约束：
+
+- `provider` 必须是当前可用 provider；未接入的 provider 返回 `422 VALIDATION_ERROR`。
+- `label` 1–80 字符。
+- 新增账号默认 `read_only`；`read_write` 需要前端风险确认，服务端记录模式。
+- 凭据用 AES-256-GCM 加密后存储；响应不回传。
+- Mock 模式接受任意非空凭据，不访问真实网络。
+- 新增成功后，Mock Provider 立即生成该账号的演示域名；真实接入时改为首次同步，不在本契约范围内。
+
+响应 `201`：`Account`。
+
+### `PATCH /accounts/:id`
+
+请求（至少一个字段）：
+
+```json
+{
+  "label": "新标签",
+  "mode": "read_write",
+  "credentials": { "apiKey": "…", "apiSecret": "…" }
+}
+```
+
+约束：
+
+- 切换为 `read_write` 是敏感操作；服务端记录变更，前端必须勾选风险确认。
+- 凭据字段不传表示保持原值；传空对象视为无效。
+- 返回更新后的 `Account`，不返回凭据。
+- 账号不存在返回 `404 NOT_FOUND`。
+
+### `POST /accounts/test-connection`
+
+测试尚未保存的账号连接。Mock 模式不访问网络，用于表单内“测试连接”按钮。
+
+请求：
+
+```json
+{
+  "provider": "spaceship",
+  "credentials": { "apiKey": "…", "apiSecret": "…" }
+}
+```
+
+响应与 `POST /accounts/:id/test` 相同；该端点不创建或修改账号。
+
+### `POST /accounts/:id/test`
+
+请求：无 body。
+
+响应：
+
+```json
+{
+  "ok": true,
+  "status": "connected",
+  "latencyMs": 128,
+  "checkedAt": "2026-12-13T08:31:00.000Z",
+  "message": null
+}
+```
+
+失败：
+
+```json
+{
+  "ok": false,
+  "status": "error",
+  "latencyMs": 960,
+  "checkedAt": "2026-12-13T08:31:00.000Z",
+  "message": "注册商返回 401：凭据无效或已吊销。"
+}
+```
+
+测试连接更新账号的 `status`、`lastCheckedAt`，不修改域名。
+
+## 域名
+
+### `GET /domains`
+
+查询参数：
+
+| 参数 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `q` | string | — | 域名或 Unicode 名称搜索，最长 200 |
+| `provider` | ProviderId | — | 注册商 |
+| `accountId` | string | — | 账号 |
+| `status` | NormalizedStatus | — | 归一化状态 |
+| `expiry` | `all\|7d\|14d\|30d\|expired\|grace\|redemption` | — | 到期窗口 |
+| `attention` | `true\|1` | — | 只看需要关注的异常/临期状态 |
+| `sort` | `name\|expiresAt\|status\|provider\|updatedAt` | `name` | 排序字段 |
+| `order` | `asc\|desc` | `asc` | 排序方向 |
+| `page` | integer | 1 | 页码 |
+| `pageSize` | integer | 25 | 1–200 |
+
+响应：
+
+```json
+{
+  "items": [
+    {
+      "id": "d1b2…",
+      "accountId": "a1b2…",
+      "accountLabel": "个人主账号",
+      "provider": "spaceship",
+      "name": "atlas-cloud.com",
+      "unicodeName": null,
+      "tld": "com",
+      "statusRaw": "registered",
+      "statusNorm": "active",
+      "lifecycle": null,
+      "expiresAt": "2027-03-25T00:00:00.000Z",
+      "renewalAt": "2026-12-25T00:00:00.000Z",
+      "autoRenew": true,
+      "locked": true,
+      "privacy": true,
+      "nameservers": [
+        { "host": "ns1.edgehost.net", "provider": "mock" },
+        { "host": "ns2.edgehost.net", "provider": "mock" }
+      ],
+      "lastSyncedAt": "2026-12-13T08:30:00.000Z",
+      "detailSyncedAt": "2026-12-13T08:30:00.000Z",
+      "syncError": null
+    }
+  ],
+  "page": 1,
+  "pageSize": 25,
+  "total": 1000
+}
+```
+
+### `GET /domains/:id`
+
+响应：`DomainDetail`。不存在返回 `404 NOT_FOUND`。
+
+### `GET /stats/summary`
+
+接受与 `GET /domains` 相同的筛选参数（忽略分页与排序）。响应：`StatsSummary`。
+
+### `GET /export/domains.csv`
+
+查询参数：
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `scope` | `filtered\|selected` | 默认 `filtered` |
+| `ids` | string | `scope=selected` 时必填，逗号分隔，最多 1,000 个 |
+| 其余 | 同 `GET /domains` | 仅 `filtered` 时生效 |
+
+响应：
+
+- `200`，`Content-Type: text/csv; charset=utf-8`
+- `Content-Disposition: attachment; filename="domain-dashboard_domains_2026-12-13_1130.csv"`
+- UTF-8 BOM 开头，Excel 直接打开不乱码
+- 列：`name,unicode_name,provider,account,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at`
+- 字段按 RFC 4180 转义；NS 用 `;` 连接
+- 空结果也返回表头与 200，不返回 404
+
+## 名称服务器变更
+
+### `POST /nameservers/preview`
+
+请求：
+
+```json
+{
+  "domainIds": ["d1b2…", "d3c4…"],
+  "targetNameservers": ["ns1.edgehost.net", "ns2.edgehost.net"]
+}
+```
+
+约束：
+
+- `domainIds` 1–50，去重；不存在返回 `404 NOT_FOUND`。
+- 目标 NS 2–6 个；合法 FQDN；小写；去重；不接受 IP。
+- 读取每个域名的当前 NS 与账号模式；生成风险与资格。
+- 预览有效期 10 分钟；服务端保存 `nameserver_previews`。
+- 预览不写注册商，不改变域名。
+
+响应 `201`：
+
+```json
+{
+  "id": "p1b2…",
+  "expiresAt": "2026-12-13T08:41:00.000Z",
+  "targetNameservers": ["ns1.edgehost.net", "ns2.edgehost.net"],
+  "summary": {
+    "requested": 12,
+    "eligible": 10,
+    "ineligible": 2,
+    "alreadyMatching": 1,
+    "riskCount": 3
+  },
+  "items": [
+    {
+      "domainId": "d1b2…",
+      "name": "atlas-cloud.com",
+      "accountId": "a1b2…",
+      "accountLabel": "个人主账号",
+      "provider": "spaceship",
+      "accountMode": "read_write",
+      "statusNorm": "active",
+      "currentNameservers": ["ns1.olddns.net", "ns2.olddns.net"],
+      "targetNameservers": ["ns1.edgehost.net", "ns2.edgehost.net"],
+      "changes": { "added": 2, "removed": 2, "unchanged": 0 },
+      "eligible": true,
+      "riskCodes": []
+    }
+  ],
+  "risks": [
+    {
+      "code": "READ_ONLY_ACCOUNT",
+      "message": "2 个域名属于只读账号，不能执行变更。",
+      "domainIds": ["d3c4…", "d5e6…"]
+    }
+  ]
+}
+```
+
+风险码：
+
+| code | 含义 |
+|---|---|
+| `READ_ONLY_ACCOUNT` | 账号只读 |
+| `ABNORMAL_STATUS` | 域名处于停用、待验证、赎回等异常状态 |
+| `ALREADY_MATCHING` | 当前 NS 与目标一致 |
+| `BATCH_TOO_LARGE` | 超过批量上限 |
+| `STALE_DOMAIN` | 本地数据可能陈旧，需要先刷新 |
+| `PROVIDER_UNSUPPORTED` | provider 不支持 NS 写入 |
+
+### `POST /nameservers/apply`
+
+请求头：
+
+- `X-CSRF-Token`
+- `Idempotency-Key`：UUID，客户端生成
+
+请求：
+
+```json
+{
+  "previewId": "p1b2…",
+  "confirmed": true
+}
+```
+
+约束：
+
+- 预览必须存在、未过期、未消费。
+- `confirmed` 必须为 `true`。
+- 重新校验所有域名资格；有不合格项返回 `409 INELIGIBLE_DOMAIN`，`details` 列出域名与原因，不静默跳过。
+- 同一 `Idempotency-Key` 重复提交返回同一 operation，不重复写入。
+- 创建 operation，状态 `queued`，返回 `202`；后台逐域名执行。
+
+响应 `202`：
+
+```json
+{
+  "operationId": "o1b2…",
+  "status": "queued"
+}
+```
+
+### `GET /operations/:id`
+
+响应：
+
+```json
+{
+  "id": "o1b2…",
+  "action": "nameservers.update",
+  "status": "partial",
+  "createdAt": "2026-12-13T08:35:00.000Z",
+  "startedAt": "2026-12-13T08:35:01.000Z",
+  "finishedAt": "2026-12-13T08:35:12.000Z",
+  "summary": { "total": 12, "succeeded": 10, "failed": 1, "unknown": 1 },
+  "items": [
+    {
+      "id": "oi1…",
+      "domainId": "d1b2…",
+      "domainName": "atlas-cloud.com",
+      "status": "succeeded",
+      "before": { "nameservers": ["ns1.olddns.net", "ns2.olddns.net"] },
+      "after": { "nameservers": ["ns1.edgehost.net", "ns2.edgehost.net"] },
+      "readback": {
+        "verified": true,
+        "nameservers": ["ns1.edgehost.net", "ns2.edgehost.net"]
+      },
+      "errorCode": null,
+      "errorMessage": null,
+      "attempts": 1
+    },
+    {
+      "id": "oi2…",
+      "domainId": "d3c4…",
+      "domainName": "atlas-suspended.com",
+      "status": "failed",
+      "before": { "nameservers": ["ns1.olddns.net", "ns2.olddns.net"] },
+      "after": null,
+      "readback": null,
+      "errorCode": "PROVIDER_ERROR",
+      "errorMessage": "域名处于 clientHold，注册商拒绝修改 NS。",
+      "attempts": 1
+    }
+  ]
+}
+```
+
+轮询建议：客户端每 1 秒拉取一次，终态为 `succeeded`、`partial`、`failed`、`interrupted`；页面离开后任务继续，返回时按 `operationId` 恢复。
+
+## 健康检查
+
+### `GET /health`
+
+无需登录。响应：
+
+```json
+{
+  "status": "ok",
+  "version": "0.2.0",
+  "database": "ok",
+  "uptimeSeconds": 1234
+}
+```
+
+## 幂等与并发
+
+- `Idempotency-Key` 与 `operations.idempotency_key` 唯一约束绑定；重复键返回原 operation。
+- 同一预览只能消费一次；重复 apply 返回 `409 PREVIEW_CONSUMED`，除非是同一幂等键重放。
+- 写操作串行化到账号级；Mock Provider 串行执行，真实接入按账号限流。
+- 进程重启时，`running` 的 operation 标记为 `interrupted`；已完成的 item 不重复执行。
+- 客户端防重入，但服务端不能依赖客户端。
+
+## 契约冻结与变更
+
+- 本契约冻结后，前端与后端分别实现；字段或状态变更必须同步更新 Zod schema、本文、OpenAPI 和测试。
+- 新增字段优先保持兼容；删除或改义需要版本升级或迁移说明。
+- Mock Provider 的行为必须符合契约，不得用前端特判掩盖后端差异。
+- 未执行的真实注册商行为（限流、错误码、字段）在接入时补充 fixture 与契约测试，不把 Mock 通过写成真实通过。

@@ -1,0 +1,20 @@
+{
+  "name": "domain-dashboard",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.4.1",
+  "scripts": {
+    "dev": "pnpm --filter @domain-dashboard/shared build && concurrently -k \"pnpm --filter @domain-dashboard/web build:watch\" \"pnpm --filter @domain-dashboard/server dev\"",
+    "build": "pnpm -r build",
+    "start": "pnpm build && node apps/server/dist/index.js",
+    "typecheck": "pnpm --filter @domain-dashboard/shared build && pnpm -r typecheck",
+    "lint": "biome check .",
+    "test": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/shared test && pnpm --filter @domain-dashboard/server test",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "concurrently": "10.1.0"
+  }
+}
