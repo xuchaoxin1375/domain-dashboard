@@ -530,31 +530,55 @@ export function NameserverWizardPage() {
                       ) : null}
                     </div>
                   ) : (
-                    candidates.map((domain) => (
-                      <label
-                        className={`picker-row ${domain.accountMode === "read_write" ? "" : "disabled"} ${selected.has(domain.id) ? "selected" : ""}`}
-                        key={domain.id}
-                      >
-                        <input
-                          className="row-check"
-                          type="checkbox"
-                          checked={selected.has(domain.id)}
-                          disabled={domain.accountMode !== "read_write"}
-                          onChange={() => toggleSelected(domain)}
-                        />
-                        <span className="picker-main">
-                          <span className="picker-name">
-                            <code>{domain.name}</code>
-                            <StatusBadge status={domain.statusNorm} />
-                          </span>
-                          <span className="picker-meta">
-                            <ProviderBadge provider={domain.provider} /> · {domain.accountLabel} ·{" "}
-                            {domain.nameservers.length} NS{" "}
-                            {domain.accountMode !== "read_write" ? " · 账号只读，不能选择" : ""}
-                          </span>
-                        </span>
-                      </label>
-                    ))
+                    <>
+                      <div className="picker-head" aria-hidden="true">
+                        <span />
+                        <span>域名</span>
+                        <span>状态</span>
+                        <span>注册商</span>
+                        <span>账号</span>
+                        <span>NS</span>
+                      </div>
+                      {candidates.map((domain) => {
+                        const readOnly = domain.accountMode !== "read_write";
+                        return (
+                          <label
+                            className={`picker-row ${readOnly ? "disabled" : ""} ${selected.has(domain.id) ? "selected" : ""}`}
+                            key={domain.id}
+                          >
+                            <input
+                              className="row-check"
+                              type="checkbox"
+                              checked={selected.has(domain.id)}
+                              disabled={readOnly}
+                              onChange={() => toggleSelected(domain)}
+                            />
+                            <span className="picker-domain" title={domain.name}>
+                              <code>{domain.name}</code>
+                            </span>
+                            <span className="picker-status">
+                              <StatusBadge status={domain.statusNorm} />
+                            </span>
+                            <span className="picker-meta">
+                              <span className="picker-provider">
+                                <ProviderBadge provider={domain.provider} />
+                              </span>
+                              <span className="picker-account">
+                                <span className="picker-account-label" title={domain.accountLabel}>
+                                  {domain.accountLabel}
+                                </span>
+                                {readOnly ? (
+                                  <span className="picker-reason" title="账号只读，不能选择">
+                                    只读
+                                  </span>
+                                ) : null}
+                              </span>
+                              <span className="picker-ns">{domain.nameservers.length} NS</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </>
                   )}
                 </div>
                 <div className="table-footer picker-footer">
