@@ -41,6 +41,7 @@ export function toAccountSummary(row: AccountRow, domainCount: number): AccountS
   return {
     id: row.id,
     provider: row.providerId as ProviderId,
+    kind: row.kind as AccountSummary["kind"],
     label: row.label,
     mode: row.mode as AccountMode,
     status: row.status as AccountStatus,

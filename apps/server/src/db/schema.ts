@@ -8,6 +8,7 @@ const timestamps = {
 export const providerAccounts = sqliteTable("provider_accounts", {
   id: text("id").primaryKey(),
   providerId: text("provider").notNull(),
+  kind: text("kind").notNull().default("mock"),
   label: text("label").notNull(),
   mode: text("mode").notNull(),
   credentialsCiphertext: text("credentials_ciphertext").notNull(),
@@ -45,7 +46,6 @@ export const domains = sqliteTable(
     syncError: text("sync_error"),
   },
   (table) => [
-    uniqueIndex("domains_name_unique").on(table.name),
     uniqueIndex("domains_account_name_unique").on(table.accountId, table.name),
     index("domains_status_norm_idx").on(table.statusNorm),
     index("domains_expires_at_idx").on(table.expiresAt),

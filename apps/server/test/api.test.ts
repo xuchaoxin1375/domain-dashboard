@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -16,6 +16,7 @@ const config: AppConfig = {
   staticRoot: "",
   logger: false,
   authMode: "password",
+  spaceshipConfigPath: path.join(dir, "spaceship_config.csv"),
 };
 
 let app: FastifyInstance;
@@ -31,6 +32,11 @@ async function loginHeader(): Promise<Record<string, string>> {
 }
 
 beforeAll(async () => {
+  writeFileSync(
+    config.spaceshipConfigPath,
+    "account,api_key,api_secret\nImport Test,import-key,import-secret\nNo Creds,,\n",
+    "utf8",
+  );
   app = await buildApp({ config, seed: true, staticRoot: null });
   const setup = await app.inject({
     method: "POST",
@@ -91,6 +97,7 @@ describe("domains and stats", () => {
     expect(body.items).toHaveLength(5);
     expect(body.total).toBe(1000);
     expect(body.items[0].accountMode).toBeDefined();
+    expect(body.items[0].accountKind).toBe("mock");
   });
 
   it("filters by attention and stats", async () => {
@@ -128,30 +135,92 @@ describe("domains and stats", () => {
 });
 
 describe("accounts", () => {
-  it("creates a Mock account and tests an unsaved connection", async () => {
+  it("tests and creates a Mock account", async () => {
     const test = await app.inject({
+      method: "POST",
+      url: "/api/v1/accounts/test-connection",
+      headers: authHeaders(),
+      payload: { provider: "hostinger" },
+    });
+    expect(test.statusCode).toBe(200);
+    expect(test.json().ok).toBe(true);
+
+    const missing = await app.inject({
       method: "POST",
       url: "/api/v1/accounts/test-connection",
       headers: authHeaders(),
       payload: { provider: "spaceship" },
     });
-    expect(test.statusCode).toBe(200);
-    expect(test.json().ok).toBe(true);
+    expect(missing.statusCode).toBe(200);
+    expect(missing.json().ok).toBe(false);
+    expect(missing.json().message).toContain("API Key");
 
     const created = await app.inject({
       method: "POST",
       url: "/api/v1/accounts",
       headers: authHeaders(),
-      payload: { provider: "spaceship", label: "测试账号", mode: "read_only" },
+      payload: { provider: "hostinger", label: "测试账号", mode: "read_only" },
     });
     expect(created.statusCode).toBe(201);
     expect(created.json().domainCount).toBe(60);
+    expect(created.json().kind).toBe("mock");
     const accounts = await app.inject({
       method: "GET",
       url: "/api/v1/accounts",
       headers: await loginHeader(),
     });
     expect(accounts.json().items).toHaveLength(4);
+  });
+
+  it("rejects sync for a Mock account", async () => {
+    const accounts = await app.inject({
+      method: "GET",
+      url: "/api/v1/accounts",
+      headers: await loginHeader(),
+    });
+    const mock = accounts
+      .json()
+      .items.find((account: { kind: string }) => account.kind === "mock") as { id: string };
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/accounts/${mock.id}/sync`,
+      headers: authHeaders(),
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe("SYNC_NOT_SUPPORTED");
+  });
+});
+
+describe("Spaceship config import", () => {
+  it("lists rows without returning credentials", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/import/spaceship/accounts",
+      headers: await loginHeader(),
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.path).toContain("spaceship_config.csv");
+    expect(body.items).toHaveLength(2);
+    expect(body.items[0]).toMatchObject({
+      row: 1,
+      label: "Import Test",
+      existing: false,
+      hasCredentials: true,
+    });
+    expect(body.items[1]).toMatchObject({ row: 2, hasCredentials: false });
+    expect(JSON.stringify(body)).not.toContain("import-secret");
+  });
+
+  it("rejects rows without credentials before calling the provider", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/spaceship/apply",
+      headers: authHeaders(),
+      payload: { row: 2 },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(response.json().error.code).toBe("CREDENTIALS_REQUIRED");
   });
 });
 
@@ -202,7 +271,7 @@ describe("offline auth mode", () => {
       method: "POST",
       url: "/api/v1/accounts/test-connection",
       headers: { cookie: offlineCookie },
-      payload: { provider: "spaceship" },
+      payload: { provider: "hostinger" },
     });
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe("CSRF_INVALID");
@@ -213,7 +282,7 @@ describe("offline auth mode", () => {
       method: "POST",
       url: "/api/v1/accounts/test-connection",
       headers: { cookie: offlineCookie, "x-csrf-token": offlineCsrf },
-      payload: { provider: "spaceship" },
+      payload: { provider: "hostinger" },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().ok).toBe(true);

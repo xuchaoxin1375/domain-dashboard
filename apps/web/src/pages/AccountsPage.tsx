@@ -4,16 +4,25 @@ import {
   type AccountSummary,
   type AccountTestResult,
   PROVIDER_AVAILABILITY,
+  PROVIDER_INTEGRATIONS,
   PROVIDER_LABELS,
   PROVIDERS,
 } from "@domain-dashboard/shared";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, testConnection } from "../api/client.js";
-import { useAccounts, useCreateAccount, useTestAccount, useUpdateAccount } from "../api/queries.js";
+import {
+  useAccounts,
+  useCreateAccount,
+  useSyncAccount,
+  useTestAccount,
+  useUpdateAccount,
+} from "../api/queries.js";
 import { Dialog } from "../components/Dialog.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
+import { SpaceshipImportDialog } from "../components/SpaceshipImportDialog.js";
 import { useToast } from "../components/ToastProvider.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -56,9 +65,12 @@ export function AccountsPage() {
   const createAccount = useCreateAccount();
   const updateAccount = useUpdateAccount();
   const testAccount = useTestAccount();
+  const syncAccount = useSyncAccount();
+  const queryClient = useQueryClient();
   const { notify } = useToast();
   const [editing, setEditing] = useState<AccountSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [form, setForm] = useState<AccountForm>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -88,21 +100,33 @@ export function AccountsPage() {
   const totalDomains = accounts.reduce((sum, account) => sum + account.domainCount, 0);
   const open = createOpen || editing !== null;
   const editingMode = editing !== null;
+  const providerLive = PROVIDER_INTEGRATIONS[form.provider] === "live";
   const credentialsChanged = form.apiKey.trim() !== "" || form.apiSecret.trim() !== "";
+  const credentialsReady =
+    !providerLive || (form.apiKey.trim() !== "" && form.apiSecret.trim() !== "");
   const saveDisabled =
     !form.label.trim() ||
     (form.mode === "read_write" && !form.writeConfirm) ||
     (!editingMode && form.testStatus !== "ok") ||
-    (editingMode && credentialsChanged && form.testStatus !== "ok");
+    (editingMode && credentialsChanged && form.testStatus !== "ok") ||
+    (!editingMode && providerLive && !credentialsReady);
   const saveReason = !form.label.trim()
     ? "请填写账号标签。"
     : form.mode === "read_write" && !form.writeConfirm
       ? "请勾选可写风险确认。"
-      : !editingMode && form.testStatus !== "ok"
-        ? "请先测试连接。"
-        : editingMode && credentialsChanged && form.testStatus !== "ok"
-          ? "凭据已修改，请重新测试连接。"
-          : "";
+      : !editingMode && providerLive && !credentialsReady
+        ? "请填写 API Key 和 API Secret。"
+        : !editingMode && form.testStatus !== "ok"
+          ? "请先测试连接。"
+          : editingMode && credentialsChanged && form.testStatus !== "ok"
+            ? "凭据已修改，请重新测试连接。"
+            : "";
+
+  function handleImported() {
+    void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    void queryClient.invalidateQueries({ queryKey: ["domains"] });
+    void queryClient.invalidateQueries({ queryKey: ["stats"] });
+  }
 
   function openCreate() {
     setForm(emptyForm());
@@ -134,15 +158,33 @@ export function AccountsPage() {
   }
 
   async function runTest() {
+    if (providerLive && !credentialsReady && (!editing || credentialsChanged)) {
+      setForm((current) => ({
+        ...current,
+        testStatus: "error",
+        test: {
+          ok: false,
+          status: "error",
+          latencyMs: 0,
+          checkedAt: new Date().toISOString(),
+          message: "请填写 API Key 和 API Secret。",
+        },
+      }));
+      return;
+    }
     setForm((current) => ({ ...current, testStatus: "testing", test: null }));
     try {
-      const result = await testConnection({
-        provider: form.provider,
-        credentials:
-          form.apiKey.trim() || form.apiSecret.trim()
-            ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
-            : undefined,
-      });
+      const result =
+        editing && !credentialsChanged
+          ? await testAccount.mutateAsync(editing.id)
+          : await testConnection({
+              provider: form.provider,
+              credentials: providerLive
+                ? { apiKey: form.apiKey, apiSecret: form.apiSecret }
+                : form.apiKey.trim() || form.apiSecret.trim()
+                  ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
+                  : undefined,
+            });
       setForm((current) => ({
         ...current,
         testStatus: result.ok ? "ok" : "error",
@@ -169,6 +211,9 @@ export function AccountsPage() {
     if (!PROVIDER_AVAILABILITY[form.provider].available) nextErrors.form = "该注册商尚未接入。";
     if (form.mode === "read_write" && !form.writeConfirm) nextErrors.form = "请勾选可写风险确认。";
     if (!editingMode && form.testStatus !== "ok") nextErrors.form = "请先测试连接。";
+    if (!editingMode && providerLive && !credentialsReady) {
+      nextErrors.form = "请填写 API Key 和 API Secret。";
+    }
     if (editingMode && credentialsChanged && form.testStatus !== "ok") {
       nextErrors.form = "凭据已修改，请重新测试连接。";
     }
@@ -176,33 +221,50 @@ export function AccountsPage() {
       setErrors(nextErrors);
       return;
     }
+    const credentials = providerLive
+      ? { apiKey: form.apiKey, apiSecret: form.apiSecret }
+      : credentialsChanged
+        ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
+        : undefined;
     try {
       if (editing) {
-        await updateAccount.mutateAsync({
+        const updated = await updateAccount.mutateAsync({
           id: editing.id,
           input: {
             label: form.label.trim(),
             mode: form.mode,
-            ...(credentialsChanged
-              ? { credentials: { apiKey: form.apiKey, apiSecret: form.apiSecret } }
-              : {}),
+            ...(credentials && credentialsChanged ? { credentials } : {}),
           },
         });
-        notify(
-          "ok",
-          "账号已更新",
-          form.mode === "read_write" ? "此账号现在可以执行 NS 变更。" : "此账号现在为只读。",
-        );
+        if (updated.kind === "live" && credentialsChanged) {
+          if (updated.status === "error") {
+            notify("bad", "账号已更新，但同步失败", "请到账号列表点“同步”重试。");
+          } else {
+            notify("ok", "账号已更新", "已用新凭据重新同步域名。");
+          }
+        } else {
+          notify(
+            "ok",
+            "账号已更新",
+            form.mode === "read_write" ? "此账号现在可以执行 NS 变更。" : "此账号现在为只读。",
+          );
+        }
       } else {
-        await createAccount.mutateAsync({
+        const created = await createAccount.mutateAsync({
           provider: form.provider,
           label: form.label.trim(),
           mode: form.mode,
-          ...(credentialsChanged
-            ? { credentials: { apiKey: form.apiKey, apiSecret: form.apiSecret } }
-            : {}),
+          ...(credentials ? { credentials } : {}),
         });
-        notify("ok", "账号已添加", "已导入 60 个 Mock 域名。");
+        if (created.kind === "live") {
+          if (created.status === "error") {
+            notify("bad", "账号已添加，但同步失败", "请到账号列表点“同步”重试。");
+          } else {
+            notify("ok", "账号已添加", `已同步 ${created.domainCount} 个真实域名。`);
+          }
+        } else {
+          notify("ok", "账号已添加", "已导入 60 个 Mock 域名。");
+        }
       }
       closeModal();
     } catch (error) {
@@ -214,19 +276,24 @@ export function AccountsPage() {
     <>
       <PageHeader
         title="账号"
-        description="每个账号独立连接与写权限；凭据只存本地密文，Mock 环境不访问真实注册商。"
+        description="Spaceship 直连真实 API；其他注册商仍为 Mock。凭据只存本地密文。"
         actions={
-          <button className="btn btn-primary" type="button" onClick={openCreate}>
-            <Icon name="plus" size={15} /> 添加账号
-          </button>
+          <>
+            <button className="btn btn-secondary" type="button" onClick={() => setImportOpen(true)}>
+              <Icon name="upload" size={15} /> 从配置文件导入
+            </button>
+            <button className="btn btn-primary" type="button" onClick={openCreate}>
+              <Icon name="plus" size={15} /> 添加账号
+            </button>
+          </>
         }
         meta={
           <>
             <span className="mock-pill">
               <i />
-              Mock 模式
+              真实 + Mock
             </span>
-            <span>本轮只接入 3 家 Mock provider</span>
+            <span>Spaceship 已接真实 API</span>
           </>
         }
       />
@@ -249,8 +316,9 @@ export function AccountsPage() {
       <div className="alert alert-info" style={{ marginBottom: 16 }}>
         <Icon name="info" size={16} />
         <div>
-          <strong>Mock 模式</strong>：连接测试不会访问真实注册商；新增账号会立即导入 60
-          个演示域名。真实接入后改为首次同步。
+          <strong>真实接入</strong>：Spaceship 账号会调用真实 API 同步域名，读取需要
+          <code>domains:read</code>，执行 NS 变更需要 <code>domains:write</code>。
+          Hostinger、OpenProvider 仍为 Mock，新增后会导入演示域名。
         </div>
       </div>
 
@@ -260,7 +328,7 @@ export function AccountsPage() {
             <Icon name="users" size={22} />
           </span>
           <h3>还没有账号</h3>
-          <p>添加一个 Mock 账号后，就能看到域名清单和 NS 变更入口。</p>
+          <p>添加一个 Spaceship 账号后会同步真实域名；选择 Mock 注册商会导入演示域名。</p>
           <button className="btn btn-primary" type="button" onClick={openCreate}>
             <Icon name="plus" size={15} /> 添加账号
           </button>
@@ -277,7 +345,7 @@ export function AccountsPage() {
                 <col style={{ width: 120 }} />
                 <col style={{ width: 90 }} />
                 <col style={{ width: 130 }} />
-                <col style={{ width: 150 }} />
+                <col style={{ width: 240 }} />
               </colgroup>
               <thead>
                 <tr>
@@ -295,6 +363,7 @@ export function AccountsPage() {
               <tbody>
                 {accounts.map((account) => {
                   const testing = testAccount.isPending && testAccount.variables === account.id;
+                  const syncing = syncAccount.isPending && syncAccount.variables === account.id;
                   return (
                     <tr key={account.id}>
                       <td>
@@ -309,7 +378,12 @@ export function AccountsPage() {
                         </div>
                       </td>
                       <td>
-                        <ProviderBadge provider={account.provider} />
+                        <span className="provider-kind">
+                          <ProviderBadge provider={account.provider} />
+                          <span className={`kind-badge ${account.kind}`}>
+                            {account.kind === "live" ? "真实" : "Mock"}
+                          </span>
+                        </span>
                       </td>
                       <td>{modeBadge(account.mode)}</td>
                       <td>
@@ -334,6 +408,35 @@ export function AccountsPage() {
                       <td className="expiry-cell">{relativeTime(account.lastCheckedAt)}</td>
                       <td className="col-actions">
                         <span className="account-actions">
+                          {account.kind === "live" ? (
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              type="button"
+                              disabled={syncing}
+                              onClick={() => {
+                                void syncAccount
+                                  .mutateAsync(account.id)
+                                  .then((result) =>
+                                    notify("ok", "同步完成", `${result.domainCount} 个域名。`),
+                                  )
+                                  .catch((error) =>
+                                    notify(
+                                      "bad",
+                                      "同步失败",
+                                      error instanceof Error ? error.message : "",
+                                    ),
+                                  );
+                              }}
+                            >
+                              {syncing ? (
+                                <>
+                                  <Icon name="loader" size={13} className="spin" /> 同步中
+                                </>
+                              ) : (
+                                "同步"
+                              )}
+                            </button>
+                          ) : null}
                           <button
                             className="btn btn-secondary btn-sm"
                             type="button"
@@ -394,7 +497,11 @@ export function AccountsPage() {
         open={open}
         onClose={closeModal}
         title={editingMode ? "编辑账号" : "添加账号"}
-        subtitle="Mock 环境不校验真实密钥；生产环境中凭据只存本地密文。"
+        subtitle={
+          providerLive
+            ? "Spaceship 凭据只存本地密文；保存后会同步真实域名。"
+            : "Mock 注册商不访问外部 API；保存后会导入演示域名。"
+        }
         footer={
           <>
             <span className="field-help" style={{ marginRight: "auto" }}>
@@ -427,7 +534,12 @@ export function AccountsPage() {
                 value={form.provider}
                 disabled={editingMode}
                 onChange={(event) =>
-                  setForm({ ...form, provider: event.target.value as AccountForm["provider"] })
+                  setForm({
+                    ...form,
+                    provider: event.target.value as AccountForm["provider"],
+                    testStatus: "idle",
+                    test: null,
+                  })
                 }
               >
                 {PROVIDERS.map((provider) => (
@@ -437,7 +549,11 @@ export function AccountsPage() {
                     disabled={!PROVIDER_AVAILABILITY[provider].available}
                   >
                     {PROVIDER_LABELS[provider]}
-                    {PROVIDER_AVAILABILITY[provider].available ? "" : "（待接入）"}
+                    {PROVIDER_INTEGRATIONS[provider] === "live"
+                      ? "（真实 API）"
+                      : PROVIDER_INTEGRATIONS[provider] === "mock"
+                        ? "（Mock）"
+                        : "（待接入）"}
                   </option>
                 ))}
               </select>
@@ -511,7 +627,13 @@ export function AccountsPage() {
                 id="account-key"
                 type="password"
                 value={form.apiKey}
-                placeholder={editingMode ? "留空表示不修改" : "Mock 环境可填任意非空值"}
+                placeholder={
+                  editingMode
+                    ? "留空表示不修改"
+                    : providerLive
+                      ? "Spaceship API Key"
+                      : "Mock 环境可填任意非空值"
+                }
                 onChange={(event) =>
                   setForm({ ...form, apiKey: event.target.value, testStatus: "idle", test: null })
                 }
@@ -524,7 +646,13 @@ export function AccountsPage() {
                 id="account-secret"
                 type="password"
                 value={form.apiSecret}
-                placeholder={editingMode ? "留空表示不修改" : "Mock 环境可填任意非空值"}
+                placeholder={
+                  editingMode
+                    ? "留空表示不修改"
+                    : providerLive
+                      ? "Spaceship API Secret"
+                      : "Mock 环境可填任意非空值"
+                }
                 onChange={(event) =>
                   setForm({
                     ...form,
@@ -555,7 +683,9 @@ export function AccountsPage() {
             <span className="field-help">
               {editingMode
                 ? "修改凭据后需要重新测试才能保存。"
-                : "新增账号必须测试成功后才能保存。"}
+                : providerLive
+                  ? "将调用 Spaceship API 校验凭据；新增账号必须测试成功后才能保存。"
+                  : "新增账号必须测试成功后才能保存。"}
             </span>
           </div>
           {form.test ? (
@@ -582,6 +712,11 @@ export function AccountsPage() {
           ) : null}
         </div>
       </Dialog>
+      <SpaceshipImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={handleImported}
+      />
     </>
   );
 }

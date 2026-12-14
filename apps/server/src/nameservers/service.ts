@@ -373,7 +373,10 @@ async function processOperation(
     }
 
     try {
-      const adapter = createProvider(row.domain.providerId as ProviderId);
+      const adapter = createProvider(
+        row.domain.providerId as ProviderId,
+        row.account.kind as "live" | "mock",
+      );
       const account = getAccountRow(database, row.account.id);
       if (!account) throw new Error("Account vanished.");
       const domain = toProviderDomain(row.domain);
@@ -402,16 +405,20 @@ async function processOperation(
           .run();
       } else {
         const readback = result.nameservers ?? targetNameservers;
+        const expected = new Set(targetNameservers.map((host) => host.toLowerCase()));
+        const actual = new Set(readback.map((host) => host.toLowerCase()));
         const verified =
-          readback.length === targetNameservers.length &&
-          readback.every((host, index) => host === targetNameservers[index]);
+          actual.size === expected.size && [...expected].every((host) => actual.has(host));
         const now = new Date();
         database.db
           .update(domains)
           .set({
-            nameserversJson: JSON.stringify(readback.map((host) => ({ host, provider: "mock" }))),
+            nameserversJson: JSON.stringify(
+              readback.map((host) => ({ host, provider: row.domain.providerId })),
+            ),
             lastSyncedAt: now,
             detailSyncedAt: now,
+            syncError: null,
           })
           .where(eq(domains.id, row.domain.id))
           .run();

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export type AuthMode = "off" | "password";
@@ -13,6 +14,7 @@ export interface AppConfig {
   staticRoot: string;
   logger: boolean;
   authMode: AuthMode;
+  spaceshipConfigPath: string;
 }
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
@@ -45,6 +47,15 @@ export function loadConfig(): AppConfig {
   );
   const masterKey = readOrCreateSecret(path.join(dataDir, "master.key"), 32);
   const staticRoot = path.resolve(process.cwd(), "apps/web/dist");
+  const defaultSpaceshipConfig = path.join(
+    os.homedir(),
+    "Desktop",
+    "deploy_configs",
+    "spaceship_config.csv",
+  );
+  const spaceshipConfigPath = path.resolve(
+    process.env.DD_SPACESHIP_CONFIG ?? defaultSpaceshipConfig,
+  );
 
   const port = Number(process.env.PORT ?? "8765");
   const host = process.env.HOST ?? "127.0.0.1";
@@ -64,5 +75,6 @@ export function loadConfig(): AppConfig {
     staticRoot,
     logger: process.env.NODE_ENV !== "test",
     authMode,
+    spaceshipConfigPath,
   };
 }

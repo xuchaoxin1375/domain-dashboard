@@ -201,7 +201,7 @@ export function DomainsPage() {
           <>
             <span className="mock-pill">
               <i />
-              Mock 数据
+              {accounts.some((account) => account.kind === "live") ? "真实 + Mock" : "本地数据"}
             </span>
             <span>
               {total.toLocaleString("zh-CN")} 个域名 · {accounts.length} 个账号
@@ -476,7 +476,7 @@ export function DomainsPage() {
           description={
             hasFilters
               ? "当前筛选条件没有结果。清除筛选或换一个搜索词再试。"
-              : "先添加一个 Mock 账号，账号创建后会立即导入演示域名。"
+              : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
           }
           action={
             hasFilters ? (

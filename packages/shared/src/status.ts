@@ -35,6 +35,14 @@ export const PROVIDER_AVAILABILITY: Record<
   },
 };
 
+export const PROVIDER_INTEGRATIONS: Record<ProviderId, "live" | "mock" | "unavailable"> = {
+  spaceship: "live",
+  hostinger: "mock",
+  openprovider: "mock",
+  westcn: "unavailable",
+  truehost: "unavailable",
+};
+
 export const NORMALIZED_STATUSES = [
   "active",
   "expiring",
@@ -128,6 +136,15 @@ export interface ProviderCapabilities {
 }
 
 export const MOCK_CAPABILITIES: ProviderCapabilities = {
+  listDomains: true,
+  getDomain: true,
+  readNameservers: true,
+  updateNameservers: true,
+  dnsRecords: false,
+  renew: false,
+};
+
+export const SPACESHIP_CAPABILITIES: ProviderCapabilities = {
   listDomains: true,
   getDomain: true,
   readNameservers: true,

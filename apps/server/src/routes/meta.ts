@@ -1,7 +1,6 @@
 import {
   MAX_NAMESERVER_BATCH,
   type Meta,
-  MOCK_CAPABILITIES,
   metaSchema,
   NORMALIZED_STATUSES,
   PROVIDER_AVAILABILITY,
@@ -12,6 +11,7 @@ import {
 } from "@domain-dashboard/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppDatabase } from "../db/client.js";
+import { providerCapabilities } from "../providers/index.js";
 
 export const APP_VERSION = "0.2.0";
 
@@ -27,7 +27,7 @@ export function registerMetaRoutes(app: FastifyInstance, _database: AppDatabase)
         available: PROVIDER_AVAILABILITY[id].available,
         reason: PROVIDER_AVAILABILITY[id].reason,
         capabilities: PROVIDER_AVAILABILITY[id].available
-          ? MOCK_CAPABILITIES
+          ? providerCapabilities(id)
           : UNAVAILABLE_CAPABILITIES,
       })),
       statuses: NORMALIZED_STATUSES.map((id) => ({ id, label: STATUS_LABELS[id] })),

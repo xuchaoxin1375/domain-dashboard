@@ -118,6 +118,7 @@ const selectDomain = {
   id: domains.id,
   accountId: domains.accountId,
   accountLabel: providerAccounts.label,
+  accountKind: providerAccounts.kind,
   accountMode: providerAccounts.mode,
   provider: domains.providerId,
   name: domains.name,
@@ -141,6 +142,7 @@ type DomainRow = {
   id: string;
   accountId: string;
   accountLabel: string;
+  accountKind: string;
   accountMode: string;
   provider: string;
   name: string;
@@ -165,6 +167,7 @@ function toSummary(row: DomainRow): DomainSummary {
     id: row.id,
     accountId: row.accountId,
     accountLabel: row.accountLabel,
+    accountKind: row.accountKind as DomainSummary["accountKind"],
     accountMode: row.accountMode as DomainSummary["accountMode"],
     provider: row.provider as DomainSummary["provider"],
     name: row.name,

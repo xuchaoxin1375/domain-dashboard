@@ -17,6 +17,7 @@ import {
   getOperation,
   getStats,
   previewNameservers,
+  syncAccount,
   testAccount,
   updateAccount,
 } from "./client.js";
@@ -87,6 +88,18 @@ export function useTestAccount() {
     mutationFn: (id: string) => testAccount(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
+  });
+}
+
+export function useSyncAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => syncAccount(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      void queryClient.invalidateQueries({ queryKey: ["domains"] });
+      void queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
   });
 }

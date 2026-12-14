@@ -18,6 +18,7 @@ import { registerAccountRoutes } from "./routes/accounts.js";
 import { registerDomainRoutes } from "./routes/domains.js";
 import { registerExportRoutes } from "./routes/export.js";
 import { registerHealthRoutes } from "./routes/health.js";
+import { registerImportRoutes } from "./routes/import.js";
 import { registerMetaRoutes } from "./routes/meta.js";
 import { registerNameserverRoutes } from "./routes/nameservers.js";
 import { registerStatsRoutes } from "./routes/stats.js";
@@ -146,6 +147,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       registerAccountRoutes(instance, database, options.config);
     },
     { prefix: "/api/v1/accounts" },
+  );
+  await app.register(
+    async (instance) => {
+      registerImportRoutes(instance, database, options.config);
+    },
+    { prefix: "/api/v1/import" },
   );
   await app.register(
     async (instance) => {

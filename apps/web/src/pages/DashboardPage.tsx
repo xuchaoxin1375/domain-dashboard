@@ -68,7 +68,7 @@ export function DashboardPage() {
         <EmptyState
           icon="users"
           title="还没有账号"
-          description="先添加一个 Mock 账号，概览才会有可统计的域名与账号健康数据。"
+          description="先添加一个账号，概览才会有可统计的域名与账号健康数据。"
           action={
             <button className="btn btn-primary" type="button" onClick={() => navigate("/accounts")}>
               <Icon name="plus" size={15} /> 添加账号
@@ -136,7 +136,7 @@ export function DashboardPage() {
           <>
             <span className="mock-pill">
               <i />
-              Mock 数据
+              {accounts.some((account) => account.kind === "live") ? "真实 + Mock" : "本地数据"}
             </span>
             <span>最后检查 {relativeTime(stats.latestSyncedAt)}</span>
             <span>{accounts.length} 个账号</span>
@@ -168,7 +168,7 @@ export function DashboardPage() {
         <button className="stat" type="button" onClick={() => navigate("/domains")}>
           <span className="stat-label">全部域名</span>
           <span className="stat-value">{stats.total.toLocaleString("zh-CN")}</span>
-          <span className="stat-hint">来自 {accounts.length} 个 Mock 账号</span>
+          <span className="stat-hint">来自 {accounts.length} 个账号</span>
         </button>
         <button className="stat" type="button" onClick={() => navigate("/domains?expiry=30d")}>
           <span className="stat-label">30 天内到期</span>

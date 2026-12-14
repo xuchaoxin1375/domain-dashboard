@@ -144,7 +144,9 @@ export function AppShell() {
           <div className="topbar-right">
             <span className="mock-pill">
               <i />
-              Mock 数据
+              {accounts.data?.items.some((account) => account.kind === "live")
+                ? "真实 + Mock"
+                : "本地数据"}
             </span>
             {passwordMode ? null : (
               <span className="mock-pill" title="DD_AUTH_MODE=off，仅监听 127.0.0.1">

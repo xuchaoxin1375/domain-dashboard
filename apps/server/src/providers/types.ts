@@ -40,7 +40,9 @@ export interface WriteResult {
 export interface ProviderAdapter {
   readonly provider: ProviderId;
   readonly capabilities: ProviderCapabilities;
-  testConnection(ctx: ProviderContext): Promise<{ ok: boolean; message: string | null }>;
+  testConnection(
+    ctx: ProviderContext,
+  ): Promise<{ ok: boolean; message: string | null; total?: number }>;
   listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain>;
   getDomain(ctx: ProviderContext, name: string): Promise<ProviderDomain>;
   readNameservers(domain: ProviderDomain): Promise<string[]>;

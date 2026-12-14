@@ -357,6 +357,7 @@ interface StatsSummary {
     {
       "id": "a1b2…",
       "provider": "spaceship",
+      "kind": "live",
       "label": "个人主账号",
       "mode": "read_write",
       "status": "connected",
@@ -393,10 +394,11 @@ interface StatsSummary {
 - `label` 1–80 字符。
 - 新增账号默认 `read_only`；`read_write` 需要前端风险确认，服务端记录模式。
 - 凭据用 AES-256-GCM 加密后存储；响应不回传。
-- Mock 模式接受任意非空凭据，不访问真实网络。
-- 新增成功后，Mock Provider 立即生成该账号的演示域名；真实接入时改为首次同步，不在本契约范围内。
+- `kind=live` 的 Spaceship 账号必须提供 `apiKey` 和 `apiSecret`；服务端再次调用 `GET /v1/domains` 校验凭据后才创建账号。
+- Spaceship 首次同步在创建请求内执行：拉取全部域名并写入本地 SQLite；同步失败时账号保留为 `error`，可调用 `POST /accounts/:id/sync` 重试。
+- `kind=mock` 的注册商仍接受任意非空凭据，不访问真实网络，并立即生成演示域名。
 
-响应 `201`：`Account`。
+响应 `201`：`Account`。`domainCount` 为首次同步后的本地域名数。
 
 ### `PATCH /accounts/:id`
 
@@ -414,12 +416,13 @@ interface StatsSummary {
 
 - 切换为 `read_write` 是敏感操作；服务端记录变更，前端必须勾选风险确认。
 - 凭据字段不传表示保持原值；传空对象视为无效。
+- `kind=live` 且修改凭据时，服务端先校验新凭据，再重新同步域名；同步失败时账号状态置为 `error`，但凭据和配置保留。
 - 返回更新后的 `Account`，不返回凭据。
 - 账号不存在返回 `404 NOT_FOUND`。
 
 ### `POST /accounts/test-connection`
 
-测试尚未保存的账号连接。Mock 模式不访问网络，用于表单内“测试连接”按钮。
+测试尚未保存的账号连接。Spaceship 会调用真实 API；Mock 注册商不访问网络，用于表单内“测试连接”按钮。
 
 请求：
 
@@ -460,7 +463,72 @@ interface StatsSummary {
 }
 ```
 
-测试连接更新账号的 `status`、`lastCheckedAt`，不修改域名。
+测试连接更新账号的 `status`、`lastCheckedAt`，不修改域名。`POST /accounts/:id/test` 使用已保存的密文凭据，不接受请求体中的凭据。
+
+### `POST /accounts/:id/sync`
+
+重新拉取该账号的全部域名并 upsert 到本地 SQLite。仅 `kind=live` 的账号可用。
+
+- 成功返回更新后的 `Account`，`domainCount` 为本次拉取数量。
+- 同步会删除该账号下已不在注册商列表中的域名，并清理同名的 Mock 域名，避免重复。
+- Mock 账号返回 `400 SYNC_NOT_SUPPORTED`。
+- 注册商失败或限流返回 `502 SYNC_FAILED`，账号状态置为 `error`。
+- 执行 NS 变更不需要先同步；同步只刷新域名基础字段。
+
+## Spaceship 配置导入
+
+默认读取 `~/Desktop/deploy_configs/spaceship_config.csv`，可用 `DD_SPACESHIP_CONFIG` 覆盖。CSV 需包含 `account`、`api_key`、`api_secret` 列。
+
+### `GET /import/spaceship/accounts`
+
+响应只包含行号、账号标签、是否已导入、是否具备凭据，不包含 API Key / Secret。
+
+```json
+{
+  "path": "C:/Users/…/spaceship_config.csv",
+  "items": [
+    { "row": 1, "label": "个人主账号", "existing": false, "hasCredentials": true }
+  ]
+}
+```
+
+文件不存在返回 `404 CONFIG_NOT_FOUND`；缺少必要列返回 `422 CONFIG_INVALID`。
+
+### `POST /import/spaceship/test`
+
+请求：
+
+```json
+{ "row": 1 }
+```
+
+服务端读取该行凭据并调用 Spaceship 列表接口，返回：
+
+```json
+{ "ok": true, "total": 402, "latencyMs": 2011, "message": "凭据有效，账号下共 402 个域名。" }
+```
+
+缺少凭据返回 `422 CREDENTIALS_REQUIRED`，不访问注册商。
+
+### `POST /import/spaceship/apply`
+
+请求：
+
+```json
+{ "row": 1 }
+```
+
+服务端再次校验凭据，创建 `kind=live`、`mode=read_only` 的账号并同步域名。已有同标签 live 账号时返回 `skipped=true`，不重复创建。
+
+```json
+{
+  "account": { "id": "…", "kind": "live", "domainCount": 402, "…": "…" },
+  "skipped": false,
+  "syncError": null
+}
+```
+
+`syncError` 非空表示账号已创建但首次同步失败，账号状态为 `error`，可调用 `POST /accounts/:id/sync` 重试。
 
 ## 域名
 
@@ -490,6 +558,7 @@ interface StatsSummary {
       "id": "d1b2…",
       "accountId": "a1b2…",
       "accountLabel": "个人主账号",
+      "accountKind": "live",
       "provider": "spaceship",
       "name": "atlas-cloud.com",
       "unicodeName": null,

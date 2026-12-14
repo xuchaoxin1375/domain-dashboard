@@ -5,18 +5,34 @@ import {
   accountTestResultSchema,
   accountUpdateSchema,
   PROVIDER_AVAILABILITY,
+  type ProviderId,
 } from "@domain-dashboard/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { getAccountRow, listAccountSummaries, toAccountSummary } from "../accounts/repository.js";
+import { accountSummary, createLiveAccount } from "../accounts/live.js";
+import { accountCredentials, getAccountRow, listAccountSummaries } from "../accounts/repository.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { providerAccounts } from "../db/schema.js";
-import { countDomainsByAccount } from "../domains/query.js";
+import { syncAccountDomains } from "../domains/sync.js";
 import { HttpError } from "../http/errors.js";
-import { createProvider } from "../providers/index.js";
+import { createProvider, isLiveProvider } from "../providers/index.js";
 import { encryptCredentials } from "../security/credentials.js";
 import { createMockAccount } from "../services/seed.js";
+
+function testResult(
+  ok: boolean,
+  latencyMs: number,
+  message: string | null,
+): ReturnType<typeof accountTestResultSchema.parse> {
+  return accountTestResultSchema.parse({
+    ok,
+    status: ok ? "connected" : "error",
+    latencyMs,
+    checkedAt: new Date().toISOString(),
+    message,
+  });
+}
 
 export function registerAccountRoutes(
   app: FastifyInstance,
@@ -35,6 +51,30 @@ export function registerAccountRoutes(
     if (!availability.available) {
       throw new HttpError(422, "VALIDATION_ERROR", availability.reason ?? "Provider unavailable.");
     }
+
+    if (isLiveProvider(data.provider)) {
+      if (!data.credentials) {
+        throw new HttpError(
+          400,
+          "CREDENTIALS_REQUIRED",
+          "Spaceship 账号需要 API Key 和 API Secret。",
+        );
+      }
+      const result = await createLiveAccount(database, config, {
+        provider: data.provider,
+        label: data.label,
+        mode: data.mode,
+        credentials: data.credentials,
+      });
+      if (result.syncError) {
+        request.log.warn(
+          { accountId: result.account.id, syncError: result.syncError },
+          "Initial Spaceship sync failed",
+        );
+      }
+      return reply.code(201).send(result.account);
+    }
+
     const created = createMockAccount(database, {
       provider: data.provider,
       label: data.label,
@@ -45,10 +85,7 @@ export function registerAccountRoutes(
         apiSecret: `mock-${data.provider}-secret`,
       },
     });
-    const row = getAccountRow(database, created.id);
-    if (!row) throw new HttpError(500, "INTERNAL", "Account creation failed.");
-    const summary: AccountSummary = toAccountSummary(row, created.domainCount);
-    return reply.code(201).send(summary);
+    return reply.code(201).send(accountSummary(database, created.id));
   });
 
   app.patch("/:id", async (request) => {
@@ -60,19 +97,45 @@ export function registerAccountRoutes(
     const row = getAccountRow(database, id);
     if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
 
-    const update: Partial<typeof providerAccounts.$inferInsert> = {
-      updatedAt: new Date(),
-    };
+    if (parsed.data.credentials && isLiveProvider(row.providerId as ProviderId)) {
+      const adapter = createProvider(row.providerId as ProviderId, row.kind as "live" | "mock");
+      const probe = await adapter.testConnection({
+        accountId: row.id,
+        provider: row.providerId as ProviderId,
+        mode: (parsed.data.mode ?? row.mode) as AccountSummary["mode"],
+        credentials: parsed.data.credentials,
+        now: new Date(),
+      });
+      if (!probe.ok) {
+        throw new HttpError(422, "PROVIDER_AUTH", probe.message ?? "Spaceship 凭据校验失败。");
+      }
+    }
+
+    const now = new Date();
+    const update: Partial<typeof providerAccounts.$inferInsert> = { updatedAt: now };
     if (parsed.data.label) update.label = parsed.data.label;
     if (parsed.data.mode) update.mode = parsed.data.mode;
     if (parsed.data.credentials) {
       update.credentialsCiphertext = encryptCredentials(parsed.data.credentials, config.masterKey);
+      if (isLiveProvider(row.providerId as ProviderId)) {
+        update.status = "connected";
+        update.lastCheckedAt = now;
+      }
     }
     database.db.update(providerAccounts).set(update).where(eq(providerAccounts.id, id)).run();
-    const updated = getAccountRow(database, id);
-    if (!updated) throw new HttpError(500, "INTERNAL", "Account update failed.");
-    const counts = countDomainsByAccount(database);
-    return toAccountSummary(updated, counts.get(id) ?? 0);
+
+    if (parsed.data.credentials && isLiveProvider(row.providerId as ProviderId)) {
+      try {
+        await syncAccountDomains(database, config, id);
+      } catch (error) {
+        request.log.warn(
+          { err: error, accountId: id },
+          "Spaceship sync after credential update failed",
+        );
+      }
+    }
+
+    return accountSummary(database, id);
   });
 
   app.post("/test-connection", async (request) => {
@@ -84,9 +147,16 @@ export function registerAccountRoutes(
     if (!availability.available) {
       throw new HttpError(422, "VALIDATION_ERROR", availability.reason ?? "Provider unavailable.");
     }
-    const adapter = createProvider(parsed.data.provider);
+
+    if (isLiveProvider(parsed.data.provider) && !parsed.data.credentials) {
+      return testResult(false, 0, "请填写 API Key 和 API Secret。");
+    }
+
+    const adapter = createProvider(
+      parsed.data.provider,
+      isLiveProvider(parsed.data.provider) ? "live" : "mock",
+    );
     const started = Date.now();
-    await new Promise((resolve) => setTimeout(resolve, 40));
     const result = await adapter.testConnection({
       accountId: "probe",
       provider: parsed.data.provider,
@@ -94,28 +164,26 @@ export function registerAccountRoutes(
       credentials: parsed.data.credentials ?? { apiKey: "", apiSecret: "" },
       now: new Date(),
     });
-    const checkedAt = new Date();
-    return accountTestResultSchema.parse({
-      ok: result.ok,
-      status: result.ok ? "connected" : "error",
-      latencyMs: Date.now() - started,
-      checkedAt: checkedAt.toISOString(),
-      message: result.message,
-    });
+    return testResult(result.ok, Date.now() - started, result.message);
   });
 
   app.post("/:id/test", async (request) => {
     const id = (request.params as { id: string }).id;
     const row = getAccountRow(database, id);
     if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
-    const adapter = createProvider(row.providerId as AccountSummary["provider"]);
+    const adapter = createProvider(row.providerId as ProviderId, row.kind as "live" | "mock");
     const started = Date.now();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    let credentials: { apiKey: string; apiSecret: string };
+    try {
+      credentials = accountCredentials(row, config.masterKey);
+    } catch {
+      throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
+    }
     const result = await adapter.testConnection({
       accountId: row.id,
-      provider: row.providerId as AccountSummary["provider"],
+      provider: row.providerId as ProviderId,
       mode: row.mode as AccountSummary["mode"],
-      credentials: { apiKey: "", apiSecret: "" },
+      credentials,
       now: new Date(),
     });
     const checkedAt = new Date();
@@ -128,12 +196,26 @@ export function registerAccountRoutes(
       })
       .where(eq(providerAccounts.id, id))
       .run();
-    return accountTestResultSchema.parse({
-      ok: result.ok,
-      status: result.ok ? "connected" : "error",
-      latencyMs: Date.now() - started,
-      checkedAt: checkedAt.toISOString(),
-      message: result.message,
-    });
+    return testResult(result.ok, Date.now() - started, result.message);
+  });
+
+  app.post("/:id/sync", async (request) => {
+    const id = (request.params as { id: string }).id;
+    const row = getAccountRow(database, id);
+    if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
+    if (row.kind !== "live") {
+      throw new HttpError(400, "SYNC_NOT_SUPPORTED", "Mock 账号不需要同步。");
+    }
+    try {
+      const result = await syncAccountDomains(database, config, id);
+      request.log.info({ accountId: id, ...result }, "Spaceship account synced");
+    } catch (error) {
+      throw new HttpError(
+        502,
+        "SYNC_FAILED",
+        error instanceof Error ? error.message : "Spaceship 域名同步失败。",
+      );
+    }
+    return accountSummary(database, id);
   });
 }

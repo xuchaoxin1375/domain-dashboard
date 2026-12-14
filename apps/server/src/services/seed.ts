@@ -90,6 +90,7 @@ export function createMockAccount(
     .values({
       id: accountId,
       providerId: input.provider,
+      kind: "mock",
       label: input.label,
       mode: input.mode,
       credentialsCiphertext: encryptCredentials(input.credentials, input.masterKey),
@@ -127,6 +128,7 @@ export function seedMockData(database: AppDatabase, masterKey: Buffer): void {
         .values({
           id: accountId,
           providerId: account.provider,
+          kind: "mock",
           label: account.label,
           mode: account.mode,
           credentialsCiphertext: encryptCredentials(

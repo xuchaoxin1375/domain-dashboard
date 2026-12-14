@@ -35,6 +35,7 @@ export type ProviderCapabilitiesDto = z.infer<typeof providerCapabilitiesSchema>
 export const accountSummarySchema = z.object({
   id,
   provider: z.enum(PROVIDERS),
+  kind: z.enum(["mock", "live"]),
   label: z.string().min(1).max(80),
   mode: z.enum(ACCOUNT_MODES),
   status: z.enum(ACCOUNT_STATUSES),
@@ -56,6 +57,7 @@ export const domainSummarySchema = z.object({
   id,
   accountId: id,
   accountLabel: z.string(),
+  accountKind: z.enum(["mock", "live"]),
   accountMode: z.enum(ACCOUNT_MODES),
   provider: z.enum(PROVIDERS),
   name,
@@ -339,6 +341,40 @@ export const accountTestResultSchema = z.object({
   message: z.string().nullable(),
 });
 export type AccountTestResult = z.infer<typeof accountTestResultSchema>;
+
+export const spaceshipImportRowSchema = z.object({
+  row: z.number().int().positive(),
+  label: z.string().min(1).max(200),
+  existing: z.boolean(),
+  hasCredentials: z.boolean(),
+});
+export type SpaceshipImportRow = z.infer<typeof spaceshipImportRowSchema>;
+
+export const spaceshipImportListSchema = z.object({
+  path: z.string(),
+  items: z.array(spaceshipImportRowSchema),
+});
+export type SpaceshipImportList = z.infer<typeof spaceshipImportListSchema>;
+
+export const spaceshipImportRowRequestSchema = z.object({
+  row: z.number().int().positive(),
+});
+export type SpaceshipImportRowRequest = z.infer<typeof spaceshipImportRowRequestSchema>;
+
+export const spaceshipImportTestResultSchema = z.object({
+  ok: z.boolean(),
+  total: z.number().int().nonnegative().nullable(),
+  latencyMs: z.number().int().nonnegative(),
+  message: z.string().nullable(),
+});
+export type SpaceshipImportTestResult = z.infer<typeof spaceshipImportTestResultSchema>;
+
+export const spaceshipImportApplyResultSchema = z.object({
+  account: accountSummarySchema,
+  skipped: z.boolean(),
+  syncError: z.string().nullable(),
+});
+export type SpaceshipImportApplyResult = z.infer<typeof spaceshipImportApplyResultSchema>;
 
 export const apiErrorSchema = z.object({
   error: z.object({

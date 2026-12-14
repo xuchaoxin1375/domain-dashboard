@@ -3058,7 +3058,168 @@ dialog.modal[open] {
 }
 
 .account-table {
-  min-width: 910px;
+  min-width: 1000px;
+}
+
+.provider-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.kind-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--c-border);
+  border-radius: 4px;
+  background: var(--c-surface-2);
+  color: var(--c-text-3);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.kind-badge.live {
+  border-color: var(--c-success);
+  background: var(--c-success-soft);
+  color: var(--c-success);
+}
+
+.import-body {
+  display: grid;
+  gap: 12px;
+}
+
+.import-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
+  color: var(--c-text-3);
+  font-size: 11px;
+}
+
+.import-path code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-loading,
+.import-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--c-text-3);
+  font-size: 12px;
+}
+
+.import-summary span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.import-list {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+}
+
+.import-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) minmax(110px, auto);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--c-border);
+  cursor: pointer;
+}
+
+.import-row:last-child {
+  border-bottom: 0;
+}
+
+.import-row:hover {
+  background: var(--c-surface-2);
+}
+
+.import-row.existing {
+  background: var(--c-surface-2);
+  cursor: default;
+}
+
+.import-row-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.import-row-label {
+  overflow: hidden;
+  color: var(--c-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-row-meta {
+  color: var(--c-text-3);
+  font-size: 11px;
+}
+
+.import-row-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--c-text-3);
+  font-size: 11px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-row-status.ok,
+.import-row-status.imported {
+  color: var(--c-success);
+}
+
+.import-row-status.warn {
+  color: var(--c-warning);
+}
+
+.import-row-status.error {
+  color: var(--c-danger);
+}
+
+.import-row-status.testing,
+.import-row-status.importing {
+  color: var(--c-text-2);
+}
+
+.import-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.import-footer-spacer {
+  flex: 1;
 }
 
 .account-name {

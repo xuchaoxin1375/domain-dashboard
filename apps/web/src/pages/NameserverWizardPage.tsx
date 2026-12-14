@@ -20,9 +20,9 @@ import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 
 const PRESETS = [
-  { label: "EdgeHost DNS", hosts: ["ns1.edgehost.net", "ns2.edgehost.net"] },
+  { label: "示例：EdgeHost DNS", hosts: ["ns1.edgehost.net", "ns2.edgehost.net"] },
   {
-    label: "Northwind DNS",
+    label: "示例：Northwind DNS",
     hosts: ["ns1.northwind-dns.com", "ns2.northwind-dns.com", "ns3.northwind-dns.com"],
   },
 ];
@@ -91,7 +91,7 @@ export function NameserverWizardPage() {
     () => new Set((params.get("domains") ?? "").split(",").filter(Boolean)),
   );
   const [search, setSearch] = useState("");
-  const [targets, setTargets] = useState<string[]>(PRESETS[0]?.hosts ?? []);
+  const [targets, setTargets] = useState<string[]>(["", ""]);
   const [targetErrors, setTargetErrors] = useState<Record<number, string>>({});
   const [generalError, setGeneralError] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -117,6 +117,7 @@ export function NameserverWizardPage() {
   );
   const selectedCount = selected.size;
   const overLimit = selectedCount > MAX_NAMESERVER_BATCH;
+  const hasLiveSelection = selectedDomains.some((domain) => domain.accountKind === "live");
 
   useEffect(() => {
     if (step !== 4) return;
@@ -199,7 +200,7 @@ export function NameserverWizardPage() {
     <div>
       <PageHeader
         title="名称服务器变更"
-        description="先预览影响，再执行变更。Mock 模式只更新本地演示数据。"
+        description="先预览影响，再执行变更。真实账号会调用注册商 API 并回读结果。"
         actions={
           <button className="btn btn-secondary" type="button" onClick={() => navigate("/domains")}>
             <Icon name="arrowLeft" size={15} /> 返回域名
@@ -209,7 +210,7 @@ export function NameserverWizardPage() {
           <>
             <span className="mock-pill">
               <i />
-              Mock 模式
+              执行前预览
             </span>
             <span>批量上限 {MAX_NAMESERVER_BATCH} 个域名</span>
           </>
@@ -329,23 +330,33 @@ export function NameserverWizardPage() {
                 </p>
               </div>
               <div className="wizard-card-body">
-                <div className="preset-row">
-                  <span className="preset-label">快速填充</span>
-                  {PRESETS.map((preset) => (
-                    <button
-                      className="preset"
-                      type="button"
-                      key={preset.label}
-                      onClick={() => {
-                        setTargets([...preset.hosts]);
-                        setTargetErrors({});
-                        setGeneralError("");
-                      }}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
+                {hasLiveSelection ? (
+                  <div className="callout" style={{ marginBottom: 14 }}>
+                    <Icon name="info" size={14} />{" "}
+                    已选真实账号域名：示例预设已隐藏，请手动填写你实际使用的名称服务器。
+                  </div>
+                ) : (
+                  <div className="preset-row">
+                    <span className="preset-label">快速填充</span>
+                    {PRESETS.map((preset) => (
+                      <button
+                        className="preset"
+                        type="button"
+                        key={preset.label}
+                        onClick={() => {
+                          setTargets([...preset.hosts]);
+                          setTargetErrors({});
+                          setGeneralError("");
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="field-help" style={{ margin: "0 0 12px" }}>
+                  示例预设只用于 Mock 演示；真实域名请填写你实际使用的名称服务器。
+                </p>
                 <div className="ns-input-list">
                   {targets.map((target, index) => (
                     // biome-ignore lint/suspicious/noArrayIndexKey: nameserver rows are positional inputs
@@ -412,8 +423,8 @@ export function NameserverWizardPage() {
                   </div>
                 ) : null}
                 <div className="callout" style={{ marginTop: 14 }}>
-                  <Icon name="info" size={14} /> Mock
-                  模式：执行变更只更新本地演示数据，不会调用真实注册商。只读账号的域名不会进入本次操作。
+                  <Icon name="info" size={14} /> 执行变更会按域名所属账号调用注册商：Mock
+                  账号只更新本地演示数据，真实账号会写入并回读。只读账号的域名不会进入本次操作。
                 </div>
               </div>
               <div className="wizard-card-footer">

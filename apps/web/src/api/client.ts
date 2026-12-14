@@ -13,6 +13,9 @@ import type {
   NameserverPreview,
   NameserverPreviewRequest,
   Operation,
+  SpaceshipImportApplyResult,
+  SpaceshipImportList,
+  SpaceshipImportTestResult,
   StatsSummary,
 } from "@domain-dashboard/shared";
 
@@ -117,6 +120,28 @@ export function updateAccount(id: string, input: AccountUpdate): Promise<Account
 
 export function testAccount(id: string): Promise<AccountTestResult> {
   return apiFetch(`/accounts/${encodeURIComponent(id)}/test`, { method: "POST" });
+}
+
+export function syncAccount(id: string): Promise<AccountSummary> {
+  return apiFetch(`/accounts/${encodeURIComponent(id)}/sync`, { method: "POST" });
+}
+
+export function getSpaceshipImportAccounts(): Promise<SpaceshipImportList> {
+  return apiFetch("/import/spaceship/accounts");
+}
+
+export function testSpaceshipImportRow(row: number): Promise<SpaceshipImportTestResult> {
+  return apiFetch("/import/spaceship/test", {
+    method: "POST",
+    body: JSON.stringify({ row }),
+  });
+}
+
+export function applySpaceshipImportRow(row: number): Promise<SpaceshipImportApplyResult> {
+  return apiFetch("/import/spaceship/apply", {
+    method: "POST",
+    body: JSON.stringify({ row }),
+  });
 }
 
 export function testConnection(input: AccountConnectionTest): Promise<AccountTestResult> {
