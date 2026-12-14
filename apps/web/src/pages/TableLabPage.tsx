@@ -131,17 +131,17 @@ const PROFILE_META: Record<
   base: {
     label: "基础表",
     subtitle: "高性能只读",
-    description: "只保留必要列、行分隔和表内横滚；不挂选择、批量、列宽。",
-    capabilities: ["语义 table / th scope", "空态、错误态、加载态", "表内横向滚动"],
-    omitted: ["搜索与筛选", "复选框与批量条", "列宽、列显隐与列顺序"],
-    checks: ["数据正确，页面不横溢", "行高稳定，长域名可截断", "不实例化选择与列宽状态"],
+    description: "只保留必要列、行分隔、表内横滚，以及基础的表头分隔线和可拖动列宽。",
+    capabilities: ["语义 table / th scope", "表头分隔线 + 可拖动列宽", "空态、错误态、加载态"],
+    omitted: ["搜索与筛选", "复选框与批量条", "列显隐与列顺序"],
+    checks: ["数据正确，页面不横溢", "表头分隔线可见，拖动只改被拖列", "不实例化选择与批量状态"],
   },
   find: {
     label: "查找表",
     subtitle: "日常列表",
     description: "在基础表上增加搜索、筛选、排序、分页和结果计数。",
     capabilities: ["搜索与状态筛选", "排序与当前页高亮", "分页与结果计数"],
-    omitted: ["复选框与批量条", "列宽与列显隐", "行内编辑"],
+    omitted: ["复选框与批量条", "列显隐与列顺序", "行内编辑"],
     checks: ["搜索/筛选后结果与计数一致", "查询变化回第 1 页", "排序状态有 aria-sort"],
   },
   operate: {
@@ -149,14 +149,14 @@ const PROFILE_META: Record<
     subtitle: "批量任务",
     description: "增加选择、粘性选择列、粘性操作列和底部批量条。",
     capabilities: ["复选框与部分选中", "粘性选择/操作列", "批量条与范围说明"],
-    omitted: ["列宽与列显隐", "行内编辑与草稿", "虚拟化"],
+    omitted: ["列显隐与列顺序", "行内编辑与草稿", "虚拟化"],
     checks: ["本页/全部匹配范围清楚", "只读行禁用选择并说明原因", "批量条不推动行、不遮最后一行"],
   },
   workbench: {
     label: "工作台表",
     subtitle: "高密度操作",
-    description: "在操作表上增加精确列宽、列显隐和高密度操作。",
-    capabilities: ["精确列宽 + 填充列", "列显隐", "粘性操作列与行操作"],
+    description: "在操作表上增加列显隐、列顺序和高密度操作；列宽与分隔线已是基础配置。",
+    capabilities: ["列显隐与列顺序", "粘性操作列与行操作", "精确列宽 + 填充列（基线）"],
     omitted: ["行内编辑与草稿（当前数据量不需要）", "虚拟化（1,000 行以内不做）", "保存视图"],
     checks: [
       "拖动只改被拖列，其他列 delta 为 0",
@@ -380,7 +380,6 @@ function KumoTable({
 }) {
   const selection = profile === "operate" || profile === "workbench";
   const actions = selection;
-  const resizable = profile === "workbench";
   const fixedWidth = (selection ? SELECT_WIDTH : 0) + (actions ? ACTIONS_WIDTH : 0);
   return (
     <div className="lab-kumo-scroll">
@@ -424,13 +423,11 @@ function KumoTable({
                   ) : (
                     column.label
                   )}
-                  {resizable ? (
-                    <KumoResizeHandle
-                      column={column}
-                      width={widths[column.key]}
-                      onChange={(value) => onWidth(column.key, value)}
-                    />
-                  ) : null}
+                  <KumoResizeHandle
+                    column={column}
+                    width={widths[column.key]}
+                    onChange={(value) => onWidth(column.key, value)}
+                  />
                 </Table.Head>
               );
             })}
@@ -518,7 +515,6 @@ function CustomTable({
 }) {
   const selection = profile === "operate" || profile === "workbench";
   const actions = selection;
-  const resizable = profile === "workbench";
   const fixedWidth = (selection ? SELECT_WIDTH : 0) + (actions ? ACTIONS_WIDTH : 0);
   return (
     <div className="lab-custom-scroll">
@@ -575,16 +571,14 @@ function CustomTable({
                   ) : (
                     <span className="th-label">{column.label}</span>
                   )}
-                  {resizable ? (
-                    <ColumnResizer
-                      label={column.label}
-                      width={widths[column.key]}
-                      min={column.min}
-                      max={column.max}
-                      defaultWidth={column.width}
-                      onChange={(value) => onWidth(column.key, value)}
-                    />
-                  ) : null}
+                  <ColumnResizer
+                    label={column.label}
+                    width={widths[column.key]}
+                    min={column.min}
+                    max={column.max}
+                    defaultWidth={column.width}
+                    onChange={(value) => onWidth(column.key, value)}
+                  />
                 </th>
               );
             })}
@@ -805,13 +799,10 @@ export function TableLabPage() {
             <div className="lab-stage-meta">
               <span>{profileMeta.label}</span>
               <span>
-                {profile === "workbench"
-                  ? "列宽可调"
-                  : profile === "operate"
-                    ? "可批量选择"
-                    : "只读/查找"}
+                {profile === "operate" || profile === "workbench" ? "可批量选择" : "只读/查找"}
               </span>
-              {variant === "kumo" && profile === "workbench" ? <span>把手悬停表头出现</span> : null}
+              <span>列宽可调</span>
+              {variant === "kumo" ? <span>把手悬停表头出现</span> : null}
             </div>
           </div>
 
@@ -983,8 +974,9 @@ export function TableLabPage() {
               档位是推荐组合，不是硬模板。页面可以少选或多选，但新增能力要对应真实任务；不要因为组件库支持，就把选择、批量、列宽全部挂到基础表上。
             </p>
             <p>
-              Kumo 的 ResizeHandle 只提供视觉把手；键盘、ARIA 数值和宽度持久化仍要自接。接入 Kumo
-              会让主 CSS 增加约 22KB gzip，生产采用前要把样式按需编译或拆入口。
+              Kumo 的 ResizeHandle 只提供视觉把手，默认仅悬停表头可见；键盘、ARIA
+              数值和宽度持久化仍要自接。本项目要求分隔线常驻，采用 Kumo
+              时需要覆盖这一层，或直接换用自研 ColumnResizer。
             </p>
           </section>
         </aside>
