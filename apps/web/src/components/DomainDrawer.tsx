@@ -45,6 +45,7 @@ export function DomainDrawer({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const openedAtRef = useRef(0);
   const titleId = useId();
   const detail = useDomain(domainId);
   const { notify } = useToast();
@@ -68,7 +69,10 @@ export function DomainDrawer({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (domainId && !dialog.open) dialog.showModal();
+    if (domainId && !dialog.open) {
+      dialog.showModal();
+      openedAtRef.current = Date.now();
+    }
     if (!domainId && dialog.open) dialog.close();
   }, [domainId]);
 
@@ -213,7 +217,9 @@ export function DomainDrawer({
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && Date.now() - openedAtRef.current > 300) {
+          onClose();
+        }
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape") onClose();

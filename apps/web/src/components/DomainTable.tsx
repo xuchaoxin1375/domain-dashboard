@@ -212,7 +212,6 @@ export function DomainTable({
   onToggleSelect,
   onTogglePage,
   onCopy,
-  onChangeNameservers,
   isNarrow,
 }: {
   items: DomainSummary[];
@@ -225,7 +224,6 @@ export function DomainTable({
   onToggleSelect: (id: string) => void;
   onTogglePage: () => void;
   onCopy: (domain: DomainSummary) => void;
-  onChangeNameservers: (id: string) => void;
   isNarrow: boolean;
 }) {
   const [openCardId, setOpenCardId] = useState<string | null>(null);
@@ -288,16 +286,15 @@ export function DomainTable({
                   <button
                     className="icon-btn icon-btn-sm"
                     type="button"
-                    aria-label={`编辑 ${domain.name} 的名称服务器`}
-                    title={
+                    aria-label={
                       domain.accountMode === "read_write"
-                        ? "编辑名称服务器"
-                        : "账号为只读，不能变更"
+                        ? `编辑 ${domain.name}`
+                        : `查看 ${domain.name} 详情`
                     }
-                    disabled={domain.accountMode !== "read_write"}
-                    onClick={() => onChangeNameservers(domain.id)}
+                    title={domain.accountMode === "read_write" ? "编辑名称服务器" : "查看详情"}
+                    onClick={() => onOpen(domain.id)}
                   >
-                    <Icon name="network" size={15} />
+                    <Icon name={domain.accountMode === "read_write" ? "pencil" : "eye"} size={15} />
                   </button>
                 </div>
               </div>
@@ -412,7 +409,18 @@ export function DomainTable({
         </thead>
         <tbody>
           {items.map((domain) => (
-            <tr className={selected.has(domain.id) ? "is-selected" : ""} key={domain.id}>
+            <tr
+              className={selected.has(domain.id) ? "is-selected" : ""}
+              key={domain.id}
+              onDoubleClick={(event) => {
+                if (
+                  (event.target as HTMLElement).closest("button, a, input, select, textarea, label")
+                ) {
+                  return;
+                }
+                onOpen(domain.id);
+              }}
+            >
               <td className="col-check">
                 <input
                   className="row-check"
@@ -438,25 +446,15 @@ export function DomainTable({
                   <button
                     className="icon-btn icon-btn-sm"
                     type="button"
-                    aria-label={`查看 ${domain.name} 详情`}
-                    title="查看详情"
+                    aria-label={
+                      domain.accountMode === "read_write"
+                        ? `编辑 ${domain.name}`
+                        : `查看 ${domain.name} 详情`
+                    }
+                    title={domain.accountMode === "read_write" ? "编辑名称服务器" : "查看详情"}
                     onClick={() => onOpen(domain.id)}
                   >
-                    <Icon name="eye" size={15} />
-                  </button>
-                  <button
-                    className="icon-btn icon-btn-sm"
-                    type="button"
-                    aria-label={`编辑 ${domain.name} 的名称服务器`}
-                    title={
-                      domain.accountMode === "read_write"
-                        ? "编辑名称服务器"
-                        : "账号为只读，不能变更"
-                    }
-                    disabled={domain.accountMode !== "read_write"}
-                    onClick={() => onChangeNameservers(domain.id)}
-                  >
-                    <Icon name="network" size={15} />
+                    <Icon name={domain.accountMode === "read_write" ? "pencil" : "eye"} size={15} />
                   </button>
                 </span>
               </td>

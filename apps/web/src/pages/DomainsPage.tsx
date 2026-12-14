@@ -187,7 +187,7 @@ export function DomainsPage() {
     <div className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}>
       <PageHeader
         title="域名"
-        description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。"
+        description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。双击行打开编辑。"
         actions={
           <>
             <button className="btn btn-primary" type="button" onClick={() => startWizard()}>
@@ -522,7 +522,6 @@ export function DomainsPage() {
             onToggleSelect={toggleSelect}
             onTogglePage={togglePage}
             onCopy={copyDomain}
-            onChangeNameservers={openDrawer}
             isNarrow={isNarrow}
           />
           <div className="table-footer">
