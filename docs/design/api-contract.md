@@ -1,10 +1,10 @@
 # 域名控制台 API 契约
 
-- 状态：Accepted，已用于 Phase 0 实现
+- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入
 - 版本：`v1`
-- 日期：2026-12-13
-- 关联：[重设计规格](console-redesign.md)
-- 契约真源：实现阶段以 `packages/shared/src/contracts/` 下的 Zod schema 为准；本文是人可读的契约说明与示例。OpenAPI 文档由同一份 schema 生成，不单独手写第二套字段。
+- 日期：2026-12-14
+- 关联：[重设计规格](console-redesign.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
+- 契约真源：`packages/shared/src/schemas.ts`；本文是人可读的契约说明与示例。OpenAPI 生成尚未接入，不单独维护第二套字段。
 
 ## 总则
 

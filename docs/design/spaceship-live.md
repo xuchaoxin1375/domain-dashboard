@@ -2,8 +2,8 @@
 
 - 状态：Accepted，Spaceship 只读已实测；NS 写入已实现但未用真实域名执行
 - 日期：2026-12-14
-- 分支：`feat/spaceship-live`
-- 关联：[架构设计](../architecture.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
+- 分支：`main`
+- 关联：[架构设计](../architecture.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
 
 ## 目标
 

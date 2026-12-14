@@ -51,6 +51,7 @@ pnpm start
 - [重设计规格](docs/design/console-redesign.md)
 - [Spaceship 真实接入](docs/design/spaceship-live.md)
 - [Hostinger 真实接入](docs/design/hostinger-live.md)
+- [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)
 - [本地认证模式](docs/design/auth-mode.md)
 - [API 契约](docs/design/api-contract.md)
 - [设计令牌与组件规则](DESIGN.md)

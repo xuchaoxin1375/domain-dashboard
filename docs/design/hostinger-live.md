@@ -3,7 +3,7 @@
 - 状态：Accepted，Hostinger 只读已实测；NS 写入已实现但未用真实域名执行
 - 日期：2026-12-14
 - 分支：`main`
-- 关联：[Spaceship 真实接入](spaceship-live.md)、[架构设计](../architecture.md)、[API 契约](api-contract.md)
+- 关联：[Spaceship 真实接入](spaceship-live.md)、[架构设计](../architecture.md)、[API 契约](api-contract.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
 
 ## 目标
 
