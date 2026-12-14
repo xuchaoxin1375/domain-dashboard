@@ -49,6 +49,7 @@
   --sidebar-rail: 56px;
   --topbar-h: 56px;
   --content-max: 1440px;
+  --drawer-push-width: clamp(360px, 30vw, 440px);
 
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 120ms;
@@ -759,7 +760,9 @@ svg {
   min-height: 100vh;
   margin-left: var(--sidebar-expanded);
   padding-top: var(--topbar-h);
-  transition: margin-left var(--dur-slow) var(--ease-out);
+  transition:
+    margin-left var(--dur-slow) var(--ease-out),
+    margin-right var(--dur-slow) var(--ease-out);
 }
 
 .main-inner {
@@ -2037,6 +2040,14 @@ body.col-resizing {
   background: var(--c-surface-3);
 }
 
+.data-table tbody tr.is-active td {
+  background: var(--c-primary-soft);
+}
+
+.data-table tbody tr.is-active:hover td {
+  background: #dbe7fa;
+}
+
 .data-table tbody tr:last-child td {
   border-bottom: 0;
 }
@@ -2070,6 +2081,11 @@ body.col-resizing {
 .data-table tbody tr.is-selected .col-check,
 .data-table tbody tr.is-selected .col-actions {
   background: var(--c-surface-3);
+}
+
+.data-table tbody tr.is-active .col-check,
+.data-table tbody tr.is-active .col-actions {
+  background: var(--c-primary-soft);
 }
 
 .row-check,
@@ -2479,6 +2495,11 @@ body.sidebar-collapsed .bulk-bar {
     overflow: hidden;
   }
 
+  .domain-card[data-active="true"] {
+    border-color: var(--c-primary);
+    box-shadow: 0 0 0 1px var(--c-primary-soft);
+  }
+
   .domain-card-head {
     display: flex;
     align-items: flex-start;
@@ -2708,6 +2729,56 @@ dialog.drawer[open] {
   to {
     transform: translateX(0);
     opacity: 1;
+  }
+}
+
+/* Push mode: the drawer docks below the topbar and the main column reserves
+   its width, so the page content is pushed instead of covered. */
+@media (min-width: 1200px) {
+  dialog.drawer.drawer-push {
+    inset: var(--topbar-h) 0 0 auto;
+    width: var(--drawer-push-width);
+    height: auto;
+    max-height: none;
+    border-left: 1px solid var(--c-border);
+    box-shadow: none;
+    z-index: 45;
+  }
+
+  body.domain-drawer-pushed .main {
+    margin-right: var(--drawer-push-width);
+  }
+
+  body.domain-drawer-pushed .main-inner {
+    container-type: inline-size;
+    container-name: pushed-main;
+  }
+
+  body.domain-drawer-pushed .bulk-bar {
+    left: calc(50% + var(--sidebar-expanded) / 2 - var(--drawer-push-width) / 2);
+  }
+
+  body.sidebar-collapsed.domain-drawer-pushed .bulk-bar {
+    left: calc(50% + var(--sidebar-rail) / 2 - var(--drawer-push-width) / 2);
+  }
+
+  body.domain-drawer-pushed .toast-region {
+    right: calc(var(--drawer-push-width) + 18px);
+  }
+}
+
+@container pushed-main (max-width: 680px) {
+  .page-header {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .page-actions {
+    width: 100%;
+  }
+
+  .page-actions .btn-primary {
+    flex: 1;
   }
 }
 

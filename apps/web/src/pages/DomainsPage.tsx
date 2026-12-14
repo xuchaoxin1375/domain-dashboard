@@ -106,11 +106,25 @@ export function DomainsPage() {
   }
 
   function openDrawer(id: string) {
-    updateParams({ domain: id });
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set("domain", id);
+        return next;
+      },
+      { replace: true },
+    );
   }
 
   function closeDrawer() {
-    updateParams({ domain: undefined });
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("domain");
+        return next;
+      },
+      { replace: true },
+    );
   }
 
   function startWizard(ids?: string[]) {
@@ -182,6 +196,7 @@ export function DomainsPage() {
   );
   const selectedDomains = items.filter((domain) => selected.has(domain.id));
   const skipped = selectedDomains.filter((domain) => domain.accountMode !== "read_write").length;
+  const activeDomainId = params.get("domain");
 
   return (
     <div className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}>
@@ -508,6 +523,7 @@ export function DomainsPage() {
           <DomainTable
             items={items}
             selected={selected}
+            activeId={activeDomainId}
             prefs={prefs}
             sort={filters.sort}
             order={filters.order}
@@ -626,7 +642,7 @@ export function DomainsPage() {
         </section>
       ) : null}
 
-      <DomainDrawer domainId={params.get("domain")} onClose={closeDrawer} />
+      <DomainDrawer domainId={activeDomainId} onClose={closeDrawer} />
 
       <Dialog
         open={exportOpen}

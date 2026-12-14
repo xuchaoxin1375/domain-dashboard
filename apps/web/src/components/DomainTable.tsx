@@ -204,6 +204,7 @@ function BodyCell({
 export function DomainTable({
   items,
   selected,
+  activeId,
   prefs,
   sort,
   order,
@@ -216,6 +217,7 @@ export function DomainTable({
 }: {
   items: DomainSummary[];
   selected: Set<string>;
+  activeId?: string | null;
   prefs: TablePrefsController;
   sort: DomainSort;
   order: SortOrder;
@@ -251,7 +253,12 @@ export function DomainTable({
               details.push(["隐私保护", domain.privacy ? "开启" : "关闭"]);
           }
           return (
-            <article className="domain-card" data-open={open} key={domain.id}>
+            <article
+              className="domain-card"
+              data-open={open}
+              data-active={domain.id === activeId}
+              key={domain.id}
+            >
               <div className="domain-card-head">
                 <input
                   className="row-check"
@@ -410,7 +417,9 @@ export function DomainTable({
         <tbody>
           {items.map((domain) => (
             <tr
-              className={selected.has(domain.id) ? "is-selected" : ""}
+              className={`${selected.has(domain.id) ? "is-selected" : ""} ${
+                domain.id === activeId ? "is-active" : ""
+              }`.trim()}
               key={domain.id}
               onDoubleClick={(event) => {
                 if (

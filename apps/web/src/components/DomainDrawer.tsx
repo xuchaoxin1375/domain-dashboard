@@ -4,7 +4,7 @@ import {
   PROVIDER_AUTO_RENEW_KNOWN,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client.js";
 import {
   useApplyNameservers,
@@ -15,11 +15,14 @@ import {
 import { formatDateLong, formatDateTime, splitDomain } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
+import { useMediaQuery } from "../lib/use-media.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 import { useToast } from "./ToastProvider.js";
 
 type NsMode = "view" | "edit" | "confirm" | "running" | "done";
+
+const PUSH_DRAWER_QUERY = "(min-width: 1200px)";
 
 const OPERATION_STATUS_LABELS: Record<string, string> = {
   queued: "排队中",
@@ -46,6 +49,10 @@ export function DomainDrawer({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const openedAtRef = useRef(0);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const openModeRef = useRef<"push" | "overlay" | null>(null);
+  const suppressCloseRef = useRef(false);
+  const isPush = useMediaQuery(PUSH_DRAWER_QUERY);
   const titleId = useId();
   const detail = useDomain(domainId);
   const { notify } = useToast();
@@ -66,15 +73,60 @@ export function DomainDrawer({
   const lastDomainIdRef = useRef<string | null>(null);
   const autoEditRef = useRef<string | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (domainId && isPush) {
+      document.body.classList.add("domain-drawer-pushed");
+    } else {
+      document.body.classList.remove("domain-drawer-pushed");
+    }
+    return () => document.body.classList.remove("domain-drawer-pushed");
+  }, [domainId, isPush]);
+
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (domainId && !dialog.open) {
-      dialog.showModal();
-      openedAtRef.current = Date.now();
+    const mode = isPush ? "push" : "overlay";
+    if (!domainId) {
+      if (dialog.open) dialog.close();
+      return;
     }
-    if (!domainId && dialog.open) dialog.close();
-  }, [domainId]);
+    if (!dialog.open) {
+      triggerRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (isPush) dialog.show();
+      else dialog.showModal();
+      openedAtRef.current = Date.now();
+      openModeRef.current = mode;
+      return;
+    }
+    if (
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body &&
+      !dialog.contains(document.activeElement)
+    ) {
+      triggerRef.current = document.activeElement;
+    }
+    if (openModeRef.current !== mode) {
+      suppressCloseRef.current = true;
+      dialog.close();
+      if (isPush) dialog.show();
+      else dialog.showModal();
+      openModeRef.current = mode;
+    }
+  }, [domainId, isPush]);
+
+  function handleDialogClose() {
+    if (suppressCloseRef.current) {
+      suppressCloseRef.current = false;
+      return;
+    }
+    if (openModeRef.current === "push") {
+      const trigger = triggerRef.current;
+      if (trigger?.isConnected) trigger.focus();
+    }
+    openModeRef.current = null;
+    onClose();
+  }
 
   useEffect(() => {
     if (lastDomainIdRef.current === domainId) return;
@@ -213,10 +265,11 @@ export function DomainDrawer({
   return (
     <dialog
       ref={ref}
-      className="drawer"
+      className={isPush ? "drawer drawer-push" : "drawer"}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={handleDialogClose}
       onClick={(event) => {
+        if (isPush) return;
         if (event.target === event.currentTarget && Date.now() - openedAtRef.current > 300) {
           onClose();
         }
