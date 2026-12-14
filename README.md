@@ -38,7 +38,7 @@ pnpm start
 - 全 TypeScript pnpm workspace：`apps/server`、`apps/web`、`packages/shared`。
 - Fastify + SQLite/Drizzle + React/Vite/Tailwind；Zod 契约在 `packages/shared`。
 - 服务只监听 `127.0.0.1:8765`；运行时数据、会话密钥与主密钥均在 `data/`，不进入版本库。
-- 表格设计实验：`/design/table-lab`，对比 Cloudflare Kumo 与自研组件，以及基础/查找/操作/工作台四档；Kumo 仅用于实验，未进入生产默认。
+- 表格设计实验：`/design/table-lab`，对比 Cloudflare Kumo 与自研组件，以及基础/查找/操作/工作台四档；新建 Cloudflare 风格页面优先用 Kumo，正式表格采用 Kumo 外壳 + 自研精确列宽层。
 - 验证：`pnpm check` 覆盖类型检查、Biome、shared/server 测试；生产构建后从实际入口走查。
 
 ### 文档
@@ -51,6 +51,7 @@ pnpm start
 - [多注册商域名管理面板调研报告](docs/multi-registrar-domain-panel-research.md)
 - [ADR-0001：全 TypeScript 本地域名管理面板技术栈](docs/adr/0001-tech-stack.md)
 - [ADR-0002：表格正式基线采用自研精确列宽组件](docs/adr/0002-table-baseline.md)
+- [ADR-0003：Cloudflare 风格页面优先使用 Kumo](docs/adr/0003-kumo-first.md)
 - [域名管理面板架构设计](docs/architecture.md)
 - [HTML 原型说明](prototype/README.md)
 
