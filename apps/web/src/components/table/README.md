@@ -2,9 +2,11 @@
 
 这里是表格能力分层的原语层，不是一套“全功能表格”。页面按场景组合：
 
-- `ColumnResizer`：表头分隔线拖动、方向键 8px / Shift 32px、Home/End、Enter/双击恢复、Esc 取消。
-- `ResizableColgroup`：数据列精确像素宽度 + 无宽度填充列；必须在表头/表体对应放 `FillerHeaderCell` / `FillerBodyCell`。
+- `ColumnResizer`：表头分隔线拖动、方向键 8px / Shift 32px、Home/End、Enter/双击恢复、Esc 取消；数据表和表格式选择器共用。
+- `ResizableColgroup`：数据列精确像素宽度 + 无宽度填充列；必须在表头/表体对应放 `FillerHeaderCell` / `FillerBodyCell`；数据表和表格式选择器共用。
+- `FillerHeaderCell` / `FillerBodyCell`：无宽度填充列的成对单元格，与固定宽度列配合吸收容器剩余宽度；数据表和表格式选择器共用。
 - `table-geometry.ts`：`clampColumnWidth`、`defaultColumnWidths`、`sumColumnWidths`、`tableMinWidth`。
+- `.data-table`：页面表格的统一视觉基线（表头 40px、行 44px、发丝分隔、选中态）；原生数据表和表格式选择器都复用它，不另写一套行列表样式。
 
 ## 用法
 

@@ -3906,13 +3906,18 @@ dialog.modal[open] {
   overflow: hidden;
   border: 1px solid var(--c-border);
   border-radius: var(--radius-sm);
-  container-type: inline-size;
-  container-name: picker;
 }
 
 .picker-footer {
   margin-top: 8px;
   padding-inline: 0;
+}
+
+.picker-footer-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .selected-domains {
@@ -3966,89 +3971,24 @@ dialog.modal[open] {
   margin-left: auto;
 }
 
-.picker-head,
-.picker-row {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1.8fr) 80px 112px minmax(0, 1fr) 48px;
-  align-items: center;
-  column-gap: 12px;
-  padding: 0 12px;
-}
-
-.picker-head {
-  min-height: 32px;
-  border-bottom: 1px solid var(--c-border);
+.picker-table tbody tr.is-disabled td {
   background: var(--c-surface-2);
   color: var(--c-text-3);
-  font-size: 11px;
-  font-weight: 600;
 }
 
-.picker-row {
-  min-height: 46px;
-  padding-block: 7px;
-  border-top: 1px solid var(--c-border);
-  cursor: pointer;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-
-.picker-head + .picker-row,
-.picker-row:first-child {
-  border-top: 0;
-}
-
-.picker-row:hover {
+.picker-table tbody tr.is-disabled:hover td {
   background: var(--c-surface-2);
 }
 
-.picker-row.selected {
-  background: var(--c-primary-soft);
-  box-shadow: inset 3px 0 0 var(--c-primary);
+.picker-table tbody tr.is-disabled .domain-name {
+  color: var(--c-text-3);
 }
 
-.picker-row.disabled {
-  background: var(--c-surface-2);
-  opacity: 0.72;
-  cursor: not-allowed;
-}
-
-.picker-domain {
-  min-width: 0;
-}
-
-.picker-domain code {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  color: var(--c-text);
-}
-
-.picker-status {
-  min-width: 0;
-}
-
-.picker-meta {
-  display: contents;
-}
-
-.picker-provider {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.picker-account {
+.picker-account-cell {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: var(--c-text-2);
-  font-size: 11.5px;
 }
 
 .picker-account-label {
@@ -4058,10 +3998,7 @@ dialog.modal[open] {
   white-space: nowrap;
 }
 
-.picker-ns {
-  min-width: 0;
-  color: var(--c-text-3);
-  font-size: 11.5px;
+.picker-ns-cell {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -4069,49 +4006,74 @@ dialog.modal[open] {
 .picker-reason {
   flex: none;
   color: var(--c-warning);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-@container picker (max-width: 640px) {
-  .picker-head {
-    display: none;
-  }
+.picker-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--c-border);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
 
-  .picker-row {
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-    row-gap: 4px;
-    column-gap: 10px;
-    min-height: 0;
-    padding: 9px 12px;
-  }
+.picker-compact-row:first-child {
+  border-top: 0;
+}
 
-  .picker-row > .row-check {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    align-self: center;
-  }
+.picker-compact-row:hover {
+  background: var(--c-surface-2);
+}
 
-  .picker-domain {
-    grid-column: 2;
-    grid-row: 1;
-  }
+.picker-compact-row.is-selected {
+  background: var(--c-surface-3);
+}
 
-  .picker-status {
-    grid-column: 3;
-    grid-row: 1;
-    justify-self: end;
-  }
+.picker-compact-row.is-disabled {
+  background: var(--c-surface-2);
+  cursor: not-allowed;
+}
 
-  .picker-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    grid-column: 2 / -1;
-    grid-row: 2;
-    gap: 4px 10px;
-  }
+.picker-compact-row .row-check {
+  flex: none;
+}
+
+.picker-compact-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.picker-compact-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.picker-compact-head .domain-name {
+  min-width: 0;
+  flex: 1;
+}
+
+.picker-compact-head .status {
+  flex: none;
+}
+
+.picker-compact-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
 }
 
 .ns-input-list {

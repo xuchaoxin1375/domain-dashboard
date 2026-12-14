@@ -25,12 +25,36 @@ import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { StatusBadge } from "../components/StatusBadge.js";
 import { useToast } from "../components/ToastProvider.js";
+import { ColumnResizer } from "../components/table/ColumnResizer.js";
+import {
+  FillerBodyCell,
+  FillerHeaderCell,
+  ResizableColgroup,
+} from "../components/table/TableParts.js";
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { createIdempotencyKey } from "../lib/ids.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
+import { type ColumnWidthSpec, tableMinWidth } from "../lib/table-geometry.js";
+import { useColumnWidths } from "../lib/use-column-widths.js";
+import { useElementWidth } from "../lib/use-element-width.js";
 
 const PICKER_PAGE_SIZE = 10;
+const PICKER_COMPACT_BREAKPOINT = 780;
+const PICKER_SELECT_WIDTH = 44;
+const PICKER_COLUMNS_STORAGE_KEY = "domain-dashboard.picker-columns.v1";
+type PickerColumnKey = "domain" | "status" | "provider" | "account" | "nameservers";
+interface PickerColumn extends ColumnWidthSpec {
+  key: PickerColumnKey;
+  label: string;
+}
+const PICKER_COLUMNS: PickerColumn[] = [
+  { key: "domain", label: "域名", width: 260, min: 160, max: 420 },
+  { key: "status", label: "状态", width: 104, min: 96, max: 160 },
+  { key: "provider", label: "注册商", width: 132, min: 120, max: 200 },
+  { key: "account", label: "账号", width: 148, min: 120, max: 240 },
+  { key: "nameservers", label: "NS", width: 72, min: 64, max: 120 },
+];
 
 interface CandidateFilters {
   provider: ProviderId | "";
@@ -99,6 +123,8 @@ export function NameserverWizardPage() {
   const [confirm, setConfirm] = useState(false);
   const [preview, setPreview] = useState<NameserverPreview | null>(null);
   const [operationId, setOperationId] = useState<string | null>(null);
+  const [pickerListRef, pickerListWidth] = useElementWidth<HTMLDivElement>();
+  const pickerWidths = useColumnWidths(PICKER_COLUMNS_STORAGE_KEY, PICKER_COLUMNS);
 
   const accountsQuery = useAccounts();
   const candidatesQuery = useDomains({
@@ -124,6 +150,10 @@ export function NameserverWizardPage() {
     candidateFilters.provider || candidateFilters.accountId || candidateFilters.status,
   );
   const candidates = candidatesQuery.data?.items ?? [];
+  const compactPicker = pickerListWidth > 0 && pickerListWidth <= PICKER_COMPACT_BREAKPOINT;
+  const pickerWidthsAreDefault = PICKER_COLUMNS.every(
+    (column) => pickerWidths.widths[column.key] === column.width,
+  );
   const candidateTotal = candidatesQuery.data?.total ?? 0;
   const candidateTotalPages = Math.max(1, Math.ceil(candidateTotal / PICKER_PAGE_SIZE));
   const pickerPage = Math.min(candidatePage, candidateTotalPages);
@@ -514,7 +544,7 @@ export function NameserverWizardPage() {
                     </button>
                   </div>
                 ) : null}
-                <div className="picker-list">
+                <div className="picker-list" ref={pickerListRef}>
                   {candidates.length === 0 && !candidatesQuery.isPending ? (
                     <div className="muted" style={{ padding: 12 }}>
                       没有匹配的域名。
@@ -529,64 +559,182 @@ export function NameserverWizardPage() {
                         </button>
                       ) : null}
                     </div>
-                  ) : (
-                    <>
-                      <div className="picker-head" aria-hidden="true">
-                        <span />
-                        <span>域名</span>
-                        <span>状态</span>
-                        <span>注册商</span>
-                        <span>账号</span>
-                        <span>NS</span>
-                      </div>
+                  ) : compactPicker ? (
+                    <div className="picker-compact">
                       {candidates.map((domain) => {
                         const readOnly = domain.accountMode !== "read_write";
+                        const selectedRow = selected.has(domain.id);
                         return (
                           <label
-                            className={`picker-row ${readOnly ? "disabled" : ""} ${selected.has(domain.id) ? "selected" : ""}`}
+                            className={`picker-compact-row ${readOnly ? "is-disabled" : ""} ${selectedRow ? "is-selected" : ""}`}
                             key={domain.id}
                           >
                             <input
                               className="row-check"
                               type="checkbox"
-                              checked={selected.has(domain.id)}
+                              checked={selectedRow}
                               disabled={readOnly}
                               onChange={() => toggleSelected(domain)}
                             />
-                            <span className="picker-domain" title={domain.name}>
-                              <code>{domain.name}</code>
-                            </span>
-                            <span className="picker-status">
-                              <StatusBadge status={domain.statusNorm} />
-                            </span>
-                            <span className="picker-meta">
-                              <span className="picker-provider">
-                                <ProviderBadge provider={domain.provider} />
-                              </span>
-                              <span className="picker-account">
-                                <span className="picker-account-label" title={domain.accountLabel}>
-                                  {domain.accountLabel}
+                            <span className="picker-compact-main">
+                              <span className="picker-compact-head">
+                                <span className="domain-name" title={domain.name}>
+                                  {domain.name}
                                 </span>
-                                {readOnly ? (
-                                  <span className="picker-reason" title="账号只读，不能选择">
-                                    只读
-                                  </span>
-                                ) : null}
+                                <StatusBadge status={domain.statusNorm} />
                               </span>
-                              <span className="picker-ns">{domain.nameservers.length} NS</span>
+                              <span className="picker-compact-meta">
+                                <ProviderBadge provider={domain.provider} />
+                                <span
+                                  className="picker-account-cell"
+                                  title={
+                                    readOnly
+                                      ? `${domain.accountLabel}（账号只读，不能选择）`
+                                      : domain.accountLabel
+                                  }
+                                >
+                                  <span className="picker-account-label">
+                                    {domain.accountLabel}
+                                  </span>
+                                  {readOnly ? (
+                                    <span className="picker-reason" title="账号只读，不能选择">
+                                      只读
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span className="picker-ns-cell">
+                                  {domain.nameservers.length} NS
+                                </span>
+                              </span>
                             </span>
                           </label>
                         );
                       })}
-                    </>
+                    </div>
+                  ) : (
+                    <section
+                      className="table-scroll"
+                      // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
+                      tabIndex={0}
+                      aria-label="候选域名列表，可横向滚动"
+                    >
+                      <table
+                        className="data-table picker-table"
+                        style={{
+                          minWidth: tableMinWidth(
+                            PICKER_COLUMNS,
+                            pickerWidths.widths,
+                            PICKER_SELECT_WIDTH,
+                          ),
+                        }}
+                      >
+                        <caption className="sr-only">选择要变更的域名</caption>
+                        <ResizableColgroup
+                          columns={PICKER_COLUMNS}
+                          widths={pickerWidths.widths}
+                          leadingWidth={PICKER_SELECT_WIDTH}
+                        />
+                        <thead>
+                          <tr>
+                            <th scope="col" className="col-check">
+                              <span className="sr-only">选择</span>
+                            </th>
+                            {PICKER_COLUMNS.map((column, index) => (
+                              <th
+                                scope="col"
+                                className="data-col"
+                                style={{ width: pickerWidths.widths[column.key] }}
+                                key={column.key}
+                              >
+                                <span className="th-label">{column.label}</span>
+                                <ColumnResizer
+                                  label={column.label}
+                                  width={pickerWidths.widths[column.key]}
+                                  min={column.min}
+                                  max={column.max}
+                                  defaultWidth={column.width}
+                                  onChange={(value) => pickerWidths.setWidth(column.key, value)}
+                                  isLast={index === PICKER_COLUMNS.length - 1}
+                                />
+                              </th>
+                            ))}
+                            <FillerHeaderCell />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {candidates.map((domain) => {
+                            const readOnly = domain.accountMode !== "read_write";
+                            const selectedRow = selected.has(domain.id);
+                            return (
+                              <tr
+                                className={`${selectedRow ? "is-selected" : ""} ${readOnly ? "is-disabled" : ""}`.trim()}
+                                key={domain.id}
+                              >
+                                <td className="col-check">
+                                  <input
+                                    className="row-check"
+                                    type="checkbox"
+                                    aria-label={
+                                      readOnly
+                                        ? `${domain.name}（账号只读，不能选择）`
+                                        : `选择 ${domain.name}`
+                                    }
+                                    checked={selectedRow}
+                                    disabled={readOnly}
+                                    onChange={() => toggleSelected(domain)}
+                                  />
+                                </td>
+                                <td className="truncate" title={domain.name}>
+                                  <span className="domain-name">{domain.name}</span>
+                                </td>
+                                <td>
+                                  <StatusBadge status={domain.statusNorm} />
+                                </td>
+                                <td>
+                                  <ProviderBadge provider={domain.provider} />
+                                </td>
+                                <td>
+                                  <span
+                                    className="picker-account-cell"
+                                    title={
+                                      readOnly
+                                        ? `${domain.accountLabel}（账号只读，不能选择）`
+                                        : domain.accountLabel
+                                    }
+                                  >
+                                    <span className="picker-account-label">
+                                      {domain.accountLabel}
+                                    </span>
+                                    {readOnly ? (
+                                      <span className="picker-reason" title="账号只读，不能选择">
+                                        只读
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </td>
+                                <td className="picker-ns-cell">{domain.nameservers.length} NS</td>
+                                <FillerBodyCell />
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </section>
                   )}
                 </div>
                 <div className="table-footer picker-footer">
-                  <span>
-                    第 {candidateTotal === 0 ? 0 : (pickerPage - 1) * PICKER_PAGE_SIZE + 1}–
-                    {Math.min(pickerPage * PICKER_PAGE_SIZE, candidateTotal)} 条，共{" "}
-                    {candidateTotal.toLocaleString("zh-CN")} 个域名
-                  </span>
+                  <div className="picker-footer-meta">
+                    <span>
+                      第 {candidateTotal === 0 ? 0 : (pickerPage - 1) * PICKER_PAGE_SIZE + 1}–
+                      {Math.min(pickerPage * PICKER_PAGE_SIZE, candidateTotal)} 条，共{" "}
+                      {candidateTotal.toLocaleString("zh-CN")} 个域名
+                    </span>
+                    {!compactPicker && !pickerWidthsAreDefault ? (
+                      <button className="btn-link" type="button" onClick={pickerWidths.resetWidths}>
+                        <Icon name="rotate" size={12} /> 恢复默认列宽
+                      </button>
+                    ) : null}
+                  </div>
                   <nav className="pagination" aria-label="候选域名分页">
                     <button
                       className="page-btn"
