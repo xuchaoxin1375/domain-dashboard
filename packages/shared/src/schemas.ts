@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_DOMAIN_MATCH } from "./domains.js";
 import {
   ACCOUNT_MODES,
   ACCOUNT_STATUSES,
@@ -114,6 +115,17 @@ export const domainListResponseSchema = z.object({
   total: z.number().int().nonnegative(),
 });
 export type DomainListResponse = z.infer<typeof domainListResponseSchema>;
+
+export const domainMatchRequestSchema = z.object({
+  names: z.array(z.string().trim().min(1).max(300)).min(1).max(MAX_DOMAIN_MATCH),
+});
+export type DomainMatchRequest = z.infer<typeof domainMatchRequestSchema>;
+
+export const domainMatchResponseSchema = z.object({
+  items: z.array(domainSummarySchema),
+  missing: z.array(z.string().max(300)),
+});
+export type DomainMatchResponse = z.infer<typeof domainMatchResponseSchema>;
 
 export const statsSummarySchema = z.object({
   total: z.number().int().nonnegative(),

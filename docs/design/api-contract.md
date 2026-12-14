@@ -662,6 +662,37 @@ interface StatsSummary {
 
 响应：`DomainDetail`。不存在返回 `404 NOT_FOUND`。
 
+### `POST /domains/match`
+
+按粘贴的域名清单做精确匹配，不受列表当前搜索或筛选影响。单次最多 500 个名称；服务端会统一大小写、去掉协议、路径、端口和末尾点，并去重。
+
+请求：
+
+```json
+{
+  "names": ["example.com", "例子.测试"]
+}
+```
+
+响应：
+
+```json
+{
+  "items": [
+    {
+      "id": "d1b2…",
+      "name": "example.com",
+      "accountMode": "read_write"
+    }
+  ],
+  "missing": ["missing.example"]
+}
+```
+
+- `items` 为完整 `DomainSummary`，只读账号命中的域名也会返回，由客户端决定是否勾选。
+- `missing` 按规范化后的输入顺序返回未命中项。
+- 超过 500 个名称返回 `400 VALIDATION_ERROR`。
+
 ### `GET /stats/summary`
 
 接受与 `GET /domains` 相同的筛选参数（忽略分页与排序）。响应：`StatsSummary`。

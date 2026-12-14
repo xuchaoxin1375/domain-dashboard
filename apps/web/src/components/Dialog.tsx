@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { Icon } from "../lib/icons.js";
 
 export function Dialog({
@@ -9,6 +9,7 @@ export function Dialog({
   children,
   footer,
   width,
+  initialFocusRef,
 }: {
   open: boolean;
   onClose: () => void;
@@ -17,6 +18,7 @@ export function Dialog({
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -24,9 +26,12 @@ export function Dialog({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      initialFocusRef?.current?.focus();
+    }
     if (!open && dialog.open) dialog.close();
-  }, [open]);
+  }, [open, initialFocusRef]);
 
   return (
     <dialog

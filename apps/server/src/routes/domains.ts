@@ -1,7 +1,12 @@
-import { domainListQuerySchema, domainListResponseSchema } from "@domain-dashboard/shared";
+import {
+  domainListQuerySchema,
+  domainListResponseSchema,
+  domainMatchRequestSchema,
+  domainMatchResponseSchema,
+} from "@domain-dashboard/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppDatabase } from "../db/client.js";
-import { getDomainDetail, listDomains } from "../domains/query.js";
+import { getDomainDetail, listDomains, matchDomains } from "../domains/query.js";
 import { HttpError } from "../http/errors.js";
 
 export function registerDomainRoutes(app: FastifyInstance, database: AppDatabase): void {
@@ -14,6 +19,19 @@ export function registerDomainRoutes(app: FastifyInstance, database: AppDatabase
       pageSize: query.pageSize,
       total: result.total,
     });
+  });
+
+  app.post("/match", async (request) => {
+    const parsed = domainMatchRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new HttpError(
+        400,
+        "VALIDATION_ERROR",
+        "Invalid domain match request.",
+        parsed.error.issues,
+      );
+    }
+    return domainMatchResponseSchema.parse(matchDomains(database, parsed.data.names));
   });
 
   app.get("/:id", async (request) => {

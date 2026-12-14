@@ -13,6 +13,8 @@ import type {
   DomainDetail,
   DomainListQuery,
   DomainListResponse,
+  DomainMatchRequest,
+  DomainMatchResponse,
   NameserverApplyRequest,
   NameserverPreview,
   NameserverPreviewRequest,
@@ -187,6 +189,13 @@ export function getStats(filters: Partial<DomainListQuery>): Promise<StatsSummar
 
 export function getDomain(id: string): Promise<DomainDetail> {
   return apiFetch(`/domains/${encodeURIComponent(id)}`);
+}
+
+export function matchDomains(input: DomainMatchRequest): Promise<DomainMatchResponse> {
+  return apiFetch("/domains/match", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export function previewNameservers(input: NameserverPreviewRequest): Promise<NameserverPreview> {

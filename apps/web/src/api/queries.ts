@@ -2,6 +2,7 @@ import type {
   AccountCreate,
   AccountUpdate,
   DomainListQuery,
+  DomainMatchRequest,
   NameserverApplyRequest,
   NameserverPreviewRequest,
 } from "@domain-dashboard/shared";
@@ -16,6 +17,7 @@ import {
   getDomains,
   getOperation,
   getStats,
+  matchDomains,
   previewNameservers,
   syncAccount,
   testAccount,
@@ -107,6 +109,12 @@ export function useSyncAccount() {
 export function usePreviewNameservers() {
   return useMutation({
     mutationFn: (input: NameserverPreviewRequest) => previewNameservers(input),
+  });
+}
+
+export function useMatchDomains() {
+  return useMutation({
+    mutationFn: (input: DomainMatchRequest) => matchDomains(input),
   });
 }
 

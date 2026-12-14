@@ -1836,6 +1836,80 @@ button.stat:hover {
   outline: none;
 }
 
+.line-editor {
+  display: flex;
+  height: 220px;
+  max-height: 40vh;
+  overflow: hidden;
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface);
+}
+
+.line-editor:focus-within {
+  border-color: var(--c-primary);
+  box-shadow: 0 0 0 3px var(--c-primary-soft);
+}
+
+.line-editor textarea {
+  width: auto;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  flex: 1;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  resize: none;
+}
+
+.line-editor textarea:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+.line-editor-gutter {
+  height: 100%;
+  min-width: 44px;
+  margin: 0;
+  padding: 10px 8px;
+  overflow: hidden;
+  border-right: 1px solid var(--c-border);
+  background: var(--c-surface-2);
+  color: var(--c-text-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: right;
+  user-select: none;
+}
+
+.paste-result {
+  overflow: hidden;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
+}
+
+.paste-result summary {
+  padding: 8px 10px;
+  color: var(--c-text-2);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.paste-result .selected-domain-list {
+  border-top: 1px solid var(--c-border);
+  background: var(--c-surface);
+}
+
 .field input[aria-invalid="true"],
 .field select[aria-invalid="true"] {
   border-color: var(--c-danger);

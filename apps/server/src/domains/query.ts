@@ -3,6 +3,7 @@ import {
   type DomainListQuery,
   type DomainSummary,
   type Nameserver,
+  normalizeDomainName,
   STATUS_ORDER,
   type StatsSummary,
 } from "@domain-dashboard/shared";
@@ -217,6 +218,41 @@ export function listAllDomains(database: AppDatabase, query: DomainListQuery): D
     .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id));
   const rows = (where ? base.where(where) : base).orderBy(...orderBy(query)).all() as DomainRow[];
   return rows.map(toSummary);
+}
+
+export function matchDomains(
+  database: AppDatabase,
+  values: string[],
+): { items: DomainSummary[]; missing: string[] } {
+  const names = [
+    ...new Set(
+      values
+        .map(normalizeDomainName)
+        .filter((name): name is string => typeof name === "string" && name.length > 0),
+    ),
+  ];
+  if (names.length === 0) return { items: [], missing: [] };
+
+  const rows = database.db
+    .select(selectDomain)
+    .from(domains)
+    .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id))
+    .where(or(inArray(domains.name, names), inArray(domains.unicodeName, names)))
+    .orderBy(asc(domains.name))
+    .all() as DomainRow[];
+
+  const matched = new Set<string>();
+  for (const row of rows) {
+    const name = normalizeDomainName(row.name);
+    if (name) matched.add(name);
+    const unicode = row.unicodeName ? normalizeDomainName(row.unicodeName) : null;
+    if (unicode) matched.add(unicode);
+  }
+
+  return {
+    items: rows.map(toSummary),
+    missing: names.filter((name) => !matched.has(name)),
+  };
 }
 
 export function getDomainDetail(database: AppDatabase, id: string): DomainDetail | null {

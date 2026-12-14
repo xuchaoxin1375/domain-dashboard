@@ -142,6 +142,69 @@ describe("domains and stats", () => {
   });
 });
 
+describe("domain name matching", () => {
+  it("matches normalized names and reports missing entries", async () => {
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?pageSize=3&sort=name&order=asc",
+      headers: await loginHeader(),
+    });
+    const names = (list.json().items as Array<{ name: string }>).map((item) => item.name);
+    const [first, second, third] = names;
+    if (!first || !second || !third) throw new Error("Seed domains are missing.");
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/domains/match",
+      headers: authHeaders(),
+      payload: {
+        names: [`${first.toUpperCase()}.`, second, third, "missing.example", first],
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.items).toHaveLength(3);
+    expect(body.items.map((item: { name: string }) => item.name)).toEqual(names);
+    expect(body.missing).toEqual(["missing.example"]);
+    expect(body.items[0].accountMode).toBeDefined();
+  });
+
+  it("returns read-only matches for the client to filter", async () => {
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?provider=hostinger&pageSize=1",
+      headers: await loginHeader(),
+    });
+    const domain = (list.json().items as Array<{ name: string }>)[0];
+    if (!domain) throw new Error("Seed read-only domain is missing.");
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/domains/match",
+      headers: authHeaders(),
+      payload: { names: [domain.name] },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items[0].accountMode).toBe("read_only");
+  });
+
+  it("rejects more than 500 names", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/domains/match",
+      headers: authHeaders(),
+      payload: {
+        names: Array.from({ length: 501 }, (_, index) => `limit-${index}.example`),
+      },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe("VALIDATION_ERROR");
+  });
+});
+
 describe("accounts", () => {
   it("tests and creates a Mock account", async () => {
     const test = await app.inject({

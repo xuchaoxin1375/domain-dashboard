@@ -15,6 +15,7 @@ import { useAccounts, useDomains, useExportDomains } from "../api/queries.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { DomainDrawer } from "../components/DomainDrawer.js";
+import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
 import { DomainTable } from "../components/DomainTable.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
@@ -58,6 +59,7 @@ export function DomainsPage() {
 
   const [search, setSearch] = useState(filters.q ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pasteOpen, setPasteOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [displayOpen, setDisplayOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -157,6 +159,17 @@ export function DomainsPage() {
           next.add(domain.id);
         });
       }
+      return next;
+    });
+  }
+
+  function applyPastedDomains(
+    domains: DomainSummary[],
+    { replaceExisting }: { replaceExisting: boolean },
+  ) {
+    setSelected((current) => {
+      const next = replaceExisting ? new Set<string>() : new Set(current);
+      for (const domain of domains) next.add(domain.id);
       return next;
     });
   }
@@ -279,6 +292,9 @@ export function DomainsPage() {
             }}
           >
             <Icon name="columns" size={15} /> 显示选项
+          </button>
+          <button className="btn btn-secondary" type="button" onClick={() => setPasteOpen(true)}>
+            <Icon name="copy" size={15} /> 粘贴域名清单
           </button>
           <select
             className="select mobile-sort"
@@ -644,6 +660,13 @@ export function DomainsPage() {
       ) : null}
 
       <DomainDrawer domainId={activeDomainId} onClose={closeDrawer} />
+
+      <DomainListPasteDialog
+        open={pasteOpen}
+        onClose={() => setPasteOpen(false)}
+        onApply={applyPastedDomains}
+        selectedIds={selected}
+      />
 
       <Dialog
         open={exportOpen}

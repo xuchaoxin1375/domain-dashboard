@@ -20,6 +20,7 @@ import {
   useOperation,
   usePreviewNameservers,
 } from "../api/queries.js";
+import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { StatusBadge } from "../components/StatusBadge.js";
@@ -86,6 +87,7 @@ export function NameserverWizardPage() {
   );
   const [search, setSearch] = useState("");
   const [candidatePage, setCandidatePage] = useState(1);
+  const [pasteOpen, setPasteOpen] = useState(false);
   const [candidateFilters, setCandidateFilters] =
     useState<CandidateFilters>(EMPTY_CANDIDATE_FILTERS);
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainSummary>>(
@@ -229,6 +231,22 @@ export function NameserverWizardPage() {
   function clearSelected() {
     setSelected(new Set());
     setSelectedDetails(new Map());
+  }
+
+  function applyPastedDomains(
+    domains: DomainSummary[],
+    { replaceExisting }: { replaceExisting: boolean },
+  ) {
+    setSelected((current) => {
+      const next = replaceExisting ? new Set<string>() : new Set(current);
+      for (const domain of domains) next.add(domain.id);
+      return next;
+    });
+    setSelectedDetails((current) => {
+      const next = replaceExisting ? new Map<string, DomainSummary>() : new Map(current);
+      for (const domain of domains) next.set(domain.id, domain);
+      return next;
+    });
   }
 
   function updateCandidateFilter(patch: Partial<CandidateFilters>) {
@@ -379,6 +397,13 @@ export function NameserverWizardPage() {
                     onClick={selectAllVisible}
                   >
                     全选本页可变更
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    onClick={() => setPasteOpen(true)}
+                  >
+                    <Icon name="copy" size={12} /> 粘贴域名清单
                   </button>
                   <button
                     className="btn btn-secondary btn-sm"
@@ -1116,6 +1141,13 @@ export function NameserverWizardPage() {
           </div>
         </aside>
       </div>
+
+      <DomainListPasteDialog
+        open={pasteOpen}
+        onClose={() => setPasteOpen(false)}
+        onApply={applyPastedDomains}
+        selectedIds={selected}
+      />
     </div>
   );
 }
