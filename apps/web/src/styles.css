@@ -1590,6 +1590,12 @@ button.stat:hover {
   color: var(--c-text);
 }
 
+.search-clear svg {
+  position: static;
+  transform: none;
+  color: inherit;
+}
+
 .toolbar-spacer {
   flex: 1;
 }
@@ -2447,6 +2453,17 @@ body.sidebar-collapsed .bulk-bar {
 .bulk-bar .btn-ghost:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
+}
+
+.bulk-bar .btn-secondary {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+
+.bulk-bar .btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.55);
 }
 
 .page-with-bulk {
@@ -3790,6 +3807,25 @@ dialog.modal[open] {
   gap: 8px;
   margin-bottom: 12px;
   flex-wrap: wrap;
+}
+
+.picker-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: -4px 0 12px;
+}
+
+.picker-filters .select {
+  min-width: 132px;
+}
+
+@media (max-width: 640px) {
+  .picker-filters .select {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
 }
 
 .picker-list {

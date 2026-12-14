@@ -14,6 +14,7 @@ import {
 } from "../api/queries.js";
 import { formatDateLong, formatDateTime, splitDomain } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { createIdempotencyKey } from "../lib/ids.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { ProviderBadge } from "./ProviderBadge.js";
@@ -242,7 +243,7 @@ export function DomainDrawer({
     try {
       const result = await applyMutation.mutateAsync({
         input: { previewId: preview.id, confirmed: true },
-        key: crypto.randomUUID(),
+        key: createIdempotencyKey(),
       });
       setOperationId(result.operationId);
       setNsMode("running");

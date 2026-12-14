@@ -2,12 +2,19 @@ import {
   type DomainSummary,
   MAX_NAMESERVER_BATCH,
   type NameserverPreview,
+  NORMALIZED_STATUSES,
+  type NormalizedStatus,
+  PROVIDER_LABELS,
+  PROVIDERS,
+  type ProviderId,
+  STATUS_LABELS,
 } from "@domain-dashboard/shared";
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { ApiError, getDomain } from "../api/client.js";
 import {
+  useAccounts,
   useApplyNameservers,
   useDomains,
   useOperation,
@@ -19,9 +26,22 @@ import { StatusBadge } from "../components/StatusBadge.js";
 import { useToast } from "../components/ToastProvider.js";
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { createIdempotencyKey } from "../lib/ids.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
 
 const PICKER_PAGE_SIZE = 10;
+
+interface CandidateFilters {
+  provider: ProviderId | "";
+  accountId: string;
+  status: NormalizedStatus | "";
+}
+
+const EMPTY_CANDIDATE_FILTERS: CandidateFilters = {
+  provider: "",
+  accountId: "",
+  status: "",
+};
 
 const PRESETS = [
   { label: "示例：EdgeHost DNS", hosts: ["ns1.edgehost.net", "ns2.edgehost.net"] },
@@ -66,6 +86,8 @@ export function NameserverWizardPage() {
   );
   const [search, setSearch] = useState("");
   const [candidatePage, setCandidatePage] = useState(1);
+  const [candidateFilters, setCandidateFilters] =
+    useState<CandidateFilters>(EMPTY_CANDIDATE_FILTERS);
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainSummary>>(
     () => new Map(),
   );
@@ -76,8 +98,12 @@ export function NameserverWizardPage() {
   const [preview, setPreview] = useState<NameserverPreview | null>(null);
   const [operationId, setOperationId] = useState<string | null>(null);
 
+  const accountsQuery = useAccounts();
   const candidatesQuery = useDomains({
     q: search,
+    provider: candidateFilters.provider || undefined,
+    accountId: candidateFilters.accountId || undefined,
+    status: candidateFilters.status || undefined,
     page: candidatePage,
     pageSize: PICKER_PAGE_SIZE,
     sort: "name",
@@ -88,6 +114,13 @@ export function NameserverWizardPage() {
   const operationQuery = useOperation(operationId);
   const operation = operationQuery.data;
 
+  const accounts = accountsQuery.data?.items ?? [];
+  const filterAccounts = candidateFilters.provider
+    ? accounts.filter((account) => account.provider === candidateFilters.provider)
+    : accounts;
+  const hasCandidateFilters = Boolean(
+    candidateFilters.provider || candidateFilters.accountId || candidateFilters.status,
+  );
   const candidates = candidatesQuery.data?.items ?? [];
   const candidateTotal = candidatesQuery.data?.total ?? 0;
   const candidateTotalPages = Math.max(1, Math.ceil(candidateTotal / PICKER_PAGE_SIZE));
@@ -198,6 +231,25 @@ export function NameserverWizardPage() {
     setSelectedDetails(new Map());
   }
 
+  function updateCandidateFilter(patch: Partial<CandidateFilters>) {
+    setCandidateFilters((current) => {
+      const next = { ...current, ...patch };
+      if (patch.provider !== undefined && next.accountId) {
+        const account = accounts.find((item) => item.id === next.accountId);
+        if (!account || (next.provider && account.provider !== next.provider)) {
+          next.accountId = "";
+        }
+      }
+      return next;
+    });
+    setCandidatePage(1);
+  }
+
+  function resetCandidateFilters() {
+    setCandidateFilters(EMPTY_CANDIDATE_FILTERS);
+    setCandidatePage(1);
+  }
+
   function selectAllVisible() {
     const slots = Math.max(0, MAX_NAMESERVER_BATCH - selectedCount);
     const toAdd = candidates
@@ -239,7 +291,7 @@ export function NameserverWizardPage() {
     try {
       const result = await applyMutation.mutateAsync({
         input: { previewId: preview.id, confirmed: true },
-        key: crypto.randomUUID(),
+        key: createIdempotencyKey(),
       });
       setOperationId(result.operationId);
       setStep(4);
@@ -290,7 +342,7 @@ export function NameserverWizardPage() {
               <div className="wizard-card-head">
                 <h2 className="wizard-card-title">选择要变更的域名</h2>
                 <p className="wizard-card-sub">
-                  只读账号的域名会被禁用；异常状态域名可以选，但会在预览中标记风险。
+                  只读账号的域名会被禁用；异常状态域名可以选，但会在预览中标记风险。可先按注册商、账号或状态筛选。
                 </p>
               </div>
               <div className="wizard-card-body">
@@ -307,6 +359,19 @@ export function NameserverWizardPage() {
                         setCandidatePage(1);
                       }}
                     />
+                    {search ? (
+                      <button
+                        className="search-clear"
+                        type="button"
+                        aria-label="清除搜索"
+                        onClick={() => {
+                          setSearch("");
+                          setCandidatePage(1);
+                        }}
+                      >
+                        <Icon name="x" size={14} />
+                      </button>
+                    ) : null}
                   </label>
                   <button
                     className="btn btn-secondary btn-sm"
@@ -316,16 +381,69 @@ export function NameserverWizardPage() {
                     全选本页可变更
                   </button>
                   <button
-                    className="btn btn-ghost btn-sm"
+                    className="btn btn-secondary btn-sm"
                     type="button"
                     onClick={clearSelected}
                     disabled={selectedCount === 0}
                   >
-                    清除选择
+                    <Icon name="x" size={12} /> 清除选择
                   </button>
                   <span className="toolbar-count" style={{ marginLeft: "auto" }}>
                     已选 {selectedCount} / {MAX_NAMESERVER_BATCH}
                   </span>
+                </div>
+                <div className="picker-filters">
+                  <select
+                    className="select"
+                    aria-label="按注册商筛选"
+                    value={candidateFilters.provider}
+                    onChange={(event) =>
+                      updateCandidateFilter({ provider: event.target.value as ProviderId | "" })
+                    }
+                  >
+                    <option value="">全部注册商</option>
+                    {PROVIDERS.map((provider) => (
+                      <option key={provider} value={provider}>
+                        {PROVIDER_LABELS[provider]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="select"
+                    aria-label="按账号筛选"
+                    value={candidateFilters.accountId}
+                    onChange={(event) => updateCandidateFilter({ accountId: event.target.value })}
+                  >
+                    <option value="">全部账号</option>
+                    {filterAccounts.map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.label}
+                        {account.mode === "read_only" ? "（只读）" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="select"
+                    aria-label="按状态筛选"
+                    value={candidateFilters.status}
+                    onChange={(event) =>
+                      updateCandidateFilter({
+                        status: event.target.value as NormalizedStatus | "",
+                      })
+                    }
+                  >
+                    <option value="">全部状态</option>
+                    {NORMALIZED_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {STATUS_LABELS[status]}
+                      </option>
+                    ))}
+                  </select>
+                  {hasCandidateFilters ? (
+                    <button className="btn-link" type="button" onClick={resetCandidateFilters}>
+                      重置筛选
+                    </button>
+                  ) : null}
                 </div>
                 {overLimit ? (
                   <div className="alert alert-danger" style={{ marginBottom: 10 }}>
@@ -375,6 +493,16 @@ export function NameserverWizardPage() {
                   {candidates.length === 0 && !candidatesQuery.isPending ? (
                     <div className="muted" style={{ padding: 12 }}>
                       没有匹配的域名。
+                      {hasCandidateFilters ? (
+                        <button
+                          className="btn-link"
+                          type="button"
+                          onClick={resetCandidateFilters}
+                          style={{ marginLeft: 6 }}
+                        >
+                          清除筛选
+                        </button>
+                      ) : null}
                     </div>
                   ) : (
                     candidates.map((domain) => (
@@ -448,7 +576,7 @@ export function NameserverWizardPage() {
                 </div>
                 {selectedCount > 0 ? (
                   <details className="selected-domains">
-                    <summary>已选 {selectedCount} 个域名（跨页保留）</summary>
+                    <summary>已选 {selectedCount} 个域名（跨页、跨筛选保留）</summary>
                     <div className="selected-domain-list">
                       {selectedDomains.length === 0 ? (
                         <span className="muted">正在读取已选域名…</span>
@@ -476,7 +604,7 @@ export function NameserverWizardPage() {
                 ) : null}
                 <p className="meta-line" style={{ marginTop: 8 }}>
                   <Icon name="info" size={13} />{" "}
-                  搜索结果分页；已选域名跨页保留，最终以已选清单为准。
+                  筛选结果分页；已选域名跨页、跨筛选保留，最终以已选清单为准。
                 </p>
               </div>
               <div className="wizard-card-footer">
@@ -972,7 +1100,7 @@ export function NameserverWizardPage() {
             ) : (
               <div className="summary-note">
                 {step === 1
-                  ? "选择域名后继续。只读账号的域名不会进入变更；已选域名跨页保留。"
+                  ? "选择域名后继续。只读账号的域名不会进入变更；已选域名跨页、跨筛选保留。"
                   : step === 2
                     ? "目标 NS 校验通过后生成 diff 预览。"
                     : step === 3

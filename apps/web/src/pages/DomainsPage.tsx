@@ -82,7 +82,8 @@ export function DomainsPage() {
         },
         { replace: true },
       );
-      setSelected(new Set());
+      // Keep the current selection when search, filters or pagination change.
+      // The bulk bar reports how many selected domains are outside the current result.
       setFilterOpen(false);
       setDisplayOpen(false);
     },
@@ -194,8 +195,11 @@ export function DomainsPage() {
   const hasFilters = Boolean(
     filters.q || filters.provider || filters.status || filters.expiry || filters.attention,
   );
-  const selectedDomains = items.filter((domain) => selected.has(domain.id));
-  const skipped = selectedDomains.filter((domain) => domain.accountMode !== "read_write").length;
+  const visibleSelectedDomains = items.filter((domain) => selected.has(domain.id));
+  const hiddenSelectedCount = selected.size - visibleSelectedDomains.length;
+  const skipped = visibleSelectedDomains.filter(
+    (domain) => domain.accountMode !== "read_write",
+  ).length;
   const activeDomainId = params.get("domain");
 
   return (
@@ -603,28 +607,25 @@ export function DomainsPage() {
         <section className="bulk-bar" aria-label="批量操作">
           <div>
             <span className="bulk-count">已选 {selected.size} 个域名</span>
+            {hiddenSelectedCount > 0 ? (
+              <span className="bulk-sub"> · 其中 {hiddenSelectedCount} 个不在当前结果</span>
+            ) : null}
             {skipped > 0 ? (
               <span className="bulk-sub"> · {skipped} 个只读账号域名已跳过</span>
             ) : null}
           </div>
           <div className="bulk-actions">
             <button
-              className="btn btn-ghost btn-sm"
+              className="btn btn-secondary btn-sm"
               type="button"
               onClick={() => setSelected(new Set())}
             >
-              清除选择
+              <Icon name="x" size={12} /> 清除选择
             </button>
             <button
               className="btn btn-primary btn-sm"
               type="button"
-              onClick={() =>
-                startWizard(
-                  selectedDomains
-                    .filter((domain) => domain.accountMode === "read_write")
-                    .map((domain) => domain.id),
-                )
-              }
+              onClick={() => startWizard([...selected])}
             >
               <Icon name="network" size={13} /> 变更名称服务器
             </button>
