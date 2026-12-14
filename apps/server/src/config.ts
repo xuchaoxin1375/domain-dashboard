@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export type AuthMode = "off" | "password";
 
@@ -19,7 +20,16 @@ export interface AppConfig {
   accountsDirectory: string;
 }
 
+// Resolve bundled assets and default runtime data from the repository root,
+// not the current working directory. `pnpm dev` runs the server package with
+// cwd=apps/server, while `pnpm start` runs from the repository root.
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+function resolveFromRoot(value: string): string {
+  return path.resolve(repoRoot, value);
+}
 
 export function isLoopbackHost(host: string): boolean {
   return LOOPBACK_HOSTS.has(host.trim().toLowerCase());
@@ -53,22 +63,22 @@ function readOrCreateSecret(filePath: string, bytes: number): Buffer {
 }
 
 export function loadConfig(): AppConfig {
-  const dataDir = path.resolve(process.env.DD_DATA_DIR ?? "data");
-  const dbPath = path.resolve(
-    process.env.DD_DB_PATH ?? path.join(dataDir, "domain-dashboard.sqlite"),
-  );
+  const dataDir = resolveFromRoot(process.env.DD_DATA_DIR ?? "data");
+  const dbPath = process.env.DD_DB_PATH
+    ? resolveFromRoot(process.env.DD_DB_PATH)
+    : path.join(dataDir, "domain-dashboard.sqlite");
   const sessionSecret = readOrCreateSecret(path.join(dataDir, "session-secret"), 32).toString(
     "base64url",
   );
   const masterKey = readOrCreateSecret(path.join(dataDir, "master.key"), 32);
-  const staticRoot = path.resolve(process.cwd(), "apps/web/dist");
+  const staticRoot = path.join(repoRoot, "apps/web/dist");
   const defaultSpaceshipConfig = path.join(
     os.homedir(),
     "Desktop",
     "deploy_configs",
     "spaceship_config.csv",
   );
-  const spaceshipConfigPath = path.resolve(
+  const spaceshipConfigPath = resolveFromRoot(
     process.env.DD_SPACESHIP_CONFIG ?? defaultSpaceshipConfig,
   );
   const defaultAccountsDirectory = path.join(
@@ -77,7 +87,9 @@ export function loadConfig(): AppConfig {
     "deploy_configs",
     "domain_accounts",
   );
-  const accountsDirectory = path.resolve(process.env.DD_ACCOUNTS_DIR ?? defaultAccountsDirectory);
+  const accountsDirectory = resolveFromRoot(
+    process.env.DD_ACCOUNTS_DIR ?? defaultAccountsDirectory,
+  );
 
   const port = Number(process.env.PORT ?? "8765");
   const lanRequested = readBoolean("DD_LAN_ACCESS", false);

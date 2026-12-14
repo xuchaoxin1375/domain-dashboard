@@ -18,7 +18,7 @@
 - 排序：字段白名单由服务端定义；不把用户输入直接拼进 SQL
 - 认证：默认 `DD_AUTH_MODE=off` 为本地免密模式，除公开路径外的 API 自动建立本地会话；`DD_AUTH_MODE=password` 时，除 `/health`、`/auth/status`、`/auth/setup`、`/auth/login` 外均要求登录会话
 - 写保护：`POST/PUT/PATCH/DELETE` 要求 `X-CSRF-Token`；批量写要求 `Idempotency-Key`；免密模式同样保留 CSRF 校验
-- 本地边界：默认只监听 `127.0.0.1`；可选局域网模式（`DD_LAN_ACCESS=1`）强制密码并限制首次设密在服务器本机完成；不提供公网部署模式
+- 本地边界：默认只监听 `127.0.0.1`；可选局域网模式（`DD_LAN_ACCESS=1`）在未显式设置认证模式时自动切换密码，并限制首次设密在服务器本机完成；固定 `HOST=<局域网 IP>` 只适用于已设密实例；不提供公网部署模式
 - 日志：Authorization、Cookie、API Key、Secret、密码、CSRF Token 不得进入日志
 
 ## 错误模型
@@ -234,7 +234,7 @@ interface StatsSummary {
 | `off`（默认） | 本地免密免登录；自动建立会话并返回 CSRF Token；只允许绑定回环地址 |
 | `password` | 首次设置密码后登录；保留 scrypt 哈希、会话 Cookie、登录限流 |
 
-`DD_LAN_ACCESS=1` 会绑定 `0.0.0.0` 并启用 `password` 模式；首次设密只允许从回环地址完成。无论哪种模式，写请求都要求 CSRF Token。`off` 模式不能用于公网或共享接口；启动时若发现非回环 `HOST` 会直接拒绝。
+`DD_LAN_ACCESS=1` 会绑定 `0.0.0.0`；未显式设置 `DD_AUTH_MODE` 时启用 `password` 模式，显式 `off` 会在启动时失败。首次设密只允许从回环地址完成。无论哪种模式，写请求都要求 CSRF Token。`off` 模式不能用于公网或共享接口；启动时若发现非回环 `HOST` 会直接拒绝。
 
 ### `GET /auth/status`
 

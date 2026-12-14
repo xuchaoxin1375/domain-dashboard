@@ -15,7 +15,7 @@
 - 默认 `DD_AUTH_MODE=off`：只绑定回环地址，自动建立本地会话，不渲染登录或首次设密页面；写请求仍要求 CSRF Token。
 - `DD_AUTH_MODE=password`：保留首次设密、登录、scrypt 哈希、会话 Cookie 与登录限流。
 - `off` 模式启动时若 `HOST` 不是回环地址，直接失败，避免误暴露到局域网。
-- `DD_LAN_ACCESS=1` 时绑定 `0.0.0.0` 并启用 `password`；首次设密只允许从回环地址完成，局域网请求由 `setupAllowed=false` 和 `403 SETUP_LOCAL_ONLY` 拦截。
+- `DD_LAN_ACCESS=1` 时绑定 `0.0.0.0`；未显式设置 `DD_AUTH_MODE` 时自动启用 `password`，显式设置 `off` 会在启动阶段失败。首次设密只允许从回环地址完成，局域网请求由 `setupAllowed=false` 和 `403 SETUP_LOCAL_ONLY` 拦截。
 - `/auth/status` 返回 `authMode` 与 `setupAllowed`，前端据此隐藏退出登录入口、显示“免密模式”标记或提示到本机完成首次设置。
 
 ## 机制
@@ -39,7 +39,8 @@ flowchart TD
 ## 失败与回退
 
 - 想恢复密码登录：设置 `DD_AUTH_MODE=password` 后重启。已有密码哈希继续生效；没有哈希则进入首次设置。
-- 想绑定共享地址：使用 `password` 模式；也可以用 `DD_LAN_ACCESS=1` 自动绑定 `0.0.0.0` 并启用 `password`。`off` 模式会在启动阶段拒绝非回环 `HOST`。
+- 想绑定共享地址：使用 `password` 模式；也可以用 `DD_LAN_ACCESS=1` 自动绑定 `0.0.0.0`，并在未显式设置 `DD_AUTH_MODE` 时自动启用 `password`。显式 `off` 会在启动阶段拒绝非回环 `HOST`。
+- 首次启用局域网时不要用固定 `HOST=<局域网 IP>`：服务只绑定该接口，回环地址不可用，而首次设密只接受回环请求；先以 `DD_LAN_ACCESS=1` 完成设密。
 - 免密模式只降低登录门槛，不关闭 CSRF、账号只读/可写校验或 NS 变更的幂等与回读。
 
 ## 验证

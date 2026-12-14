@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.js";
+import { loadConfig, repoRoot } from "../src/config.js";
 
 const ENV_KEYS = [
   "HOST",
@@ -77,5 +77,18 @@ describe("loadConfig LAN access", () => {
   it("rejects invalid boolean values", () => {
     process.env.DD_LAN_ACCESS = "maybe";
     expect(() => loadConfig()).toThrow(/DD_LAN_ACCESS/);
+  });
+
+  it("serves built assets from the repository root", () => {
+    const config = loadConfig();
+    expect(config.staticRoot).toBe(path.join(repoRoot, "apps/web/dist"));
+  });
+
+  it("resolves relative override paths from the repository root", () => {
+    process.env.DD_ACCOUNTS_DIR = "./fixtures/accounts";
+    process.env.DD_SPACESHIP_CONFIG = "./fixtures/spaceship.csv";
+    const config = loadConfig();
+    expect(config.accountsDirectory).toBe(path.join(repoRoot, "fixtures/accounts"));
+    expect(config.spaceshipConfigPath).toBe(path.join(repoRoot, "fixtures/spaceship.csv"));
   });
 });

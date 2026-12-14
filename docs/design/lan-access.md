@@ -2,7 +2,7 @@
 
 - 状态：Accepted
 - 日期：2026-12-14
-- 关联：[本地认证模式](auth-mode.md)、[API 契约](api-contract.md)、[架构设计](../architecture.md)
+- 关联：[本地认证模式](auth-mode.md)、[API 契约](api-contract.md)、[架构设计](../architecture.md)、[启动、配置与数据运维](../runbook.md)
 
 ## 目标与非目标
 
@@ -12,12 +12,13 @@
 
 ## 决策
 
-- `DD_LAN_ACCESS=1` 时绑定 `0.0.0.0`；如果显式设置 `HOST`，优先使用 `HOST`，但不能是回环地址。
+- `DD_LAN_ACCESS=1` 时绑定 `0.0.0.0`；如果显式设置 `HOST`，优先使用 `HOST`，但不能是回环地址。`HOST` 指向具体非回环地址时，服务不会监听回环，因此只适用于已经设置密码的实例；首次启用局域网应使用 `DD_LAN_ACCESS=1` 绑定 `0.0.0.0`。
 - 非回环绑定必须使用 `password` 模式。`DD_LAN_ACCESS=1` 且未显式设置 `DD_AUTH_MODE` 时自动启用 `password`；显式设置 `off` 会在启动阶段失败。
 - 首次设密只允许从回环地址完成。`/auth/status` 返回 `setupAllowed`；局域网请求为 `false`，`POST /auth/setup` 从非回环地址返回 `403 SETUP_LOCAL_ONLY`，避免局域网内其他人抢先设置管理员密码。
 - 密码只要求非空、最长 200 个字符，不强制长度或复杂度；局域网场景仍建议使用足够强的密码。
 - 会话增加 `authenticated` 标志，只有登录或设密成功后才为 `true`。从免密模式切换到密码模式后，旧的免密会话不能继续访问受保护 API。
-- 启动日志打印 `local` 和 `lan` 地址，方便直接复制到其他设备。
+- 启动日志打印可用的 `local` 和 `lan` 地址；固定 `HOST` 指向具体接口时只打印该接口地址，不打印不存在的回环地址。
+- 运行配置可来自仓库根 `.env` 或进程环境变量；进程环境变量优先。`.env` 在 `pnpm dev` / `pnpm start` 启动时加载。
 - Windows 防火墙规则只允许本地子网访问 TCP 8765，不使用“允许所有来源”。
 - 仍然不提供 HTTPS。密码和会话在局域网上是明文传输；跨不可信网络时应使用 VPN 或 HTTPS 反向代理，这不在本功能范围内。
 - 局域网模式会关闭 Helmet 的 HSTS、COOP 和 CSP `upgrade-insecure-requests`。否则浏览器会把 HTTP 页面里的资源升级到 HTTPS，导致局域网页面空白或资源加载失败。
@@ -37,18 +38,23 @@ flowchart TD
   S -- "是" --> Q["局域网登录"]
 ```
 
+图示的“仅 localhost 可 setup”成立的前提是服务监听了回环地址；`HOST` 指向具体非回环地址时不会监听回环，该路径不可用。首次启用局域网请使用 `DD_LAN_ACCESS=1`，完成设密后再考虑固定 `HOST`。
+
 ## 失败与回退
 
-- 局域网地址提示“首次设置需要在服务器本机完成”：在服务器本机打开 `http://127.0.0.1:8765/` 完成设置。
+- 局域网地址提示“首次设置需要在服务器本机完成”：在服务器本机打开 `http://127.0.0.1:8765/` 完成设置。用固定 `HOST=<局域网 IP>` 启动时，回环地址并未监听，无法用这条路径完成首次设密；先改用 `DD_LAN_ACCESS=1` 完成设密，再切换固定 `HOST`。
 - 其他设备连不上：检查 Windows 防火墙是否允许 TCP 8765 且仅限本地子网，并确认服务器当前局域网 IP。
-- 想恢复仅本机：不设置 `DD_LAN_ACCESS`，或设置 `HOST=127.0.0.1` 后重启。
-- 想恢复免密：使用回环 `HOST` 并设置 `DD_AUTH_MODE=off`；非回环地址不允许免密。
+- 想恢复仅本机：从 `.env` 和当前进程中移除 `DD_LAN_ACCESS`，或设置 `HOST=127.0.0.1` 后重启。
+- 想恢复免密：使用回环 `HOST`、移除 `DD_LAN_ACCESS` 并设置 `DD_AUTH_MODE=off`；非回环地址不允许免密。
 - 忘记密码：当前没有改密界面；停止服务后删除 settings 中的 `auth.password_hash` 并清空 `sessions` 表，再启动。只删除密码哈希不会让旧会话失效。
 
 ## 验证
 
 - 默认启动仍为 `127.0.0.1`、`DD_AUTH_MODE=off`。
+- `pnpm dev` 与 `pnpm start` 都能在 `8765` 提供页面；`pnpm dev` 从 `apps/server` 启动时仍按仓库根解析静态资源与数据目录。
+- 仓库根 `.env` 能被 `pnpm dev` / `pnpm start` 加载；进程环境变量优先，修改后重启生效。
 - `DD_LAN_ACCESS=1` 启动后：本机 `/auth/status` 的 `setupAllowed=true`；局域网地址的 `setupAllowed=false`；局域网 `POST /auth/setup` 返回 `403 SETUP_LOCAL_ONLY`。
 - 本机完成首次设密后，局域网地址可以登录；未登录访问受保护 API 返回 `401 AUTH_REQUIRED`。
 - `pnpm check` 与生产构建通过；实际入口从本机和局域网 IP 各走查一次。
-- 2026-12-14 实测：启动日志打印 `http://192.168.0.104:8765/`；本机 `/auth/status` 的 `setupAllowed=true`，局域网地址为 `false`；局域网 `POST /auth/setup` 返回 `403 SETUP_LOCAL_ONLY`；局域网页面显示“首次设置需要在服务器本机完成”，且无控制台错误。
+- 2026-12-14 实测：启动日志打印 `http://<局域网 IP>:8765/`；本机 `/auth/status` 的 `setupAllowed=true`，局域网地址为 `false`；局域网 `POST /auth/setup` 返回 `403 SETUP_LOCAL_ONLY`；局域网页面显示“首次设置需要在服务器本机完成”，且无控制台错误。
+- 2026-12-14 补充实测：`HOST=<局域网 IP>` + `DD_AUTH_MODE=password` 首次启动时 `127.0.0.1` 拒绝连接，LAN 地址 `setupAllowed=false`；首次启用必须使用 `DD_LAN_ACCESS=1`。
