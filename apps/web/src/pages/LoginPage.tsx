@@ -4,7 +4,13 @@ import { useNavigate } from "react-router";
 import { ApiError, login, setup } from "../api/client.js";
 import { Icon } from "../lib/icons.js";
 
-export function LoginPage({ setupRequired }: { setupRequired: boolean }) {
+export function LoginPage({
+  setupRequired,
+  setupAllowed,
+}: {
+  setupRequired: boolean;
+  setupAllowed: boolean;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [mode, setMode] = useState<"login" | "setup">(setupRequired ? "setup" : "login");
@@ -17,8 +23,8 @@ export function LoginPage({ setupRequired }: { setupRequired: boolean }) {
     event.preventDefault();
     setError("");
     if (mode === "setup") {
-      if (password.length < 10) {
-        setError("密码至少需要 10 个字符。");
+      if (password.length === 0) {
+        setError("密码不能为空。");
         return;
       }
       if (password !== confirm) {
@@ -37,6 +43,40 @@ export function LoginPage({ setupRequired }: { setupRequired: boolean }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (setupRequired && !setupAllowed) {
+    return (
+      <div className="login-shell">
+        <main className="login-card">
+          <div className="login-brand">
+            <span className="brand-mark" aria-hidden="true">
+              D
+            </span>
+            <div>
+              <strong>Domain Dashboard</strong>
+              <span>本地域名控制台</span>
+            </div>
+          </div>
+          <h1>首次设置需要在服务器本机完成</h1>
+          <p className="login-sub">
+            为避免局域网内其他人抢先设置管理员密码，首次密码只能从服务器本机打开{" "}
+            <code>http://127.0.0.1:8765/</code> 完成。
+          </p>
+          <div className="alert alert-warning">
+            <Icon name="info" size={15} />
+            <div>设置完成后，回到当前地址刷新页面即可登录。</div>
+          </div>
+          <button
+            className="btn btn-primary btn-lg login-submit"
+            type="button"
+            onClick={() => window.location.reload()}
+          >
+            刷新状态
+          </button>
+        </main>
+      </div>
+    );
   }
 
   return (
@@ -92,7 +132,7 @@ export function LoginPage({ setupRequired }: { setupRequired: boolean }) {
         </form>
         <div className="login-note">
           {mode === "setup"
-            ? "密码至少 10 个字符。设置完成后，会话 Cookie 为 HttpOnly + SameSite=Strict。"
+            ? "密码可为任意非空字符串。设置完成后，会话 Cookie 为 HttpOnly + SameSite=Strict。"
             : "连续失败会触发限流提示，不泄露账号是否存在。"}
           <br />
           <button

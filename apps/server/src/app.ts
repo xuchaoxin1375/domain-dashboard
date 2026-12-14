@@ -92,6 +92,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
   await app.register(rateLimit, { global: true, max: 300, timeWindow: "1 minute" });
   await app.register(helmet, {
+    strictTransportSecurity: options.config.lanAccess ? false : undefined,
+    crossOriginOpenerPolicy: options.config.lanAccess ? false : undefined,
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
@@ -104,6 +106,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         baseUri: ["'self'"],
         formAction: ["'self'"],
         frameAncestors: ["'none'"],
+        ...(options.config.lanAccess ? { upgradeInsecureRequests: null } : {}),
       },
     },
   });
@@ -138,7 +141,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await app.register(
     async (instance) => {
-      registerAuthRoutes(instance, database, options.config.authMode);
+      registerAuthRoutes(instance, database, options.config.authMode, options.config.lanAccess);
     },
     { prefix: "/api/v1/auth" },
   );

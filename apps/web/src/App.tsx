@@ -34,7 +34,7 @@ export function App() {
             <div>
               <strong>无法连接本地服务</strong>
               <br />
-              请确认服务正在 127.0.0.1:8765 运行。
+              请确认服务正在运行，且当前地址和端口可访问。
             </div>
           </div>
         </div>
@@ -43,7 +43,12 @@ export function App() {
   }
 
   if (auth.data?.authMode !== "off" && (!auth.data?.authenticated || auth.data?.setupRequired)) {
-    return <LoginPage setupRequired={Boolean(auth.data?.setupRequired)} />;
+    return (
+      <LoginPage
+        setupRequired={Boolean(auth.data?.setupRequired)}
+        setupAllowed={Boolean(auth.data?.setupAllowed)}
+      />
+    );
   }
 
   return (

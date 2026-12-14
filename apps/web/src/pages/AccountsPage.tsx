@@ -25,6 +25,7 @@ import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { SpaceshipImportDialog } from "../components/SpaceshipImportDialog.js";
 import { useToast } from "../components/ToastProvider.js";
+import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 
@@ -283,7 +284,7 @@ export function AccountsPage() {
     <>
       <PageHeader
         title="账号"
-        description="Spaceship、Hostinger 直连真实 API；OpenProvider 仍为 Mock。凭据只存本地密文。"
+        description="Spaceship、Hostinger 直连真实 API；OpenProvider 仅有 Mock 能力。凭据只存本地密文。"
         actions={
           <>
             <button className="btn btn-secondary" type="button" onClick={() => setImportOpen(true)}>
@@ -298,7 +299,7 @@ export function AccountsPage() {
           <>
             <span className="mock-pill">
               <i />
-              真实 + Mock
+              {accountDataLabel(accounts)}
             </span>
             <span>Spaceship + Hostinger 已接真实 API</span>
           </>

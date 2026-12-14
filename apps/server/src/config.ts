@@ -14,16 +14,30 @@ export interface AppConfig {
   staticRoot: string;
   logger: boolean;
   authMode: AuthMode;
+  lanAccess: boolean;
   spaceshipConfigPath: string;
 }
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host.trim().toLowerCase());
+}
 
 function readAuthMode(): AuthMode {
   const value = (process.env.DD_AUTH_MODE ?? "off").trim().toLowerCase();
   if (value === "password" || value === "on") return "password";
   if (value === "off" || value === "disabled" || value === "none") return "off";
   throw new Error(`Invalid DD_AUTH_MODE "${value}". Use "off" or "password".`);
+}
+
+function readBoolean(name: string, defaultValue: boolean): boolean {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return defaultValue;
+  const value = raw.trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(value)) return true;
+  if (["0", "false", "no", "off"].includes(value)) return false;
+  throw new Error(`Invalid ${name} "${raw}". Use "1" or "0".`);
 }
 
 function readOrCreateSecret(filePath: string, bytes: number): Buffer {
@@ -58,12 +72,24 @@ export function loadConfig(): AppConfig {
   );
 
   const port = Number(process.env.PORT ?? "8765");
-  const host = process.env.HOST ?? "127.0.0.1";
-  const authMode = readAuthMode();
-  if (authMode === "off" && !LOOPBACK_HOSTS.has(host)) {
+  const lanRequested = readBoolean("DD_LAN_ACCESS", false);
+  const explicitHost = process.env.HOST?.trim();
+  if (lanRequested && explicitHost && isLoopbackHost(explicitHost)) {
     throw new Error(
-      `DD_AUTH_MODE=off only supports a loopback HOST, got "${host}". Use DD_AUTH_MODE=password for shared interfaces.`,
+      `DD_LAN_ACCESS=1 cannot be combined with a loopback HOST ("${explicitHost}"). Remove HOST or set HOST=0.0.0.0.`,
     );
+  }
+  const host = explicitHost || (lanRequested ? "0.0.0.0" : "127.0.0.1");
+  const authModeRaw = process.env.DD_AUTH_MODE;
+  let authMode = readAuthMode();
+  if (authMode === "off" && !isLoopbackHost(host)) {
+    if (lanRequested && authModeRaw === undefined) {
+      authMode = "password";
+    } else {
+      throw new Error(
+        `DD_AUTH_MODE=off only supports a loopback HOST, got "${host}". Use DD_AUTH_MODE=password or DD_LAN_ACCESS=1 for shared interfaces.`,
+      );
+    }
   }
 
   return {
@@ -75,6 +101,7 @@ export function loadConfig(): AppConfig {
     staticRoot,
     logger: process.env.NODE_ENV !== "test",
     authMode,
+    lanAccess: !isLoopbackHost(host),
     spaceshipConfigPath,
   };
 }

@@ -16,6 +16,7 @@ const config: AppConfig = {
   staticRoot: "",
   logger: false,
   authMode: "password",
+  lanAccess: false,
   spaceshipConfigPath: path.join(dir, "spaceship_config.csv"),
 };
 

@@ -1,0 +1,80 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { loadConfig } from "../src/config.js";
+
+const ENV_KEYS = [
+  "HOST",
+  "PORT",
+  "DD_DATA_DIR",
+  "DD_DB_PATH",
+  "DD_AUTH_MODE",
+  "DD_LAN_ACCESS",
+  "DD_SPACESHIP_CONFIG",
+] as const;
+
+let directory: string;
+let saved: Record<string, string | undefined>;
+
+beforeEach(() => {
+  directory = mkdtempSync(path.join(tmpdir(), "domain-dashboard-config-"));
+  saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+  for (const key of ENV_KEYS) delete process.env[key];
+  process.env.DD_DATA_DIR = directory;
+});
+
+afterEach(() => {
+  for (const key of ENV_KEYS) {
+    if (saved[key] === undefined) delete process.env[key];
+    else process.env[key] = saved[key];
+  }
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("loadConfig LAN access", () => {
+  it("keeps loopback and passwordless defaults", () => {
+    const config = loadConfig();
+    expect(config.host).toBe("127.0.0.1");
+    expect(config.authMode).toBe("off");
+    expect(config.lanAccess).toBe(false);
+  });
+
+  it("enables LAN access with password mode by default", () => {
+    process.env.DD_LAN_ACCESS = "1";
+    const config = loadConfig();
+    expect(config.host).toBe("0.0.0.0");
+    expect(config.authMode).toBe("password");
+    expect(config.lanAccess).toBe(true);
+  });
+
+  it("rejects LAN access with auth disabled explicitly", () => {
+    process.env.DD_LAN_ACCESS = "1";
+    process.env.DD_AUTH_MODE = "off";
+    expect(() => loadConfig()).toThrow(/DD_AUTH_MODE=off/);
+  });
+
+  it("rejects a non-loopback HOST with auth disabled", () => {
+    process.env.HOST = "0.0.0.0";
+    expect(() => loadConfig()).toThrow(/DD_AUTH_MODE=off/);
+  });
+
+  it("accepts a specific LAN HOST with password mode", () => {
+    process.env.HOST = "192.168.1.20";
+    process.env.DD_AUTH_MODE = "password";
+    const config = loadConfig();
+    expect(config.host).toBe("192.168.1.20");
+    expect(config.lanAccess).toBe(true);
+  });
+
+  it("rejects a loopback HOST when LAN access is requested", () => {
+    process.env.DD_LAN_ACCESS = "1";
+    process.env.HOST = "127.0.0.1";
+    expect(() => loadConfig()).toThrow(/loopback HOST/);
+  });
+
+  it("rejects invalid boolean values", () => {
+    process.env.DD_LAN_ACCESS = "maybe";
+    expect(() => loadConfig()).toThrow(/DD_LAN_ACCESS/);
+  });
+});

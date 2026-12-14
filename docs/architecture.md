@@ -27,7 +27,7 @@
 
 ### 系统形态
 
-本地单进程：Fastify 同时提供 API 与构建后的 React 单页应用 (SPA, Single Page Application)，数据落在本地 SQLite。浏览器只访问 `127.0.0.1:8765`，不经过反向代理。
+本地单进程：Fastify 同时提供 API 与构建后的 React 单页应用 (SPA, Single Page Application)，数据落在本地 SQLite。默认浏览器只访问 `127.0.0.1:8765`，不经过反向代理；可选局域网模式通过 `0.0.0.0` 绑定，仅用于可信局域网。
 
 ```mermaid
 flowchart LR
@@ -64,7 +64,7 @@ flowchart LR
 
 ### 本地认证边界
 
-默认 `DD_AUTH_MODE=off`：只绑定 `127.0.0.1`，自动建立本地会话，不显示登录或首次设密页；写请求仍校验 CSRF。`DD_AUTH_MODE=password` 恢复首次设密与登录，用于共享机器或用户明确要求。`off` 模式遇到非回环 `HOST` 会在启动时失败，避免误暴露到局域网。机制与取舍见[本地认证模式](design/auth-mode.md)。
+默认 `DD_AUTH_MODE=off`：只绑定 `127.0.0.1`，自动建立本地会话，不显示登录或首次设密页；写请求仍校验 CSRF。`DD_AUTH_MODE=password` 恢复首次设密与登录，用于共享机器或用户明确要求。`DD_LAN_ACCESS=1` 绑定 `0.0.0.0` 并强制密码模式；首次设密只允许从回环地址完成。`off` 模式遇到非回环 `HOST` 会在启动时失败，避免误暴露到局域网。机制与取舍见[本地认证模式](design/auth-mode.md)与[局域网访问](design/lan-access.md)。
 
 ### 数据模型
 
@@ -276,7 +276,7 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 
 ### 本地安全
 
-- 默认只监听 `127.0.0.1`；如通过环境变量改绑其他地址，必须显式开启远程模式并配置认证与 HTTPS 反代，否则拒绝启动。
+- 默认只监听 `127.0.0.1`；`DD_LAN_ACCESS=1` 可选局域网绑定，强制密码认证并把首次设密限制在本机。非回环地址不允许 `DD_AUTH_MODE=off`；公网部署与 HTTPS 反代不在当前范围。
 - 首次启动进入设置页，创建单用户密码；密码用 Node `crypto.scrypt` 加盐哈希，不引入额外原生密码库。
 - 登录后使用 HttpOnly、SameSite=Strict 的会话 Cookie；写操作要求 CSRF(Cross-Site Request Forgery, 跨站请求伪造) Token；校验 `Origin`/`Host`，防止 DNS rebinding。
 - 登录接口限流，避免本地暴力尝试。
@@ -292,7 +292,7 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 
 | 端点 | 作用 |
 |---|---|
-| `GET /api/v1/auth/status` | 是否已完成首次设置、当前是否登录 |
+| `GET /api/v1/auth/status` | 是否已完成首次设置、当前是否允许设密、当前是否登录 |
 | `POST /api/v1/auth/setup` | 首次设置密码并创建会话 |
 | `POST /api/v1/auth/login` | 登录 |
 | `POST /api/v1/auth/logout` | 退出 |

@@ -257,6 +257,7 @@ export type OperationAccepted = z.infer<typeof operationAcceptedSchema>;
 export const authStatusSchema = z.object({
   authMode: z.enum(["off", "password"]),
   setupRequired: z.boolean(),
+  setupAllowed: z.boolean(),
   authenticated: z.boolean(),
   user: z.object({ id: z.string(), label: z.string() }).nullable(),
   csrfToken: z.string().optional(),
@@ -270,7 +271,7 @@ export const authSessionSchema = z.object({
 export type AuthSession = z.infer<typeof authSessionSchema>;
 
 export const setupRequestSchema = z.object({
-  password: z.string().min(10).max(200),
+  password: z.string().min(1).max(200),
 });
 export const loginRequestSchema = z.object({
   password: z.string().min(1).max(200),

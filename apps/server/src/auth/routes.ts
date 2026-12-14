@@ -14,6 +14,7 @@ import { hashPassword, passwordProblem, verifyPassword } from "./password.js";
 
 interface SessionWithCsrf {
   csrfToken?: string;
+  authenticated?: boolean;
 }
 
 export const LOCAL_USER = { id: "local", label: "本地管理员" };
@@ -22,18 +23,34 @@ export function sessionData(request: FastifyRequest): SessionWithCsrf {
   return request.session as unknown as SessionWithCsrf;
 }
 
+function isLoopbackAddress(ip: string): boolean {
+  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+}
+
+function canSetInitialPassword(request: FastifyRequest, lanAccess: boolean): boolean {
+  return !lanAccess || isLoopbackAddress(request.ip);
+}
+
 export function requireAuthenticated(request: FastifyRequest): string {
-  const token = sessionData(request).csrfToken;
-  if (!token) throw new HttpError(401, "AUTH_REQUIRED", "Authentication required.");
-  return token;
+  const session = sessionData(request);
+  if (session.authenticated !== true || !session.csrfToken) {
+    throw new HttpError(401, "AUTH_REQUIRED", "Authentication required.");
+  }
+  return session.csrfToken;
 }
 
 export async function ensureOfflineSession(request: FastifyRequest): Promise<string> {
   const session = sessionData(request);
+  let changed = false;
   if (!session.csrfToken) {
     session.csrfToken = randomBytes(32).toString("base64url");
-    await request.session.save();
+    changed = true;
   }
+  if (session.authenticated !== true) {
+    session.authenticated = true;
+    changed = true;
+  }
+  if (changed) await request.session.save();
   return session.csrfToken;
 }
 
@@ -45,25 +62,30 @@ export function registerAuthRoutes(
   app: FastifyInstance,
   database: AppDatabase,
   authMode: AuthMode,
+  lanAccess: boolean,
 ): void {
   app.get("/status", async (request): Promise<AuthStatus> => {
     if (authMode === "off") {
       return {
         authMode,
         setupRequired: false,
+        setupAllowed: false,
         authenticated: true,
         user: LOCAL_USER,
         csrfToken: await ensureOfflineSession(request),
       };
     }
 
-    const token = sessionData(request).csrfToken;
+    const setupRequired = !getSetting(database, "auth.password_hash");
+    const session = sessionData(request);
+    const authenticated = session.authenticated === true && Boolean(session.csrfToken);
     return {
       authMode,
-      setupRequired: !getSetting(database, "auth.password_hash"),
-      authenticated: Boolean(token),
-      user: token ? LOCAL_USER : null,
-      ...(token ? { csrfToken: token } : {}),
+      setupRequired,
+      setupAllowed: setupRequired ? canSetInitialPassword(request, lanAccess) : false,
+      authenticated,
+      user: authenticated ? LOCAL_USER : null,
+      ...(authenticated && session.csrfToken ? { csrfToken: session.csrfToken } : {}),
     };
   });
 
@@ -75,18 +97,27 @@ export function registerAuthRoutes(
         "Password authentication is disabled for this local instance.",
       );
     }
+    if (getSetting(database, "auth.password_hash")) {
+      throw new HttpError(409, "SETUP_ALREADY_COMPLETED", "Setup has already been completed.");
+    }
+    if (!canSetInitialPassword(request, lanAccess)) {
+      throw new HttpError(
+        403,
+        "SETUP_LOCAL_ONLY",
+        "首次设置只能在服务器本机打开 http://127.0.0.1:8765/ 完成。",
+      );
+    }
     const parsed = setupRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new HttpError(400, "VALIDATION_ERROR", "Invalid password.", parsed.error.issues);
     }
     const problem = passwordProblem(parsed.data.password);
     if (problem) throw new HttpError(400, "VALIDATION_ERROR", problem);
-    if (getSetting(database, "auth.password_hash")) {
-      throw new HttpError(409, "SETUP_ALREADY_COMPLETED", "Setup has already been completed.");
-    }
     setSetting(database, "auth.password_hash", hashPassword(parsed.data.password));
     const token = randomBytes(32).toString("base64url");
-    sessionData(request).csrfToken = token;
+    const session = sessionData(request);
+    session.csrfToken = token;
+    session.authenticated = true;
     await request.session.save();
     return reply.code(201).send(sessionResponse(token));
   });
@@ -111,7 +142,9 @@ export function registerAuthRoutes(
         throw new HttpError(401, "INVALID_CREDENTIALS", "Incorrect password.");
       }
       const token = randomBytes(32).toString("base64url");
-      sessionData(request).csrfToken = token;
+      const session = sessionData(request);
+      session.csrfToken = token;
+      session.authenticated = true;
       await request.session.save();
       return sessionResponse(token);
     },

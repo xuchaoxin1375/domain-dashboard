@@ -18,7 +18,7 @@
 - 排序：字段白名单由服务端定义；不把用户输入直接拼进 SQL
 - 认证：默认 `DD_AUTH_MODE=off` 为本地免密模式，除公开路径外的 API 自动建立本地会话；`DD_AUTH_MODE=password` 时，除 `/health`、`/auth/status`、`/auth/setup`、`/auth/login` 外均要求登录会话
 - 写保护：`POST/PUT/PATCH/DELETE` 要求 `X-CSRF-Token`；批量写要求 `Idempotency-Key`；免密模式同样保留 CSRF 校验
-- 本地边界：默认只监听 `127.0.0.1`；不提供公网部署模式
+- 本地边界：默认只监听 `127.0.0.1`；可选局域网模式（`DD_LAN_ACCESS=1`）强制密码并限制首次设密在服务器本机完成；不提供公网部署模式
 - 日志：Authorization、Cookie、API Key、Secret、密码、CSRF Token 不得进入日志
 
 ## 错误模型
@@ -234,7 +234,7 @@ interface StatsSummary {
 | `off`（默认） | 本地免密免登录；自动建立会话并返回 CSRF Token；只允许绑定回环地址 |
 | `password` | 首次设置密码后登录；保留 scrypt 哈希、会话 Cookie、登录限流 |
 
-无论哪种模式，写请求都要求 CSRF Token。`off` 模式不能用于公网或共享接口；启动时若发现非回环 `HOST` 会直接拒绝。
+`DD_LAN_ACCESS=1` 会绑定 `0.0.0.0` 并启用 `password` 模式；首次设密只允许从回环地址完成。无论哪种模式，写请求都要求 CSRF Token。`off` 模式不能用于公网或共享接口；启动时若发现非回环 `HOST` 会直接拒绝。
 
 ### `GET /auth/status`
 
@@ -246,22 +246,23 @@ interface StatsSummary {
 {
   "authMode": "off",
   "setupRequired": false,
+  "setupAllowed": false,
   "authenticated": true,
   "user": { "id": "local", "label": "本地管理员" },
   "csrfToken": "…"
 }
 ```
 
-`password` 模式下未登录时 `user` 为 `null`，不返回 `csrfToken`，`setupRequired` 表示是否仍需首次设置。
+`password` 模式下未登录时 `user` 为 `null`，不返回 `csrfToken`。`setupRequired` 表示是否仍需首次设置；`setupAllowed` 表示当前请求是否允许完成首次设置。局域网模式下只有回环请求为 `true`。
 
 ### `POST /auth/setup`
 
-仅在 `DD_AUTH_MODE=password` 时可用；只能调用一次。`off` 模式返回 `409 AUTH_DISABLED`。
+仅在 `DD_AUTH_MODE=password` 时可用；只能调用一次。`off` 模式返回 `409 AUTH_DISABLED`。在 `DD_LAN_ACCESS=1` 下，非回环请求返回 `403 SETUP_LOCAL_ONLY`，必须在服务器本机完成首次设置。
 
 请求：
 
 ```json
-{ "password": "至少 10 个字符" }
+{ "password": "非空字符串，最长 200 个字符" }
 ```
 
 响应 `201`：

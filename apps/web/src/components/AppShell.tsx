@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "../api/client.js";
 import { useAccounts, useAuthStatus, useStats } from "../api/queries.js";
+import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon, type IconName } from "../lib/icons.js";
 import { useMediaQuery } from "../lib/use-media.js";
@@ -144,9 +145,7 @@ export function AppShell() {
           <div className="topbar-right">
             <span className="mock-pill">
               <i />
-              {accounts.data?.items.some((account) => account.kind === "live")
-                ? "真实 + Mock"
-                : "本地数据"}
+              {accountDataLabel(accounts.data?.items ?? [])}
             </span>
             {passwordMode ? null : (
               <span className="mock-pill" title="DD_AUTH_MODE=off，仅监听 127.0.0.1">
@@ -165,7 +164,7 @@ export function AppShell() {
               <div className="row-menu-panel">
                 <div className="user-menu-head">
                   <strong>本地管理员</strong>
-                  <span>单用户 · 127.0.0.1</span>
+                  <span>单用户 · {window.location.host}</span>
                 </div>
                 {passwordMode ? (
                   <button type="button" onClick={() => void handleLogout()}>

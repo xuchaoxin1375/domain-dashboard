@@ -1,21 +1,22 @@
 # 本地认证模式
 
 - 状态：Accepted
-- 日期：2026-12-13
-- 关联：[架构设计](../architecture.md)、[API 契约](api-contract.md)
+- 日期：2026-12-13；2026-12-14 增加可选局域网访问
+- 关联：[架构设计](../architecture.md)、[API 契约](api-contract.md)、[局域网访问](lan-access.md)
 
 ## 目标与非目标
 
 目标：去掉开发与验收阶段每次清库后都要新建本地密码的阻塞，同时保留需要时的密码登录。
 
-非目标：公网部署、多用户、角色权限、远程访问。本项目仍然只面向 `127.0.0.1` 的单用户本地控制台。
+非目标：公网部署、多用户、角色权限、TLS 终止。默认仍面向 `127.0.0.1` 的单用户本地控制台；可选的局域网访问见[局域网访问](lan-access.md)。
 
 ## 决策
 
 - 默认 `DD_AUTH_MODE=off`：只绑定回环地址，自动建立本地会话，不渲染登录或首次设密页面；写请求仍要求 CSRF Token。
 - `DD_AUTH_MODE=password`：保留首次设密、登录、scrypt 哈希、会话 Cookie 与登录限流。
 - `off` 模式启动时若 `HOST` 不是回环地址，直接失败，避免误暴露到局域网。
-- `/auth/status` 返回 `authMode`，前端据此隐藏退出登录入口，并显示“免密模式”标记。
+- `DD_LAN_ACCESS=1` 时绑定 `0.0.0.0` 并启用 `password`；首次设密只允许从回环地址完成，局域网请求由 `setupAllowed=false` 和 `403 SETUP_LOCAL_ONLY` 拦截。
+- `/auth/status` 返回 `authMode` 与 `setupAllowed`，前端据此隐藏退出登录入口、显示“免密模式”标记或提示到本机完成首次设置。
 
 ## 机制
 
@@ -38,11 +39,11 @@ flowchart TD
 ## 失败与回退
 
 - 想恢复密码登录：设置 `DD_AUTH_MODE=password` 后重启。已有密码哈希继续生效；没有哈希则进入首次设置。
-- 想绑定共享地址：必须同时使用 `password` 模式；`off` 模式会在启动阶段拒绝非回环 `HOST`。
+- 想绑定共享地址：使用 `password` 模式；也可以用 `DD_LAN_ACCESS=1` 自动绑定 `0.0.0.0` 并启用 `password`。`off` 模式会在启动阶段拒绝非回环 `HOST`。
 - 免密模式只降低登录门槛，不关闭 CSRF、账号只读/可写校验或 NS 变更的幂等与回读。
 
 ## 验证
 
-- `auth/status` 在 `off` 模式返回 `authMode: "off"`、`authenticated: true` 与 CSRF Token。
+- `auth/status` 在 `off` 模式返回 `authMode: "off"`、`authenticated: true`、`setupAllowed: false` 与 CSRF Token。
 - 未携带 Cookie 可读取域名列表；无 CSRF 的写请求仍返回 `403`。
 - `password` 模式仍要求首次设置与登录；`off` 模式下 `auth/setup` 与 `auth/login` 返回 `409 AUTH_DISABLED`。

@@ -64,6 +64,13 @@ export function Sidebar({
   const suppressHover = useRef(false);
   const suppressFocus = useRef(false);
   const pressHold = useRef(false);
+  const hostLabel = window.location.host;
+  const isLocalHost = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(window.location.hostname);
+  const accessLabel = passwordMode
+    ? isLocalHost
+      ? "密码模式 · 仅本机"
+      : "密码模式 · 局域网"
+    : "免密模式 · 仅监听 127.0.0.1";
   const enterTimer = useRef<number | null>(null);
   const leaveTimer = useRef<number | null>(null);
   const focusTimer = useRef<number | null>(null);
@@ -276,14 +283,14 @@ export function Sidebar({
             <Icon name="x" size={18} />
           </button>
         </div>
-        <div className="sidebar-instance" title="本地实例：127.0.0.1:8765">
+        <div className="sidebar-instance" title={`当前实例：${hostLabel}`}>
           <span className="sidebar-instance-icon">
             <Icon name="server" size={16} />
             <span className="status-dot" style={{ background: "var(--c-success)" }} />
           </span>
           <span className="sidebar-instance-copy">
             <strong>本地实例</strong>
-            <span>127.0.0.1:8765</span>
+            <span>{hostLabel}</span>
           </span>
         </div>
         <nav className="nav-scroll" aria-label="控制台导航">
@@ -331,7 +338,7 @@ export function Sidebar({
             <span className="avatar">LA</span>
             <span className="sidebar-user-copy">
               <strong>本地管理员</strong>
-              <span>{passwordMode ? "只读保护由账号控制" : "免密模式 · 仅监听 127.0.0.1"}</span>
+              <span>{accessLabel}</span>
             </span>
           </div>
           {isMobile ? null : (

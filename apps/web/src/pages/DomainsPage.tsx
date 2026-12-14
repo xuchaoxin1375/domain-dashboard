@@ -20,6 +20,7 @@ import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
+import { accountDataLabel } from "../lib/accounts.js";
 import { Icon } from "../lib/icons.js";
 import { useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
@@ -201,7 +202,7 @@ export function DomainsPage() {
           <>
             <span className="mock-pill">
               <i />
-              {accounts.some((account) => account.kind === "live") ? "真实 + Mock" : "本地数据"}
+              {accountDataLabel(accounts)}
             </span>
             <span>
               {total.toLocaleString("zh-CN")} 个域名 · {accounts.length} 个账号

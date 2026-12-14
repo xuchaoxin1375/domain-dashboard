@@ -1,12 +1,9 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 
 const KEY_LENGTH = 64;
-const MIN_PASSWORD_LENGTH = 10;
 
 export function passwordProblem(password: string): string | null {
-  if (password.length < MIN_PASSWORD_LENGTH) {
-    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
-  }
+  if (password.length === 0) return "Password must not be empty.";
   if (password.length > 200) return "Password is too long.";
   return null;
 }
