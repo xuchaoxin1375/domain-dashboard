@@ -1,8 +1,8 @@
 ## 域名注册商 API 接入状态与限制
 
-这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
+这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项，也记录已调研但未接入平台的契约与阻塞点。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
 
-最后更新：2026-12-14。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。
+最后更新：2026-12-14。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 与 Truehost 部分为同日的官方文档调研，**未接入、未实测**。
 
 ## 当前状态快照
 
@@ -27,9 +27,9 @@
 |---|---|---|---|---|---|---|
 | Spaceship | live | 列表 + 详情字段一次返回 | 支持 custom hosts，写入后回读 | API 返回，已入库 | 数百域名约数秒 | 13 个账号、1,212 域名 |
 | Hostinger | live | 列表 + 活跃域名详情 | 支持最多 4 个 hosts，写入后回读 | API 不返回，显示 `—` | 35 域名约 35 秒 | 1 个账号、35 域名 |
-| OpenProvider | mock | Mock 数据 | Mock 写入 | Mock 数据 | 新账号导入 60 个演示域名 | 仅本地演示 |
+| OpenProvider | 未接入（已调研） | 规范确认：`GET /v1/domains` + `GET /v1/domains/{id}` | 规范确认：`PUT /v1/domains/{id}` 的 `name_servers` / `ns_group` | API 返回 `autorenew`（on/off/default） | 未实测；列表分页 + 按需详情 | 无真实账号；官方规范与帮助页 |
 | 西部数码 | 未接入 | 无 | 无 | 无 | 无 | 账号页显示待接入 |
-| Truehost | 未接入 | 无 | 无 | 无 | 无 | 账号页显示待接入 |
+| Truehost | 未接入（已调研） | 无全量列表端点；按域名 `POST /domains/{domain}/sync` | 官方文档：`GET/POST /domains/{domain}/nameservers`，最多 5 个 | 文档未提供，不能假设 | 未实测；每域名 sync 1 次，读 NS 再加 1 次 | 无真实账号；官方 Reseller API 文档 |
 
 ## 账号与凭证模型
 
@@ -131,11 +131,165 @@
 | 自动续费显示 `—` | Hostinger 域名 API 不提供该字段，不是“关闭” |
 | NS 5–6 个执行失败 | Hostinger 最多 4 个；减少到 4 个以内 |
 
+## OpenProvider API（未接入）
+
+截至 2026-12-14，OpenProvider 在代码中仍是 **Mock**，没有真实适配器。本节记录官方文档与 OpenAPI 规范已确认的契约，以及接入前必须核实的边界；没有使用真实 OpenProvider 账号或沙箱账号联调。
+
+### 基础信息
+
+| 项目 | 内容 |
+|---|---|
+| Base URL | `https://api.openprovider.eu/v1` |
+| 沙箱 | 控制面板 `https://cp.sandbox.openprovider.nl`；API 主机 `https://api.sandbox.openprovider.nl`。新门户称沙箱与生产同契约；旧帮助页仍写 `/v1beta/`，接入时优先用 `/v1` 并用沙箱账号验证 |
+| 账号要求 | reseller 账号；API 默认关闭，需在 Account overview → Contact persons → API 为具体联系人开启；部分 TLD 还需先签 registry contracts |
+| 认证 | `POST /v1/auth/login`，body 为 `{username, password, ip?}`；返回 `data.token`；后续请求使用 `Authorization: Bearer <token>` |
+| Token 有效期 | 48 小时；应缓存并复用，不要每次调用都重新登录 |
+| 列表 | `GET /v1/domains?limit=&offset=`；响应为 `data.results[]` 和 `data.total` |
+| 详情 | `GET /v1/domains/{id}` |
+| 更新域名 / NS | `PUT /v1/domains/{id}`；body 可带 `name_servers: [{name, ip?, ip6?, seq_nr?}]` 或 `ns_group`，也可改 `autorenew`、`is_locked`、`is_private_whois_enabled` 等 |
+| 删除 | `DELETE /v1/domains/{id}` |
+| 其他能力 | 注册 `POST /v1/domains`、转入 `POST /v1/domains/transfer`、续费 `POST /v1/domains/{id}/renew`、授权码、恢复、DNS zone/record/nameserver group、SSL、billing、customers 等 |
+
+### 限流
+
+OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式限制；相同参数的重复调用风险最高。
+
+| 请求类型 | 限制与后果 |
+|---|---|
+| 相同参数的调用（`identical calls`，不含 `createDomainRequest`、`checkDomainRequest`、`generateTokenAuthRequest`、`createCustomerPhoneVerificationRequest`） | 300 次 / 300 秒；超限返回 `10005 Access denied`，需要到控制台手动移除黑名单 |
+| `checkDomainRequest` | 20 次 / 300 秒；部分 TLD 为 60 次 / 60 秒 |
+| `createDomainRequest` | 15 次 / 300 秒 |
+| 登录 / token 生成 | 30 次 / 60 秒 |
+| 失败登录 | 100 次 / 3600 秒；封禁约 20 分钟 |
+| `.eu` 无效操作 | 10 次错误 / 1200 秒；需要联系 OpenProvider 支持解除 |
+
+### 已确认能力
+
+- 域名列表支持 `limit` / `offset` 分页，响应带 `total`；规范未写明单页最大值，按 `total` 循环拉取。
+- 域名对象包含 `status`、`expiration_date`、`renewal_date`、`registry_expiration_date`、`autorenew`、`is_locked`、`is_private_whois_enabled`、`is_client_hold_enabled`、`restorable_until`、`soft_quarantine_expiry_date`、`hard_quarantine_expiry_date`、`name_servers`、`ns_group`、`can_renew`、`verification_email_status` 等字段。
+- 续费判断应使用 `renewal_date`；官方规范明确说明 `expiration_date` 不是域名到期判断的主要依据。
+- 域名状态常见值：`ACT`（active）、`REQ`（registration/transfer requested）、`SCH`（transfer scheduled）、`FAI`（failed）、`DEL`（deleted）、`PEN`（pending）、`RRQ`（restore request queued）；规范示例还出现 `PRE`。接入时保留原始值，不把未知状态强行映射成 active。
+- NS 变更走 `PUT /v1/domains/{id}` 的 `name_servers` 数组，元素带 `name`，可选 `ip`、`ip6`、`seq_nr`；也可以使用 `ns_group` 复用名称服务器组。`remove_nses` 用于删除现有 NS。
+- 除 NS 外，还能改自动续费、转移锁、WHOIS 隐私、DNSSEC、联系人 handle；这些属于后续写操作范围，当前面板未接入。
+
+### 限制与未覆盖
+
+- **没有静态 API key**：认证是 username/password 换 48 小时 bearer token。本地应加密保存账号密码，token 只做短期缓存；不要把 token 当成长期凭据。
+- **官方文档未描述只读 scope**：token 可代表账号执行操作；第三方集成页也称没有只读 API key。接入时按“token 可写”假设，在读/写账号之外，必须在应用层再做只读门禁。
+- **IP 白名单**：API 与控制面板分别配置 IP 白名单/黑名单；未授权 IP 会返回 `10005 Access denied`，不要误判为密码错误。
+- **v1beta 退役**：2026-09 起不再接受新接入，现有集成需在 2027-06-30 前迁到 `/v1`；旧文档、旧 WHMCS 指南里的 `/v1beta` 地址不能用于新适配器。
+- **沙箱路径存在版本差异**：旧帮助页仍写 `api.sandbox.openprovider.nl/v1beta/`，新门户称沙箱与生产同契约。实测沙箱 `GET /v1/domains` 返回 401（认证失败），说明 `/v1` 基址存在；登录端点仍需用沙箱账号实际验证。
+- **限流按参数模式判定**：批量同步时如果对同一域名重复调用相同参数，容易触发 300/300 秒的限制；应缓存结果、合并请求并留间隔。
+- **未实测**：没有真实账号，字段、状态枚举、错误码和沙箱行为都来自官方文档与规范，不代表本机已跑通。
+- **未实现**：没有 OpenProvider 适配器、账号表单分支、同步循环或 NS 写入；当前只有 Mock 账号。
+
+### 常见失败
+
+| 现象 | 判断与处理 |
+|---|---|
+| 401 | token 过期或无效；重新调用 `/auth/login`，不要复用过期 token |
+| 403 / `10005 Access denied` | 联系人未开启 API，或当前出口 IP 不在白名单；检查 Contact persons → API 与 IP 列表 |
+| `Calls limit has been reached` | 触发相同参数或登录限流；等待冷却，严重时按官方说明等待封禁解除 |
+| 续费日期与到期日期不一致 | 以 `renewal_date` 为准；`expiration_date` 不是主要续费依据 |
+| NS 更新失败 | 先确认 TLD 是否支持直接 `name_servers`；可尝试 `ns_group`，并保留原始错误 |
+| 沙箱返回版本错误 | 确认使用 `/v1`；旧文档中的 `/v1beta` 只适用于迁移期 |
+
+### 对当前面板的影响
+
+OpenProvider 是最接近现有 live 适配器模型的一家：有列表、详情、NS 更新、明确的状态与到期字段，也有沙箱。真正的前置条件是 reseller 账号、API 开启、IP 白名单和 48 小时 token 缓存；接入时应先做只读同步，再做写入门禁，不能依赖供应商提供只读 key。
+
+## Truehost API（未接入）
+
+截至 2026-12-14，Truehost 未接入。Truehost 公开文档有两套，容易混淆，接入前必须先分清：
+
+- **Reseller API（可落地）**：[Truehost Domains Reseller API](https://docs.truehost.com/docs/help-center/reseller-panel/truehost-domains-reseller-api)，版本 1.0（2026-10）。这是直接 REST 风格接口，文档明确说可以在不使用 WHMCS 或 Reseller Panel 的情况下集成；但账号仍需 Truehost reseller 资格。
+- **开发者 API Reference（示例）**：[docs.truehost.com/api-reference/domains](https://docs.truehost.com/api-reference/domains) 内嵌的是 `Truehost Domains API (sample)`，描述写明 “Sample specification. Replace ...”，`https://api.truehost.com/v1` 只是示例地址；SDK 页面也标注包名是 placeholder。不要按这份示例写适配器。
+
+### 基础信息
+
+| 项目 | 内容 |
+|---|---|
+| Base URL | `https://{site}/cloud/modules/addons/DomainsReseller/api/index.php`；`{site}` 是账号所在站点，如 `truehost.cloud`、`truehost.co.ke`、`truehost.com.ng` |
+| 站点隔离 | 每个 Truehost 站点有独立账号、API key、余额和价格表；`truehost.co.ke` 的 key 不能用于 `truehost.cloud` |
+| 账号要求 | reseller 账号；API username（登录邮箱）、API key（Reseller Area → API settings）、reseller balance；每个订单从余额扣费 |
+| 认证 | 每个请求带 `username` 和 `token` 两个 HTTP 头；token = Base64(HMAC-SHA256(message=API key, key=`username:yy-mm-dd HH`))，小时为 UTC、两位年、24 小时制 |
+| 时钟要求 | 服务器时钟误差达到 1 小时就会返回 `token is invalid`；需要 NTP |
+| 请求格式 | GET 无 body、无 query；POST 使用 `application/x-www-form-urlencoded`，嵌套字段用 PHP bracket notation |
+| 响应格式 | JSON；`POST /domains/lookup` 例外，返回 PHP serialization，需要用安全的反序列化方式解析 |
+| 超时与重定向 | 订单至少留 60 秒；不要跟随重定向，否则 POST 可能变成 GET |
+| 限流 | 文档未公布数值；官方建议同步调用分散（例如每秒 1 个），429 按 `Retry-After` 等待 |
+| 沙箱 | 本轮未发现官方沙箱；也没有真实账号可联调 |
+
+### 端点
+
+| 方法与路径 | 用途 |
+|---|---|
+| `GET /billing/credits` | 查询 reseller 余额；可作为无副作用的连接测试 |
+| `GET /tlds/pricing` | 查询各后缀、各币种的价格与 grace/redemption 天数；建议按天缓存 |
+| `POST /domains/lookup` | 查询域名可用性；返回 PHP serialization，不是 JSON |
+| `POST /order/domains/register` | 注册域名，扣 reseller 余额 |
+| `POST /order/domains/transfer` | 转入域名，需要 EPP code |
+| `POST /order/domains/renew` | 续费域名 |
+| `POST /domains/{domain}/sync` | 读取到期日与 active/expired/transferredAway 状态 |
+| `POST /domains/{domain}/transfersync` | 查询转入进度 |
+| `GET /domains/{domain}/nameservers` | 读取 ns1–ns5 |
+| `POST /domains/{domain}/nameservers` | 替换全部 NS，最多 5 个，至少 2 个 |
+| `GET /domains/{domain}/lock` | 读取转移锁 |
+| `POST /domains/{domain}/lock` | 设置 `locked` / `unlocked` |
+| `GET /domains/{domain}/eppcode` | 获取 EPP code；敏感信息，不能写日志 |
+| `GET/POST /domains/{domain}/contact` | 读取/修改 WHOIS 联系人；修改时要回传全部角色和字段 |
+| `POST /domains/{domain}/protectid` | 开启/关闭 WHOIS 隐私，`status=1/0` |
+| `GET/POST /domains/{domain}/dns` | 读取/保存 DNS 记录；POST 会替换全部记录 |
+| `GET/POST /domains/{domain}/email` | 读取/保存邮件转发；POST 会替换全部转发 |
+| `POST /domains/{domain}/release` | 通过 transfer tag 释放域名（.uk 等） |
+| `POST /domains/{domain}/delete` | 请求删除域名，不可逆 |
+
+### 已确认能力
+
+- 单个域名的 `sync` 返回 `active`、`expired`、`transferredAway` 和 `expirydate`，可用于按域名刷新状态与到期。
+- NS 可读可写，字段为 `ns1`–`ns5`；至少 2 个，最多 5 个。
+- 支持转移锁、EPP code、联系人、WHOIS 隐私、DNS 记录、邮件转发、释放和删除。
+- 余额与价格表可查，适合做下单前校验和成本展示。
+- 官方推荐流程包含“注册后 sync 确认、再读 NS、必要时补写 NS”，说明订单返回成功不等于域名已可用。
+
+### 限制与未覆盖
+
+- **没有“列出全部域名”的端点**：端点摘要里没有 `GET /domains` 之类的全量列表。要做资产面板，必须先有域名清单来源（Reseller Panel、WHMCS、导出或订单记录），再对每个域名调用 `sync` 和 `nameservers`。这是接入当前面板的结构性阻塞，不是字段补齐能解决的。
+- **没有自动续费字段**：文档未提供 `autoRenew`；不能把“没有返回”当成“关闭”。
+- **没有按域名的 grace/redemption 状态**：`sync` 只返回 active/expired/transferredAway 和到期日；价格表有 grace/redemption 天数，但不是域名当前生命周期状态。
+- **NS 上限是 5**：当前 NS 向导允许 2–6 个；Truehost 域名在选择 6 个时会在执行阶段失败，接入时应在预览按 provider 阻断。
+- **DNS 与邮件转发都是全量替换**：POST 前必须先 GET，改完再整体写回；并发写入会互相覆盖。
+- **DNS/邮件转发依赖 add-on 和 Truehost NS**：官方说明相关接口只在域名具有 `dnsmanagement` / `emailforwarding` add-on 且使用 Truehost nameservers 时有效。
+- **`domains/lookup` 是 PHP 序列化**：不能当 JSON 解析；需要 PHP serialization 解析器，并禁用对象反序列化。
+- **准入条件存在文档冲突**：旧版 Reseller API 页面要求“有效 WHMCS 许可 + 下载模块”，新版 1.0 参考文档说可以直接集成、不需要 WHMCS 或 Reseller Panel。接入前必须向 Truehost 支持确认当前商业准入条件，不能只按技术文档判断。
+- **无沙箱、无限流数值、无真实账号**：本轮只核对了官方文档，没有实际调用；订单、余额、错误码和区域 TLD 行为都未验证。
+- **区域化明显**：支持 `.com`、`.net`、`.org`、`.co.ke`、`.co.za`、`.ng`、`.uk`、`.in`、`.ph` 等，但不同站点的价格、币种和可用后缀不同。
+- **删除/释放不可逆**：`delete` 和 `release` 必须放在应用层二次确认之后，不能做批量自动重试。
+
+### 常见失败
+
+| 现象 | 判断与处理 |
+|---|---|
+| `token is invalid` | API key 错误、key 来自其他站点，或服务器 UTC 时钟偏差 ≥1 小时；先校时再重试 |
+| `username is invalid` | 账号在另一个 Truehost 站点；改用该站点的 base URL |
+| 返回 HTML 而不是 JSON | base URL 错误，或代理/服务器错误；确认包含 `/cloud/modules/addons/DomainsReseller/api/index.php` |
+| `Action not found` | 路径或方法错误；对照端点摘要 |
+| `lookup` 结果无法解析 | 返回的是 PHP serialization；使用专用解析器，不要按 JSON 处理 |
+| 余额或 credit 错误 | reseller 余额不足；先充值，再重试订单 |
+| `not been found in reseller account` | 域名不在该 reseller 账号；先注册/转入/导入，不能靠重试解决 |
+| POST 表现像 GET | HTTP 客户端跟随了重定向；关闭 redirect 并直接调用 base URL |
+| 注册成功但域名缺失 | 先调用 `sync` 确认，再检查余额；不要重复下单 |
+
+### 对当前面板的影响
+
+Truehost 不适合直接套用现有“列表同步”模型：没有全量域名列表，必须额外解决域名清单来源；同时还要确认 reseller 准入、WHMCS 条款、余额和站点选择。若未来接入，建议先做“外部清单 + 逐域名 sync/NS 只读”的小范围验证，再考虑订单、DNS 和删除等写操作。
+
 ## Mock 与未接入平台
 
-- OpenProvider 当前是 **Mock**：连接测试不访问网络，新增账号导入 60 个演示域名；NS 变更只更新本地 SQLite。
+- OpenProvider 在代码中仍是 **Mock**：连接测试不访问网络，新增账号导入 60 个演示域名；NS 变更只更新本地 SQLite。它的真实 API 已完成文档调研，但没有适配器，不能把“文档可接入”写成“已接入”。
 - 种子 mock 账号使用 `kind=mock`，即使 `provider=spaceship/hostinger` 也必须走 MockProvider。
-- 西部数码、Truehost 在 `PROVIDER_AVAILABILITY` 中不可用，账号页显示待接入；不要用 mock 能力冒充真实接入。
+- Truehost 在 `PROVIDER_AVAILABILITY` 中不可用，账号页显示待接入；它的 Reseller API 文档已核对，但没有真实账号、没有沙箱，也没有全量域名列表端点。
+- 西部数码仍不可用；需要正式代理资格后才能评估域名管理 API。
 - Mock 数据适合界面和流程验收，不适合判断真实注册商状态、到期或 NS。
 
 ## 跨平台行为与实现约束
@@ -146,7 +300,7 @@
 - **域名 ID 稳定**：同步使用 `ON CONFLICT(account_id, name) DO UPDATE`，已有域名保留原 ID，操作记录不会因重新同步丢失关联。
 - **NS 写入安全链**：预览只读、确认后执行、`Idempotency-Key`、逐域名结果、写入后回读、回读失败标记 `unknown`、部分成功不汇总成成功。
 - **只读默认**：新账号默认 `read_only`；切换可写必须显式确认。只读账号的域名在列表中禁用选择。
-- **自动续费**：`PROVIDER_AUTO_RENEW_KNOWN` 决定是否展示；Hostinger 未知显示 `—`，CSV 留空；Spaceship 使用 API 值。
+- **自动续费**：`PROVIDER_AUTO_RENEW_KNOWN` 决定是否展示；Hostinger 未知显示 `—`，CSV 留空；Spaceship 使用 API 值。OpenProvider 规范返回 `autorenew`（on/off/default），接入后可直接使用；Truehost 文档未提供该字段，接入时按未知处理。
 - **连接测试必须用保存的密文**：`POST /accounts/:id/test` 解密数据库凭据；不要退回空凭据测试，否则真实账号会误报失败。
 - **Mock 账号同步**：`POST /accounts/:id/sync` 对 `kind=mock` 返回 `SYNC_NOT_SUPPORTED`，不重新生成域名。
 - **导入**：Spaceship CSV 默认 `~/Desktop/deploy_configs/spaceship_config.csv`，可用 `DD_SPACESHIP_CONFIG` 覆盖；导入弹窗逐行检测、可导入所选或全部，已存在标签跳过。Hostinger Excel 目前是人工/一次性来源，不是通用导入功能。
@@ -177,7 +331,9 @@
 - **Spaceship 续费日期**：API 不返回，界面保持 `—`。
 - **Hostinger 5–6 个 NS**：预览阶段不会提前阻断，只在执行阶段逐项失败；如经常使用，应在预览中按 provider 增加限制风险。
 - **Excel 批量导入**：当前只有 Spaceship CSV 导入；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
-- **其他平台**：OpenProvider 仍为 Mock；西部数码、Truehost 未接入。真实接入前先做只读抽样和字段对照。
+- **OpenProvider**：仍为 Mock；没有真实账号或沙箱联调。接入前需确认 reseller 账号、API 开启、IP 白名单、48 小时 token 缓存与应用层只读门禁；`/v1beta` 必须在 2027-06-30 前迁完。
+- **Truehost**：未接入；没有全量域名列表端点、无沙箱、自动续费未知、NS 最多 5 个，且 WHMCS 准入条件在两份官方文档中不一致。接入前先解决域名清单来源与 reseller 资格。
+- **西部数码**：仍待接入；需要正式代理资格后才能评估域名管理 API。
 - **功能面**：同步任务中心、完整审计页、设置页、深色模式、DNS 记录、通知、续费/注册/转移/删除仍未实现。
 - **Kumo 迁移**：ADR-0003 的正式页迁移已暂缓；当前页面继续使用自研组件，恢复条件见 ADR。
 
@@ -196,6 +352,30 @@ pnpm start
 - 域名详情：真实账号显示 NS、锁定、隐私；只读账号的 NS 变更按钮禁用。
 - Spaceship 导入：打开“从配置文件导入”，确认路径、逐行检测、已存在跳过和“导入全部”。
 - 健康接口：`/api/v1/health` 返回 `status: ok`。
+
+## 参考来源与核验状态
+
+以下信息在 2026-12-14 通过官方文档、官方 OpenAPI/Swagger 规范和公开帮助页核对；**没有使用真实账号调用 OpenProvider 或 Truehost 生产 API**。
+
+| 平台 | 来源 | 用途 |
+|---|---|---|
+| OpenProvider | [Developer Portal：Get started](https://developer.openprovider.com/get-started.html)、[Authentication](https://developer.openprovider.com/api-keys.html)、[REST API documentation](https://developer.openprovider.com/rest-api-documentation.html) | 认证、base URL、token 模型、API 开启方式 |
+| OpenProvider | [官方 Swagger 规范](https://developer.openprovider.com/data/swagger.spec.js)（`window.OP_API_SPEC`，路径 `/v1`） | 域名列表/详情/更新、NS 字段、状态与到期字段、分页 |
+| OpenProvider | [API calls limits](https://openprovider.help/books/api-integrations/page/what-are-openprovider-api-calls-limits) | 相同调用、登录、失败登录等限流 |
+| OpenProvider | [Token validity](https://openprovider.help/books/api-integrations/page/how-long-api-bearer-auth-token-is-valid-for) | 48 小时 token 有效期 |
+| OpenProvider | [Sandbox environment](https://openprovider.help/books/api-integrations/page/sandbox-testing-environment) | 沙箱控制面板、API 主机、`/v1beta` 旧地址 |
+| OpenProvider | [Domain status](https://openprovider.help/books/domains/page/what-is-the-status-of-my-domain-request)、[API format：domain status](https://doc.openprovider.eu/API_Format_Domain_status) | `ACT/REQ/SCH/FAI/DEL/PEN/RRQ` 等状态含义 |
+| Truehost | [Truehost Domains Reseller API v1.0](https://docs.truehost.com/docs/help-center/reseller-panel/truehost-domains-reseller-api) | base URL、HMAC 认证、端点、NS/DNS/联系人/订单行为 |
+| Truehost | [API Reference index](https://docs.truehost.com/docs/developers/api)、[Authentication](https://docs.truehost.com/docs/developers/api/authentication)、[Errors](https://docs.truehost.com/docs/developers/api/errors) | API key/Bearer 示例、错误格式、文档结构 |
+| Truehost | [API Reference：Domains](https://docs.truehost.com/api-reference/domains) | 确认内嵌规范标题为 `Truehost Domains API (sample)`，不是生产契约 |
+| 本仓库 | [多注册商域名管理面板调研](multi-registrar-domain-panel-research.md) | 早期选型、能力矩阵与准入条件背景 |
+
+需要注意的证据边界：
+
+- OpenProvider 的限流口径来自官方帮助页，不在 Swagger 规范里；相同参数调用的封禁可能需要手动解除。
+- OpenProvider 沙箱的 `GET /v1/domains` 返回 401，说明 `/v1` 基址存在；旧帮助页仍写 `/v1beta`。实际登录行为未用沙箱账号验证。
+- Truehost 没有公布数值限流，也没有沙箱；订单、余额、区域 TLD 和错误码均未实测。
+- Truehost 的 WHMCS 准入要求在两份官方文档中不一致：旧版 Reseller API 页面要求 WHMCS 许可与模块，新版 1.0 参考文档说可以直接集成。接入前必须向官方确认。
 
 ## 相关文档
 

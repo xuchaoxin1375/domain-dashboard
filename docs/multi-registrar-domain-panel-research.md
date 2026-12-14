@@ -3,11 +3,13 @@
 > 调研日期：2026-12-13  
 > 目标：判断是否已有可复用的多注册商域名管理 WebUI，并评估 Spaceship、西部数码（West.cn）、Hostinger、OpenProvider、Truehost 五家的 API 接入可行性与优先级。  
 > 结论口径：本报告基于公开文档、项目 README 与官方 API 文档；未使用真实账号调用生产 API，涉及“是否可写”“限流”“状态字段”的结论均标注了核验边界。
+>
+> 2026-12-14 更新：OpenProvider 与 Truehost 的 API 细节按官方当前文档校正，详见 [域名注册商 API 接入状态与限制](provider-api-notes.md)。
 
 ## 摘要
 
 - **没有现成开源 WebUI 同时满足“五家注册商 + 批量改 NS + 域名状态统计”**。最接近的工具各缺一块：DomainMOD 统计强但只读，DomBot 可写但只覆盖 Spaceship，Lemon Domains 覆盖 3/5 但只有 Spaceship 可改 NS，WHMCS 模块多但重且 Hostinger/West.cn 有缺口。
-- **五家都有可用 API**，但准入与成熟度差异很大：西部数码只对正式代理开放域名管理 API；Truehost 只对 reseller 计划开放且强依赖 WHMCS 模块；OpenProvider 的旧版 `v1beta` 已于 2026-09 停用；Hostinger 无沙箱且 token 权限较大；Spaceship API 完整但无沙箱。
+- **五家都有可用 API**，但准入与成熟度差异很大：西部数码只对正式代理开放域名管理 API；Truehost 只对 reseller 计划开放，旧文档要求 WHMCS，新 Reseller API 文档称可直接集成（需向官方确认）；OpenProvider 的 `/v1beta` 自 2026-09 起不再接受新接入、2027-06-30 关闭；Hostinger 无沙箱且 token 权限较大；Spaceship API 完整但无沙箱。
 - **如果核心诉求是“改 NS + 状态统计”，建议自建一个薄的注册商操作面板**，P0 只做统一资产、状态统计、NS 查看/批量变更、审计与限流；DNS 记录放 P1，并明确区分“注册商 NS 委派”和“权威 DNS 记录”；续费/注册/转移/删除放 P2。
 - **如果只需要到期监控**，优先用 DomainMOD、Domain Admin 或 Domain Locker，不必自建；**如果只需要 DNS 记录管理**，优先用 HappyDomain、DNSControl 或 dnsmgr；**如果是 reseller 计费与客户管理**，优先 WHMCS/FOSSBilling，而不是自研计费系统。
 - **Lemon Domains 是 SaaS 形态下最接近的现成产品**：覆盖 Spaceship、Hostinger、OpenProvider，支持 Spaceship 改 NS，带状态统计、到期提醒、变更监控与 MCP；但不自托管，西部数码未接入，Truehost 被列为 reseller-only 阻塞。
@@ -83,8 +85,8 @@
 | Spaceship | 普通客户即可，API Manager 创建 key/secret | `X-API-Key` + `X-API-Secret` | `https://spaceship.dev/api/v1` | 本轮未发现官方沙箱 | 本机脚本实测约 300 次/5 分钟/账号 | 高，字段较全 |
 | 西部数码 | **仅正式代理合作伙伴**可用域名管理 API | `username` + `time` + `token=md5(username+api_password+timestamp)`，token 10 分钟有效 | `https://api.west.cn/api/v2` | 无独立联调环境；注册可用 `.test` 域名测试 | 官方未公布固定值，强调合理频率，违规可能停用 API | 中；GBK 编码，文档为中文 |
 | Hostinger | 任意 hPanel 账号可创建 API token | `Authorization: Bearer <token>` | `https://developers.hostinger.com` | 无沙箱；测试请求会作用于真实账号 | 90 请求/分钟/用户 | 高；OpenAPI 完整 |
-| OpenProvider | reseller 账号，API 默认关闭，需为联系人开启 | API 登录换 token（token 有有效期） | `https://api.openprovider.eu/v1` | 有：`api.sandbox.openprovider.nl`（以官方当前文档为准） | 按账号等级/Fair Use；第三方资料有不同数字，未作为定论 | 高；v1 为当前版本 |
-| Truehost | 域名 reseller 计划；Reseller API 要求有效 WHMCS 许可并安装模块 | API key / 模块配置 | 开发者 API 示例为 `https://api.truehost.com/v1`；Reseller API 以 WHMCS 模块调用为主 | 本轮未发现沙箱 | 未公开明确值 | 中低；公开 API Reference 目前是示例规格，需以账号实际文档为准 |
+| OpenProvider | reseller 账号，API 默认关闭，需为联系人开启 | `POST /v1/auth/login` 换 bearer token，48 小时有效 | `https://api.openprovider.eu/v1` | 有：`api.sandbox.openprovider.nl`（`/v1` 基址存在；旧帮助页仍写 `/v1beta`） | 相同调用 300/300s、登录 30/60s、失败登录 100/3600s 等；按调用模式 | 高；v1 为当前版本 |
+| Truehost | 域名 reseller 计划；旧文档要求 WHMCS 许可与模块，新 Reseller API 1.0 称可直接集成 | `username` + 每小时 HMAC-SHA256 token；API key 来自 Reseller Area | `https://{site}/cloud/modules/addons/DomainsReseller/api/index.php`；`api.truehost.com/v1` 只是 sample | 本轮未发现沙箱 | 未公布；官方建议同步分散（如 1 个/秒） | 中；Reseller API v1.0（2026-10）较完整，但无全量域名列表 |
 
 ### 能力矩阵
 
@@ -93,8 +95,8 @@
 | Spaceship | 是 | 是：`PUT` nameservers，`provider=basic` 或自定义 hosts | 是：增删查 DNS 记录 | 是：注册、续费、转移、恢复、锁、隐私、联系人 | `basic` 与自定义 NS 是两种模式，混用会 422；POST 不自动重试；生命周期字段官方未完整公开 |
 | 西部数码 | 是（代理） | 是：`/domain/?act=moddns`，`dns1..dns6`；`offline=1` 可批量最多 500 个 | 是：增/改/删/查，类型限 A/CNAME/MX/TXT/AAAA/SRV | 是：续费、模板注册、转入、赎回、锁、隐私、DNSSEC | GBK 编码；实名模板先审后解析；禁止用 API 抢注过期域名；代理资格是硬门槛 |
 | Hostinger | 是 | 是：`PUT /api/domains/v1/portfolio/{domain}/nameservers`，`ns1..ns4` | 是：11 个 DNS 端点，类型含 A/AAAA/CNAME/ALIAS/MX/TXT/NS/SOA/SRV/CAA | 是：购买、转移、锁、隐私、续费信息、EPP code | 90 rpm；无沙箱；列表不含 NS/锁/隐私，需逐域名详情（N+1）；OpenAPI 未见 auto-renew 字段；DNS 记录仅在 Hostinger 为权威 DNS 时有效 |
-| OpenProvider | 是 | 是：域名更新 `name_servers`（v1）或 DNS nameserver 端点 | 是：zone/record/template/nameserver group | 是：注册、续费、转移、恢复、锁、隐私、联系人 | `v1beta` 已于 2026-09 停用，只能用 `v1`；token 需缓存；第三方资料称无只读 API key，需面板侧写保护 |
-| Truehost | 是 | 是：`ModifyNameServer` / `SaveNameServers` | 是：`GetDns` / `SaveDns` | 是：注册、续费、转移、锁、ID protect、EPP、删除 | Reseller API 依赖 WHMCS 模块；公开文档以函数列表为主；无沙箱；区域 TLD 为主；接入前需向支持确认实际端点与返回结构 |
+| OpenProvider | 是 | 是：`PUT /v1/domains/{id}` 的 `name_servers` / `ns_group` | 是：zone/record/template/nameserver group | 是：注册、续费、转移、恢复、锁、隐私、联系人 | `v1beta` 自 2026-09 不再接受新接入、2027-06-30 关闭；token 48h 需缓存；官方未描述只读 scope，需面板侧写保护 |
+| Truehost | 是（按域名 sync） | 是：`GET/POST /domains/{domain}/nameservers`，最多 5 个 | 是：`GET/POST /domains/{domain}/dns`，POST 全量替换 | 是：注册、续费、转移、锁、ID protect、EPP、删除 | Reseller API v1.0 可直接集成但无全量域名列表；无沙箱；区域 TLD 为主；WHMCS 要求两份文档不一致 |
 
 ### 逐家说明
 
@@ -126,19 +128,22 @@
 
 #### OpenProvider
 
-- 当前 API 是 `/v1`；`/v1beta` 自 2026-09 起停用，不应再新接入。旧文档、旧 WHMCS 指南里的 `/v1beta` 地址需要替换。
-- 沙箱可用（`api.sandbox.openprovider.nl`，以官方当前文档为准），适合先做读写联调；生产与沙箱凭证分开。
+- 当前 API 是 `/v1`；`/v1beta` 自 2026-09 起不再接受新接入，现有集成需在 2027-06-30 前迁完。旧文档、旧 WHMCS 指南里的 `/v1beta` 地址需要替换。
+- 沙箱主机 `api.sandbox.openprovider.nl`；新门户称与生产同契约，旧帮助页仍写 `/v1beta/`。先建沙箱账号并验证 `/v1` 登录；生产与沙箱凭证分开。
+- 认证是 username/password 换 48 小时 bearer token；应缓存 token，失败再登录。API 按联系人开启，通常还要配置 IP 白名单。
+- 限流按调用模式：相同参数 300/300s、登录 30/60s、失败登录 100/3600s 等；不要用高频重复调用轮询。
 - 域名对象字段丰富：`status`、`expiration_date`、`renewal_date`、`registry_expiration_date`、`autorenew`、`is_locked`、`is_private_whois_enabled`、`name_servers`、`is_client_hold_enabled`、`restorable_until`、`soft/hard quarantine` 等。**续费判断应优先看 `renewal_date`**，不要只看 `expiration_date`（官方文档特别提示后者不是主要依据）。
-- NS 更新可通过域名更新的 `name_servers` 字段，或 nameserver/NS group 相关端点；批量时注意每个域名的 `seq_nr` 顺序。
-- 第三方集成页称 OpenProvider 没有只读 API key/角色；如果属实，任何 key 都能写。面板不能依赖供应商只读权限，必须在应用层做“只读连接/可写连接”的区分。
+- NS 更新可通过域名更新的 `name_servers` 字段，或 `ns_group`；批量时注意每个域名的 `seq_nr` 顺序。
+- 官方文档未描述只读 scope，第三方集成页也称没有只读 API key；接入时按 token 可写假设，面板必须在应用层做“只读连接/可写连接”的区分。
 - WHMCS/FOSSBilling 都有 OpenProvider 模块，若走 reseller 计费路线可复用。
 
 #### Truehost
 
-- 官方 Reseller API 文档明确要求：有效 WHMCS 许可、下载 Reseller API 模块、API key；API 本身免费，域名费用照常。
-- 功能列表覆盖 `CheckAvailability`、`RegisterDomain`、`TransferDomain`、`RenewDomain`、`GetNameServers`、`ModifyNameServer`、`SaveNameServers`、`GetDns`、`SaveDns`、`GetContactDetails`、`SaveContactDetails`、`ToggleIdProtect`、`GetRegistrarLock`、`SaveRegistrarLock`、`GetEppCode`、`RequestDelete`、`Sync`、`TransferSync` 等。
-- 但公开“API Reference”页面内嵌的是 **Sample specification**（页面自己注明“Replace it from the admin panel under API specs”），不能据此认为生产 OpenAPI 已完整公开。实际接入应以 Reseller 模块文档、测试账号和官方支持确认为准。
-- 无沙箱；区域化明显（.co.ke、.co.za、.ng、.uk 等）；如果不做 reseller/WHMCS，接入价值与稳定性都要打问号。
+- 官方有两套文档：旧版 Reseller API 页面要求有效 WHMCS 许可、模块和 API key；新版 Reseller API 1.0（2026-10）给出直接 REST 端点，并明确说可以在不使用 WHMCS 或 Reseller Panel 的情况下集成。准入条件需要向 Truehost 支持确认，不能只按技术文档判断。
+- 实际 API base 是 `https://{site}/cloud/modules/addons/DomainsReseller/api/index.php`；认证用 `username` + 每小时 HMAC-SHA256 token，不是 Bearer API key。`api.truehost.com/v1` 是 sample spec 的示例地址。
+- 端点覆盖余额、价格、可用性、注册/转入/续费、按域名 sync、NS、锁、EPP、联系人、隐私、DNS、邮件转发、释放、删除；DNS/邮件转发依赖 add-on 和 Truehost NS；**没有全量域名列表端点**，做面板需先解决域名清单来源。
+- 公开“API Reference”页面内嵌的是 **Sample specification**，标题为 `Truehost Domains API (sample)`；不能据此认为生产 OpenAPI 已完整公开。
+- 无沙箱；区域化明显（.co.ke、.co.za、.ng、.uk 等）；NS 最多 5 个；没有自动续费字段；如果不做 reseller，接入价值与稳定性都要打问号。
 - 第三方目录把 Truehost 标为 “Blocked: API is only for accounts in the domain reseller programme”，与官方 reseller 要求一致。
 
 ## 四、自建方案建议
@@ -394,7 +399,8 @@ sequenceDiagram
 | Domain Punch Pro | Windows 桌面、注册商 API 导入范围 | https://domainpunch.com/legacy/domainpunch |
 | WHMCS OpenProvider 模块 | OpenProvider 官方 WHMCS 模块 | https://developer.openprovider.com/whmcs.html |
 | Spaceship WHMCS 模块（第三方） | Spaceship 的 WHMCS 注册商模块 | https://github.com/Waqasahmedwaseer/Whmcs-Spaceship-Registrar |
-| Truehost Reseller API 文档 | API 调用列表、WHMCS 许可要求 | https://docs.truehost.com/docs/core-services/domains/the-truehost-domain-reseller-api-documentation |
+| Truehost Reseller API 文档 | 功能列表、旧版 WHMCS 许可要求 | https://docs.truehost.com/docs/core-services/domains/the-truehost-domain-reseller-api-documentation |
+| Truehost Reseller API v1.0 | 直接 REST 端点、HMAC 认证、base URL、按域名 sync | https://docs.truehost.com/docs/help-center/reseller-panel/truehost-domains-reseller-api |
 | 西部数码 WHMCS 插件 FAQ | 仅注册/续费，DNS 走 API/面板 | https://faq.west.cn/faqs/detail/700 |
 | Hostinger API Tools | Hostinger WHMCS 插件面向 VPS/Cloud | https://docs.hostinger.com/api-reference/tools |
 | FOSSBilling OpenProvider 扩展 | OpenProvider 模块 | https://extensions.fossbilling.org/extension/OpenProvider |
@@ -406,19 +412,20 @@ sequenceDiagram
 | Hostinger API Overview | 认证、90 rpm、无沙箱说明 | https://docs.hostinger.com/api-reference/overview |
 | Hostinger Domains Portfolio | 域名列表/详情/NS/续费信息 | https://docs.hostinger.com/api-reference/endpoints/domains/portfolio.md |
 | OpenProvider Developer Portal | v1、认证、能力 | https://developer.openprovider.com |
-| OpenProvider v1beta 停用说明 | 2026-09 停用 | https://api.openprovider.eu/v1beta |
-| OpenProvider Sandbox | 沙箱环境 | https://openprovider.help/books/api-integrations/page/sandbox-testing-environment |
-| Truehost API Reference | 示例 OpenAPI（Sample specification） | https://docs.truehost.com/api-reference/domains |
+| OpenProvider v1beta 停用说明 | 2026-09 起不再接受新接入，2027-06-30 关闭 | https://docs.openprovider.com/ |
+| OpenProvider Sandbox | 沙箱环境（旧帮助页仍写 `/v1beta`） | https://openprovider.help/books/api-integrations/page/sandbox-testing-environment |
+| OpenProvider API limits | 相同调用、登录、失败登录等限流 | https://openprovider.help/books/api-integrations/page/what-are-openprovider-api-calls-limits |
+| Truehost API Reference | 示例 OpenAPI（`Truehost Domains API (sample)`） | https://docs.truehost.com/api-reference/domains |
 
 ### 核验边界
 
 - 本轮**没有使用真实账号调用**五家生产 API；限流、字段、错误码以官方文档与现有脚本/第三方集成为依据，接入前需用测试账号复核。
 - Hostinger 的 auto-renew 字段未在 OpenAPI 中出现；是否可通过其他端点读取，需实测。
-- OpenProvider 的限流与“无只读 key”说法来自第三方集成页/公开资料，官方逐条口径需在接入时确认。
-- Truehost 的公开 API Reference 是示例规格；Reseller API 的实际请求/响应需以模块文档和测试账号为准。
+- OpenProvider 的限流来自官方帮助页（不是 Swagger）；“无只读 key”来自官方文档未描述 scope 与第三方集成页，接入时需用真实账号确认。
+- Truehost 的公开 API Reference 是示例规格；Reseller API v1.0 的实际请求/响应仍需以测试账号和官方支持确认为准；WHMCS 准入条件在两份官方文档中不一致。
 - Lemon Domains 的写能力以 Spaceship 页面明确说明为准；Hostinger/OpenProvider 页面只列读取/同步，未宣称可改 NS。
 - DomainMOD、Domain Admin、Domain Locker、DomBot、HappyDomain 的能力来自项目文档，未做五家真实数据规模的压力测试。
-- 价格、套餐、限流等时效信息以 2026-12-13 访问到的页面为准；后续可能变化。
+- 价格、套餐、限流等时效信息以 2026-12-14 访问到的页面为准；后续可能变化。
 
 ## 八、一句话建议
 

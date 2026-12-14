@@ -31,7 +31,7 @@ pnpm start
 ### 本轮边界
 
 - Spaceship、Hostinger 已接真实读取；NS 写入路径已实现并有 fixture 测试，但尚未用真实域名执行变更与回读。
-- OpenProvider 仍为 Mock；西部数码、Truehost 未接入。
+- OpenProvider 仍为 Mock；西部数码、Truehost 未接入。OpenProvider、Truehost 的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
 - Hostinger 不返回自动续费状态，列表与详情显示 `—`，CSV 导出留空；Spaceship 返回该字段。
 - 同步任务中心、定时同步、完整审计页、设置页、深色模式、DNS 记录、通知、续费/注册/转移/删除未实现。
 - 西部数码与 Truehost 在账号页显示为待接入，需要代理/Reseller 资格。
