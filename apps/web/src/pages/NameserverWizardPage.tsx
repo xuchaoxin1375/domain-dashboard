@@ -19,6 +19,7 @@ import { StatusBadge } from "../components/StatusBadge.js";
 import { useToast } from "../components/ToastProvider.js";
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { validateTargetNameservers } from "../lib/nameservers.js";
 
 const PICKER_PAGE_SIZE = 10;
 
@@ -29,38 +30,6 @@ const PRESETS = [
     hosts: ["ns1.northwind-dns.com", "ns2.northwind-dns.com", "ns3.northwind-dns.com"],
   },
 ];
-
-const FQDN = /^(?=.{1,253}$)(?!-)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
-function validateTargets(targets: string[]): {
-  values: string[];
-  errors: Record<number, string>;
-  general: string;
-} {
-  const errors: Record<number, string> = {};
-  const values: string[] = [];
-  const seen = new Set<string>();
-  targets.forEach((raw, index) => {
-    const value = raw.trim().toLowerCase().replace(/\.$/, "");
-    if (!value) {
-      errors[index] = "请填写名称服务器。";
-      return;
-    }
-    if (!FQDN.test(value)) {
-      errors[index] = "请输入合法 FQDN，例如 ns1.example.com；不接受 IP。";
-      return;
-    }
-    if (seen.has(value)) {
-      errors[index] = "名称服务器不能重复。";
-      return;
-    }
-    seen.add(value);
-    values.push(value);
-  });
-  if (values.length < 2) return { values, errors, general: "至少需要 2 个合法名称服务器。" };
-  if (values.length > 6) return { values, errors, general: "最多允许 6 个名称服务器。" };
-  return { values, errors, general: "" };
-}
 
 function Stepper({ step }: { step: number }) {
   const labels =
@@ -246,7 +215,7 @@ export function NameserverWizardPage() {
   }
 
   async function createPreview() {
-    const validation = validateTargets(targets);
+    const validation = validateTargetNameservers(targets);
     setTargetErrors(validation.errors);
     setGeneralError(validation.general);
     if (validation.general || Object.keys(validation.errors).length > 0) return;

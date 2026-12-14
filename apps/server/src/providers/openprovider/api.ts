@@ -60,6 +60,11 @@ export interface OpenProviderDomainListData {
 
 export type OpenProviderDomainDetailData = OpenProviderDomainItem;
 
+export interface OpenProviderUpdateDomainData {
+  id?: number;
+  status?: string;
+}
+
 export interface OpenProviderLoginData {
   token: string;
   reseller_id?: number;

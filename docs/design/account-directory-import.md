@@ -18,7 +18,7 @@
 - 不监听目录变化、不自动导入；必须手动打开导入弹窗。
 - 不接受前端传入任意文件路径；只读取配置目录下的文件。
 - 不导出、不回传明文凭据。
-- 不新增 NS 写入；导入后的账号仍默认只读。
+- 不自动执行 NS 变更；导入后的账号默认 `read_write`，需要只读时在 CSV 的 `mode` 列写 `read_only`。
 - 不把 CSV 文件提交到仓库。
 
 ## 目录与文件识别
@@ -47,7 +47,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 | OpenProvider | `account`、`password`，可选 `endpoint` | `account` 是登录邮箱/用户名；也接受 `username`/`email`；`endpoint` 只允许 `api.openprovider.eu` 或 `api.sandbox.openprovider.nl` |
 
 - OpenProvider 也接受 `api_token`/`token` 列；如果同时有 `password`，优先用户名/密码。
-- `mode` 接受 `read_only` / `read_write`；OpenProvider 本轮强制只读。
+- `mode` 接受 `read_only` / `read_write`；OpenProvider 同样支持两种模式，未显式指定时新账号默认 `read_write`。
 - 现有文件无需改表头：
   - `hostiginer.csv` 的 `account,password,api_token` 映射为 Hostinger 账号 + API Token。
   - `openprovider.csv` 的 `account,password,endpoint` 映射为 OpenProvider 用户名/密码，`endpoint` 归一为 `https://<host>/v1`。
@@ -69,7 +69,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 | 同名 live 账号、同 provider | `update`：校验新凭据 → 更新密文/mode → 同步域名 |
 | 同名 live 账号、不同 provider | `conflict`：不覆盖 |
 | 同名 Mock 账号 | `conflict`：不覆盖 |
-| 无同名账号 | `create`：创建 live 只读账号并同步 |
+| 无同名账号 | `create`：创建 live 可写账号并同步 |
 | 缺少凭据或 endpoint 非法 | `missing`：不可导入 |
 | 同一批导入中标签重复 | 后出现的行为 `conflict` |
 
@@ -140,7 +140,7 @@ sequenceDiagram
 
 - 单文件单账号且同注册商只有一个 live 账号时，标签会沿用现有账号；多账号场景应在 CSV 增加 `label` 列，避免歧义。
 - 不监听文件变化；编辑 CSV 后需要重新打开导入弹窗。
-- OpenProvider 仍只读；`mode=read_write` 会被降为只读并提示。
+- OpenProvider 支持可写与只读模式；导入不会自动执行 NS 变更。
 - 手动编辑账号表单不会提交 OpenProvider `endpoint`；生产环境会回退默认 `https://api.openprovider.eu/v1`。沙箱账号要改凭据时，建议重新导入 CSV，后续再考虑把 endpoint 暴露到表单。
 - CSV 里的明文凭据由用户自行保管；应用只负责读取和加密入库。
 - 同步全部是顺序执行；账号很多或 Hostinger 大账号较多时耗时较长，后续可迁移到任务中心。

@@ -4,7 +4,7 @@
 > 目标：判断是否已有可复用的多注册商域名管理 WebUI，并评估 Spaceship、西部数码（West.cn）、Hostinger、OpenProvider、Truehost 五家的 API 接入可行性与优先级。  
 > 结论口径：本报告基于公开文档、项目 README 与官方 API 文档；未使用真实账号调用生产 API，涉及“是否可写”“限流”“状态字段”的结论均标注了核验边界。
 >
-> 2026-12-14 更新：OpenProvider 与 Truehost 的 API 细节按官方当前文档校正，详见 [域名注册商 API 接入状态与限制](provider-api-notes.md)。
+> 2026-12-14 更新：OpenProvider 与 Truehost 的 API 细节按官方当前文档校正，详见 [域名注册商 API 接入状态与限制](provider-api-notes.md)。报告中的“P0 默认只读”是早期建议，账号默认模式后续由 [ADR-0004](adr/0004-default-writable-accounts.md) 调整为可写，`read_only` 保留为安全阀。
 
 ## 摘要
 

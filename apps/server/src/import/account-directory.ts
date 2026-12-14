@@ -91,7 +91,8 @@ function cell(values: string[], index: number): string {
 }
 
 function parseMode(value: string): { mode: AccountMode; explicit: boolean } {
-  if (!value.trim()) return { mode: "read_only", explicit: false };
+  // 未显式填写 mode 时默认开放写权限；需要只读时在 CSV 中写 read_only。
+  if (!value.trim()) return { mode: "read_write", explicit: false };
   const key = normalize(value);
   const write = key === "readwrite" || key === "write" || key === "rw";
   return { mode: write ? "read_write" : "read_only", explicit: true };
@@ -332,24 +333,17 @@ function parseFile(
     const live = target.existingAccountId
       ? existingAccounts.find((account) => account.id === target.existingAccountId)
       : null;
-    const openProviderReadOnly = item.provider === "openprovider";
     const explicitMode = item.mode.mode;
-    const mode = openProviderReadOnly
-      ? "read_only"
-      : item.mode.explicit
-        ? explicitMode
-        : live
-          ? (live.mode as AccountMode)
-          : "read_only";
+    const mode = item.mode.explicit
+      ? explicitMode
+      : live
+        ? (live.mode as AccountMode)
+        : "read_write";
     const missing = item.credentials.credentials === null;
     const action = missing ? "missing" : target.action;
-    const messages = [
-      target.message,
-      missing ? item.credentials.message : null,
-      openProviderReadOnly && item.mode.explicit && explicitMode === "read_write"
-        ? "OpenProvider 本轮只读，mode 已按只读处理。"
-        : null,
-    ].filter((message): message is string => Boolean(message));
+    const messages = [target.message, missing ? item.credentials.message : null].filter(
+      (message): message is string => Boolean(message),
+    );
 
     publicRows.push({
       file: name,

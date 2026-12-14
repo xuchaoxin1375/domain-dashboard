@@ -297,7 +297,8 @@ export type Meta = z.infer<typeof metaSchema>;
 export const accountCreateSchema = z.object({
   provider: z.enum(PROVIDERS),
   label: z.string().trim().min(1).max(80),
-  mode: z.enum(ACCOUNT_MODES).default("read_only"),
+  // 默认开放写权限；需要保护某个账号时在账号编辑中切回 read_only。
+  mode: z.enum(ACCOUNT_MODES).default("read_write"),
   // 不传时沿用旧行为：支持真实 API 的注册商创建 live，其余创建 mock。
   kind: z.enum(["live", "mock"]).optional(),
   credentials: z

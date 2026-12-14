@@ -81,7 +81,7 @@ Hostinger 不返回自动续费状态，`autoRenew` 固定为 `false`，但 `PRO
 
 ## 验证
 
-- 使用 Excel 测试账号的 Hostinger Token 完成：连接测试 → 创建只读账号 → 同步 35 个域名。
+- 使用 Excel 测试账号的 Hostinger Token 完成：连接测试 → 创建账号 → 同步 35 个域名。
 - 同步结果：25 个 `active`、10 个 `pending_verification`；25 个 active 有名称服务器、锁定和隐私信息。
 - 账号级“同步”按钮实测成功；页面无控制台错误。
 - `pnpm check`、生产构建通过。

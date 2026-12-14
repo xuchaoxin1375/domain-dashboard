@@ -288,10 +288,10 @@ export function DomainTable({
                   <button
                     className="icon-btn icon-btn-sm"
                     type="button"
-                    aria-label={`变更 ${domain.name} 的名称服务器`}
+                    aria-label={`编辑 ${domain.name} 的名称服务器`}
                     title={
                       domain.accountMode === "read_write"
-                        ? "变更名称服务器"
+                        ? "编辑名称服务器"
                         : "账号为只读，不能变更"
                     }
                     disabled={domain.accountMode !== "read_write"}
@@ -447,10 +447,10 @@ export function DomainTable({
                   <button
                     className="icon-btn icon-btn-sm"
                     type="button"
-                    aria-label={`变更 ${domain.name} 的名称服务器`}
+                    aria-label={`编辑 ${domain.name} 的名称服务器`}
                     title={
                       domain.accountMode === "read_write"
-                        ? "变更名称服务器"
+                        ? "编辑名称服务器"
                         : "账号为只读，不能变更"
                     }
                     disabled={domain.accountMode !== "read_write"}

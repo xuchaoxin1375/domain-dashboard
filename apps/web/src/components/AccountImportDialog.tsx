@@ -381,8 +381,8 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
               ))}
             </div>
             <p className="field-help">
-              导入只创建或更新只读账号并同步域名，不会执行 NS 变更。同名 live
-              账号会更新凭据并立即拉取最新数据；同名 Mock 账号或不同注册商账号会标记冲突。
+              导入会创建或更新账号并同步域名；未显式指定 mode 时默认可写，不会自动执行 NS 变更。同名
+              live 账号会更新凭据并立即拉取最新数据；同名 Mock 账号或不同注册商账号会标记冲突。
             </p>
           </>
         )}

@@ -1,27 +1,27 @@
-# OpenProvider 真实接入（只读）
+# OpenProvider 真实接入
 
-- 状态：Accepted，只读接入；NS 写入未实现
+- 状态：Accepted，真实读取；NS 写入已实现但未真实执行
 - 日期：2026-12-14
 - 关联：[Spaceship 真实接入](spaceship-live.md)、[Hostinger 真实接入](hostinger-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)
 
 ## 目标
 
-把 OpenProvider 从 Mock 升级为真实 API 只读接入，复用现有 live 账号、同步、列表与导出框架：
+把 OpenProvider 从 Mock 升级为真实 API 接入，复用现有 live 账号、同步、列表与导出框架：
 
 - 账号页支持两种凭据：用户名/密码，或 API Token。
 - 连接测试、创建账号、手动同步使用真实 API。
 - 同步账号下全部域名；列表返回状态、到期、自动续费、锁定、隐私和名称服务器。
 - 域名列表、概览、详情、CSV 导出使用真实数据。
-- 账号默认只读；本轮不开放 NS 变更。
+- 账号默认 `read_write`；NS 变更通过 `PUT /v1/domains/{id}` 写入，并回读确认。
 - 保留 Mock 能力：OpenProvider 转为 live 后，新增账号弹窗增加“创建 Mock 演示账号”开关，继续支持导入 60 个演示域名。
 
 ## 非目标
 
-- 不实现 NS 写入、自动续费、转移锁、WHOIS 隐私、DNSSEC、联系人等写操作。
+- 不实现自动续费、转移锁、WHOIS 隐私、DNSSEC、联系人等写操作。
 - 不实现注册、购买、转移、续费、删除、DNS 记录管理。
 - 不实现定时同步、后台任务中心、断点续跑。
 - 不把 48 小时 token 持久化到数据库；token 只做进程内短期缓存。
-- 不在本轮验证 OpenProvider 沙箱；生产 token 只读验证 21 个域名。
+- 不在本轮验证 OpenProvider 沙箱；生产 token 同步验证 21 个域名，未执行写入。
 
 ## 关键决策
 
@@ -39,11 +39,12 @@ OpenProvider 没有长期 API Key，只能用用户名/密码调用 `POST /v1/au
 - Token 缓存按 `accountId + 用户名哈希` 隔离，避免同一进程内的多个 OpenProvider 账号串用 token。
 - 缓存 TTL 固定为 47 小时（48 小时减 1 小时安全边界）；登录响应如果带 `expires_at`，取更早的时间。
 
-### 只读边界
+### NS 写入边界
 
-- `OPENPROVIDER_CAPABILITIES.updateNameservers=false`，NS 变更按钮不可用。
-- 适配器的 `updateNameservers` 返回 `PROVIDER_READ_ONLY`，不发送任何写请求。
-- 账号仍支持 `read_only` / `read_write` 模式，但可写模式在本轮不会开放 OpenProvider 写操作。
+- `OPENPROVIDER_CAPABILITIES.updateNameservers=true`，可写账号可以在 NS 向导或域名详情抽屉中编辑 OpenProvider 域名。
+- 适配器通过 `PUT /v1/domains/{id}` 发送 `name_servers`；域名当前使用 `ns_group` 时同时发送 `ns_group: ""` 清空分组。
+- 写入后调用 `GET /v1/domains/{id}` 回读；回读失败返回空 NS，由上层把该项标记为 `unknown`，不谎报已验证。
+- 账号默认 `read_write`；需要只读保护时在账号编辑弹窗切回 `read_only`。
 
 ### 敏感字段
 
@@ -151,22 +152,23 @@ sequenceDiagram
 | 分页中断 / `total` 异常 | 以 `results.length` 推进，空页停止；不无限循环 |
 | 域名详情失败 | 本轮同步不依赖详情；`getDomain` 按名称分页查找，找不到返回 `DOMAIN_NOT_FOUND` |
 | v1beta | 不使用旧地址，只走 `/v1` |
-| 写请求 | 适配器直接返回 `PROVIDER_READ_ONLY`，不发请求 |
+| 写请求被拒绝 | 返回 provider 错误码与描述；不自动重试，避免重复写入 |
+| 写后回读失败 | 写入已发出，结果标记 `unknown`，需要在注册商后台或下次同步核对 |
 
 ## 验证
 
-- Mock 服务器测试：登录、token 缓存、分页、状态映射、授权码剔除、401 重试、只读写入拒绝；57 个 server 测试通过。
-- 真实账号：2026-12-14 用生产 API Token 创建只读账号，同步 21 个域名；20 个 `ACT`、1 个 `REQ/TRANSFER`。
+- Mock 服务器测试：登录、token 缓存、分页、状态映射、授权码剔除、401 重试、NS 写入请求体、回读、`ns_group` 清空和错误映射；71 个 server 测试通过。
+- 真实账号：2026-12-14 用生产 API Token 创建账号，同步 21 个域名；20 个 `ACT`、1 个 `REQ/TRANSFER`。未执行 NS 写入。
 - 账号目录导入：用 `openprovider.csv` 把该账号从 API Token 切换为用户名/密码，保留账号 ID 和域名关联；测试连接和同步均通过，token 由服务端自动换取。
 - `pnpm check`、`pnpm build` 通过。
-- 实际入口 `http://127.0.0.1:8765/`：账号页显示 OpenProvider 真实、21 个域名；域名页 20 个正常 + 1 个转移中；详情抽屉 NS 变更禁用；无浏览器控制台错误，服务端日志无错误。
+- 实际入口 `http://127.0.0.1:8765/`：账号页显示 OpenProvider 真实、21 个域名；域名页 20 个正常 + 1 个转移中；账号默认可写，但未执行真实 NS 变更；无浏览器控制台错误，服务端日志无错误。
 - 授权码检查：`raw_json` 不含 `auth_code` / `internal_auth_code` / `trade_auth_code`。
 
 ## 已知限制
 
 - API Token 模式 48 小时后失效，需要手动更新；推荐用户名/密码模式。
 - Token 缓存只在进程内存，重启后用户名/密码模式会自动重新登录，Token 模式直接复用原 token。
-- 本轮没有 NS 写入；`PUT /domains/{id}` 未实现。
+- NS 写入已实现，但未用真实域名验证；`ns_group` 清空路径未实测。
 - `autorenew=default` 暂按关闭处理，`flags.autoRenewRaw` 保留原值。
 - `getDomain(name)` 通过分页列表查找，未使用详情端点；大账号下成本随页数增长。
-- 没有沙箱实机验证；生产 token 仅做只读同步。
+- 没有沙箱实机验证；生产 token 仅做同步验证，未执行写入。

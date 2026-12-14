@@ -120,12 +120,20 @@ export function createPreview(
     const current = parseJson<Array<{ host: string }>>(domain.nameserversJson, []).map((ns) =>
       ns.host.toLowerCase(),
     );
+    const flags = parseJson<Record<string, unknown>>(domain.flagsJson, {});
     const added = targets.filter((host) => !current.includes(host));
     const removed = current.filter((host) => !targetSet.has(host));
     const riskCodes: string[] = [];
     if (account.mode !== "read_write") riskCodes.push("READ_ONLY_ACCOUNT");
     if (ABNORMAL_STATUSES.has(domain.statusNorm)) riskCodes.push("ABNORMAL_STATUS");
     if (added.length === 0 && removed.length === 0) riskCodes.push("ALREADY_MATCHING");
+    if (
+      domain.providerId === "openprovider" &&
+      typeof flags.nsGroup === "string" &&
+      flags.nsGroup.trim() !== ""
+    ) {
+      riskCodes.push("NS_GROUP_RESET");
+    }
     return {
       domainId: domain.id,
       name: domain.name,
@@ -151,6 +159,7 @@ export function createPreview(
   const readOnly = items.filter((item) => item.riskCodes.includes("READ_ONLY_ACCOUNT"));
   const abnormal = items.filter((item) => item.riskCodes.includes("ABNORMAL_STATUS"));
   const matching = items.filter((item) => item.riskCodes.includes("ALREADY_MATCHING"));
+  const groupReset = items.filter((item) => item.riskCodes.includes("NS_GROUP_RESET"));
   const risks: NameserverPreview["risks"] = [];
   if (readOnly.length > 0) {
     risks.push({
@@ -171,6 +180,13 @@ export function createPreview(
       code: "ALREADY_MATCHING",
       message: `${matching.length} 个域名已经是目标 NS。`,
       domainIds: matching.map((item) => item.domainId),
+    });
+  }
+  if (groupReset.length > 0) {
+    risks.push({
+      code: "NS_GROUP_RESET",
+      message: `${groupReset.length} 个 OpenProvider 域名当前使用 NS 分组；切换为自定义 NS 会解除分组，该写入路径尚未用真实域名验证。`,
+      domainIds: groupReset.map((item) => item.domainId),
     });
   }
 

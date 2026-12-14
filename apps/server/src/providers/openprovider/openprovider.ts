@@ -2,7 +2,9 @@ import { OPENPROVIDER_CAPABILITIES } from "@domain-dashboard/shared";
 import type { ProviderAdapter, ProviderContext, ProviderDomain, WriteResult } from "../types.js";
 import {
   OpenProviderApiError,
+  type OpenProviderDomainItem,
   type OpenProviderDomainListData,
+  type OpenProviderUpdateDomainData,
   openProviderRequest,
 } from "./api.js";
 import { mapOpenProviderDomain } from "./map.js";
@@ -20,6 +22,24 @@ function connectionMessage(error: unknown): string {
     return error.message;
   }
   return error instanceof Error ? error.message : "连接测试失败。";
+}
+
+function writeFailure(error: unknown): WriteResult {
+  if (error instanceof OpenProviderApiError) {
+    return { ok: false, errorCode: error.code, errorMessage: error.message };
+  }
+  return {
+    ok: false,
+    errorCode: "PROVIDER_ERROR",
+    errorMessage: error instanceof Error ? error.message : "OpenProvider 写入失败。",
+  };
+}
+
+function providerDomainId(domain: ProviderDomain): string | null {
+  const value = domain.flags.providerId;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "string" && value.trim() !== "") return value.trim();
+  return null;
 }
 
 export class OpenProviderProvider implements ProviderAdapter {
@@ -95,14 +115,61 @@ export class OpenProviderProvider implements ProviderAdapter {
   }
 
   async updateNameservers(
-    _ctx: ProviderContext,
-    _domain: ProviderDomain,
-    _target: string[],
+    ctx: ProviderContext,
+    domain: ProviderDomain,
+    target: string[],
   ): Promise<WriteResult> {
-    return {
-      ok: false,
-      errorCode: "PROVIDER_READ_ONLY",
-      errorMessage: "OpenProvider 本轮只接入了只读同步，NS 变更尚未开放。",
+    let id = providerDomainId(domain);
+    if (!id) {
+      try {
+        id = providerDomainId(await this.getDomain(ctx, domain.name));
+      } catch (error) {
+        return writeFailure(error);
+      }
+    }
+    if (!id) {
+      return {
+        ok: false,
+        errorCode: "DOMAIN_NOT_FOUND",
+        errorMessage: "缺少 OpenProvider 域名 ID，请先同步该账号。",
+      };
+    }
+
+    const body: {
+      name_servers: Array<{ name: string; seq_nr: number }>;
+      ns_group?: string;
+    } = {
+      name_servers: target.map((name, index) => ({ name, seq_nr: index + 1 })),
     };
+    // 使用 ns_group 的域名会忽略 name_servers；先清空分组，再写入自定义 NS。
+    if (typeof domain.flags.nsGroup === "string" && domain.flags.nsGroup.trim() !== "") {
+      body.ns_group = "";
+    }
+
+    try {
+      await openProviderRequest<OpenProviderUpdateDomainData>(
+        ctx.credentials,
+        ctx.accountId,
+        `/domains/${encodeURIComponent(id)}`,
+        { method: "PUT", body: JSON.stringify(body) },
+      );
+    } catch (error) {
+      return writeFailure(error);
+    }
+
+    try {
+      const detail = await openProviderRequest<OpenProviderDomainItem>(
+        ctx.credentials,
+        ctx.accountId,
+        `/domains/${encodeURIComponent(id)}`,
+      );
+      return {
+        ok: true,
+        nameservers: mapOpenProviderDomain(detail, ctx.now).nameservers.map((ns) => ns.host),
+      };
+    } catch {
+      // 写入请求已发出；回读失败时返回空结果，由上层标记为 unknown。
+      return { ok: true, nameservers: [] };
+    }
   }
 }

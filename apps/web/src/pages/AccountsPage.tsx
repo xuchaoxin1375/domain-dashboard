@@ -39,7 +39,6 @@ interface AccountForm {
   credentialType: "username-password" | "token";
   apiKey: string;
   apiSecret: string;
-  writeConfirm: boolean;
   testStatus: "idle" | "testing" | "ok" | "error";
   test: AccountTestResult | null;
 }
@@ -49,11 +48,10 @@ function emptyForm(): AccountForm {
     provider: "spaceship",
     kind: "live",
     label: "",
-    mode: "read_only",
+    mode: "read_write",
     credentialType: "username-password",
     apiKey: "",
     apiSecret: "",
-    writeConfirm: false,
     testStatus: "idle",
     test: null,
   };
@@ -205,7 +203,6 @@ export function AccountsPage() {
   const open = createOpen || editing !== null;
   const editingMode = editing !== null;
   const providerLive = PROVIDER_INTEGRATIONS[form.provider] === "live" && form.kind === "live";
-  const writeUnsupported = form.kind === "live" && form.provider === "openprovider";
   const credentialKind =
     form.kind === "live" ? PROVIDER_CREDENTIAL_KIND[form.provider] : "key-secret";
   const openProviderModes = credentialKind === "username-password-or-token";
@@ -224,21 +221,18 @@ export function AccountsPage() {
     (form.apiKey.trim() !== "" && (!providerNeedsSecret || form.apiSecret.trim() !== ""));
   const saveDisabled =
     !form.label.trim() ||
-    (form.mode === "read_write" && !form.writeConfirm) ||
     (!editingMode && form.testStatus !== "ok") ||
     (editingMode && credentialsChanged && form.testStatus !== "ok") ||
     (!editingMode && providerLive && !credentialsReady);
   const saveReason = !form.label.trim()
     ? "请填写账号标签。"
-    : form.mode === "read_write" && !form.writeConfirm
-      ? "请勾选可写风险确认。"
-      : !editingMode && providerLive && !credentialsReady
-        ? `请填写 ${credentialHint}。`
-        : !editingMode && form.testStatus !== "ok"
-          ? "请先测试连接。"
-          : editingMode && credentialsChanged && form.testStatus !== "ok"
-            ? "凭据已修改，请重新测试连接。"
-            : "";
+    : !editingMode && providerLive && !credentialsReady
+      ? `请填写 ${credentialHint}。`
+      : !editingMode && form.testStatus !== "ok"
+        ? "请先测试连接。"
+        : editingMode && credentialsChanged && form.testStatus !== "ok"
+          ? "凭据已修改，请重新测试连接。"
+          : "";
 
   function handleImported() {
     void queryClient.invalidateQueries({ queryKey: ["accounts"] });
@@ -267,7 +261,6 @@ export function AccountsPage() {
       credentialType: "username-password",
       apiKey: "",
       apiSecret: "",
-      writeConfirm: account.mode === "read_write",
       testStatus: "idle",
       test: null,
     });
@@ -350,7 +343,6 @@ export function AccountsPage() {
     const nextErrors: Record<string, string> = {};
     if (!form.label.trim()) nextErrors.label = "请填写账号标签。";
     if (!PROVIDER_AVAILABILITY[form.provider].available) nextErrors.form = "该注册商尚未接入。";
-    if (form.mode === "read_write" && !form.writeConfirm) nextErrors.form = "请勾选可写风险确认。";
     if (!editingMode && form.testStatus !== "ok") nextErrors.form = "请先测试连接。";
     if (!editingMode && providerLive && !credentialsReady) {
       nextErrors.form = `请填写 ${credentialHint}。`;
@@ -502,7 +494,7 @@ export function AccountsPage() {
           <strong>真实接入</strong>：Spaceship、Hostinger 和 OpenProvider 账号会调用真实 API
           同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行 NS 变更需要{" "}
           <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider 支持用户名/密码或 API
-          Token，本轮只读。
+          Token。
         </div>
       </div>
 
@@ -824,7 +816,7 @@ export function AccountsPage() {
 
       <p className="meta-line" style={{ marginTop: 12 }}>
         <Icon name="shield" size={14} />{" "}
-        凭据不会出现在前端响应、日志或导出文件中。只读账号可在编辑弹窗中切换为可写，切换时需要显式确认。
+        凭据不会出现在前端响应、日志或导出文件中。新建账号默认可写；需要只读时可在编辑弹窗中切回只读。
       </p>
 
       <Dialog
@@ -871,14 +863,6 @@ export function AccountsPage() {
                   setForm({
                     ...form,
                     provider: event.target.value as AccountForm["provider"],
-                    mode:
-                      event.target.value === "openprovider" && form.kind === "live"
-                        ? "read_only"
-                        : form.mode,
-                    writeConfirm:
-                      event.target.value === "openprovider" && form.kind === "live"
-                        ? false
-                        : form.writeConfirm,
                     credentialType: "username-password",
                     testStatus: "idle",
                     test: null,
@@ -922,8 +906,6 @@ export function AccountsPage() {
                   setForm({
                     ...form,
                     kind: event.target.checked ? "mock" : "live",
-                    mode: event.target.checked ? "read_only" : form.mode,
-                    writeConfirm: event.target.checked ? false : form.writeConfirm,
                     credentialType: "username-password",
                     apiKey: "",
                     apiSecret: "",
@@ -950,49 +932,14 @@ export function AccountsPage() {
                     name="account-mode"
                     value={mode}
                     checked={form.mode === mode}
-                    disabled={writeUnsupported && mode === "read_write"}
-                    onChange={() =>
-                      setForm({
-                        ...form,
-                        mode,
-                        writeConfirm: mode === "read_write" ? form.writeConfirm : false,
-                      })
-                    }
+                    onChange={() => setForm({ ...form, mode })}
                   />
                   {mode === "read_only" ? "只读" : "可写"}
                 </label>
               ))}
             </fieldset>
-            <span className="field-help">
-              {writeUnsupported
-                ? "OpenProvider 本轮只读，NS 变更尚未开放。"
-                : "只读账号只能查看；可写账号允许执行 NS 变更。"}
-            </span>
+            <span className="field-help">可写账号允许执行 NS 变更；需要保护时切回只读。</span>
           </div>
-          {form.mode === "read_write" ? (
-            <label
-              className="check-row"
-              style={{
-                padding: 10,
-                border: "1px solid var(--c-warning-border)",
-                borderRadius: "var(--radius-sm)",
-                background: "var(--c-warning-bg)",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={form.writeConfirm}
-                onChange={(event) => setForm({ ...form, writeConfirm: event.target.checked })}
-              />
-              <span>
-                <strong>我理解此账号可以修改域名名称服务器。</strong>
-                <br />
-                <span className="subtle">
-                  开启后可写操作会记录 before/after，但仍可能受注册商状态或限流影响。
-                </span>
-              </span>
-            </label>
-          ) : null}
           <div className="form-divider" />
           {openProviderModes ? (
             <div className="field">

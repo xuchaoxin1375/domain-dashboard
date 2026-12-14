@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { accountCreateSchema } from "@domain-dashboard/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AccountImportError,
@@ -117,9 +118,9 @@ describe("account directory import", () => {
   it("creates multiple accounts when explicit labels are provided and no account exists", () => {
     write("openprovider.csv", "label,account,password\nNew One,user1,pass1\nNew Two,user2,pass2\n");
     const files = readImportDirectory(directory, []);
-    expect(fileAt(files).rows.map((row) => [row.label, row.action])).toEqual([
-      ["New One", "create"],
-      ["New Two", "create"],
+    expect(fileAt(files).rows.map((row) => [row.label, row.action, row.mode])).toEqual([
+      ["New One", "create", "read_write"],
+      ["New Two", "create", "read_write"],
     ]);
   });
 
@@ -157,7 +158,7 @@ describe("account directory import", () => {
     expect(invalidEndpoint.message).toContain("不受支持");
   });
 
-  it("supports OpenProvider token mode and forces read-only when read_write is requested", () => {
+  it("supports OpenProvider token mode and honors explicit read_write", () => {
     write(
       "openprovider.csv",
       "provider,label,account,api_token,mode\nopenprovider,OP,user@example.com,token-abc,read_write\n",
@@ -169,8 +170,19 @@ describe("account directory import", () => {
       apiSecret: "",
       endpoint: "https://api.openprovider.eu/v1",
     });
+    expect(row.mode).toBe("read_write");
+    expect(row.message).toBeNull();
+  });
+
+  it("keeps an existing account mode when the CSV does not specify one", () => {
+    write("spaceship.csv", "account,api_key,api_secret\nExisting,key,secret\n");
+    const row = firstRow(
+      readImportDirectory(directory, [
+        existing({ providerId: "spaceship", label: "Existing", mode: "read_only" }),
+      ]),
+    );
+    expect(row.action).toBe("update");
     expect(row.mode).toBe("read_only");
-    expect(row.message).toContain("只读");
   });
 
   it("reports unknown provider files and rejects path traversal", () => {
@@ -191,5 +203,16 @@ describe("account directory import", () => {
     expect(() => readImportRow(directory, [], "openprovider.csv", row.fileHash, 1)).toThrow(
       /已变化/,
     );
+  });
+
+  it("defaults new accounts to read_write", () => {
+    const parsed = accountCreateSchema.parse({ provider: "spaceship", label: "Default" });
+    expect(parsed.mode).toBe("read_write");
+    expect(accountCreateSchema.parse({ provider: "spaceship", label: "Read only" }).mode).toBe(
+      "read_write",
+    );
+    expect(
+      accountCreateSchema.parse({ provider: "spaceship", label: "Locked", mode: "read_only" }).mode,
+    ).toBe("read_only");
   });
 });

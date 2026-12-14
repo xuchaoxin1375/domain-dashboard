@@ -185,8 +185,8 @@ export const OPENPROVIDER_CAPABILITIES: ProviderCapabilities = {
   listDomains: true,
   getDomain: true,
   readNameservers: true,
-  // 本轮只接只读同步；NS 写入留到有测试域名后再开放。
-  updateNameservers: false,
+  // 通过 PUT /v1/domains/{id} 写入 name_servers；尚未用真实域名做变更测试。
+  updateNameservers: true,
   dnsRecords: false,
   renew: false,
 };

@@ -14,7 +14,10 @@ let domains: OpenProviderDomainItem[] = [];
 let loginCalls = 0;
 let listCalls = 0;
 let putCalls = 0;
+let putStatus = 200;
 let lastLoginBody: unknown = null;
+let lastPutBody: unknown = null;
+let lastPutPath = "";
 let requiredToken: string | null = null;
 
 function domainItem(index: number): OpenProviderDomainItem {
@@ -95,10 +98,48 @@ beforeAll(async () => {
       return;
     }
 
-    if (request.method === "PUT") {
+    if (request.method === "GET" && url.pathname.startsWith("/domains/")) {
+      const id = url.pathname.slice("/domains/".length);
+      const domain = domains.find((item) => String(item.id) === id);
+      if (!domain) {
+        response.statusCode = 404;
+        response.end(JSON.stringify({ code: 404, desc: "Not found.", data: null }));
+        return;
+      }
+      response.end(JSON.stringify({ code: 0, desc: "", data: domain }));
+      return;
+    }
+
+    if (request.method === "PUT" && url.pathname.startsWith("/domains/")) {
       putCalls += 1;
-      response.statusCode = 500;
-      response.end(JSON.stringify({ code: 500, desc: "Unexpected write.", data: null }));
+      lastPutPath = url.pathname;
+      lastPutBody = await readJson(request);
+      if (putStatus !== 200) {
+        response.statusCode = putStatus;
+        response.end(JSON.stringify({ code: 422, desc: "Provider rejected.", data: null }));
+        return;
+      }
+      const id = url.pathname.slice("/domains/".length);
+      const index = domains.findIndex((item) => String(item.id) === id);
+      if (index === -1) {
+        response.statusCode = 404;
+        response.end(JSON.stringify({ code: 404, desc: "Not found.", data: null }));
+        return;
+      }
+      const body = lastPutBody as {
+        name_servers?: Array<{ name: string; seq_nr?: number }>;
+        ns_group?: string;
+      };
+      const item = domains[index] as OpenProviderDomainItem;
+      domains[index] = {
+        ...item,
+        name_servers: (body.name_servers ?? []).map((ns, position) => ({
+          name: ns.name,
+          seq_nr: ns.seq_nr ?? position + 1,
+        })),
+        ...(body.ns_group === "" ? { ns_group: undefined } : {}),
+      };
+      response.end(JSON.stringify({ code: 0, desc: "", data: { id: item.id, status: "ACT" } }));
       return;
     }
 
@@ -117,7 +158,10 @@ beforeEach(() => {
   loginCalls = 0;
   listCalls = 0;
   putCalls = 0;
+  putStatus = 200;
   lastLoginBody = null;
+  lastPutBody = null;
+  lastPutPath = "";
   requiredToken = null;
   domains = [domainItem(0), { ...domainItem(1), status: "REQ", type: "TRANSFER" }];
 });
@@ -204,7 +248,7 @@ describe("OpenProviderProvider", () => {
     );
   });
 
-  it("refuses nameserver writes in read-only mode", async () => {
+  it("updates nameservers and reads them back", async () => {
     const provider = new OpenProviderProvider();
     const ctx = context("write-account");
     const domain = await provider.getDomain(ctx, "example.com");
@@ -212,8 +256,42 @@ describe("OpenProviderProvider", () => {
       "ns1.example.net",
       "ns2.example.net",
     ]);
+    expect(result.ok).toBe(true);
+    expect(result.nameservers).toEqual(["ns1.example.net", "ns2.example.net"]);
+    expect(putCalls).toBe(1);
+    expect(lastPutPath).toBe("/domains/30780000");
+    expect(lastPutBody).toEqual({
+      name_servers: [
+        { name: "ns1.example.net", seq_nr: 1 },
+        { name: "ns2.example.net", seq_nr: 2 },
+      ],
+    });
+  });
+
+  it("clears an ns_group before switching to custom nameservers", async () => {
+    domains = [{ ...domainItem(0), ns_group: "dns-openprovider" }];
+    const provider = new OpenProviderProvider();
+    const ctx = context("group-account");
+    const domain = await provider.getDomain(ctx, "example.com");
+    const result = await provider.updateNameservers(ctx, domain, [
+      "ns1.example.net",
+      "ns2.example.net",
+    ]);
+    expect(result.ok).toBe(true);
+    expect(lastPutBody).toMatchObject({ ns_group: "" });
+  });
+
+  it("maps a provider write rejection without claiming success", async () => {
+    putStatus = 422;
+    const provider = new OpenProviderProvider();
+    const ctx = context("reject-account");
+    const domain = await provider.getDomain(ctx, "example.com");
+    const result = await provider.updateNameservers(ctx, domain, [
+      "ns1.example.net",
+      "ns2.example.net",
+    ]);
     expect(result.ok).toBe(false);
-    expect(result.errorCode).toBe("PROVIDER_READ_ONLY");
-    expect(putCalls).toBe(0);
+    expect(result.errorCode).toBe("PROVIDER_REJECTED");
+    expect(putCalls).toBe(1);
   });
 });

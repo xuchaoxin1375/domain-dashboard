@@ -382,7 +382,7 @@ interface StatsSummary {
   "provider": "spaceship",
   "kind": "live",
   "label": "个人主账号",
-  "mode": "read_only",
+  "mode": "read_write",
   "credentials": {
     "apiKey": "…",
     "apiSecret": "…"
@@ -395,7 +395,7 @@ interface StatsSummary {
 - `provider` 必须是当前可用 provider；未接入的 provider 返回 `422 VALIDATION_ERROR`。
 - `kind` 可选，`live` 或 `mock`；不传时按 provider 的接入状态推断。显式传 `mock` 会创建演示账号（60 个域名，不访问网络）；显式传 `live` 但 provider 没有真实适配器时返回 `422`。
 - `label` 1–80 字符。
-- 新增账号默认 `read_only`；`read_write` 需要前端风险确认，服务端记录模式。
+- 新增账号默认 `read_write`；需要只读保护时显式传 `read_only`。`mode` 只影响应用层写保护，不代表注册商凭据权限。
 - 凭据用 AES-256-GCM 加密后存储；响应不回传。
 - `kind=live` 的 Spaceship 账号必须提供 `apiKey` 和 `apiSecret`；服务端再次调用 `GET /v1/domains` 校验凭据后才创建账号。
 - `kind=live` 的 Hostinger 账号只提供 `apiKey`（API Token），`apiSecret` 传空字符串；服务端调用 `GET /api/domains/v1/portfolio` 校验。
@@ -421,7 +421,7 @@ interface StatsSummary {
 
 约束：
 
-- 切换为 `read_write` 是敏感操作；服务端记录变更，前端必须勾选风险确认。
+- `mode` 可以随时切换；切为 `read_only` 后该账号的域名不能发起 NS 变更。前端不再要求风险勾选，但会在账号表单中说明可写含义。
 - 凭据字段不传表示保持原值；传空对象视为无效。
 - `kind=live` 且修改凭据时，服务端先校验新凭据，再重新同步域名；同步失败时账号状态置为 `error`，但凭据和配置保留。
 - Hostinger 凭据更新时只需传 `apiKey`，`apiSecret` 传空字符串。
@@ -528,7 +528,7 @@ interface StatsSummary {
 { "row": 1 }
 ```
 
-服务端再次校验凭据，创建 `kind=live`、`mode=read_only` 的账号并同步域名。已有同标签 live 账号时返回 `skipped=true`，不重复创建。
+服务端再次校验凭据，创建 `kind=live`、`mode=read_write` 的账号并同步域名。已有同标签 live 账号时返回 `skipped=true`，不重复创建。
 
 ```json
 {
@@ -563,7 +563,7 @@ interface StatsSummary {
           "row": 1,
           "provider": "openprovider",
           "label": "OpenProvider",
-          "mode": "read_only",
+          "mode": "read_write",
           "action": "update",
           "existingAccountId": "…",
           "hasCredentials": true,
@@ -590,7 +590,7 @@ interface StatsSummary {
 
 ### `POST /import/accounts/apply`
 
-请求与测试相同。同名 live 账号会校验新凭据、更新密文/mode 并同步域名，返回 `action=updated`；没有同名账号时创建只读 live 账号并同步，返回 `action=created`。
+请求与测试相同。同名 live 账号会校验新凭据、更新密文/mode 并同步域名，返回 `action=updated`；没有同名账号时创建可写 live 账号并同步，返回 `action=created`。未显式指定 mode 时默认 `read_write`。
 
 ```json
 {
@@ -753,6 +753,7 @@ interface StatsSummary {
 | `READ_ONLY_ACCOUNT` | 账号只读 |
 | `ABNORMAL_STATUS` | 域名处于停用、待验证、赎回等异常状态 |
 | `ALREADY_MATCHING` | 当前 NS 与目标一致 |
+| `NS_GROUP_RESET` | OpenProvider 域名使用 NS 分组，切换会解除分组；该路径尚未真实验证 |
 | `BATCH_TOO_LARGE` | 超过批量上限 |
 | `STALE_DOMAIN` | 本地数据可能陈旧，需要先刷新 |
 | `PROVIDER_UNSUPPORTED` | provider 不支持 NS 写入 |

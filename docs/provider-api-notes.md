@@ -2,7 +2,7 @@
 
 这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项，也记录已调研但未接入平台的契约与阻塞点。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
 
-最后更新：2026-12-14。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成只读接入并用生产 token 实测；Truehost 部分为同日的官方文档调研，**未接入、未实测**。
+最后更新：2026-12-14。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步；NS 写入已实现但未真实执行；Truehost 部分为同日的官方文档调研，**未接入、未实测**。
 
 ## 当前状态快照
 
@@ -21,7 +21,7 @@
 
 2026-12-14 已删除 3 个种子 Mock 账号（建站项目、投资组合、个人主账号）和 1,000 条演示域名；`mock.seed_version` 保留，现有数据库重启不会重新生成。Mock 账号仍可在账号页手动新增。
 
-所有 live 账号当前都是**只读**。NS 写入路径已经实现并有 fixture 测试，但**没有对任何真实域名执行写入**。
+所有 live 账号当前默认**可写**；2026-12-14 通过数据库迁移把原有只读账号切换为可写。NS 写入路径已经实现并有 fixture 测试，但**没有对任何真实域名执行写入**。需要只读保护时可在账号编辑中切回只读。
 
 ## 平台能力矩阵
 
@@ -29,7 +29,7 @@
 |---|---|---|---|---|---|---|
 | Spaceship | live | 列表 + 详情字段一次返回 | 支持 custom hosts，写入后回读 | API 返回，已入库 | 数百域名约数秒 | 13 个账号、1,212 域名 |
 | Hostinger | live | 列表 + 活跃域名详情 | 支持最多 4 个 hosts，写入后回读 | API 不返回，显示 `—` | 35 域名约 35 秒 | 1 个账号、35 域名 |
-| OpenProvider | live（只读） | 列表一次返回状态、日期、自动续费、锁定、隐私和 NS；分页 `limit/offset` | 未实现；本轮 capabilities 关闭 NS 写入 | API 返回 `autorenew`（on/off/default） | 21 域名一次同步，约数秒 | 1 个账号、21 域名；生产 token 只读 |
+| OpenProvider | live | 列表一次返回状态、日期、自动续费、锁定、隐私和 NS；分页 `limit/offset`；详情 `GET /v1/domains/{id}` | 支持 `PUT /v1/domains/{id}` 的 `name_servers`，写入后回读；使用 `ns_group` 的域名先清空分组，该路径未实测 | API 返回 `autorenew`（on/off/default） | 21 域名一次同步，约数秒 | 1 个账号、21 域名；生产 token 同步，未执行写 |
 | 西部数码 | 未接入 | 无 | 无 | 无 | 无 | 账号页显示待接入 |
 | Truehost | 未接入（已调研） | 无全量列表端点；按域名 `POST /domains/{domain}/sync` | 官方文档：`GET/POST /domains/{domain}/nameservers`，最多 5 个 | 文档未提供，不能假设 | 未实测；每域名 sync 1 次，读 NS 再加 1 次 | 无真实账号；官方 Reseller API 文档 |
 
@@ -75,7 +75,7 @@
 - 没有注册、购买、转移、续费、删除、DNS 记录管理。
 - 域名详情页读取本地 SQLite，不会按单域名实时刷新；只提供账号级手动同步。
 - NS 写入没有对真实域名执行过；fixture 覆盖了请求体、回读、422 已匹配和错误映射。
-- 只读账号默认不可选域名；要执行 NS 变更必须切为可写，并确认 API Key 具备 `domains:write`。
+- 账号默认 `read_write`；要执行 NS 变更仍必须确认 API Key 具备 `domains:write`。切为 `read_only` 后其域名不可选。
 
 ### 常见失败
 
@@ -121,7 +121,7 @@
 - NS 最多 4 个；统一 NS 向导允许 2–6 个，选择 5–6 个时 Hostinger 域名会在执行阶段逐项失败，错误信息明确但预览不会提前阻断。
 - 没有购买、转移、续费、WHOIS、转发、DNS 记录管理。
 - NS 写入没有对真实域名执行过；fixture 覆盖请求体、回读、422 已匹配、超过 4 个和错误映射。
-- Excel 测试账号中的 Token 已作为只读账号导入；Excel 本身不是通用导入源。
+- Excel 测试账号中的 Token 已作为账号导入；Excel 本身不是通用导入源。
 
 ### 常见失败
 
@@ -134,9 +134,9 @@
 | 自动续费显示 `—` | Hostinger 域名 API 不提供该字段，不是“关闭” |
 | NS 5–6 个执行失败 | Hostinger 最多 4 个；减少到 4 个以内 |
 
-## OpenProvider API（live，只读）
+## OpenProvider API（live，读写 NS）
 
-2026-12-14 完成只读接入：支持用户名/密码自动登录换 token，也支持直接填 API Token；连接测试、账号创建、手动同步、列表/详情/导出使用真实数据。NS 写入本轮未实现，`OPENPROVIDER_CAPABILITIES.updateNameservers=false`。设计说明见 [OpenProvider 真实接入（只读）](design/openprovider-live.md)。
+2026-12-14 完成真实接入：支持用户名/密码自动登录换 token，也支持直接填 API Token；连接测试、账号创建、手动同步、列表/详情/导出使用真实数据。NS 写入通过 `PUT /v1/domains/{id}` 实现，`OPENPROVIDER_CAPABILITIES.updateNameservers=true`；尚未用真实域名执行写入。设计说明见 [OpenProvider 真实接入](design/openprovider-live.md)。
 
 ### 基础信息
 
@@ -149,7 +149,7 @@
 | Token 有效期 | 48 小时；用户名/密码模式在进程内缓存 47 小时，不写数据库；API Token 模式过期后需手动更新 |
 | 列表 | `GET /v1/domains?limit=100&offset=0`；响应 `data.results[]` 和 `data.total` |
 | 详情 | `GET /v1/domains/{id}`；本轮同步不逐域名请求 |
-| 更新域名 / NS | `PUT /v1/domains/{id}`；规范支持 `name_servers` / `ns_group`，本轮未实现 |
+| 更新域名 / NS | `PUT /v1/domains/{id}`；写 `name_servers`；原域名使用 `ns_group` 时同时发送 `ns_group: ""` 清空分组，再回读详情 |
 | 其他能力 | 注册、转入、续费、删除、DNS zone/record、SSL、billing、customers 等 |
 
 ### 限流
@@ -182,9 +182,9 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 
 ### 限制与未覆盖
 
-- **本轮只读**：没有 NS 写入、自动续费、锁定、隐私、DNSSEC、联系人等写操作；适配器写方法直接返回 `PROVIDER_READ_ONLY`。
+- **写操作范围**：已实现 NS 写入；自动续费、锁定、隐私、DNSSEC、联系人等写操作未实现。
 - **没有静态 API key**：认证是 username/password 换 48 小时 bearer token；API Token 模式 48 小时后失效，需要手动更新。
-- **官方文档未描述只读 scope**：token 可代表账号执行操作；应用层必须自己保证只读，本轮通过 capabilities 关闭写操作。
+- **官方文档未描述只读 scope**：token 可代表账号执行操作；应用层通过账号 `mode` 和 `updateNameservers` capability 控制写入。
 - **IP 白名单**：API 与控制面板分别配置 IP 白名单/黑名单；未授权 IP 会返回 `10005 Access denied`。
 - **v1beta 退役**：2026-09 起不再接受新接入，现有集成需在 2027-06-30 前迁到 `/v1`。
 - **沙箱未实测**：旧帮助页仍写 `api.sandbox.openprovider.nl/v1beta/`；本轮只验证生产 `/v1` 和生产 token。
@@ -200,12 +200,12 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 | 403 / `10005 Access denied` | 联系人未开启 API，或当前出口 IP 不在白名单；检查 Contact persons → API 与 IP 列表 |
 | `Calls limit has been reached` | 触发相同参数或登录限流；等待冷却，严重时按官方说明等待封禁解除 |
 | 续费日期与到期日期不一致 | 以 `renewal_date` 为准；`expiration_date` 不是主要续费依据 |
-| NS 更新失败 | 本轮未开放写操作；后续接入时先确认 TLD 是否支持直接 `name_servers` |
+| NS 更新失败 | 检查 TLD 是否支持直接 `name_servers`；使用 `ns_group` 的域名会先发送 `ns_group: ""`，该路径尚未真实验证 |
 | 沙箱返回版本错误 | 确认使用 `/v1`；旧文档中的 `/v1beta` 只适用于迁移期 |
 
 ### 接入结果
 
-- 2026-12-14 使用生产 API Token 创建只读账号，同步 21 个域名。
+- 2026-12-14 使用生产 API Token 创建账号，同步 21 个域名。
 - 账号页显示“真实”、域名数 21；列表/详情/导出使用真实数据。
 - 未执行 NS 变更或任何写操作。
 - 授权码字段已在入库前剔除；抽查 `raw_json` 不含 `auth_code` / `internal_auth_code`。
@@ -298,7 +298,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 
 ## Mock 能力与未接入平台
 
-- OpenProvider 已接真实只读同步，同时保留 Mock 能力：新增账号时勾选“创建 Mock 演示账号”会导入 60 个演示域名；Mock 账号的连接测试不访问网络，NS 变更只更新本地 SQLite。
+- OpenProvider 已接真实同步，同时保留 Mock 能力：新增账号时勾选“创建 Mock 演示账号”会导入 60 个演示域名；Mock 账号的连接测试不访问网络，NS 变更只更新本地 SQLite。
 - Mock 账号使用 `kind=mock`，即使 `provider=spaceship/hostinger` 也必须走 MockProvider；当前数据库没有种子 Mock 账号。
 - Truehost 在 `PROVIDER_AVAILABILITY` 中不可用，账号页显示待接入；它的 Reseller API 文档已核对，但没有真实账号、没有沙箱，也没有全量域名列表端点。
 - 西部数码仍不可用；需要正式代理资格后才能评估域名管理 API。
@@ -310,8 +310,8 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **同步会删除陈旧域名**：重新同步时删除该账号下已不在注册商列表中的域名；同时清理同名的 Mock 域名，避免真实/演示重复。
 - **域名唯一性**：已删除全局 `domains_name_unique`，保留 `(account_id, name)` 唯一约束；跨账号同名域名允许存在。
 - **域名 ID 稳定**：同步使用 `ON CONFLICT(account_id, name) DO UPDATE`，已有域名保留原 ID，操作记录不会因重新同步丢失关联。
-- **NS 写入安全链**：预览只读、确认后执行、`Idempotency-Key`、逐域名结果、写入后回读、回读失败标记 `unknown`、部分成功不汇总成成功。
-- **只读默认**：新账号默认 `read_only`；切换可写必须显式确认。只读账号的域名在列表中禁用选择。
+- **NS 写入安全链**：预览只读、确认后执行、`Idempotency-Key`、逐域名结果、写入后回读、回读失败标记 `unknown`、部分成功不汇总成成功。单域名抽屉编辑与批量向导共用同一条链路。
+- **默认可写**：新账号和目录导入默认 `read_write`；需要保护时切回 `read_only`。只读账号的域名在列表中禁用选择。2026-12-14 的迁移已把原有 live 只读账号改为可写。
 - **自动续费**：`PROVIDER_AUTO_RENEW_KNOWN` 决定是否展示；Hostinger 未知显示 `—`，CSV 留空；Spaceship 使用 API 值；OpenProvider 的 `on/off` 直接映射，`default` 暂按关闭并保留 `flags.autoRenewRaw`；Truehost 文档未提供该字段，接入时按未知处理。
 - **连接测试必须用保存的密文**：`POST /accounts/:id/test` 解密数据库凭据；不要退回空凭据测试，否则真实账号会误报失败。
 - **IPv6 优先导致超时**：部分 Windows 网络会返回不可达 IPv6 地址，Node/undici 默认按系统顺序连接会超时；服务端入口统一设置 `dns.setDefaultResultOrder("ipv4first")`，有 A 记录时优先 IPv4，只有 AAAA 时仍回退 IPv6。
@@ -325,7 +325,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
   - Spaceship：`account`、`api_key`、`api_secret`；`spaceship.csv` 的附加邮箱/电话列忽略。
   - Hostinger：`account` 或 `label`、`api_token`；文件名 `hostiginer.csv` 也可识别；`password` 是登录密码，不使用。
   - OpenProvider：`account`（登录邮箱）、`password`、可选 `endpoint`；`endpoint` 只允许 `api.openprovider.eu` / `api.sandbox.openprovider.nl`，归一为 `https://<host>/v1`。
-  - 同名 live 账号更新凭据并立即同步；OpenProvider 强制只读。
+  - 同名 live 账号更新凭据并立即同步；OpenProvider 支持可写与只读模式。
   - 旧版 `~/Desktop/deploy_configs/spaceship_config.csv` 仍可由 `DD_SPACESHIP_CONFIG` 使用，兼容旧导入入口。
 - **环境变量**
   - `DD_ACCOUNTS_DIR`：覆盖账号凭据目录，默认 `~/Desktop/deploy_configs/domain_accounts`。
@@ -344,14 +344,14 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 
 ## 已知缺口与后续验证
 
-- **真实 NS 写入验证**：Spaceship 和 Hostinger 都需要一个明确测试域名、目标 NS、可写账号和相应权限；当前只做了 fixture 测试。
+- **真实 NS 写入验证**：Spaceship、Hostinger 和 OpenProvider 都需要一个明确测试域名、目标 NS、可写账号和相应权限；当前只做了 fixture 测试。OpenProvider 还需验证 `ns_group` 清空路径。
 - **Hostinger 大账号同步**：详情请求是串行且节流的；账号规模增大后需要异步任务中心、断点续跑或详情懒加载。
 - **Hostinger 列表分页**：当前实测为数组；如果官方后续加分页，需要更新同步循环并补 fixture。
 - **Hostinger 自动续费**：域名 API 不返回；如需该字段，需要评估 billing subscription 接口及其字段语义，不能猜。
 - **Spaceship 续费日期**：API 不返回，界面保持 `—`。
 - **Hostinger 5–6 个 NS**：预览阶段不会提前阻断，只在执行阶段逐项失败；如经常使用，应在预览中按 provider 增加限制风险。
 - **Excel 批量导入**：当前只有 Spaceship CSV 导入；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
-- **OpenProvider**：只读已接入；NS 写入、自动续费/锁定/隐私等写操作未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。
+- **OpenProvider**：NS 写入已实现并通过 fixture 测试，未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；自动续费/锁定/隐私等写操作未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。
 - **Truehost**：未接入；没有全量域名列表端点、无沙箱、自动续费未知、NS 最多 5 个，且 WHMCS 准入条件在两份官方文档中不一致。接入前先解决域名清单来源与 reseller 资格。
 - **西部数码**：仍待接入；需要正式代理资格后才能评估域名管理 API。
 - **功能面**：同步任务中心、完整审计页、设置页、深色模式、DNS 记录、通知、续费/注册/转移/删除仍未实现。
@@ -369,14 +369,14 @@ pnpm start
 
 - 账号页：live 账号显示“真实”、域名数和“同步”；mock 账号显示“Mock”；OpenProvider 表单可在用户名/密码与 API Token 之间切换。
 - 域名页：按账号筛选；Hostinger 自动续费列显示 `—`；pending 域名显示“待验证”且无到期/NS；OpenProvider `REQ/TRANSFER` 显示“转移中”。
-- 域名详情：真实账号显示 NS、锁定、隐私；只读账号和 OpenProvider 的 NS 变更按钮禁用。
+- 域名详情：真实账号显示 NS、锁定、隐私；只读账号的 NS 变更按钮禁用，OpenProvider 可写账号可用。
 - Mock：新增账号时勾选“创建 Mock 演示账号”，保存后导入 60 个演示域名，不访问真实 API。
 - Spaceship 导入：打开“从配置文件导入”，确认路径、逐行检测、已存在跳过和“导入全部”。
 - 健康接口：`/api/v1/health` 返回 `status: ok`。
 
 ## 参考来源与核验状态
 
-以下信息在 2026-12-14 通过官方文档、官方 OpenAPI/Swagger 规范和公开帮助页核对。OpenProvider 已用生产 API Token 完成只读列表验证；**Truehost 没有使用真实账号调用生产 API**。
+以下信息在 2026-12-14 通过官方文档、官方 OpenAPI/Swagger 规范和公开帮助页核对。OpenProvider 已用生产 API Token 完成真实列表验证；**Truehost 没有使用真实账号调用生产 API**。
 
 | 平台 | 来源 | 用途 |
 |---|---|---|

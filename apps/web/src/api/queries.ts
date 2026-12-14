@@ -116,6 +116,7 @@ export function useApplyNameservers() {
     mutationFn: ({ input, key }: { input: NameserverApplyRequest; key: string }) =>
       applyNameservers(input, key),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["domain"] });
       void queryClient.invalidateQueries({ queryKey: ["domains"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
     },

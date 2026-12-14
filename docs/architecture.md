@@ -15,7 +15,7 @@
 - 支持按注册商、账号、状态、到期窗口、TLD 筛选与统计。
 - 支持 NS 查看、批量预览、确认执行、回读校验、审计与恢复。
 - 支持上千域名的服务端分页、后台同步与 CSV 导出。
-- 默认只读；写操作必须显式开启，并且有逐域名结果与审计记录。
+- 默认开放写权限；账号可切回只读作为安全阀；写操作仍有预览、确认、逐域名结果与审计记录。
 
 非目标：
 
@@ -264,7 +264,7 @@ sequenceDiagram
 流程约束：
 
 - **预览**：读取当前 NS，校验 2–6 个合法 FQDN，去重、小写、不带 IP；展示旧 NS → 新 NS。
-- **写权限**：账号必须是 `read_write`；默认只读；批量操作有数量上限。
+- **写权限**：账号必须是 `read_write`；新账号与导入默认可写，可切回 `read_only`；批量操作有数量上限。
 - **确认**：批量变更要求用户确认域名数量或输入短语；高风险账号可加二次确认。
 - **执行**：按账号限流串行或小并发；保存 before/after、请求 ID、操作者与时间。
 - **回读**：写入后重新读取 NS；异步操作轮询到终态；不能只看 HTTP 200。
@@ -282,7 +282,7 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 - 登录接口限流，避免本地暴力尝试。
 - 凭据用 AES-256-GCM 加密；主密钥放在 `data/master.key`，权限受限并排除出版本库；数据库备份必须同时备份密钥，否则密文无法恢复。
 - Pino 脱敏：Authorization、Cookie、API Key、API Secret、token、密码字段不进入日志；前端永远拿不到明文凭据。
-- 账号默认 `read_only`；开启 `read_write` 要单独确认；高风险写操作有审计与回滚数据。
+- 账号默认 `read_write`；切回 `read_only` 作为安全阀；高风险写操作有审计与回滚数据。
 - 审计记录只追加，记录操作者、账号、域名、动作、before/after、请求 ID、结果与耗时。
 - SQLite 备份使用一致性快照，不直接复制正在写入的 WAL 文件；恢复流程写入 Runbook。
 
@@ -346,12 +346,12 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 | 阶段 | 范围 | 验收 |
 |---|---|---|
 | Phase 0 | pnpm workspace、Fastify + React 骨架、SQLite 迁移、认证、健康检查、Mock Provider、`pnpm check` | 一条命令启动；登录后可看到 1000 条 Mock 域名；构建、类型检查、单元测试通过 |
-| Phase 1 | Spaceship、Hostinger、OpenProvider 只读接入；列表同步、详情补全、统计、域名表、CSV、账号管理 | 真实账号能拉全量；统计与注册商后台抽样一致；单账号失败不影响其他账号 |
+| Phase 1 | Spaceship、Hostinger、OpenProvider 接入；列表同步、详情补全、统计、域名表、CSV、账号管理 | 真实账号能拉全量；统计与注册商后台抽样一致；单账号失败不影响其他账号 |
 | Phase 2 | NS 预览/执行/回读/审计/回滚；Spaceship、Hostinger、OpenProvider 先接 | 每家至少一个测试域名完成变更与回读；批量中故意失败一条，逐条结果正确 |
 | Phase 3 | 西部数码、Truehost 适配器；DNS 记录 P1；通知；锁/隐私 | 有代理/Reseller 资格时完成真实联调；DNS 记录只在权威 DNS 场景开放 |
 | Phase 4 | 续费、注册、转移、删除、成本分析 | 单独评审；金额、期限、幂等、对账与回滚数据齐全后才开放 |
 
-2026-12-14 进展：Spaceship、Hostinger 真实读取与 NS 写入路径已落地；OpenProvider 已完成真实只读同步（21 个域名），NS 写入未开放；Truehost 已完成 API 文档调研但未接入。Phase 1 尚未整体完成，Phase 2 的 OpenProvider 写入仍待后续。
+2026-12-14 进展：Spaceship、Hostinger 真实读取与 NS 写入路径已落地；OpenProvider 已完成真实同步（21 个域名），NS 写入已实现但未用真实域名执行；Truehost 已完成 API 文档调研但未接入。Phase 1 尚未整体完成，Phase 2 的真实 NS 变更验证仍待后续。
 
 里程碑不是固定工期；每个阶段以可运行、可验收的纵向切片结束，不一次性写完所有功能再集成。
 

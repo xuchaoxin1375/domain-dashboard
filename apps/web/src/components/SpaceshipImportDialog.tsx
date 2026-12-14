@@ -330,7 +330,7 @@ export function SpaceshipImportDialog({ open, onClose, onImported }: Props) {
               })}
             </div>
             <p className="field-help">
-              导入只创建只读账号并同步域名，不会执行 NS 变更。已存在的账号按标签跳过。
+              导入会创建可写账号并同步域名，不会自动执行 NS 变更。已存在的账号按标签跳过。
             </p>
           </>
         )}

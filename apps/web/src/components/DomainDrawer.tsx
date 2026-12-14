@@ -1,26 +1,69 @@
-import { PROVIDER_AUTO_RENEW_KNOWN } from "@domain-dashboard/shared";
-import { useEffect, useId, useRef } from "react";
-import { useDomain } from "../api/queries.js";
+import {
+  type DomainDetail,
+  type NameserverPreview,
+  PROVIDER_AUTO_RENEW_KNOWN,
+} from "@domain-dashboard/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
+import { ApiError } from "../api/client.js";
+import {
+  useApplyNameservers,
+  useDomain,
+  useOperation,
+  usePreviewNameservers,
+} from "../api/queries.js";
 import { formatDateLong, formatDateTime, splitDomain } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { validateTargetNameservers } from "../lib/nameservers.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 import { useToast } from "./ToastProvider.js";
 
+type NsMode = "view" | "edit" | "confirm" | "running" | "done";
+
+const OPERATION_STATUS_LABELS: Record<string, string> = {
+  queued: "排队中",
+  running: "执行中",
+  succeeded: "成功",
+  partial: "部分成功",
+  failed: "失败",
+  interrupted: "已中断",
+  unknown: "未确认",
+};
+
+function editableNameservers(domain: DomainDetail, max: number): string[] {
+  const values = domain.nameservers.map((ns) => ns.host).slice(0, max);
+  while (values.length < 2) values.push("");
+  return values;
+}
+
 export function DomainDrawer({
   domainId,
   onClose,
-  onChangeNameservers,
 }: {
   domainId: string | null;
   onClose: () => void;
-  onChangeNameservers: (id: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const detail = useDomain(domainId);
   const { notify } = useToast();
-  const writable = detail.data?.accountMode === "read_write";
+  const queryClient = useQueryClient();
+  const domain = detail.data;
+  const writable = domain?.accountMode === "read_write";
+  const maxNameservers = domain?.provider === "hostinger" ? 4 : 6;
+  const [nsMode, setNsMode] = useState<NsMode>("view");
+  const [nsValues, setNsValues] = useState<string[]>([]);
+  const [nsErrors, setNsErrors] = useState<Record<number, string>>({});
+  const [nsGeneralError, setNsGeneralError] = useState("");
+  const [preview, setPreview] = useState<NameserverPreview | null>(null);
+  const [operationId, setOperationId] = useState<string | null>(null);
+  const previewMutation = usePreviewNameservers();
+  const applyMutation = useApplyNameservers();
+  const operation = useOperation(operationId);
+  const completedOperationRef = useRef<string | null>(null);
+  const lastDomainIdRef = useRef<string | null>(null);
+  const autoEditRef = useRef<string | null>(null);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -28,6 +71,47 @@ export function DomainDrawer({
     if (domainId && !dialog.open) dialog.showModal();
     if (!domainId && dialog.open) dialog.close();
   }, [domainId]);
+
+  useEffect(() => {
+    if (lastDomainIdRef.current === domainId) return;
+    lastDomainIdRef.current = domainId;
+    setNsMode("view");
+    setNsValues([]);
+    setNsErrors({});
+    setNsGeneralError("");
+    setPreview(null);
+    setOperationId(null);
+    completedOperationRef.current = null;
+    autoEditRef.current = null;
+  }, [domainId]);
+
+  useEffect(() => {
+    if (!domain || !writable) return;
+    const key = domain.id;
+    if (autoEditRef.current === key) return;
+    autoEditRef.current = key;
+    setNsValues(editableNameservers(domain, maxNameservers));
+    setNsErrors({});
+    setNsGeneralError("");
+    setPreview(null);
+    setOperationId(null);
+    completedOperationRef.current = null;
+    setNsMode("edit");
+  }, [domain, writable, maxNameservers]);
+
+  const operationStatus = operation.data?.status;
+  useEffect(() => {
+    if (!operationId || !operationStatus) return;
+    if (!["succeeded", "partial", "failed", "interrupted"].includes(operationStatus)) return;
+    if (completedOperationRef.current === operationId) return;
+    completedOperationRef.current = operationId;
+    setNsMode("done");
+    if (domainId) {
+      void queryClient.invalidateQueries({ queryKey: ["domain", domainId] });
+      void queryClient.invalidateQueries({ queryKey: ["domains"] });
+      void queryClient.invalidateQueries({ queryKey: ["stats"] });
+    }
+  }, [operationId, operationStatus, domainId, queryClient]);
 
   async function copy(value: string) {
     try {
@@ -38,7 +122,88 @@ export function DomainDrawer({
     }
   }
 
-  const domain = detail.data;
+  function resetNameservers() {
+    if (!domain) return;
+    setNsValues(editableNameservers(domain, maxNameservers));
+    setNsErrors({});
+    setNsGeneralError("");
+    setPreview(null);
+    setOperationId(null);
+    completedOperationRef.current = null;
+    setNsMode("edit");
+  }
+
+  function updateNsValue(index: number, value: string) {
+    setNsValues((current) =>
+      current.map((item, itemIndex) => (itemIndex === index ? value : item)),
+    );
+    setNsErrors((current) => ({ ...current, [index]: "" }));
+  }
+
+  function addNsRow() {
+    setNsValues((current) => (current.length >= maxNameservers ? current : [...current, ""]));
+  }
+
+  function removeNsRow(index: number) {
+    setNsValues((current) => current.filter((_, itemIndex) => itemIndex !== index));
+    setNsErrors({});
+  }
+
+  async function saveNameservers() {
+    if (!domain) return;
+    const validation = validateTargetNameservers(nsValues, maxNameservers);
+    setNsErrors(validation.errors);
+    setNsGeneralError(validation.general);
+    if (validation.general || Object.values(validation.errors).some(Boolean)) return;
+
+    try {
+      const result = await previewMutation.mutateAsync({
+        domainIds: [domain.id],
+        targetNameservers: validation.values,
+      });
+      const item = result.items[0];
+      if (!item) {
+        setNsGeneralError("预览失败，请稍后重试。");
+        return;
+      }
+      if (item.riskCodes.includes("ALREADY_MATCHING")) {
+        setNsGeneralError("当前名称服务器已经是目标值，无需变更。");
+        return;
+      }
+      if (!item.eligible) {
+        setNsGeneralError("该域名当前不可变更，请检查账号模式或域名状态。");
+        return;
+      }
+      setPreview(result);
+      setNsMode("confirm");
+    } catch (error) {
+      setNsGeneralError(error instanceof ApiError ? error.message : "预览失败，请稍后重试。");
+    }
+  }
+
+  async function confirmApply() {
+    if (!preview) return;
+    try {
+      const result = await applyMutation.mutateAsync({
+        input: { previewId: preview.id, confirmed: true },
+        key: crypto.randomUUID(),
+      });
+      setOperationId(result.operationId);
+      setNsMode("running");
+    } catch (error) {
+      notify("bad", "执行失败", error instanceof ApiError ? error.message : "请重新预览后再试。");
+    }
+  }
+
+  function finishResults() {
+    setNsErrors({});
+    setNsGeneralError("");
+    setPreview(null);
+    setOperationId(null);
+    completedOperationRef.current = null;
+    setNsMode("edit");
+  }
+
   const split = domain ? splitDomain(domain.name, domain.tld) : null;
 
   return (
@@ -137,32 +302,179 @@ export function DomainDrawer({
               <section className="drawer-section">
                 <div className="drawer-section-title">
                   <span>名称服务器</span>
-                  <span>{domain.nameservers.length} 条</span>
+                  <span>
+                    {nsMode === "edit"
+                      ? `${nsValues.length} 个`
+                      : `${domain.nameservers.length} 条`}
+                  </span>
                 </div>
-                <div className="ns-list">
-                  {domain.nameservers.map((ns) => (
-                    <div className="ns-row" key={ns.host}>
-                      <code>{ns.host}</code>
-                      <button
-                        className="icon-btn icon-btn-sm"
-                        type="button"
-                        aria-label={`复制 ${ns.host}`}
-                        onClick={() => void copy(ns.host)}
-                      >
-                        <Icon name="copy" size={14} />
-                      </button>
+                {nsMode === "view" || nsMode === "done" ? (
+                  <div className="ns-list">
+                    {domain.nameservers.map((ns) => (
+                      <div className="ns-row" key={ns.host}>
+                        <code>{ns.host}</code>
+                        <button
+                          className="icon-btn icon-btn-sm"
+                          type="button"
+                          aria-label={`复制 ${ns.host}`}
+                          onClick={() => void copy(ns.host)}
+                        >
+                          <Icon name="copy" size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {nsMode === "edit" ? (
+                  <>
+                    <div className="ns-input-list">
+                      {nsValues.map((value, index) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: nameserver rows are positional inputs
+                        <div className="ns-input-row" key={index}>
+                          <div className="field">
+                            <label htmlFor={`drawer-ns-${index}`}>名称服务器 {index + 1}</label>
+                            <input
+                              id={`drawer-ns-${index}`}
+                              value={value}
+                              placeholder="ns1.example.com"
+                              spellCheck={false}
+                              autoFocus={index === 0}
+                              onChange={(event) => updateNsValue(index, event.target.value)}
+                              aria-invalid={Boolean(nsErrors[index])}
+                              aria-describedby={
+                                nsErrors[index] ? `drawer-ns-error-${index}` : undefined
+                              }
+                            />
+                            {nsErrors[index] ? (
+                              <span className="field-error" id={`drawer-ns-error-${index}`}>
+                                {nsErrors[index]}
+                              </span>
+                            ) : null}
+                          </div>
+                          <button
+                            className="icon-btn"
+                            type="button"
+                            aria-label={`移除名称服务器 ${index + 1}`}
+                            disabled={nsValues.length <= 2}
+                            onClick={() => removeNsRow(index)}
+                            style={{ marginTop: 24 }}
+                          >
+                            <Icon name="minus" size={15} />
+                          </button>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-                <button
-                  className="btn-link"
-                  type="button"
-                  style={{ marginTop: 8 }}
-                  disabled={!writable}
-                  onClick={() => onChangeNameservers(domain.id)}
-                >
-                  变更名称服务器
-                </button>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        marginTop: 10,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        type="button"
+                        disabled={nsValues.length >= maxNameservers}
+                        onClick={addNsRow}
+                      >
+                        <Icon name="plus" size={13} /> 添加一行
+                      </button>
+                      <span className="field-help">
+                        最多 {maxNameservers} 个；当前 {nsValues.length} 个
+                      </span>
+                    </div>
+                    {nsGeneralError ? (
+                      <div className="inline-error" style={{ marginTop: 8 }}>
+                        <Icon name="alert" size={15} />
+                        <span>{nsGeneralError}</span>
+                      </div>
+                    ) : null}
+                    <p className="field-help" style={{ marginTop: 8 }}>
+                      保存后会先显示一次确认；确认后才写入注册商并回读。
+                    </p>
+                  </>
+                ) : null}
+                {nsMode === "confirm" && preview ? (
+                  <>
+                    <div className="callout">
+                      <Icon name="info" size={14} /> 确认后将把该域名的名称服务器替换为目标值。
+                    </div>
+                    <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
+                      <div className="field">
+                        <span className="field-label">当前</span>
+                        <div className="ns-list">
+                          {(preview.items[0]?.currentNameservers ?? []).map((host) => (
+                            <div className="ns-row" key={host}>
+                              <code>{host}</code>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="field">
+                        <span className="field-label">目标</span>
+                        <div className="ns-list">
+                          {preview.targetNameservers.map((host) => (
+                            <div className="ns-row" key={host}>
+                              <code>{host}</code>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    {preview.risks.length > 0 ? (
+                      <div
+                        style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}
+                      >
+                        {preview.risks.map((risk) => (
+                          <div className="alert alert-warning" key={risk.code}>
+                            <Icon name="alert" size={15} />
+                            <div>{risk.message}</div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+                {nsMode === "running" || nsMode === "done" ? (
+                  <div style={{ marginTop: nsMode === "done" ? 12 : 0 }}>
+                    {nsMode === "running" || !operation.data ? (
+                      <div className="callout">
+                        <Icon name="loader" size={14} className="spin" /> 正在写入并回读，请稍候…
+                      </div>
+                    ) : (
+                      <div
+                        className={`alert ${
+                          operation.data.status === "succeeded"
+                            ? "alert-success"
+                            : operation.data.status === "partial"
+                              ? "alert-warning"
+                              : "alert-danger"
+                        }`}
+                      >
+                        <Icon
+                          name={operation.data.status === "succeeded" ? "checkCircle" : "alert"}
+                          size={16}
+                        />
+                        <div>
+                          <strong>
+                            {OPERATION_STATUS_LABELS[operation.data.status] ??
+                              operation.data.status}
+                          </strong>
+                          <br />
+                          {operation.data.items.map((item) => (
+                            <div key={item.id}>
+                              {item.domainName}：
+                              {OPERATION_STATUS_LABELS[item.status] ?? item.status}
+                              {item.errorMessage ? ` · ${item.errorMessage}` : ""}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
               </section>
               <section className="drawer-section">
                 <div className="drawer-section-title">账号</div>
@@ -182,21 +494,12 @@ export function DomainDrawer({
                   <div className="callout">还没有通过本面板变更过这个域名。</div>
                 ) : (
                   <div className="ops-list">
-                    {domain.recentOperations.map((operation) => (
-                      <div className="op-row" key={operation.id}>
+                    {domain.recentOperations.map((recent) => (
+                      <div className="op-row" key={recent.id}>
                         <strong>名称服务器变更</strong>
                         <span>
-                          {
-                            {
-                              queued: "排队中",
-                              running: "执行中",
-                              succeeded: "成功",
-                              partial: "部分成功",
-                              failed: "失败",
-                              interrupted: "已中断",
-                            }[operation.status]
-                          }{" "}
-                          · {formatDateLong(operation.createdAt)}
+                          {OPERATION_STATUS_LABELS[recent.status] ?? recent.status} ·{" "}
+                          {formatDateLong(recent.createdAt)}
                         </span>
                       </div>
                     ))}
@@ -214,21 +517,62 @@ export function DomainDrawer({
         </div>
         {domain ? (
           <div className="drawer-footer">
-            <button
-              className="btn btn-primary"
-              type="button"
-              disabled={!writable}
-              onClick={() => onChangeNameservers(domain.id)}
-            >
-              <Icon name="network" size={15} /> 变更名称服务器
-            </button>
-            <button
-              className="btn btn-secondary"
-              type="button"
-              onClick={() => void copy(domain.name)}
-            >
-              <Icon name="copy" size={15} /> 复制域名
-            </button>
+            {nsMode === "edit" ? (
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={previewMutation.isPending}
+                onClick={() => void saveNameservers()}
+              >
+                <Icon name="check" size={15} />{" "}
+                {previewMutation.isPending ? "正在生成确认…" : "保存名称服务器"}
+              </button>
+            ) : null}
+            {nsMode === "confirm" ? (
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={applyMutation.isPending}
+                onClick={() => void confirmApply()}
+              >
+                <Icon name="network" size={15} />{" "}
+                {applyMutation.isPending ? "正在提交…" : "确认执行"}
+              </button>
+            ) : null}
+            {nsMode === "running" ? (
+              <button className="btn btn-primary" type="button" disabled>
+                <Icon name="loader" size={15} className="spin" /> 执行中…
+              </button>
+            ) : null}
+            {nsMode === "done" ? (
+              <button className="btn btn-primary" type="button" onClick={finishResults}>
+                完成
+              </button>
+            ) : null}
+            {nsMode === "view" || nsMode === "done" ? (
+              <button
+                className="btn btn-secondary"
+                type="button"
+                onClick={() => void copy(domain.name)}
+              >
+                <Icon name="copy" size={15} /> 复制域名
+              </button>
+            ) : null}
+            {nsMode === "edit" ? (
+              <button className="btn btn-secondary" type="button" onClick={resetNameservers}>
+                取消
+              </button>
+            ) : null}
+            {nsMode === "confirm" ? (
+              <button className="btn btn-secondary" type="button" onClick={() => setNsMode("edit")}>
+                返回修改
+              </button>
+            ) : null}
+            {nsMode === "running" ? (
+              <button className="btn btn-secondary" type="button" onClick={onClose}>
+                关闭
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -280,7 +280,7 @@ export function registerImportRoutes(
     const result = await createLiveAccount(database, config, {
       provider: "spaceship",
       label: row.label,
-      mode: "read_only",
+      mode: "read_write",
       credentials: { apiKey: row.apiKey, apiSecret: row.apiSecret },
     });
     request.log.info(

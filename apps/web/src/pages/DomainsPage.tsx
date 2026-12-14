@@ -522,7 +522,7 @@ export function DomainsPage() {
             onToggleSelect={toggleSelect}
             onTogglePage={togglePage}
             onCopy={copyDomain}
-            onChangeNameservers={(id) => startWizard([id])}
+            onChangeNameservers={openDrawer}
             isNarrow={isNarrow}
           />
           <div className="table-footer">
@@ -627,11 +627,7 @@ export function DomainsPage() {
         </section>
       ) : null}
 
-      <DomainDrawer
-        domainId={params.get("domain")}
-        onClose={closeDrawer}
-        onChangeNameservers={(id) => startWizard([id])}
-      />
+      <DomainDrawer domainId={params.get("domain")} onClose={closeDrawer} />
 
       <Dialog
         open={exportOpen}
