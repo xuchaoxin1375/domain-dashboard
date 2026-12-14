@@ -4,6 +4,7 @@ import {
   type AccountSummary,
   type AccountTestResult,
   PROVIDER_AVAILABILITY,
+  PROVIDER_CREDENTIAL_KIND,
   PROVIDER_INTEGRATIONS,
   PROVIDER_LABELS,
   PROVIDERS,
@@ -101,9 +102,12 @@ export function AccountsPage() {
   const open = createOpen || editing !== null;
   const editingMode = editing !== null;
   const providerLive = PROVIDER_INTEGRATIONS[form.provider] === "live";
+  const providerNeedsSecret = PROVIDER_CREDENTIAL_KIND[form.provider] === "key-secret";
+  const credentialHint = providerNeedsSecret ? "API Key 和 API Secret" : "API Token";
   const credentialsChanged = form.apiKey.trim() !== "" || form.apiSecret.trim() !== "";
   const credentialsReady =
-    !providerLive || (form.apiKey.trim() !== "" && form.apiSecret.trim() !== "");
+    !providerLive ||
+    (form.apiKey.trim() !== "" && (!providerNeedsSecret || form.apiSecret.trim() !== ""));
   const saveDisabled =
     !form.label.trim() ||
     (form.mode === "read_write" && !form.writeConfirm) ||
@@ -115,7 +119,7 @@ export function AccountsPage() {
     : form.mode === "read_write" && !form.writeConfirm
       ? "请勾选可写风险确认。"
       : !editingMode && providerLive && !credentialsReady
-        ? "请填写 API Key 和 API Secret。"
+        ? `请填写 ${credentialHint}。`
         : !editingMode && form.testStatus !== "ok"
           ? "请先测试连接。"
           : editingMode && credentialsChanged && form.testStatus !== "ok"
@@ -167,7 +171,7 @@ export function AccountsPage() {
           status: "error",
           latencyMs: 0,
           checkedAt: new Date().toISOString(),
-          message: "请填写 API Key 和 API Secret。",
+          message: `请填写 ${credentialHint}。`,
         },
       }));
       return;
@@ -180,7 +184,10 @@ export function AccountsPage() {
           : await testConnection({
               provider: form.provider,
               credentials: providerLive
-                ? { apiKey: form.apiKey, apiSecret: form.apiSecret }
+                ? {
+                    apiKey: form.apiKey,
+                    apiSecret: providerNeedsSecret ? form.apiSecret : "",
+                  }
                 : form.apiKey.trim() || form.apiSecret.trim()
                   ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
                   : undefined,
@@ -212,7 +219,7 @@ export function AccountsPage() {
     if (form.mode === "read_write" && !form.writeConfirm) nextErrors.form = "请勾选可写风险确认。";
     if (!editingMode && form.testStatus !== "ok") nextErrors.form = "请先测试连接。";
     if (!editingMode && providerLive && !credentialsReady) {
-      nextErrors.form = "请填写 API Key 和 API Secret。";
+      nextErrors.form = `请填写 ${credentialHint}。`;
     }
     if (editingMode && credentialsChanged && form.testStatus !== "ok") {
       nextErrors.form = "凭据已修改，请重新测试连接。";
@@ -222,7 +229,7 @@ export function AccountsPage() {
       return;
     }
     const credentials = providerLive
-      ? { apiKey: form.apiKey, apiSecret: form.apiSecret }
+      ? { apiKey: form.apiKey, apiSecret: providerNeedsSecret ? form.apiSecret : "" }
       : credentialsChanged
         ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
         : undefined;
@@ -276,7 +283,7 @@ export function AccountsPage() {
     <>
       <PageHeader
         title="账号"
-        description="Spaceship 直连真实 API；其他注册商仍为 Mock。凭据只存本地密文。"
+        description="Spaceship、Hostinger 直连真实 API；OpenProvider 仍为 Mock。凭据只存本地密文。"
         actions={
           <>
             <button className="btn btn-secondary" type="button" onClick={() => setImportOpen(true)}>
@@ -293,7 +300,7 @@ export function AccountsPage() {
               <i />
               真实 + Mock
             </span>
-            <span>Spaceship 已接真实 API</span>
+            <span>Spaceship + Hostinger 已接真实 API</span>
           </>
         }
       />
@@ -316,9 +323,9 @@ export function AccountsPage() {
       <div className="alert alert-info" style={{ marginBottom: 16 }}>
         <Icon name="info" size={16} />
         <div>
-          <strong>真实接入</strong>：Spaceship 账号会调用真实 API 同步域名，读取需要
-          <code>domains:read</code>，执行 NS 变更需要 <code>domains:write</code>。
-          Hostinger、OpenProvider 仍为 Mock，新增后会导入演示域名。
+          <strong>真实接入</strong>：Spaceship 和 Hostinger 账号会调用真实 API 同步域名。Spaceship
+          读取需要 <code>domains:read</code>，执行 NS 变更需要 <code>domains:write</code>；
+          Hostinger 使用 API Token。OpenProvider 仍为 Mock，新增后会导入演示域名。
         </div>
       </div>
 
@@ -328,7 +335,9 @@ export function AccountsPage() {
             <Icon name="users" size={22} />
           </span>
           <h3>还没有账号</h3>
-          <p>添加一个 Spaceship 账号后会同步真实域名；选择 Mock 注册商会导入演示域名。</p>
+          <p>
+            添加一个 Spaceship 或 Hostinger 账号后会同步真实域名；选择 Mock 注册商会导入演示域名。
+          </p>
           <button className="btn btn-primary" type="button" onClick={openCreate}>
             <Icon name="plus" size={15} /> 添加账号
           </button>
@@ -499,7 +508,7 @@ export function AccountsPage() {
         title={editingMode ? "编辑账号" : "添加账号"}
         subtitle={
           providerLive
-            ? "Spaceship 凭据只存本地密文；保存后会同步真实域名。"
+            ? `${PROVIDER_LABELS[form.provider]} 凭据只存本地密文；保存后会同步真实域名。`
             : "Mock 注册商不访问外部 API；保存后会导入演示域名。"
         }
         footer={
@@ -622,7 +631,7 @@ export function AccountsPage() {
           <div className="form-divider" />
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="account-key">API Key</label>
+              <label htmlFor="account-key">{providerNeedsSecret ? "API Key" : "API Token"}</label>
               <input
                 id="account-key"
                 type="password"
@@ -631,7 +640,9 @@ export function AccountsPage() {
                   editingMode
                     ? "留空表示不修改"
                     : providerLive
-                      ? "Spaceship API Key"
+                      ? providerNeedsSecret
+                        ? "Spaceship API Key"
+                        : "Hostinger API Token"
                       : "Mock 环境可填任意非空值"
                 }
                 onChange={(event) =>
@@ -640,30 +651,32 @@ export function AccountsPage() {
                 autoComplete="off"
               />
             </div>
-            <div className="field">
-              <label htmlFor="account-secret">API Secret</label>
-              <input
-                id="account-secret"
-                type="password"
-                value={form.apiSecret}
-                placeholder={
-                  editingMode
-                    ? "留空表示不修改"
-                    : providerLive
-                      ? "Spaceship API Secret"
-                      : "Mock 环境可填任意非空值"
-                }
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    apiSecret: event.target.value,
-                    testStatus: "idle",
-                    test: null,
-                  })
-                }
-                autoComplete="off"
-              />
-            </div>
+            {providerNeedsSecret ? (
+              <div className="field">
+                <label htmlFor="account-secret">API Secret</label>
+                <input
+                  id="account-secret"
+                  type="password"
+                  value={form.apiSecret}
+                  placeholder={
+                    editingMode
+                      ? "留空表示不修改"
+                      : providerLive
+                        ? "Spaceship API Secret"
+                        : "Mock 环境可填任意非空值"
+                  }
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      apiSecret: event.target.value,
+                      testStatus: "idle",
+                      test: null,
+                    })
+                  }
+                  autoComplete="off"
+                />
+              </div>
+            ) : null}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <button
@@ -684,7 +697,7 @@ export function AccountsPage() {
               {editingMode
                 ? "修改凭据后需要重新测试才能保存。"
                 : providerLive
-                  ? "将调用 Spaceship API 校验凭据；新增账号必须测试成功后才能保存。"
+                  ? `将调用 ${PROVIDER_LABELS[form.provider]} API 校验凭据；新增账号必须测试成功后才能保存。`
                   : "新增账号必须测试成功后才能保存。"}
             </span>
           </div>

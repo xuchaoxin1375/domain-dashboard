@@ -5,6 +5,8 @@ import {
   accountTestResultSchema,
   accountUpdateSchema,
   PROVIDER_AVAILABILITY,
+  PROVIDER_CREDENTIAL_KIND,
+  PROVIDER_LABELS,
   type ProviderId,
 } from "@domain-dashboard/shared";
 import { eq } from "drizzle-orm";
@@ -34,6 +36,22 @@ function testResult(
   });
 }
 
+function credentialMessage(provider: ProviderId): string {
+  return PROVIDER_CREDENTIAL_KIND[provider] === "token"
+    ? `${PROVIDER_LABELS[provider]} 需要 API Token。`
+    : `${PROVIDER_LABELS[provider]} 需要 API Key 和 API Secret。`;
+}
+
+function hasRequiredCredentials(
+  provider: ProviderId,
+  credentials: { apiKey: string; apiSecret: string } | undefined,
+): credentials is { apiKey: string; apiSecret: string } {
+  if (!credentials) return false;
+  return PROVIDER_CREDENTIAL_KIND[provider] === "token"
+    ? Boolean(credentials.apiKey)
+    : Boolean(credentials.apiKey && credentials.apiSecret);
+}
+
 export function registerAccountRoutes(
   app: FastifyInstance,
   database: AppDatabase,
@@ -53,12 +71,8 @@ export function registerAccountRoutes(
     }
 
     if (isLiveProvider(data.provider)) {
-      if (!data.credentials) {
-        throw new HttpError(
-          400,
-          "CREDENTIALS_REQUIRED",
-          "Spaceship 账号需要 API Key 和 API Secret。",
-        );
+      if (!hasRequiredCredentials(data.provider, data.credentials)) {
+        throw new HttpError(400, "CREDENTIALS_REQUIRED", credentialMessage(data.provider));
       }
       const result = await createLiveAccount(database, config, {
         provider: data.provider,
@@ -98,6 +112,13 @@ export function registerAccountRoutes(
     if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
 
     if (parsed.data.credentials && isLiveProvider(row.providerId as ProviderId)) {
+      if (!hasRequiredCredentials(row.providerId as ProviderId, parsed.data.credentials)) {
+        throw new HttpError(
+          400,
+          "CREDENTIALS_REQUIRED",
+          credentialMessage(row.providerId as ProviderId),
+        );
+      }
       const adapter = createProvider(row.providerId as ProviderId, row.kind as "live" | "mock");
       const probe = await adapter.testConnection({
         accountId: row.id,
@@ -148,8 +169,11 @@ export function registerAccountRoutes(
       throw new HttpError(422, "VALIDATION_ERROR", availability.reason ?? "Provider unavailable.");
     }
 
-    if (isLiveProvider(parsed.data.provider) && !parsed.data.credentials) {
-      return testResult(false, 0, "请填写 API Key 和 API Secret。");
+    if (
+      isLiveProvider(parsed.data.provider) &&
+      !hasRequiredCredentials(parsed.data.provider, parsed.data.credentials)
+    ) {
+      return testResult(false, 0, credentialMessage(parsed.data.provider));
     }
 
     const adapter = createProvider(

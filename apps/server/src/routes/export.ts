@@ -1,4 +1,4 @@
-import { exportQuerySchema } from "@domain-dashboard/shared";
+import { exportQuerySchema, PROVIDER_AUTO_RENEW_KNOWN } from "@domain-dashboard/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppDatabase } from "../db/client.js";
 import { listAllDomains } from "../domains/query.js";
@@ -65,7 +65,11 @@ export function registerExportRoutes(app: FastifyInstance, database: AppDatabase
           row.statusRaw,
           dateOnly(row.expiresAt),
           dateOnly(row.renewalAt),
-          row.autoRenew ? "true" : "false",
+          PROVIDER_AUTO_RENEW_KNOWN[row.provider as keyof typeof PROVIDER_AUTO_RENEW_KNOWN]
+            ? row.autoRenew
+              ? "true"
+              : "false"
+            : "",
           row.locked ? "true" : "false",
           row.privacy ? "true" : "false",
           row.nameservers.map((ns) => ns.host).join("; "),

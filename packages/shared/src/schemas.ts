@@ -300,7 +300,7 @@ export const accountCreateSchema = z.object({
   credentials: z
     .object({
       apiKey: z.string().min(1).max(500),
-      apiSecret: z.string().min(1).max(500),
+      apiSecret: z.string().max(500),
     })
     .optional(),
 });
@@ -313,7 +313,7 @@ export const accountUpdateSchema = z
     credentials: z
       .object({
         apiKey: z.string().min(1).max(500),
-        apiSecret: z.string().min(1).max(500),
+        apiSecret: z.string().max(500),
       })
       .optional(),
   })
@@ -327,7 +327,7 @@ export const accountConnectionTestSchema = z.object({
   credentials: z
     .object({
       apiKey: z.string().min(1).max(500),
-      apiSecret: z.string().min(1).max(500),
+      apiSecret: z.string().max(500),
     })
     .optional(),
 });

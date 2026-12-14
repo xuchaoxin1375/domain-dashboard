@@ -1,4 +1,9 @@
-import type { DomainSort, DomainSummary, SortOrder } from "@domain-dashboard/shared";
+import {
+  type DomainSort,
+  type DomainSummary,
+  PROVIDER_AUTO_RENEW_KNOWN,
+  type SortOrder,
+} from "@domain-dashboard/shared";
 import { useState } from "react";
 import { daysUntil, formatDateShort, splitDomain } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -166,14 +171,16 @@ function BodyCell({
       </td>
     );
   }
-  if (column.key === "autoRenew")
+  if (column.key === "autoRenew") {
+    const known = PROVIDER_AUTO_RENEW_KNOWN[domain.provider];
     return (
       <td>
-        <span className={`bool-cell ${domain.autoRenew ? "" : "off"}`}>
-          {domain.autoRenew ? "开启" : "关闭"}
+        <span className={`bool-cell ${known && !domain.autoRenew ? "off" : ""}`}>
+          {known ? (domain.autoRenew ? "开启" : "关闭") : "—"}
         </span>
       </td>
     );
+  }
   if (column.key === "locked")
     return (
       <td>

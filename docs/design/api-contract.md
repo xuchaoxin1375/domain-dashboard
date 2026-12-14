@@ -395,7 +395,9 @@ interface StatsSummary {
 - 新增账号默认 `read_only`；`read_write` 需要前端风险确认，服务端记录模式。
 - 凭据用 AES-256-GCM 加密后存储；响应不回传。
 - `kind=live` 的 Spaceship 账号必须提供 `apiKey` 和 `apiSecret`；服务端再次调用 `GET /v1/domains` 校验凭据后才创建账号。
+- `kind=live` 的 Hostinger 账号只提供 `apiKey`（API Token），`apiSecret` 传空字符串；服务端调用 `GET /api/domains/v1/portfolio` 校验。
 - Spaceship 首次同步在创建请求内执行：拉取全部域名并写入本地 SQLite；同步失败时账号保留为 `error`，可调用 `POST /accounts/:id/sync` 重试。
+- Hostinger 首次同步同样在创建请求内执行：先拉列表，再补全活跃域名详情；详情请求按 90 次/分钟限流节流。
 - `kind=mock` 的注册商仍接受任意非空凭据，不访问真实网络，并立即生成演示域名。
 
 响应 `201`：`Account`。`domainCount` 为首次同步后的本地域名数。
@@ -417,12 +419,13 @@ interface StatsSummary {
 - 切换为 `read_write` 是敏感操作；服务端记录变更，前端必须勾选风险确认。
 - 凭据字段不传表示保持原值；传空对象视为无效。
 - `kind=live` 且修改凭据时，服务端先校验新凭据，再重新同步域名；同步失败时账号状态置为 `error`，但凭据和配置保留。
+- Hostinger 凭据更新时只需传 `apiKey`，`apiSecret` 传空字符串。
 - 返回更新后的 `Account`，不返回凭据。
 - 账号不存在返回 `404 NOT_FOUND`。
 
 ### `POST /accounts/test-connection`
 
-测试尚未保存的账号连接。Spaceship 会调用真实 API；Mock 注册商不访问网络，用于表单内“测试连接”按钮。
+测试尚未保存的账号连接。Spaceship 和 Hostinger 会调用真实 API；Mock 注册商不访问网络，用于表单内“测试连接”按钮。Hostinger 只需要 `apiKey`（Token），`apiSecret` 可传空字符串。
 
 请求：
 

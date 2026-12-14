@@ -140,7 +140,7 @@ describe("accounts", () => {
       method: "POST",
       url: "/api/v1/accounts/test-connection",
       headers: authHeaders(),
-      payload: { provider: "hostinger" },
+      payload: { provider: "openprovider" },
     });
     expect(test.statusCode).toBe(200);
     expect(test.json().ok).toBe(true);
@@ -155,11 +155,21 @@ describe("accounts", () => {
     expect(missing.json().ok).toBe(false);
     expect(missing.json().message).toContain("API Key");
 
+    const hostingerMissing = await app.inject({
+      method: "POST",
+      url: "/api/v1/accounts/test-connection",
+      headers: authHeaders(),
+      payload: { provider: "hostinger" },
+    });
+    expect(hostingerMissing.statusCode).toBe(200);
+    expect(hostingerMissing.json().ok).toBe(false);
+    expect(hostingerMissing.json().message).toContain("API Token");
+
     const created = await app.inject({
       method: "POST",
       url: "/api/v1/accounts",
       headers: authHeaders(),
-      payload: { provider: "hostinger", label: "测试账号", mode: "read_only" },
+      payload: { provider: "openprovider", label: "测试账号", mode: "read_only" },
     });
     expect(created.statusCode).toBe(201);
     expect(created.json().domainCount).toBe(60);
@@ -271,7 +281,7 @@ describe("offline auth mode", () => {
       method: "POST",
       url: "/api/v1/accounts/test-connection",
       headers: { cookie: offlineCookie },
-      payload: { provider: "hostinger" },
+      payload: { provider: "openprovider" },
     });
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe("CSRF_INVALID");
@@ -282,7 +292,7 @@ describe("offline auth mode", () => {
       method: "POST",
       url: "/api/v1/accounts/test-connection",
       headers: { cookie: offlineCookie, "x-csrf-token": offlineCsrf },
-      payload: { provider: "hostinger" },
+      payload: { provider: "openprovider" },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().ok).toBe(true);

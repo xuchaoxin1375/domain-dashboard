@@ -37,10 +37,26 @@ export const PROVIDER_AVAILABILITY: Record<
 
 export const PROVIDER_INTEGRATIONS: Record<ProviderId, "live" | "mock" | "unavailable"> = {
   spaceship: "live",
-  hostinger: "mock",
+  hostinger: "live",
   openprovider: "mock",
   westcn: "unavailable",
   truehost: "unavailable",
+};
+
+export const PROVIDER_CREDENTIAL_KIND: Record<ProviderId, "key-secret" | "token"> = {
+  spaceship: "key-secret",
+  hostinger: "token",
+  openprovider: "key-secret",
+  westcn: "key-secret",
+  truehost: "key-secret",
+};
+
+export const PROVIDER_AUTO_RENEW_KNOWN: Record<ProviderId, boolean> = {
+  spaceship: true,
+  hostinger: false,
+  openprovider: true,
+  westcn: false,
+  truehost: false,
 };
 
 export const NORMALIZED_STATUSES = [
@@ -145,6 +161,15 @@ export const MOCK_CAPABILITIES: ProviderCapabilities = {
 };
 
 export const SPACESHIP_CAPABILITIES: ProviderCapabilities = {
+  listDomains: true,
+  getDomain: true,
+  readNameservers: true,
+  updateNameservers: true,
+  dnsRecords: false,
+  renew: false,
+};
+
+export const HOSTINGER_CAPABILITIES: ProviderCapabilities = {
   listDomains: true,
   getDomain: true,
   readNameservers: true,

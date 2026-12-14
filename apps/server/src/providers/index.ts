@@ -1,4 +1,5 @@
 import {
+  HOSTINGER_CAPABILITIES,
   MOCK_CAPABILITIES,
   PROVIDER_AVAILABILITY,
   PROVIDER_INTEGRATIONS,
@@ -6,6 +7,7 @@ import {
   type ProviderId,
   SPACESHIP_CAPABILITIES,
 } from "@domain-dashboard/shared";
+import { HostingerProvider } from "./hostinger/hostinger.js";
 import { MockProvider } from "./mock/mock.js";
 import { SpaceshipProvider } from "./spaceship/spaceship.js";
 import type { ProviderAdapter } from "./types.js";
@@ -21,7 +23,8 @@ export function isLiveProvider(provider: ProviderId): boolean {
 }
 
 export function providerCapabilities(provider: ProviderId): ProviderCapabilities {
-  return isLiveProvider(provider) ? SPACESHIP_CAPABILITIES : MOCK_CAPABILITIES;
+  if (!isLiveProvider(provider)) return MOCK_CAPABILITIES;
+  return provider === "hostinger" ? HOSTINGER_CAPABILITIES : SPACESHIP_CAPABILITIES;
 }
 
 export function createProvider(
@@ -29,6 +32,9 @@ export function createProvider(
   kind: "live" | "mock" = "mock",
 ): ProviderAdapter {
   assertProviderAvailable(provider);
-  if (kind === "live" && provider === "spaceship") return new SpaceshipProvider();
+  if (kind === "live") {
+    if (provider === "spaceship") return new SpaceshipProvider();
+    if (provider === "hostinger") return new HostingerProvider();
+  }
   return new MockProvider(provider);
 }

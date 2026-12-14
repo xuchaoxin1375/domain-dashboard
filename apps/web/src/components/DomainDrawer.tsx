@@ -1,3 +1,4 @@
+import { PROVIDER_AUTO_RENEW_KNOWN } from "@domain-dashboard/shared";
 import { useEffect, useId, useRef } from "react";
 import { useDomain } from "../api/queries.js";
 import { formatDateLong, formatDateTime, splitDomain } from "../lib/format.js";
@@ -112,7 +113,14 @@ export function DomainDrawer({
                   {[
                     ["到期时间", formatDateLong(domain.expiresAt)],
                     ["续费时间", formatDateLong(domain.renewalAt)],
-                    ["自动续费", domain.autoRenew ? "开启" : "关闭"],
+                    [
+                      "自动续费",
+                      PROVIDER_AUTO_RENEW_KNOWN[domain.provider]
+                        ? domain.autoRenew
+                          ? "开启"
+                          : "关闭"
+                        : "—",
+                    ],
                     ["转移锁", domain.locked ? "已锁" : "未锁"],
                     ["隐私保护", domain.privacy ? "开启" : "关闭"],
                     ["生命周期", domain.lifecycle ?? "—"],

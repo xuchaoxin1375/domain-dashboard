@@ -326,7 +326,8 @@ export function NameserverWizardPage() {
               <div className="wizard-card-head">
                 <h2 className="wizard-card-title">填写目标名称服务器</h2>
                 <p className="wizard-card-sub">
-                  2–6 个合法 FQDN；小写、去重、不接受 IP。变更后 DNS 托管将切换。
+                  2–6 个合法 FQDN；Hostinger 域名最多 4 个。小写、去重、不接受 IP。变更后 DNS
+                  托管将切换。
                 </p>
               </div>
               <div className="wizard-card-body">
