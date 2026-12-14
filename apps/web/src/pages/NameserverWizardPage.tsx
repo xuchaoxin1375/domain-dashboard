@@ -47,7 +47,9 @@ function Stepper({ step }: { step: number }) {
           <span className="step-num">
             {index + 1 < step ? <Icon name="check" size={12} /> : index + 1}
           </span>
-          <span>{label}</span>
+          <span className="step-label" title={label}>
+            {label}
+          </span>
         </li>
       ))}
     </ol>
@@ -377,7 +379,7 @@ export function NameserverWizardPage() {
                   ) : (
                     candidates.map((domain) => (
                       <label
-                        className={`picker-row ${domain.accountMode === "read_write" ? "" : "disabled"}`}
+                        className={`picker-row ${domain.accountMode === "read_write" ? "" : "disabled"} ${selected.has(domain.id) ? "selected" : ""}`}
                         key={domain.id}
                       >
                         <input

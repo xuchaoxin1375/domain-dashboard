@@ -3574,61 +3574,78 @@ dialog.modal[open] {
 }
 
 .stepper {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  margin-bottom: 20px;
-  padding: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-bottom: 18px;
+  padding: 4px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
   list-style: none;
 }
 
 .step {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   min-width: 0;
+  padding: 7px 10px;
+  border-radius: 6px;
   color: var(--c-text-3);
   font-size: var(--text-xs);
   font-weight: 600;
   white-space: nowrap;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
-.step + .step::before {
-  content: "";
-  display: block;
-  width: 28px;
-  height: 1px;
-  margin: 0 10px;
-  background: var(--c-border);
-  flex: none;
+.step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .step-num {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--c-border);
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: var(--c-surface);
+  background: var(--c-surface-3);
+  color: var(--c-text-3);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   flex: none;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .step.active {
+  background: var(--c-surface);
   color: var(--c-text);
+  box-shadow:
+    0 0 0 1px var(--c-border),
+    var(--elev-1);
 }
 
 .step.active .step-num {
-  border-color: var(--c-primary);
   background: var(--c-primary);
   color: #fff;
+  box-shadow: 0 0 0 3px var(--c-primary-soft);
+}
+
+.step.done {
+  color: var(--c-text-2);
 }
 
 .step.done .step-num {
-  border-color: #bfe3c8;
   background: var(--c-success-soft);
   color: var(--c-success);
 }
@@ -3641,7 +3658,8 @@ dialog.modal[open] {
 }
 
 .wizard-card-head {
-  padding: 16px 16px 0;
+  padding: 16px 16px 13px;
+  border-bottom: 1px solid var(--c-border);
 }
 
 .wizard-card-title {
@@ -3667,15 +3685,11 @@ dialog.modal[open] {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--c-border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
   background: var(--c-surface);
-  box-shadow: 0 -1px 0 var(--c-border);
-}
-
-.wizard-card-picker .wizard-card-footer {
-  position: static;
-  box-shadow: none;
+  box-shadow: 0 -10px 24px -18px rgba(16, 20, 24, 0.35);
 }
 
 .wizard-footer-actions {
@@ -3847,6 +3861,10 @@ dialog.modal[open] {
   min-height: 46px;
   padding: 7px 10px;
   border-top: 1px solid var(--c-border);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .picker-row:first-child {
@@ -3857,9 +3875,15 @@ dialog.modal[open] {
   background: var(--c-surface-2);
 }
 
+.picker-row.selected {
+  background: var(--c-primary-soft);
+  box-shadow: inset 3px 0 0 var(--c-primary);
+}
+
 .picker-row.disabled {
   background: var(--c-surface-2);
   opacity: 0.72;
+  cursor: not-allowed;
 }
 
 .picker-main {
@@ -4680,6 +4704,16 @@ dialog.modal[open] {
     position: static;
     order: -1;
   }
+
+  .wizard-summary-body {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+
+  .summary-note {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 900px) {
@@ -4704,11 +4738,6 @@ dialog.modal[open] {
 
   .summary-note {
     grid-column: 1 / -1;
-  }
-
-  .wizard-card-footer {
-    position: static;
-    box-shadow: none;
   }
 
   .attention-row {
@@ -4818,11 +4847,12 @@ dialog.modal[open] {
   }
 
   .wizard-card-footer {
-    flex-direction: column;
-    align-items: stretch;
+    flex-wrap: wrap;
+    align-items: center;
   }
 
   .footer-confirm {
+    flex-basis: 100%;
     max-width: none;
   }
 
@@ -4836,27 +4866,37 @@ dialog.modal[open] {
     flex: 1;
   }
 
-  .wizard-card-footer > .btn {
-    width: 100%;
+  .wizard-card-footer > .btn-primary {
+    flex: 1;
   }
 
   .stepper {
+    grid-auto-columns: minmax(min-content, 1fr);
+    gap: 2px;
+    margin-bottom: 14px;
+    padding: 3px;
     overflow-x: auto;
-    padding-bottom: 4px;
-  }
-
-  .step + .step::before {
-    width: 12px;
-    margin: 0 6px;
+    overscroll-behavior-x: contain;
   }
 
   .step {
+    gap: 6px;
+    padding: 6px 8px;
     font-size: 10.5px;
   }
 
   .step-num {
-    width: 22px;
-    height: 22px;
+    width: 18px;
+    height: 18px;
+    font-size: 10px;
+  }
+
+  .diff-table {
+    min-width: 620px;
+  }
+
+  .result-table {
+    min-width: 560px;
   }
 
   dialog.drawer {
