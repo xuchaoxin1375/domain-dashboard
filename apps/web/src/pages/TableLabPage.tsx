@@ -516,6 +516,7 @@ function CustomTable({
   const selection = profile === "operate" || profile === "workbench";
   const actions = selection;
   const fixedWidth = (selection ? SELECT_WIDTH : 0) + (actions ? ACTIONS_WIDTH : 0);
+  const lastColumnKey = columns[columns.length - 1]?.key;
   return (
     <div className="lab-custom-scroll">
       <table
@@ -578,6 +579,7 @@ function CustomTable({
                     max={column.max}
                     defaultWidth={column.width}
                     onChange={(value) => onWidth(column.key, value)}
+                    isLast={column.key === lastColumnKey}
                   />
                 </th>
               );

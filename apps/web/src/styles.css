@@ -1908,13 +1908,27 @@ button.stat:hover {
   border-radius: 2px;
   background: var(--c-border-strong);
   transform: translate(-50%, -50%);
-  transition: background var(--dur-fast);
+  transition:
+    background var(--dur-fast),
+    opacity var(--dur-fast) linear;
 }
 
 .col-resizer:hover::before,
 .col-resizer:focus-visible::before,
 .col-resizer[data-active]::before {
   background: var(--c-primary);
+  opacity: 1;
+}
+
+.col-resizer.is-last::before {
+  opacity: 0;
+}
+
+.col-resizer.is-last:hover::before,
+.col-resizer.is-last:focus-visible::before,
+.col-resizer.is-last[data-active]::before {
+  background: var(--c-primary);
+  opacity: 1;
 }
 
 .col-resizer:focus-visible {

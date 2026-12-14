@@ -23,12 +23,14 @@ function SortHeader({
   order,
   onSort,
   prefs,
+  isLast,
 }: {
   column: ColumnConfig;
   sort: DomainSort;
   order: SortOrder;
   onSort: (sort: DomainSort) => void;
   prefs: TablePrefsController;
+  isLast: boolean;
 }) {
   const active = column.sortKey === sort;
   const ariaSort = active ? (order === "asc" ? "ascending" : "descending") : "none";
@@ -58,12 +60,21 @@ function SortHeader({
         max={column.max}
         defaultWidth={column.width}
         onChange={(value) => prefs.setWidth(column.key, value)}
+        isLast={isLast}
       />
     </th>
   );
 }
 
-function PlainHeader({ column, prefs }: { column: ColumnConfig; prefs: TablePrefsController }) {
+function PlainHeader({
+  column,
+  prefs,
+  isLast,
+}: {
+  column: ColumnConfig;
+  prefs: TablePrefsController;
+  isLast: boolean;
+}) {
   return (
     <th scope="col" className="data-col" style={{ width: prefs.prefs.widths[column.key] }}>
       <span className="th-label">{column.label}</span>
@@ -74,6 +85,7 @@ function PlainHeader({ column, prefs }: { column: ColumnConfig; prefs: TablePref
         max={column.max}
         defaultWidth={column.width}
         onChange={(value) => prefs.setWidth(column.key, value)}
+        isLast={isLast}
       />
     </th>
   );
@@ -211,6 +223,7 @@ export function DomainTable({
 }) {
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const columns = prefs.visibleColumns;
+  const lastColumnKey = columns[columns.length - 1]?.key;
   const eligible = items.filter((domain) => domain.accountMode === "read_write");
   const allSelected = eligible.length > 0 && eligible.every((domain) => selected.has(domain.id));
   const someSelected = eligible.some((domain) => selected.has(domain.id));
@@ -369,9 +382,15 @@ export function DomainTable({
                   order={order}
                   onSort={onSort}
                   prefs={prefs}
+                  isLast={column.key === lastColumnKey}
                 />
               ) : (
-                <PlainHeader key={column.key} column={column} prefs={prefs} />
+                <PlainHeader
+                  key={column.key}
+                  column={column}
+                  prefs={prefs}
+                  isLast={column.key === lastColumnKey}
+                />
               ),
             )}
             <FillerHeaderCell />

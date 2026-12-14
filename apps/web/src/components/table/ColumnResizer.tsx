@@ -7,6 +7,8 @@ export interface ColumnResizerProps {
   max: number;
   defaultWidth: number;
   onChange: (width: number) => void;
+  /** 最后一个数据列不画常驻分隔线，但保留拖动热区和悬停提示。 */
+  isLast?: boolean;
 }
 
 export function ColumnResizer({
@@ -16,6 +18,7 @@ export function ColumnResizer({
   max,
   defaultWidth,
   onChange,
+  isLast,
 }: ColumnResizerProps) {
   const drag = useRef<{ x: number; width: number } | null>(null);
   const [active, setActive] = useState(false);
@@ -96,7 +99,7 @@ export function ColumnResizer({
   return (
     // biome-ignore lint/a11y/useSemanticElements: the handle is an interactive separator, not a thematic break
     <span
-      className="col-resizer"
+      className={isLast ? "col-resizer is-last" : "col-resizer"}
       role="separator"
       aria-orientation="vertical"
       aria-label={`调整${label}列宽`}
