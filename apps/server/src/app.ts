@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import compress from "@fastify/compress";
 import cookie from "@fastify/cookie";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
@@ -76,6 +77,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   await app.register(cookie, { secret: options.config.sessionSecret });
+  await app.register(compress, {
+    global: true,
+    threshold: 1024,
+    encodings: ["gzip"],
+  });
   await app.register(session, {
     cookieName: "dd_session",
     secret: options.config.sessionSecret,

@@ -331,6 +331,14 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 
 表格基线按 `admin-console-design` 的混合方案：Cloudflare 风格视觉几何、sonnet 的列宽与键盘交互、gpt 的导入校验与窄屏增强。首版桌面宽度按 1280 检查，表格在容器内横向滚动，不把整页撑宽；窄屏只保证核心入口与批量操作可达。
 
+### 前端构建与加载预算
+
+- 路由页面默认按需加载：入口只同步加载应用壳、认证状态与公共运行时，各页面通过 `React.lazy` 拆分，`AppShell` 内的 `Suspense` 提供加载态；表格实验页继续作为独立按需路由。
+- 共享包同时包含浏览器常量与仅服务端使用的 Zod schema。`packages/shared` 声明 `sideEffects: false`，客户端按值导入常量/纯函数、类型使用 `import type`，避免根入口 barrel 把 Zod 校验代码带入浏览器构建；新增共享导出后需检查生产构建与 sourcemap 组成。
+- 预算由 `apps/web/scripts/check-budget.mjs` 在 `vite build` 后自动检查：首屏立即加载的 module script 与 `modulepreload` JS 合计不超过 `400 kB`（minified）和 `130 kB`（gzip）。优化前入口为 `545.15 kB` / gzip `160.55 kB`（含被 barrel 带入的 Zod 与全部路由页面）；2026-12-14 优化后入口 `325.41 kB` / gzip `102.69 kB`，页面 chunk 约 `11–40 kB`，表格实验页约 `196 kB` 按需加载。
+- 静态资源由 Fastify 启用 gzip（阈值 `1024 B`），压缩响应带 `Vary: Accept-Encoding`，保留 identity 回退与 ETag/304；当前没有 SSE 长连接路由，后续新增 SSE 时必须显式排除压缩。
+- 复审条件：新增路由、共享依赖、图标或 UI 库后执行 `pnpm --filter @domain-dashboard/web build` 或根目录 `pnpm build`，超过预算先看 sourcemap 中按包聚合的字节数再决定拆分，不调高 `chunkSizeWarningLimit` 静音。
+
 关键状态矩阵：
 
 - 空态：还没有账号；有账号但未同步；筛选无结果。

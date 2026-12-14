@@ -3,12 +3,22 @@ import { Navigate, Route, Routes } from "react-router";
 import { useAuthStatus } from "./api/queries.js";
 import { AppShell } from "./components/AppShell.js";
 import { Icon } from "./lib/icons.js";
-import { AccountsPage } from "./pages/AccountsPage.js";
-import { DashboardPage } from "./pages/DashboardPage.js";
-import { DomainsPage } from "./pages/DomainsPage.js";
 import { LoginPage } from "./pages/LoginPage.js";
-import { NameserverWizardPage } from "./pages/NameserverWizardPage.js";
 
+const DashboardPage = lazy(() =>
+  import("./pages/DashboardPage.js").then((module) => ({ default: module.DashboardPage })),
+);
+const DomainsPage = lazy(() =>
+  import("./pages/DomainsPage.js").then((module) => ({ default: module.DomainsPage })),
+);
+const AccountsPage = lazy(() =>
+  import("./pages/AccountsPage.js").then((module) => ({ default: module.AccountsPage })),
+);
+const NameserverWizardPage = lazy(() =>
+  import("./pages/NameserverWizardPage.js").then((module) => ({
+    default: module.NameserverWizardPage,
+  })),
+);
 const TableLabPage = lazy(() =>
   import("./pages/TableLabPage.js").then((module) => ({ default: module.TableLabPage })),
 );

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "../api/client.js";
 import { useAccounts, useAuthStatus, useStats } from "../api/queries.js";
@@ -7,6 +7,7 @@ import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon, type IconName } from "../lib/icons.js";
 import { useMediaQuery } from "../lib/use-media.js";
+import { LoadingScreen } from "./LoadingScreen.js";
 import { Sidebar, type SidebarNavGroup } from "./Sidebar.js";
 
 const NAV: Array<{
@@ -217,7 +218,9 @@ export function AppShell() {
 
       <main className="main" id="main">
         <div className="main-inner">
-          <Outlet />
+          <Suspense fallback={<LoadingScreen label="正在加载页面…" />}>
+            <Outlet />
+          </Suspense>
         </div>
       </main>
     </div>

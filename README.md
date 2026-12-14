@@ -77,6 +77,7 @@ pnpm start
 - 账号凭据目录默认 `~/Desktop/deploy_configs/domain_accounts`，可用 `DD_ACCOUNTS_DIR` 覆盖；CSV 含明文凭据，不应提交到仓库。
 - 表格设计实验：`/design/table-lab`，对比 Cloudflare Kumo 与自研组件，以及基础/查找/操作/工作台四档；正式页当前继续使用自研精确列宽组件，Kumo 首轮迁移暂缓，恢复条件见 ADR-0003。
 - 验证：`pnpm check` 覆盖类型检查、Biome、shared/server 测试；生产构建后从实际入口走查。
+- 前端构建：路由页面按需加载，共享包声明 `sideEffects: false` 防止服务端 Zod schema 被 barrel 带入浏览器；`vite build` 后由 `apps/web/scripts/check-budget.mjs` 校验首屏入口预算，静态资源启用 gzip；见 [前端构建与加载预算](docs/architecture.md#前端构建与加载预算)。
 
 ### 文档
 

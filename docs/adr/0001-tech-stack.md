@@ -35,7 +35,7 @@
 | 限流 | Bottleneck | 2.19.x | 按账号独立令牌桶；遵守 `Retry-After` |
 | 定时任务 | Croner | 11.1.x | 单进程定时同步；不引入 Redis 队列 |
 | 会话与 CSRF | `@fastify/session` + `@fastify/cookie` + `@fastify/csrf-protection` | 11.2.x / 11.1.x / 8.0.x | 本地密码登录、会话 Cookie、写操作 CSRF 防护 |
-| Fastify 插件 | `@fastify/static` + `@fastify/helmet` + `@fastify/rate-limit` | 11.0.x / 13.2.x / 11.3.x | SPA 静态资源、安全响应头、登录限流 |
+| Fastify 插件 | `@fastify/static` + `@fastify/helmet` + `@fastify/rate-limit` + `@fastify/compress` | 11.0.x / 13.2.x / 11.3.x / 9.4.x | SPA 静态资源、安全响应头、登录限流、gzip 传输压缩 |
 | 前端框架 | React | 19.3.x | 与后台面板模板一致，生态与 AI 资料密度高 |
 | 构建 | Vite + `@vitejs/plugin-react` | 8.4.x / 6.3.x | Vite 8 使用 Rolldown；React 插件为官方插件 |
 | 样式 | Tailwind CSS + `@tailwindcss/vite` | 4.3.x | CSS-first 令牌；与后台面板模板一致 |

@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-budget.mjs",
     "build:watch": "vite build --watch",
     "typecheck": "tsc --noEmit"
   },
