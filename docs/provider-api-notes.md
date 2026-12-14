@@ -10,14 +10,16 @@
 
 | 项目 | 当前值 |
 |---|---|
-| 账号总数 | 17 |
+| 账号总数 | 14 |
 | live 账号 | 14（Spaceship 13、Hostinger 1） |
-| mock 账号 | 3（Spaceship、Hostinger、OpenProvider 各 1 个种子账号） |
-| 域名总数 | 2,247 |
+| mock 账号 | 0（2026-12-14 已删除种子 Mock 账号） |
+| 域名总数 | 1,247 |
 | live 域名 | 1,247（Spaceship 1,212、Hostinger 35） |
-| mock 域名 | 1,000 |
+| mock 域名 | 0 |
 | `pnpm check` | 通过，0 error；既有 Biome warning 仍在 |
 | 生产构建与实际入口 | 通过；页面无控制台错误 |
+
+2026-12-14 已删除 3 个种子 Mock 账号（建站项目、投资组合、个人主账号）和 1,000 条演示域名；`mock.seed_version` 保留，现有数据库重启不会重新生成。Mock 账号仍可在账号页手动新增。
 
 所有 live 账号当前都是**只读**。NS 写入路径已经实现并有 fixture 测试，但**没有对任何真实域名执行写入**。
 
@@ -33,7 +35,7 @@
 
 ## 账号与凭证模型
 
-- `provider_accounts.kind` 区分 **live** 与 **mock**。不是“provider 是 Spaceship 就一定走真实 API”，种子 mock 账号仍必须走 MockProvider。
+- `provider_accounts.kind` 区分 **live** 与 **mock**。不是“provider 是 Spaceship 就一定走真实 API”，`kind=mock` 的账号仍必须走 MockProvider。
 - 适配器选择由 `(provider, kind)` 决定；只按 provider 选择会把 mock Spaceship/Hostinger 账号误发到真实 API。这是本轮修复过的高风险点。
 - Spaceship 使用 **API Key + API Secret**，请求头为 `X-Api-Key` / `X-Api-Secret`。
 - Hostinger 使用 **单个 Bearer Token**，请求头为 `Authorization: Bearer <token>`。表单只显示 API Token，`apiSecret` 存空字符串。
@@ -133,7 +135,7 @@
 
 ## OpenProvider API（未接入）
 
-截至 2026-12-14，OpenProvider 在代码中仍是 **Mock**，没有真实适配器。本节记录官方文档与 OpenAPI 规范已确认的契约，以及接入前必须核实的边界；没有使用真实 OpenProvider 账号或沙箱账号联调。
+截至 2026-12-14，OpenProvider 没有真实适配器（Mock 能力保留，但当前数据库没有 OpenProvider 账号）。本节记录官方文档与 OpenAPI 规范已确认的契约，以及接入前必须核实的边界；没有使用真实 OpenProvider 账号或沙箱账号联调。
 
 ### 基础信息
 
@@ -181,7 +183,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 - **沙箱路径存在版本差异**：旧帮助页仍写 `api.sandbox.openprovider.nl/v1beta/`，新门户称沙箱与生产同契约。实测沙箱 `GET /v1/domains` 返回 401（认证失败），说明 `/v1` 基址存在；登录端点仍需用沙箱账号实际验证。
 - **限流按参数模式判定**：批量同步时如果对同一域名重复调用相同参数，容易触发 300/300 秒的限制；应缓存结果、合并请求并留间隔。
 - **未实测**：没有真实账号，字段、状态枚举、错误码和沙箱行为都来自官方文档与规范，不代表本机已跑通。
-- **未实现**：没有 OpenProvider 适配器、账号表单分支、同步循环或 NS 写入；当前只有 Mock 账号。
+- **未实现**：没有 OpenProvider 适配器、账号表单分支、同步循环或 NS 写入；当前数据库没有 OpenProvider 账号。
 
 ### 常见失败
 
@@ -284,10 +286,10 @@ OpenProvider 是最接近现有 live 适配器模型的一家：有列表、详�
 
 Truehost 不适合直接套用现有“列表同步”模型：没有全量域名列表，必须额外解决域名清单来源；同时还要确认 reseller 准入、WHMCS 条款、余额和站点选择。若未来接入，建议先做“外部清单 + 逐域名 sync/NS 只读”的小范围验证，再考虑订单、DNS 和删除等写操作。
 
-## Mock 与未接入平台
+## Mock 能力与未接入平台
 
-- OpenProvider 在代码中仍是 **Mock**：连接测试不访问网络，新增账号导入 60 个演示域名；NS 变更只更新本地 SQLite。它的真实 API 已完成文档调研，但没有适配器，不能把“文档可接入”写成“已接入”。
-- 种子 mock 账号使用 `kind=mock`，即使 `provider=spaceship/hostinger` 也必须走 MockProvider。
+- OpenProvider 没有真实适配器；Mock 能力保留：连接测试不访问网络，手动新增 Mock 账号会导入 60 个演示域名；NS 变更只更新本地 SQLite。它的真实 API 已完成文档调研，但不能把“文档可接入”写成“已接入”。
+- Mock 账号使用 `kind=mock`，即使 `provider=spaceship/hostinger` 也必须走 MockProvider；当前数据库没有种子 Mock 账号。
 - Truehost 在 `PROVIDER_AVAILABILITY` 中不可用，账号页显示待接入；它的 Reseller API 文档已核对，但没有真实账号、没有沙箱，也没有全量域名列表端点。
 - 西部数码仍不可用；需要正式代理资格后才能评估域名管理 API。
 - Mock 数据适合界面和流程验收，不适合判断真实注册商状态、到期或 NS。
@@ -331,7 +333,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **Spaceship 续费日期**：API 不返回，界面保持 `—`。
 - **Hostinger 5–6 个 NS**：预览阶段不会提前阻断，只在执行阶段逐项失败；如经常使用，应在预览中按 provider 增加限制风险。
 - **Excel 批量导入**：当前只有 Spaceship CSV 导入；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
-- **OpenProvider**：仍为 Mock；没有真实账号或沙箱联调。接入前需确认 reseller 账号、API 开启、IP 白名单、48 小时 token 缓存与应用层只读门禁；`/v1beta` 必须在 2027-06-30 前迁完。
+- **OpenProvider**：仍无真实适配器；没有真实账号或沙箱联调。接入前需确认 reseller 账号、API 开启、IP 白名单、48 小时 token 缓存与应用层只读门禁；`/v1beta` 必须在 2027-06-30 前迁完。
 - **Truehost**：未接入；没有全量域名列表端点、无沙箱、自动续费未知、NS 最多 5 个，且 WHMCS 准入条件在两份官方文档中不一致。接入前先解决域名清单来源与 reseller 资格。
 - **西部数码**：仍待接入；需要正式代理资格后才能评估域名管理 API。
 - **功能面**：同步任务中心、完整审计页、设置页、深色模式、DNS 记录、通知、续费/注册/转移/删除仍未实现。

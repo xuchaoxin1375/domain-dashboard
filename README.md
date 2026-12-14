@@ -2,7 +2,7 @@
 
 本地单用户域名控制台，用 Cloudflare-inspired 面板统一管理多家注册商的域名资产、状态与 **NS(Name Server, 域名服务器) 委派变更**。
 
-当前版本已完成 Phase 0 的本地可验收链路，并接入 **Spaceship 与 Hostinger 真实 API**：账号测试、域名同步、列表/详情/导出使用真实数据；NS 变更走同一适配器。OpenProvider 仍为 Mock，真实注册商写入路径已实现但尚未用真实域名做变更测试。
+当前版本已完成 Phase 0 的本地可验收链路，并接入 **Spaceship 与 Hostinger 真实 API**：账号测试、域名同步、列表/详情/导出使用真实数据；NS 变更走同一适配器。OpenProvider 仍未接入真实 API（Mock 能力保留），真实注册商写入路径已实现但尚未用真实域名做变更测试。
 
 ### 快速开始
 
@@ -17,7 +17,7 @@ pnpm start
 ### 已实现
 
 - 默认免密本地访问；可选密码模式（scrypt 哈希、HttpOnly 会话 Cookie、登录限流）。两种模式都保留 CSRF 校验。
-- 3 个 Mock 账号、1,000 条演示域名；凭据 AES-256-GCM 加密保存，前端不可见。
+- Mock 账号能力保留；当前数据库已删除种子 Mock 账号与 1,000 条演示域名（2026-12-14）。凭据 AES-256-GCM 加密保存，前端不可见。
 - Spaceship 真实接入：API Key/Secret 连接测试、分页同步全部域名、账号级手动同步、状态/到期/NS/锁定/隐私映射。
 - Hostinger 真实接入：单个 API Token、域名列表 + 活跃域名详情同步、状态/到期/NS/锁定/隐私映射；NS 写入最多 4 个。
 - 概览：状态指标、需要关注、账号健康、到期与注册商分布。
@@ -31,7 +31,7 @@ pnpm start
 ### 本轮边界
 
 - Spaceship、Hostinger 已接真实读取；NS 写入路径已实现并有 fixture 测试，但尚未用真实域名执行变更与回读。
-- OpenProvider 仍为 Mock；西部数码、Truehost 未接入。OpenProvider、Truehost 的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
+- OpenProvider 仍无真实适配器（Mock 能力保留）；西部数码、Truehost 未接入。OpenProvider、Truehost 的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
 - Hostinger 不返回自动续费状态，列表与详情显示 `—`，CSV 导出留空；Spaceship 返回该字段。
 - 同步任务中心、定时同步、完整审计页、设置页、深色模式、DNS 记录、通知、续费/注册/转移/删除未实现。
 - 西部数码与 Truehost 在账号页显示为待接入，需要代理/Reseller 资格。
