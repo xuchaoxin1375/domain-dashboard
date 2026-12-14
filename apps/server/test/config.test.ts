@@ -12,6 +12,7 @@ const ENV_KEYS = [
   "DD_AUTH_MODE",
   "DD_LAN_ACCESS",
   "DD_SPACESHIP_CONFIG",
+  "DD_ACCOUNTS_DIR",
 ] as const;
 
 let directory: string;

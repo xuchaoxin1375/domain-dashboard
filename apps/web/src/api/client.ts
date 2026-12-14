@@ -1,6 +1,10 @@
 import type {
   AccountConnectionTest,
   AccountCreate,
+  AccountImportApplyResult,
+  AccountImportList,
+  AccountImportRowRequest,
+  AccountImportTestResult,
   AccountSummary,
   AccountTestResult,
   AccountUpdate,
@@ -124,6 +128,28 @@ export function testAccount(id: string): Promise<AccountTestResult> {
 
 export function syncAccount(id: string): Promise<AccountSummary> {
   return apiFetch(`/accounts/${encodeURIComponent(id)}/sync`, { method: "POST" });
+}
+
+export function getAccountImportList(): Promise<AccountImportList> {
+  return apiFetch("/import/accounts");
+}
+
+export function testAccountImportRow(
+  input: AccountImportRowRequest,
+): Promise<AccountImportTestResult> {
+  return apiFetch("/import/accounts/test", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function applyAccountImportRow(
+  input: AccountImportRowRequest,
+): Promise<AccountImportApplyResult> {
+  return apiFetch("/import/accounts/apply", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export function getSpaceshipImportAccounts(): Promise<SpaceshipImportList> {

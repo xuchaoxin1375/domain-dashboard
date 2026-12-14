@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { AccountMode, AccountSummary, ProviderId } from "@domain-dashboard/shared";
+import {
+  type AccountMode,
+  type AccountSummary,
+  PROVIDER_LABELS,
+  type ProviderId,
+} from "@domain-dashboard/shared";
+import { eq } from "drizzle-orm";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { providerAccounts } from "../db/schema.js";
@@ -44,7 +50,11 @@ export async function createLiveAccount(
     now: new Date(),
   });
   if (!probe.ok) {
-    throw new HttpError(422, "PROVIDER_AUTH", probe.message ?? "注册商凭据校验失败。");
+    throw new HttpError(
+      422,
+      "PROVIDER_AUTH",
+      probe.message ?? `${PROVIDER_LABELS[input.provider]} 凭据校验失败。`,
+    );
   }
 
   const now = new Date();
@@ -64,6 +74,59 @@ export async function createLiveAccount(
       createdAt: now,
       updatedAt: now,
     })
+    .run();
+
+  let syncError: string | null = null;
+  try {
+    await syncAccountDomains(database, config, accountId);
+  } catch (error) {
+    syncError = error instanceof Error ? error.message : "域名同步失败。";
+  }
+
+  return { account: accountSummary(database, accountId), syncError };
+}
+
+export async function updateLiveAccountCredentials(
+  database: AppDatabase,
+  config: AppConfig,
+  accountId: string,
+  credentials: Credentials,
+  mode?: AccountMode,
+): Promise<LiveAccountResult> {
+  const row = getAccountRow(database, accountId);
+  if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
+  if (row.kind !== "live") {
+    throw new HttpError(400, "INVALID_ACCOUNT", "Only live accounts can update credentials.");
+  }
+
+  const provider = row.providerId as ProviderId;
+  const adapter = createProvider(provider, "live");
+  const probe = await adapter.testConnection({
+    accountId: row.id,
+    provider,
+    mode: mode ?? (row.mode as AccountMode),
+    credentials,
+    now: new Date(),
+  });
+  if (!probe.ok) {
+    throw new HttpError(
+      422,
+      "PROVIDER_AUTH",
+      probe.message ?? `${PROVIDER_LABELS[provider]} 凭据校验失败。`,
+    );
+  }
+
+  const now = new Date();
+  database.db
+    .update(providerAccounts)
+    .set({
+      credentialsCiphertext: encryptCredentials(credentials, config.masterKey),
+      status: "connected",
+      lastCheckedAt: now,
+      updatedAt: now,
+      ...(mode ? { mode } : {}),
+    })
+    .where(eq(providerAccounts.id, accountId))
     .run();
 
   let syncError: string | null = null;

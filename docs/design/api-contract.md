@@ -380,6 +380,7 @@ interface StatsSummary {
 ```json
 {
   "provider": "spaceship",
+  "kind": "live",
   "label": "个人主账号",
   "mode": "read_only",
   "credentials": {
@@ -392,14 +393,17 @@ interface StatsSummary {
 约束：
 
 - `provider` 必须是当前可用 provider；未接入的 provider 返回 `422 VALIDATION_ERROR`。
+- `kind` 可选，`live` 或 `mock`；不传时按 provider 的接入状态推断。显式传 `mock` 会创建演示账号（60 个域名，不访问网络）；显式传 `live` 但 provider 没有真实适配器时返回 `422`。
 - `label` 1–80 字符。
 - 新增账号默认 `read_only`；`read_write` 需要前端风险确认，服务端记录模式。
 - 凭据用 AES-256-GCM 加密后存储；响应不回传。
 - `kind=live` 的 Spaceship 账号必须提供 `apiKey` 和 `apiSecret`；服务端再次调用 `GET /v1/domains` 校验凭据后才创建账号。
 - `kind=live` 的 Hostinger 账号只提供 `apiKey`（API Token），`apiSecret` 传空字符串；服务端调用 `GET /api/domains/v1/portfolio` 校验。
+- `kind=live` 的 OpenProvider 账号支持两种凭据：用户名 + 密码（`apiKey` / `apiSecret` 都非空），或直接 API Token（`apiKey` 为 token，`apiSecret` 为空）。服务端调用 `GET /v1/domains?limit=1` 校验；用户名/密码模式会先登录换 token。
 - Spaceship 首次同步在创建请求内执行：拉取全部域名并写入本地 SQLite；同步失败时账号保留为 `error`，可调用 `POST /accounts/:id/sync` 重试。
 - Hostinger 首次同步同样在创建请求内执行：先拉列表，再补全活跃域名详情；详情请求按 90 次/分钟限流节流。
-- `kind=mock` 的注册商仍接受任意非空凭据，不访问真实网络，并立即生成演示域名。
+- OpenProvider 首次同步只拉列表分页，不逐域名请求详情；授权码字段在入库前剔除。
+- `kind=mock` 的账号仍接受任意非空凭据，不访问真实网络，并立即生成演示域名。
 
 响应 `201`：`Account`。`domainCount` 为首次同步后的本地域名数。
 
@@ -421,18 +425,20 @@ interface StatsSummary {
 - 凭据字段不传表示保持原值；传空对象视为无效。
 - `kind=live` 且修改凭据时，服务端先校验新凭据，再重新同步域名；同步失败时账号状态置为 `error`，但凭据和配置保留。
 - Hostinger 凭据更新时只需传 `apiKey`，`apiSecret` 传空字符串。
+- OpenProvider 更新凭据时沿用创建时的两种模式：用户名/密码两个字段都非空，或 API Token 只传 `apiKey`、`apiSecret` 为空。
 - 返回更新后的 `Account`，不返回凭据。
 - 账号不存在返回 `404 NOT_FOUND`。
 
 ### `POST /accounts/test-connection`
 
-测试尚未保存的账号连接。Spaceship 和 Hostinger 会调用真实 API；Mock 注册商不访问网络，用于表单内“测试连接”按钮。Hostinger 只需要 `apiKey`（Token），`apiSecret` 可传空字符串。
+测试尚未保存的账号连接。Spaceship、Hostinger 和 OpenProvider 会调用真实 API；`kind=mock` 不访问网络，用于表单内“测试连接”按钮。Hostinger 只需要 `apiKey`（Token），`apiSecret` 可传空字符串；OpenProvider 支持用户名/密码或 Token 两种模式。
 
 请求：
 
 ```json
 {
   "provider": "spaceship",
+  "kind": "live",
   "credentials": { "apiKey": "…", "apiSecret": "…" }
 }
 ```
@@ -533,6 +539,68 @@ interface StatsSummary {
 ```
 
 `syncError` 非空表示账号已创建但首次同步失败，账号状态为 `error`，可调用 `POST /accounts/:id/sync` 重试。
+
+## 账号目录导入
+
+默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider；列映射见[账号目录导入与批量同步](account-directory-import.md)。
+
+### `GET /import/accounts`
+
+响应只包含文件名、注册商、行号、标签、动作、是否有凭据和冲突信息，不包含密码或 Token。
+
+```json
+{
+  "directory": "C:/Users/…/domain_accounts",
+  "files": [
+    {
+      "name": "openprovider.csv",
+      "provider": "openprovider",
+      "error": null,
+      "rows": [
+        {
+          "file": "openprovider.csv",
+          "fileHash": "a1b2c3d4e5f60718",
+          "row": 1,
+          "provider": "openprovider",
+          "label": "OpenProvider",
+          "mode": "read_only",
+          "action": "update",
+          "existingAccountId": "…",
+          "hasCredentials": true,
+          "credentialKind": "username-password",
+          "message": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+目录不存在返回 `404 CONFIG_NOT_FOUND`。
+
+### `POST /import/accounts/test`
+
+请求：
+
+```json
+{ "file": "openprovider.csv", "fileHash": "a1b2c3d4e5f60718", "row": 1 }
+```
+
+服务端重新读取文件并校验哈希，然后调用对应注册商接口测试凭据。响应与 Spaceship 导入测试相同：`ok`、`total`、`latencyMs`、`message`。文件已变化返回 `409 CONFIG_CHANGED`；冲突或缺少凭据返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
+
+### `POST /import/accounts/apply`
+
+请求与测试相同。同名 live 账号会校验新凭据、更新密文/mode 并同步域名，返回 `action=updated`；没有同名账号时创建只读 live 账号并同步，返回 `action=created`。
+
+```json
+{
+  "account": { "id": "…", "kind": "live", "domainCount": 21, "…": "…" },
+  "action": "updated",
+  "syncError": null
+}
+```
+
+同名 Mock 账号、不同注册商或文件变化时拒绝导入，不覆盖现有账号。
 
 ## 域名
 

@@ -298,6 +298,8 @@ export const accountCreateSchema = z.object({
   provider: z.enum(PROVIDERS),
   label: z.string().trim().min(1).max(80),
   mode: z.enum(ACCOUNT_MODES).default("read_only"),
+  // 不传时沿用旧行为：支持真实 API 的注册商创建 live，其余创建 mock。
+  kind: z.enum(["live", "mock"]).optional(),
   credentials: z
     .object({
       apiKey: z.string().min(1).max(500),
@@ -325,6 +327,7 @@ export type AccountUpdate = z.infer<typeof accountUpdateSchema>;
 
 export const accountConnectionTestSchema = z.object({
   provider: z.enum(PROVIDERS),
+  kind: z.enum(["live", "mock"]).optional(),
   credentials: z
     .object({
       apiKey: z.string().min(1).max(500),
@@ -376,6 +379,67 @@ export const spaceshipImportApplyResultSchema = z.object({
   syncError: z.string().nullable(),
 });
 export type SpaceshipImportApplyResult = z.infer<typeof spaceshipImportApplyResultSchema>;
+
+export const ACCOUNT_IMPORT_ACTIONS = ["create", "update", "conflict", "missing"] as const;
+export type AccountImportAction = (typeof ACCOUNT_IMPORT_ACTIONS)[number];
+
+export const ACCOUNT_IMPORT_CREDENTIAL_KINDS = [
+  "key-secret",
+  "token",
+  "username-password",
+] as const;
+export type AccountImportCredentialKind = (typeof ACCOUNT_IMPORT_CREDENTIAL_KINDS)[number];
+
+export const accountImportRowSchema = z.object({
+  file: z.string().min(1).max(255),
+  fileHash: z.string().min(1).max(128),
+  row: z.number().int().positive(),
+  provider: z.enum(PROVIDERS),
+  label: z.string().min(1).max(200),
+  mode: z.enum(ACCOUNT_MODES),
+  action: z.enum(ACCOUNT_IMPORT_ACTIONS),
+  existingAccountId: z.string().nullable(),
+  hasCredentials: z.boolean(),
+  credentialKind: z.enum(ACCOUNT_IMPORT_CREDENTIAL_KINDS),
+  message: z.string().nullable(),
+});
+export type AccountImportRow = z.infer<typeof accountImportRowSchema>;
+
+export const accountImportFileSchema = z.object({
+  name: z.string(),
+  provider: z.enum(PROVIDERS).nullable(),
+  rows: z.array(accountImportRowSchema),
+  error: z.string().nullable(),
+});
+export type AccountImportFile = z.infer<typeof accountImportFileSchema>;
+
+export const accountImportListSchema = z.object({
+  directory: z.string(),
+  files: z.array(accountImportFileSchema),
+});
+export type AccountImportList = z.infer<typeof accountImportListSchema>;
+
+export const accountImportRowRequestSchema = z.object({
+  file: z.string().min(1).max(255),
+  fileHash: z.string().min(1).max(128),
+  row: z.number().int().positive(),
+});
+export type AccountImportRowRequest = z.infer<typeof accountImportRowRequestSchema>;
+
+export const accountImportTestResultSchema = z.object({
+  ok: z.boolean(),
+  total: z.number().int().nonnegative().nullable(),
+  latencyMs: z.number().int().nonnegative(),
+  message: z.string().nullable(),
+});
+export type AccountImportTestResult = z.infer<typeof accountImportTestResultSchema>;
+
+export const accountImportApplyResultSchema = z.object({
+  account: accountSummarySchema,
+  action: z.enum(["created", "updated"]),
+  syncError: z.string().nullable(),
+});
+export type AccountImportApplyResult = z.infer<typeof accountImportApplyResultSchema>;
 
 export const apiErrorSchema = z.object({
   error: z.object({

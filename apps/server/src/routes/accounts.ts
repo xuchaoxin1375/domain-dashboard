@@ -37,9 +37,12 @@ function testResult(
 }
 
 function credentialMessage(provider: ProviderId): string {
-  return PROVIDER_CREDENTIAL_KIND[provider] === "token"
-    ? `${PROVIDER_LABELS[provider]} 需要 API Token。`
-    : `${PROVIDER_LABELS[provider]} 需要 API Key 和 API Secret。`;
+  const kind = PROVIDER_CREDENTIAL_KIND[provider];
+  if (kind === "token") return `${PROVIDER_LABELS[provider]} 需要 API Token。`;
+  if (kind === "username-password-or-token") {
+    return `${PROVIDER_LABELS[provider]} 需要用户名和密码，或 API Token。`;
+  }
+  return `${PROVIDER_LABELS[provider]} 需要 API Key 和 API Secret。`;
 }
 
 function hasRequiredCredentials(
@@ -47,7 +50,10 @@ function hasRequiredCredentials(
   credentials: { apiKey: string; apiSecret: string } | undefined,
 ): credentials is { apiKey: string; apiSecret: string } {
   if (!credentials) return false;
-  return PROVIDER_CREDENTIAL_KIND[provider] === "token"
+  const kind = PROVIDER_CREDENTIAL_KIND[provider];
+  // apiSecret 为空表示 OpenProvider 直接使用 API Token；非空表示用户名/密码。
+  if (kind === "username-password-or-token") return Boolean(credentials.apiKey);
+  return kind === "token"
     ? Boolean(credentials.apiKey)
     : Boolean(credentials.apiKey && credentials.apiSecret);
 }
@@ -69,8 +75,16 @@ export function registerAccountRoutes(
     if (!availability.available) {
       throw new HttpError(422, "VALIDATION_ERROR", availability.reason ?? "Provider unavailable.");
     }
+    const kind = data.kind ?? (isLiveProvider(data.provider) ? "live" : "mock");
+    if (kind === "live" && !isLiveProvider(data.provider)) {
+      throw new HttpError(
+        422,
+        "VALIDATION_ERROR",
+        `${PROVIDER_LABELS[data.provider]} 还没有真实 API 适配器。`,
+      );
+    }
 
-    if (isLiveProvider(data.provider)) {
+    if (kind === "live") {
       if (!hasRequiredCredentials(data.provider, data.credentials)) {
         throw new HttpError(400, "CREDENTIALS_REQUIRED", credentialMessage(data.provider));
       }
@@ -83,7 +97,7 @@ export function registerAccountRoutes(
       if (result.syncError) {
         request.log.warn(
           { accountId: result.account.id, syncError: result.syncError },
-          "Initial Spaceship sync failed",
+          "Initial provider sync failed",
         );
       }
       return reply.code(201).send(result.account);
@@ -128,7 +142,11 @@ export function registerAccountRoutes(
         now: new Date(),
       });
       if (!probe.ok) {
-        throw new HttpError(422, "PROVIDER_AUTH", probe.message ?? "Spaceship 凭据校验失败。");
+        throw new HttpError(
+          422,
+          "PROVIDER_AUTH",
+          probe.message ?? `${PROVIDER_LABELS[row.providerId as ProviderId]} 凭据校验失败。`,
+        );
       }
     }
 
@@ -149,10 +167,7 @@ export function registerAccountRoutes(
       try {
         await syncAccountDomains(database, config, id);
       } catch (error) {
-        request.log.warn(
-          { err: error, accountId: id },
-          "Spaceship sync after credential update failed",
-        );
+        request.log.warn({ err: error, accountId: id }, "Sync after credential update failed");
       }
     }
 
@@ -168,18 +183,19 @@ export function registerAccountRoutes(
     if (!availability.available) {
       throw new HttpError(422, "VALIDATION_ERROR", availability.reason ?? "Provider unavailable.");
     }
-
-    if (
-      isLiveProvider(parsed.data.provider) &&
-      !hasRequiredCredentials(parsed.data.provider, parsed.data.credentials)
-    ) {
+    const kind = parsed.data.kind ?? (isLiveProvider(parsed.data.provider) ? "live" : "mock");
+    if (kind === "live" && !isLiveProvider(parsed.data.provider)) {
+      return testResult(
+        false,
+        0,
+        `${PROVIDER_LABELS[parsed.data.provider]} 还没有真实 API 适配器。`,
+      );
+    }
+    if (kind === "live" && !hasRequiredCredentials(parsed.data.provider, parsed.data.credentials)) {
       return testResult(false, 0, credentialMessage(parsed.data.provider));
     }
 
-    const adapter = createProvider(
-      parsed.data.provider,
-      isLiveProvider(parsed.data.provider) ? "live" : "mock",
-    );
+    const adapter = createProvider(parsed.data.provider, kind);
     const started = Date.now();
     const result = await adapter.testConnection({
       accountId: "probe",
@@ -232,12 +248,14 @@ export function registerAccountRoutes(
     }
     try {
       const result = await syncAccountDomains(database, config, id);
-      request.log.info({ accountId: id, ...result }, "Spaceship account synced");
+      request.log.info({ accountId: id, ...result }, "Provider account synced");
     } catch (error) {
       throw new HttpError(
         502,
         "SYNC_FAILED",
-        error instanceof Error ? error.message : "Spaceship 域名同步失败。",
+        error instanceof Error
+          ? error.message
+          : `${PROVIDER_LABELS[row.providerId as ProviderId]} 域名同步失败。`,
       );
     }
     return accountSummary(database, id);

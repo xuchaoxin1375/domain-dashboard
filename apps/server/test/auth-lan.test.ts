@@ -18,6 +18,7 @@ const config: AppConfig = {
   authMode: "password",
   lanAccess: true,
   spaceshipConfigPath: path.join(directory, "spaceship_config.csv"),
+  accountsDirectory: path.join(directory, "domain_accounts"),
 };
 
 let app: FastifyInstance;

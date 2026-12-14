@@ -3,9 +3,10 @@ import {
   MAX_NAMESERVER_BATCH,
   type NameserverPreview,
 } from "@domain-dashboard/shared";
+import { useQueries } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { ApiError } from "../api/client.js";
+import { ApiError, getDomain } from "../api/client.js";
 import {
   useApplyNameservers,
   useDomains,
@@ -18,6 +19,8 @@ import { StatusBadge } from "../components/StatusBadge.js";
 import { useToast } from "../components/ToastProvider.js";
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+
+const PICKER_PAGE_SIZE = 10;
 
 const PRESETS = [
   { label: "示例：EdgeHost DNS", hosts: ["ns1.edgehost.net", "ns2.edgehost.net"] },
@@ -91,6 +94,10 @@ export function NameserverWizardPage() {
     () => new Set((params.get("domains") ?? "").split(",").filter(Boolean)),
   );
   const [search, setSearch] = useState("");
+  const [candidatePage, setCandidatePage] = useState(1);
+  const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainSummary>>(
+    () => new Map(),
+  );
   const [targets, setTargets] = useState<string[]>(["", ""]);
   const [targetErrors, setTargetErrors] = useState<Record<number, string>>({});
   const [generalError, setGeneralError] = useState("");
@@ -100,8 +107,8 @@ export function NameserverWizardPage() {
 
   const candidatesQuery = useDomains({
     q: search,
-    page: 1,
-    pageSize: 50,
+    page: candidatePage,
+    pageSize: PICKER_PAGE_SIZE,
     sort: "name",
     order: "asc",
   });
@@ -111,13 +118,72 @@ export function NameserverWizardPage() {
   const operation = operationQuery.data;
 
   const candidates = candidatesQuery.data?.items ?? [];
-  const selectedDomains = useMemo(
-    () => candidates.filter((domain) => selected.has(domain.id)),
-    [candidates, selected],
+  const candidateTotal = candidatesQuery.data?.total ?? 0;
+  const candidateTotalPages = Math.max(1, Math.ceil(candidateTotal / PICKER_PAGE_SIZE));
+  const pickerPage = Math.min(candidatePage, candidateTotalPages);
+  const selectedIds = useMemo(() => [...selected], [selected]);
+  const missingSelectedIds = useMemo(
+    () => selectedIds.filter((id) => !selectedDetails.has(id)),
+    [selectedDetails, selectedIds],
   );
+  const missingQueries = useQueries({
+    queries: missingSelectedIds.map((id) => ({
+      queryKey: ["domain", id],
+      queryFn: () => getDomain(id),
+      staleTime: 30_000,
+    })),
+  });
+  const selectedDomains = useMemo(
+    () =>
+      selectedIds.flatMap((id) => {
+        const domain = selectedDetails.get(id);
+        return domain ? [domain] : [];
+      }),
+    [selectedDetails, selectedIds],
+  );
+  const detailsLoading = missingQueries.some((query) => query.isPending);
+  const detailsError = missingQueries.some((query) => query.isError);
   const selectedCount = selected.size;
   const overLimit = selectedCount > MAX_NAMESERVER_BATCH;
   const hasLiveSelection = selectedDomains.some((domain) => domain.accountKind === "live");
+  const summaryEligible = selectedDomains.filter(
+    (domain) => domain.accountMode === "read_write",
+  ).length;
+
+  useEffect(() => {
+    const loaded = missingQueries.flatMap((query) => (query.data ? [query.data] : []));
+    if (loaded.length === 0) return;
+    setSelectedDetails((current) => {
+      let changed = false;
+      const next = new Map(current);
+      for (const domain of loaded) {
+        if (!next.has(domain.id)) {
+          next.set(domain.id, domain);
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [missingQueries]);
+
+  useEffect(() => {
+    if (selected.size === 0) return;
+    setSelectedDetails((current) => {
+      let changed = false;
+      const next = new Map(current);
+      for (const domain of candidates) {
+        if (selected.has(domain.id) && !next.has(domain.id)) {
+          next.set(domain.id, domain);
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [candidates, selected]);
+
+  useEffect(() => {
+    if (candidatePage > candidateTotalPages) setCandidatePage(candidateTotalPages);
+  }, [candidatePage, candidateTotalPages]);
 
   useEffect(() => {
     if (step !== 4) return;
@@ -128,22 +194,53 @@ export function NameserverWizardPage() {
 
   function toggleSelected(domain: DomainSummary) {
     if (domain.accountMode !== "read_write") return;
+    const adding = !selected.has(domain.id);
     setSelected((current) => {
       const next = new Set(current);
-      if (next.has(domain.id)) next.delete(domain.id);
-      else next.add(domain.id);
+      if (adding) next.add(domain.id);
+      else next.delete(domain.id);
+      return next;
+    });
+    setSelectedDetails((current) => {
+      const next = new Map(current);
+      if (adding) next.set(domain.id, domain);
+      else next.delete(domain.id);
       return next;
     });
   }
 
-  function selectAllVisible() {
+  function removeSelected(id: string) {
     setSelected((current) => {
       const next = new Set(current);
-      for (const domain of candidates
-        .filter((item) => item.accountMode === "read_write")
-        .slice(0, MAX_NAMESERVER_BATCH)) {
-        next.add(domain.id);
-      }
+      next.delete(id);
+      return next;
+    });
+    setSelectedDetails((current) => {
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  function clearSelected() {
+    setSelected(new Set());
+    setSelectedDetails(new Map());
+  }
+
+  function selectAllVisible() {
+    const slots = Math.max(0, MAX_NAMESERVER_BATCH - selectedCount);
+    const toAdd = candidates
+      .filter((domain) => domain.accountMode === "read_write" && !selected.has(domain.id))
+      .slice(0, slots);
+    if (toAdd.length === 0) return;
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const domain of toAdd) next.add(domain.id);
+      return next;
+    });
+    setSelectedDetails((current) => {
+      const next = new Map(current);
+      for (const domain of toAdd) next.set(domain.id, domain);
       return next;
     });
   }
@@ -186,15 +283,12 @@ export function NameserverWizardPage() {
       .map((item) => item.domainId)
       .filter((id): id is string => Boolean(id));
     setSelected(new Set(failed));
+    setSelectedDetails(new Map());
     setPreview(null);
     setOperationId(null);
     setConfirm(false);
     setStep(1);
   }
-
-  const summaryEligible = selectedDomains.filter(
-    (domain) => domain.accountMode === "read_write",
-  ).length;
 
   return (
     <div>
@@ -221,7 +315,7 @@ export function NameserverWizardPage() {
           <Stepper step={step} />
 
           {step === 1 ? (
-            <section className="wizard-card">
+            <section className="wizard-card wizard-card-picker">
               <div className="wizard-card-head">
                 <h2 className="wizard-card-title">选择要变更的域名</h2>
                 <p className="wizard-card-sub">
@@ -237,7 +331,10 @@ export function NameserverWizardPage() {
                       type="search"
                       placeholder="搜索域名"
                       value={search}
-                      onChange={(event) => setSearch(event.target.value)}
+                      onChange={(event) => {
+                        setSearch(event.target.value);
+                        setCandidatePage(1);
+                      }}
                     />
                   </label>
                   <button
@@ -245,12 +342,12 @@ export function NameserverWizardPage() {
                     type="button"
                     onClick={selectAllVisible}
                   >
-                    全选可变更
+                    全选本页可变更
                   </button>
                   <button
                     className="btn btn-ghost btn-sm"
                     type="button"
-                    onClick={() => setSelected(new Set())}
+                    onClick={clearSelected}
                     disabled={selectedCount === 0}
                   >
                     清除选择
@@ -269,36 +366,146 @@ export function NameserverWizardPage() {
                     </div>
                   </div>
                 ) : null}
-                {candidatesQuery.isPending ? <div className="muted">正在加载域名…</div> : null}
-                <div className="picker-list">
-                  {candidates.map((domain) => (
-                    <label
-                      className={`picker-row ${domain.accountMode === "read_write" ? "" : "disabled"}`}
-                      key={domain.id}
+                {detailsLoading ? (
+                  <div className="callout" style={{ marginBottom: 10 }}>
+                    <Icon name="loader" size={14} className="spin" /> 正在读取已选域名…
+                  </div>
+                ) : null}
+                {detailsError ? (
+                  <div className="inline-error" style={{ marginBottom: 10 }}>
+                    <Icon name="alert" size={15} />
+                    <span>部分已选域名无法读取。</span>
+                    <button
+                      className="btn-link"
+                      type="button"
+                      onClick={() =>
+                        void Promise.all(missingQueries.map((query) => query.refetch()))
+                      }
                     >
-                      <input
-                        className="row-check"
-                        type="checkbox"
-                        checked={selected.has(domain.id)}
-                        disabled={domain.accountMode !== "read_write"}
-                        onChange={() => toggleSelected(domain)}
-                      />
-                      <span className="picker-main">
-                        <span className="picker-name">
-                          <code>{domain.name}</code>
-                          <StatusBadge status={domain.statusNorm} />
+                      重试读取
+                    </button>
+                  </div>
+                ) : null}
+                {candidatesQuery.isPending ? <div className="muted">正在加载域名…</div> : null}
+                {candidatesQuery.isError ? (
+                  <div className="inline-error" style={{ marginBottom: 10 }}>
+                    <Icon name="alertCircle" size={15} />
+                    <span>候选域名加载失败。</span>
+                    <button
+                      className="btn-link"
+                      type="button"
+                      onClick={() => void candidatesQuery.refetch()}
+                    >
+                      重试
+                    </button>
+                  </div>
+                ) : null}
+                <div className="picker-list">
+                  {candidates.length === 0 && !candidatesQuery.isPending ? (
+                    <div className="muted" style={{ padding: 12 }}>
+                      没有匹配的域名。
+                    </div>
+                  ) : (
+                    candidates.map((domain) => (
+                      <label
+                        className={`picker-row ${domain.accountMode === "read_write" ? "" : "disabled"}`}
+                        key={domain.id}
+                      >
+                        <input
+                          className="row-check"
+                          type="checkbox"
+                          checked={selected.has(domain.id)}
+                          disabled={domain.accountMode !== "read_write"}
+                          onChange={() => toggleSelected(domain)}
+                        />
+                        <span className="picker-main">
+                          <span className="picker-name">
+                            <code>{domain.name}</code>
+                            <StatusBadge status={domain.statusNorm} />
+                          </span>
+                          <span className="picker-meta">
+                            <ProviderBadge provider={domain.provider} /> · {domain.accountLabel} ·{" "}
+                            {domain.nameservers.length} NS{" "}
+                            {domain.accountMode !== "read_write" ? " · 账号只读，不能选择" : ""}
+                          </span>
                         </span>
-                        <span className="picker-meta">
-                          <ProviderBadge provider={domain.provider} /> · {domain.accountLabel} ·{" "}
-                          {domain.nameservers.length} NS{" "}
-                          {domain.accountMode !== "read_write" ? " · 账号只读，不能选择" : ""}
-                        </span>
-                      </span>
-                    </label>
-                  ))}
+                      </label>
+                    ))
+                  )}
                 </div>
+                <div className="table-footer picker-footer">
+                  <span>
+                    第 {candidateTotal === 0 ? 0 : (pickerPage - 1) * PICKER_PAGE_SIZE + 1}–
+                    {Math.min(pickerPage * PICKER_PAGE_SIZE, candidateTotal)} 条，共{" "}
+                    {candidateTotal.toLocaleString("zh-CN")} 个域名
+                  </span>
+                  <nav className="pagination" aria-label="候选域名分页">
+                    <button
+                      className="page-btn"
+                      type="button"
+                      aria-label="上一页"
+                      disabled={pickerPage <= 1}
+                      onClick={() => setCandidatePage(pickerPage - 1)}
+                    >
+                      <Icon name="chevronLeft" size={13} />
+                    </button>
+                    {Array.from({ length: Math.min(5, candidateTotalPages) }, (_, index) => {
+                      const candidate =
+                        Math.max(1, Math.min(candidateTotalPages - 4, pickerPage - 2)) + index;
+                      return candidate <= candidateTotalPages ? (
+                        <button
+                          className="page-btn"
+                          type="button"
+                          key={candidate}
+                          aria-current={candidate === pickerPage ? "page" : undefined}
+                          onClick={() => setCandidatePage(candidate)}
+                        >
+                          {candidate}
+                        </button>
+                      ) : null;
+                    })}
+                    <button
+                      className="page-btn"
+                      type="button"
+                      aria-label="下一页"
+                      disabled={pickerPage >= candidateTotalPages}
+                      onClick={() => setCandidatePage(pickerPage + 1)}
+                    >
+                      <Icon name="chevronRight" size={13} />
+                    </button>
+                  </nav>
+                </div>
+                {selectedCount > 0 ? (
+                  <details className="selected-domains">
+                    <summary>已选 {selectedCount} 个域名（跨页保留）</summary>
+                    <div className="selected-domain-list">
+                      {selectedDomains.length === 0 ? (
+                        <span className="muted">正在读取已选域名…</span>
+                      ) : (
+                        selectedDomains.map((domain) => (
+                          <div className="selected-domain-row" key={domain.id}>
+                            <code>{domain.name}</code>
+                            <span>
+                              {domain.accountLabel}
+                              {domain.accountMode !== "read_write" ? " · 只读" : ""}
+                            </span>
+                            <button
+                              className="icon-btn icon-btn-sm"
+                              type="button"
+                              aria-label={`移除 ${domain.name}`}
+                              onClick={() => removeSelected(domain.id)}
+                            >
+                              <Icon name="x" size={12} />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </details>
+                ) : null}
                 <p className="meta-line" style={{ marginTop: 8 }}>
-                  <Icon name="info" size={13} /> 搜索结果按域名排序；最终以已选清单为准。
+                  <Icon name="info" size={13} />{" "}
+                  搜索结果分页；已选域名跨页保留，最终以已选清单为准。
                 </p>
               </div>
               <div className="wizard-card-footer">
@@ -312,7 +519,14 @@ export function NameserverWizardPage() {
                 <button
                   className="btn btn-primary"
                   type="button"
-                  disabled={summaryEligible === 0 || overLimit}
+                  disabled={summaryEligible === 0 || overLimit || detailsLoading || detailsError}
+                  title={
+                    detailsLoading
+                      ? "正在读取已选域名"
+                      : detailsError
+                        ? "部分已选域名无法读取"
+                        : undefined
+                  }
                   onClick={() => setStep(2)}
                 >
                   下一步：填写名称服务器 <Icon name="arrowRight" size={15} />
@@ -732,7 +946,7 @@ export function NameserverWizardPage() {
                   type="button"
                   onClick={() => {
                     setStep(1);
-                    setSelected(new Set());
+                    clearSelected();
                     setPreview(null);
                     setOperationId(null);
                     setConfirm(false);
@@ -770,28 +984,36 @@ export function NameserverWizardPage() {
             </div>
             <div className="summary-metric">
               <span>可变更</span>
-              <strong>{summaryEligible}</strong>
+              <strong>{detailsLoading ? "…" : summaryEligible}</strong>
             </div>
             <div className={`summary-metric ${selectedCount - summaryEligible > 0 ? "warn" : ""}`}>
               <span>只读阻断</span>
-              <strong>{selectedCount - summaryEligible}</strong>
+              <strong>{detailsLoading ? "…" : selectedCount - summaryEligible}</strong>
             </div>
             <div className="summary-metric">
               <span>目标 NS</span>
               <strong>{targets.filter(Boolean).length}</strong>
             </div>
-            <div className="summary-note">
-              {step === 1
-                ? "选择域名后继续。只读账号的域名不会进入变更。"
-                : step === 2
-                  ? "目标 NS 校验通过后生成 diff 预览。"
-                  : step === 3
-                    ? "确认后执行；部分失败会保留在结果页。"
-                    : operation &&
-                        ["succeeded", "partial", "failed", "interrupted"].includes(operation.status)
-                      ? "任务已完成。失败或未知项可以重试。"
-                      : "任务在后台继续，离开页面不会中断。"}
-            </div>
+            {detailsLoading || detailsError ? (
+              <div className="summary-note">
+                {detailsLoading ? "正在读取已选域名…" : "部分已选域名无法读取，请重试。"}
+              </div>
+            ) : (
+              <div className="summary-note">
+                {step === 1
+                  ? "选择域名后继续。只读账号的域名不会进入变更；已选域名跨页保留。"
+                  : step === 2
+                    ? "目标 NS 校验通过后生成 diff 预览。"
+                    : step === 3
+                      ? "确认后执行；部分失败会保留在结果页。"
+                      : operation &&
+                          ["succeeded", "partial", "failed", "interrupted"].includes(
+                            operation.status,
+                          )
+                        ? "任务已完成。失败或未知项可以重试。"
+                        : "任务在后台继续，离开页面不会中断。"}
+              </div>
+            )}
           </div>
         </aside>
       </div>

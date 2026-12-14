@@ -351,7 +351,7 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 | Phase 3 | 西部数码、Truehost 适配器；DNS 记录 P1；通知；锁/隐私 | 有代理/Reseller 资格时完成真实联调；DNS 记录只在权威 DNS 场景开放 |
 | Phase 4 | 续费、注册、转移、删除、成本分析 | 单独评审；金额、期限、幂等、对账与回滚数据齐全后才开放 |
 
-2026-12-14 进展：Spaceship、Hostinger 真实读取与 NS 写入路径已落地，OpenProvider 仍无真实适配器；OpenProvider 与 Truehost 已完成 API 文档调研但未接入，Phase 1 尚未整体完成。
+2026-12-14 进展：Spaceship、Hostinger 真实读取与 NS 写入路径已落地；OpenProvider 已完成真实只读同步（21 个域名），NS 写入未开放；Truehost 已完成 API 文档调研但未接入。Phase 1 尚未整体完成，Phase 2 的 OpenProvider 写入仍待后续。
 
 里程碑不是固定工期；每个阶段以可运行、可验收的纵向切片结束，不一次性写完所有功能再集成。
 

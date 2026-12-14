@@ -10,7 +10,8 @@ import {
   PROVIDERS,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { ApiError, testConnection } from "../api/client.js";
 import {
   useAccounts,
@@ -19,11 +20,12 @@ import {
   useTestAccount,
   useUpdateAccount,
 } from "../api/queries.js";
+import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { Dialog } from "../components/Dialog.js";
+import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
-import { SpaceshipImportDialog } from "../components/SpaceshipImportDialog.js";
 import { useToast } from "../components/ToastProvider.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
@@ -31,8 +33,10 @@ import { Icon } from "../lib/icons.js";
 
 interface AccountForm {
   provider: AccountSummary["provider"];
+  kind: "live" | "mock";
   label: string;
   mode: AccountMode;
+  credentialType: "username-password" | "token";
   apiKey: string;
   apiSecret: string;
   writeConfirm: boolean;
@@ -43,8 +47,10 @@ interface AccountForm {
 function emptyForm(): AccountForm {
   return {
     provider: "spaceship",
+    kind: "live",
     label: "",
     mode: "read_only",
+    credentialType: "username-password",
     apiKey: "",
     apiSecret: "",
     writeConfirm: false,
@@ -62,6 +68,53 @@ function modeBadge(mode: AccountMode) {
   );
 }
 
+const ACCOUNT_PAGE_SIZES = [10, 20, 50];
+const ACCOUNT_STATUS_VALUES = ["attention", "connected", "error", "unknown"] as const;
+type AccountStatusFilter = (typeof ACCOUNT_STATUS_VALUES)[number];
+
+const ACCOUNT_STATUS_LABELS: Record<AccountStatusFilter, string> = {
+  attention: "需要处理",
+  connected: "正常",
+  error: "异常",
+  unknown: "未检查",
+};
+
+interface AccountFilters {
+  q: string;
+  status: AccountStatusFilter | "";
+  page: number;
+  pageSize: number;
+}
+
+function readAccountFilters(params: URLSearchParams): AccountFilters {
+  const status = params.get("status");
+  return {
+    q: params.get("q") ?? "",
+    status: ACCOUNT_STATUS_VALUES.includes(status as AccountStatusFilter)
+      ? (status as AccountStatusFilter)
+      : "",
+    page: Math.max(1, Number(params.get("page") ?? "1") || 1),
+    pageSize: ACCOUNT_PAGE_SIZES.includes(Number(params.get("pageSize")))
+      ? Number(params.get("pageSize"))
+      : 10,
+  };
+}
+
+function accountMatches(
+  account: AccountSummary,
+  query: string,
+  status: AccountFilters["status"],
+): boolean {
+  if (status === "attention" && account.status === "connected") return false;
+  if (status && status !== "attention" && account.status !== status) return false;
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return [account.label, account.id, account.provider, PROVIDER_LABELS[account.provider]]
+    .join(" ")
+    .toLowerCase()
+    .includes(needle);
+}
+
 export function AccountsPage() {
   const accountsQuery = useAccounts();
   const createAccount = useCreateAccount();
@@ -73,8 +126,58 @@ export function AccountsPage() {
   const [editing, setEditing] = useState<AccountSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncAllProgress, setSyncAllProgress] = useState({ done: 0, total: 0 });
   const [form, setForm] = useState<AccountForm>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [params, setParams] = useSearchParams();
+  const filters = useMemo(() => readAccountFilters(params), [params]);
+  const [search, setSearch] = useState(filters.q);
+
+  const updateParams = useCallback(
+    (values: Record<string, string | undefined>) => {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          for (const [key, value] of Object.entries(values)) {
+            if (!value) next.delete(key);
+            else next.set(key, value);
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
+
+  useEffect(() => {
+    setSearch(filters.q);
+  }, [filters.q]);
+
+  useEffect(() => {
+    if (search === filters.q) return;
+    const timer = window.setTimeout(() => {
+      updateParams({ q: search, page: "1" });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [filters.q, search, updateParams]);
+
+  const accounts = accountsQuery.data?.items ?? [];
+  const filteredAccounts = useMemo(
+    () => accounts.filter((account) => accountMatches(account, filters.q, filters.status)),
+    [accounts, filters.q, filters.status],
+  );
+  const total = filteredAccounts.length;
+  const totalPages = Math.max(1, Math.ceil(total / filters.pageSize));
+  const page = Math.min(filters.page, totalPages);
+  const start = (page - 1) * filters.pageSize;
+  const pageAccounts = filteredAccounts.slice(start, start + filters.pageSize);
+  const hasFilters = Boolean(filters.q || filters.status);
+
+  useEffect(() => {
+    if (filters.page > totalPages) updateParams({ page: String(totalPages) });
+  }, [filters.page, totalPages, updateParams]);
 
   if (accountsQuery.isPending) return <LoadingScreen label="正在加载账号…" />;
   if (accountsQuery.isError) {
@@ -96,15 +199,25 @@ export function AccountsPage() {
     );
   }
 
-  const accounts = accountsQuery.data?.items ?? [];
   const healthy = accounts.filter((account) => account.status === "connected").length;
   const errorCount = accounts.filter((account) => account.status === "error").length;
   const totalDomains = accounts.reduce((sum, account) => sum + account.domainCount, 0);
   const open = createOpen || editing !== null;
   const editingMode = editing !== null;
-  const providerLive = PROVIDER_INTEGRATIONS[form.provider] === "live";
-  const providerNeedsSecret = PROVIDER_CREDENTIAL_KIND[form.provider] === "key-secret";
-  const credentialHint = providerNeedsSecret ? "API Key 和 API Secret" : "API Token";
+  const providerLive = PROVIDER_INTEGRATIONS[form.provider] === "live" && form.kind === "live";
+  const writeUnsupported = form.kind === "live" && form.provider === "openprovider";
+  const credentialKind =
+    form.kind === "live" ? PROVIDER_CREDENTIAL_KIND[form.provider] : "key-secret";
+  const openProviderModes = credentialKind === "username-password-or-token";
+  const tokenMode = openProviderModes && form.credentialType === "token";
+  const providerNeedsSecret = credentialKind === "key-secret" || (openProviderModes && !tokenMode);
+  const credentialHint = tokenMode
+    ? "API Token"
+    : credentialKind === "username-password-or-token"
+      ? "用户名和密码"
+      : credentialKind === "key-secret"
+        ? "API Key 和 API Secret"
+        : "API Token";
   const credentialsChanged = form.apiKey.trim() !== "" || form.apiSecret.trim() !== "";
   const credentialsReady =
     !providerLive ||
@@ -133,6 +246,11 @@ export function AccountsPage() {
     void queryClient.invalidateQueries({ queryKey: ["stats"] });
   }
 
+  function clearFilters() {
+    setSearch("");
+    updateParams({ q: undefined, status: undefined, page: "1" });
+  }
+
   function openCreate() {
     setForm(emptyForm());
     setErrors({});
@@ -143,8 +261,10 @@ export function AccountsPage() {
   function openEdit(account: AccountSummary) {
     setForm({
       provider: account.provider,
+      kind: account.kind,
       label: account.label,
       mode: account.mode,
+      credentialType: "username-password",
       apiKey: "",
       apiSecret: "",
       writeConfirm: account.mode === "read_write",
@@ -154,6 +274,21 @@ export function AccountsPage() {
     setErrors({});
     setCreateOpen(false);
     setEditing(account);
+  }
+
+  function liveCredentials() {
+    return { apiKey: form.apiKey, apiSecret: providerNeedsSecret ? form.apiSecret : "" };
+  }
+
+  function setCredentialType(credentialType: AccountForm["credentialType"]) {
+    setForm((current) => ({
+      ...current,
+      credentialType,
+      apiKey: "",
+      apiSecret: "",
+      testStatus: "idle",
+      test: null,
+    }));
   }
 
   function closeModal() {
@@ -184,11 +319,9 @@ export function AccountsPage() {
           ? await testAccount.mutateAsync(editing.id)
           : await testConnection({
               provider: form.provider,
+              kind: form.kind,
               credentials: providerLive
-                ? {
-                    apiKey: form.apiKey,
-                    apiSecret: providerNeedsSecret ? form.apiSecret : "",
-                  }
+                ? liveCredentials()
                 : form.apiKey.trim() || form.apiSecret.trim()
                   ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
                   : undefined,
@@ -230,7 +363,7 @@ export function AccountsPage() {
       return;
     }
     const credentials = providerLive
-      ? { apiKey: form.apiKey, apiSecret: providerNeedsSecret ? form.apiSecret : "" }
+      ? liveCredentials()
       : credentialsChanged
         ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
         : undefined;
@@ -260,6 +393,7 @@ export function AccountsPage() {
       } else {
         const created = await createAccount.mutateAsync({
           provider: form.provider,
+          kind: form.kind,
           label: form.label.trim(),
           mode: form.mode,
           ...(credentials ? { credentials } : {}),
@@ -280,13 +414,54 @@ export function AccountsPage() {
     }
   }
 
+  async function syncAll() {
+    const liveAccounts = accounts.filter((account) => account.kind === "live");
+    if (liveAccounts.length === 0) return;
+    setSyncingAll(true);
+    setSyncAllProgress({ done: 0, total: liveAccounts.length });
+    let succeeded = 0;
+    let failed = 0;
+    for (const account of liveAccounts) {
+      try {
+        await syncAccount.mutateAsync(account.id);
+        succeeded += 1;
+      } catch {
+        failed += 1;
+      }
+      setSyncAllProgress({ done: succeeded + failed, total: liveAccounts.length });
+    }
+    setSyncingAll(false);
+    if (failed > 0) {
+      notify("bad", `同步完成：${succeeded} 个成功，${failed} 个失败`, "失败账号请稍后单独重试。");
+    } else {
+      notify("ok", `已同步 ${succeeded} 个账号`, "域名数据已更新。");
+    }
+  }
+
   return (
     <>
       <PageHeader
         title="账号"
-        description="Spaceship、Hostinger 直连真实 API；OpenProvider 仅有 Mock 能力。凭据只存本地密文。"
+        description="Spaceship、Hostinger 和 OpenProvider 直连真实 API。凭据只存本地密文。"
         actions={
           <>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              disabled={syncingAll || !accounts.some((account) => account.kind === "live")}
+              onClick={() => void syncAll()}
+            >
+              {syncingAll ? (
+                <>
+                  <Icon name="loader" size={15} className="spin" /> 同步中 {syncAllProgress.done}/
+                  {syncAllProgress.total}
+                </>
+              ) : (
+                <>
+                  <Icon name="refresh" size={15} /> 同步全部
+                </>
+              )}
+            </button>
             <button className="btn btn-secondary" type="button" onClick={() => setImportOpen(true)}>
               <Icon name="upload" size={15} /> 从配置文件导入
             </button>
@@ -301,7 +476,7 @@ export function AccountsPage() {
               <i />
               {accountDataLabel(accounts)}
             </span>
-            <span>Spaceship + Hostinger 已接真实 API</span>
+            <span>Spaceship + Hostinger + OpenProvider 已接真实 API</span>
           </>
         }
       />
@@ -324,10 +499,91 @@ export function AccountsPage() {
       <div className="alert alert-info" style={{ marginBottom: 16 }}>
         <Icon name="info" size={16} />
         <div>
-          <strong>真实接入</strong>：Spaceship 和 Hostinger 账号会调用真实 API 同步域名。Spaceship
-          读取需要 <code>domains:read</code>，执行 NS 变更需要 <code>domains:write</code>；
-          Hostinger 使用 API Token。OpenProvider 仍为 Mock，新增后会导入演示域名。
+          <strong>真实接入</strong>：Spaceship、Hostinger 和 OpenProvider 账号会调用真实 API
+          同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行 NS 变更需要{" "}
+          <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider 支持用户名/密码或 API
+          Token，本轮只读。
         </div>
+      </div>
+
+      <div className="toolbar-card">
+        <div className="toolbar">
+          <label className="search-field">
+            <span className="sr-only">搜索账号</span>
+            <Icon name="search" size={15} />
+            <input
+              type="search"
+              placeholder="搜索账号标签、ID 或注册商"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {search ? (
+              <button
+                className="search-clear"
+                type="button"
+                aria-label="清除搜索"
+                onClick={() => setSearch("")}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            ) : null}
+          </label>
+          <label className="sr-only" htmlFor="account-status-filter">
+            连接状态
+          </label>
+          <select
+            id="account-status-filter"
+            className="select"
+            value={filters.status}
+            onChange={(event) => updateParams({ status: event.target.value, page: "1" })}
+          >
+            <option value="">全部状态</option>
+            {ACCOUNT_STATUS_VALUES.map((value) => (
+              <option key={value} value={value}>
+                {ACCOUNT_STATUS_LABELS[value]}
+              </option>
+            ))}
+          </select>
+          <div className="toolbar-spacer" />
+          <span className="toolbar-count">
+            共 {total.toLocaleString("zh-CN")} 个账号
+            {hasFilters ? `（全部 ${accounts.length} 个）` : ""}
+          </span>
+        </div>
+        {hasFilters ? (
+          <div className="chips-row">
+            {filters.q ? (
+              <span className="chip">
+                搜索：{filters.q}
+                <button
+                  type="button"
+                  aria-label="移除搜索筛选"
+                  onClick={() => {
+                    setSearch("");
+                    updateParams({ q: undefined, page: "1" });
+                  }}
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              </span>
+            ) : null}
+            {filters.status ? (
+              <span className="chip">
+                状态：{ACCOUNT_STATUS_LABELS[filters.status]}
+                <button
+                  type="button"
+                  aria-label="移除状态筛选"
+                  onClick={() => updateParams({ status: undefined, page: "1" })}
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              </span>
+            ) : null}
+            <button className="btn-link" type="button" onClick={clearFilters}>
+              清除全部
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {accounts.length === 0 ? (
@@ -337,12 +593,24 @@ export function AccountsPage() {
           </span>
           <h3>还没有账号</h3>
           <p>
-            添加一个 Spaceship 或 Hostinger 账号后会同步真实域名；选择 Mock 注册商会导入演示域名。
+            添加一个 Spaceship、Hostinger 或 OpenProvider 账号后会同步真实域名；选择 Mock
+            注册商会导入演示域名。
           </p>
           <button className="btn btn-primary" type="button" onClick={openCreate}>
             <Icon name="plus" size={15} /> 添加账号
           </button>
         </div>
+      ) : pageAccounts.length === 0 ? (
+        <EmptyState
+          icon="search"
+          title="没有匹配的账号"
+          description="当前搜索或状态筛选没有结果。"
+          action={
+            <button className="btn btn-primary" type="button" onClick={clearFilters}>
+              清除筛选
+            </button>
+          }
+        />
       ) : (
         <div className="table-card">
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
@@ -371,7 +639,7 @@ export function AccountsPage() {
                 </tr>
               </thead>
               <tbody>
-                {accounts.map((account) => {
+                {pageAccounts.map((account) => {
                   const testing = testAccount.isPending && testAccount.variables === account.id;
                   const syncing = syncAccount.isPending && syncAccount.variables === account.id;
                   return (
@@ -422,7 +690,7 @@ export function AccountsPage() {
                             <button
                               className="btn btn-secondary btn-sm"
                               type="button"
-                              disabled={syncing}
+                              disabled={syncing || syncingAll}
                               onClick={() => {
                                 void syncAccount
                                   .mutateAsync(account.id)
@@ -495,6 +763,62 @@ export function AccountsPage() {
               </tbody>
             </table>
           </section>
+          <div className="table-footer">
+            <span>
+              第 {total === 0 ? 0 : start + 1}–{Math.min(start + filters.pageSize, total)} 条，共{" "}
+              {total.toLocaleString("zh-CN")} 个账号
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <label className="page-size">
+                每页
+                <select
+                  className="select"
+                  value={filters.pageSize}
+                  onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
+                >
+                  {ACCOUNT_PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <nav className="pagination" aria-label="账号分页">
+                <button
+                  className="page-btn"
+                  type="button"
+                  aria-label="上一页"
+                  disabled={page <= 1}
+                  onClick={() => updateParams({ page: String(page - 1) })}
+                >
+                  <Icon name="chevronLeft" size={13} />
+                </button>
+                {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
+                  const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
+                  return candidate <= totalPages ? (
+                    <button
+                      className="page-btn"
+                      type="button"
+                      key={candidate}
+                      aria-current={candidate === page ? "page" : undefined}
+                      onClick={() => updateParams({ page: String(candidate) })}
+                    >
+                      {candidate}
+                    </button>
+                  ) : null;
+                })}
+                <button
+                  className="page-btn"
+                  type="button"
+                  aria-label="下一页"
+                  disabled={page >= totalPages}
+                  onClick={() => updateParams({ page: String(page + 1) })}
+                >
+                  <Icon name="chevronRight" size={13} />
+                </button>
+              </nav>
+            </div>
+          </div>
         </div>
       )}
 
@@ -547,6 +871,15 @@ export function AccountsPage() {
                   setForm({
                     ...form,
                     provider: event.target.value as AccountForm["provider"],
+                    mode:
+                      event.target.value === "openprovider" && form.kind === "live"
+                        ? "read_only"
+                        : form.mode,
+                    writeConfirm:
+                      event.target.value === "openprovider" && form.kind === "live"
+                        ? false
+                        : form.writeConfirm,
+                    credentialType: "username-password",
                     testStatus: "idle",
                     test: null,
                   })
@@ -580,6 +913,32 @@ export function AccountsPage() {
               {errors.label ? <span className="field-error">{errors.label}</span> : null}
             </div>
           </div>
+          {!editingMode ? (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={form.kind === "mock"}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    kind: event.target.checked ? "mock" : "live",
+                    mode: event.target.checked ? "read_only" : form.mode,
+                    writeConfirm: event.target.checked ? false : form.writeConfirm,
+                    credentialType: "username-password",
+                    apiKey: "",
+                    apiSecret: "",
+                    testStatus: "idle",
+                    test: null,
+                  })
+                }
+              />
+              <span>
+                <strong>创建 Mock 演示账号</strong>
+                <br />
+                <span className="subtle">不访问真实注册商，导入 60 个演示域名。</span>
+              </span>
+            </label>
+          ) : null}
           <div className="field">
             <span className="field-label">写权限</span>
             <fieldset className="segmented">
@@ -591,6 +950,7 @@ export function AccountsPage() {
                     name="account-mode"
                     value={mode}
                     checked={form.mode === mode}
+                    disabled={writeUnsupported && mode === "read_write"}
                     onChange={() =>
                       setForm({
                         ...form,
@@ -603,7 +963,11 @@ export function AccountsPage() {
                 </label>
               ))}
             </fieldset>
-            <span className="field-help">只读账号只能查看；可写账号允许执行 NS 变更。</span>
+            <span className="field-help">
+              {writeUnsupported
+                ? "OpenProvider 本轮只读，NS 变更尚未开放。"
+                : "只读账号只能查看；可写账号允许执行 NS 变更。"}
+            </span>
           </div>
           {form.mode === "read_write" ? (
             <label
@@ -630,9 +994,50 @@ export function AccountsPage() {
             </label>
           ) : null}
           <div className="form-divider" />
+          {openProviderModes ? (
+            <div className="field">
+              <span className="field-label">凭据方式</span>
+              <fieldset className="segmented">
+                <legend className="sr-only">凭据方式</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="credential-type"
+                    value="username-password"
+                    checked={form.credentialType === "username-password"}
+                    onChange={() => setCredentialType("username-password")}
+                  />
+                  用户名/密码
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="credential-type"
+                    value="token"
+                    checked={form.credentialType === "token"}
+                    onChange={() => setCredentialType("token")}
+                  />
+                  API Token
+                </label>
+              </fieldset>
+              <span className="field-help">
+                {form.credentialType === "token"
+                  ? "API Token 48 小时后失效，需要手动更新。"
+                  : "服务端自动登录并缓存 token；推荐长期使用。"}
+              </span>
+            </div>
+          ) : null}
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="account-key">{providerNeedsSecret ? "API Key" : "API Token"}</label>
+              <label htmlFor="account-key">
+                {tokenMode
+                  ? "API Token"
+                  : providerNeedsSecret
+                    ? openProviderModes
+                      ? "用户名"
+                      : "API Key"
+                    : "API Token"}
+              </label>
               <input
                 id="account-key"
                 type="password"
@@ -641,9 +1046,13 @@ export function AccountsPage() {
                   editingMode
                     ? "留空表示不修改"
                     : providerLive
-                      ? providerNeedsSecret
-                        ? "Spaceship API Key"
-                        : "Hostinger API Token"
+                      ? tokenMode
+                        ? "粘贴 OpenProvider API Token"
+                        : openProviderModes
+                          ? "OpenProvider 用户名"
+                          : providerNeedsSecret
+                            ? "Spaceship API Key"
+                            : "Hostinger API Token"
                       : "Mock 环境可填任意非空值"
                 }
                 onChange={(event) =>
@@ -654,7 +1063,7 @@ export function AccountsPage() {
             </div>
             {providerNeedsSecret ? (
               <div className="field">
-                <label htmlFor="account-secret">API Secret</label>
+                <label htmlFor="account-secret">{openProviderModes ? "密码" : "API Secret"}</label>
                 <input
                   id="account-secret"
                   type="password"
@@ -663,7 +1072,9 @@ export function AccountsPage() {
                     editingMode
                       ? "留空表示不修改"
                       : providerLive
-                        ? "Spaceship API Secret"
+                        ? openProviderModes
+                          ? "OpenProvider 密码"
+                          : "Spaceship API Secret"
                         : "Mock 环境可填任意非空值"
                   }
                   onChange={(event) =>
@@ -726,7 +1137,7 @@ export function AccountsPage() {
           ) : null}
         </div>
       </Dialog>
-      <SpaceshipImportDialog
+      <AccountImportDialog
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImported={handleImported}

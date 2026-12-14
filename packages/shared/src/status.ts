@@ -38,15 +38,18 @@ export const PROVIDER_AVAILABILITY: Record<
 export const PROVIDER_INTEGRATIONS: Record<ProviderId, "live" | "mock" | "unavailable"> = {
   spaceship: "live",
   hostinger: "live",
-  openprovider: "mock",
+  openprovider: "live",
   westcn: "unavailable",
   truehost: "unavailable",
 };
 
-export const PROVIDER_CREDENTIAL_KIND: Record<ProviderId, "key-secret" | "token"> = {
+export type ProviderCredentialKind = "key-secret" | "token" | "username-password-or-token";
+
+export const PROVIDER_CREDENTIAL_KIND: Record<ProviderId, ProviderCredentialKind> = {
   spaceship: "key-secret",
   hostinger: "token",
-  openprovider: "key-secret",
+  // OpenProvider 用用户名/密码换 48 小时 token；也允许直接填 token（apiSecret 为空）。
+  openprovider: "username-password-or-token",
   westcn: "key-secret",
   truehost: "key-secret",
 };
@@ -174,6 +177,16 @@ export const HOSTINGER_CAPABILITIES: ProviderCapabilities = {
   getDomain: true,
   readNameservers: true,
   updateNameservers: true,
+  dnsRecords: false,
+  renew: false,
+};
+
+export const OPENPROVIDER_CAPABILITIES: ProviderCapabilities = {
+  listDomains: true,
+  getDomain: true,
+  readNameservers: true,
+  // 本轮只接只读同步；NS 写入留到有测试域名后再开放。
+  updateNameservers: false,
   dnsRecords: false,
   renew: false,
 };

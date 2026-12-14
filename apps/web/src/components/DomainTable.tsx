@@ -346,8 +346,12 @@ export function DomainTable({
   }
 
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
-    <section className="table-scroll" tabIndex={0} aria-label="域名列表，可横向滚动">
+    <section
+      className="table-scroll domains-table-scroll"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
+      tabIndex={0}
+      aria-label="域名列表，可横向滚动"
+    >
       <table
         className="data-table"
         style={{

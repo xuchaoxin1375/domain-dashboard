@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -18,6 +18,7 @@ const config: AppConfig = {
   authMode: "password",
   lanAccess: false,
   spaceshipConfigPath: path.join(dir, "spaceship_config.csv"),
+  accountsDirectory: path.join(dir, "domain_accounts"),
 };
 
 let app: FastifyInstance;
@@ -36,6 +37,12 @@ beforeAll(async () => {
   writeFileSync(
     config.spaceshipConfigPath,
     "account,api_key,api_secret\nImport Test,import-key,import-secret\nNo Creds,,\n",
+    "utf8",
+  );
+  mkdirSync(config.accountsDirectory, { recursive: true });
+  writeFileSync(
+    path.join(config.accountsDirectory, "openprovider.csv"),
+    "label,account,password\nImport OpenProvider,import-user,import-password\n",
     "utf8",
   );
   app = await buildApp({ config, seed: true, staticRoot: null });
@@ -141,7 +148,7 @@ describe("accounts", () => {
       method: "POST",
       url: "/api/v1/accounts/test-connection",
       headers: authHeaders(),
-      payload: { provider: "openprovider" },
+      payload: { provider: "openprovider", kind: "mock" },
     });
     expect(test.statusCode).toBe(200);
     expect(test.json().ok).toBe(true);
@@ -170,7 +177,7 @@ describe("accounts", () => {
       method: "POST",
       url: "/api/v1/accounts",
       headers: authHeaders(),
-      payload: { provider: "openprovider", label: "测试账号", mode: "read_only" },
+      payload: { provider: "openprovider", kind: "mock", label: "测试账号", mode: "read_only" },
     });
     expect(created.statusCode).toBe(201);
     expect(created.json().domainCount).toBe(60);
@@ -199,6 +206,30 @@ describe("accounts", () => {
     });
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe("SYNC_NOT_SUPPORTED");
+  });
+});
+
+describe("account directory import", () => {
+  it("lists directory rows without returning credentials", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/import/accounts",
+      headers: await loginHeader(),
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.directory).toBe(config.accountsDirectory);
+    const file = body.files.find((item: { name: string }) => item.name === "openprovider.csv");
+    expect(file.provider).toBe("openprovider");
+    expect(file.rows[0]).toMatchObject({
+      row: 1,
+      label: "Import OpenProvider",
+      action: "create",
+      credentialKind: "username-password",
+      hasCredentials: true,
+    });
+    expect(JSON.stringify(body)).not.toContain("import-user");
+    expect(JSON.stringify(body)).not.toContain("import-password");
   });
 });
 
@@ -282,7 +313,7 @@ describe("offline auth mode", () => {
       method: "POST",
       url: "/api/v1/accounts/test-connection",
       headers: { cookie: offlineCookie },
-      payload: { provider: "openprovider" },
+      payload: { provider: "openprovider", kind: "mock" },
     });
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe("CSRF_INVALID");
@@ -293,7 +324,7 @@ describe("offline auth mode", () => {
       method: "POST",
       url: "/api/v1/accounts/test-connection",
       headers: { cookie: offlineCookie, "x-csrf-token": offlineCsrf },
-      payload: { provider: "openprovider" },
+      payload: { provider: "openprovider", kind: "mock" },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().ok).toBe(true);

@@ -102,6 +102,20 @@ export function DashboardPage() {
     if (!added) break;
   }
   const riskCount = stats.expiring7 + stats.suspended + stats.pendingVerification;
+  const attentionAccounts = accounts.filter((account) => account.status !== "connected");
+  const healthyCount = accounts.filter((account) => account.status === "connected").length;
+  const uncheckedCount = accounts.filter((account) => account.status === "unknown").length;
+  const readWriteCount = accounts.filter((account) => account.mode === "read_write").length;
+  const readOnlyCount = accounts.length - readWriteCount;
+  const accountPreview = [...accounts]
+    .sort(
+      (a, b) =>
+        (a.status === "error" ? 0 : a.status === "unknown" ? 1 : 2) -
+          (b.status === "error" ? 0 : b.status === "unknown" ? 1 : 2) ||
+        b.domainCount - a.domainCount ||
+        a.label.localeCompare(b.label, "zh-CN"),
+    )
+    .slice(0, 5);
   const maxProvider = Math.max(...stats.byProvider.map((entry) => entry.count), 1);
   const buckets = stats.expiringBuckets;
   const bucketTotal = Object.values(buckets).reduce((sum, value) => sum + value, 0) || 1;
@@ -237,36 +251,94 @@ export function DashboardPage() {
           <div className="card-header">
             <div>
               <h2 className="card-title">账号健康</h2>
-              <p className="card-subtitle">连接状态与写权限</p>
+              <p className="card-subtitle">优先展示需要处理的账号，完整列表在账号页</p>
             </div>
             <button className="btn-link" type="button" onClick={() => navigate("/accounts")}>
               管理账号
             </button>
           </div>
-          <div className="account-health" style={{ marginTop: 8 }}>
-            {accounts.map((account) => (
-              <div className="account-health-row" key={account.id}>
-                <div className="account-health-copy">
-                  <strong>{account.label}</strong>
-                  <span>
-                    <ProviderBadge provider={account.provider} /> ·{" "}
-                    <span
-                      className={`connection ${account.status === "connected" ? "ok" : account.status === "error" ? "bad" : "unknown"}`}
-                    >
-                      <span className="status-dot" />
-                      {account.status === "connected"
-                        ? "正常"
-                        : account.status === "error"
-                          ? "需要处理"
-                          : "未检查"}
-                    </span>{" "}
-                    · {account.mode === "read_write" ? "可写" : "只读"} ·{" "}
-                    {relativeTime(account.lastCheckedAt)}
-                  </span>
-                </div>
-                <span className="account-health-count">{account.domainCount}</span>
+          <div className="card-body">
+            <div className="health-summary">
+              <div className="health-metric">
+                <span>正常</span>
+                <strong>{healthyCount}</strong>
               </div>
-            ))}
+              <div className={`health-metric ${attentionAccounts.length > 0 ? "bad" : ""}`}>
+                <span>需要处理</span>
+                <strong>{attentionAccounts.length}</strong>
+              </div>
+              <div className="health-metric">
+                <span>未检查</span>
+                <strong>{uncheckedCount}</strong>
+              </div>
+            </div>
+
+            {attentionAccounts.length === 0 ? (
+              <div className="health-ok">
+                <Icon name="checkCircle" size={17} />
+                <span>所有账号连接正常。</span>
+              </div>
+            ) : null}
+
+            <div className="account-health">
+              {accountPreview.map((account) => (
+                <button
+                  className="account-health-row health-row"
+                  type="button"
+                  key={account.id}
+                  onClick={() => navigate(`/accounts?q=${encodeURIComponent(account.label)}`)}
+                >
+                  <span className="account-health-copy">
+                    <strong>{account.label}</strong>
+                    <span>
+                      <ProviderBadge provider={account.provider} /> ·{" "}
+                      {account.mode === "read_write" ? "可写" : "只读"} ·{" "}
+                      {relativeTime(account.lastCheckedAt)}
+                    </span>
+                  </span>
+                  <span
+                    className={`connection ${
+                      account.status === "connected"
+                        ? "ok"
+                        : account.status === "error"
+                          ? "bad"
+                          : "unknown"
+                    }`}
+                  >
+                    <span className="status-dot" />
+                    {account.status === "connected"
+                      ? "正常"
+                      : account.status === "error"
+                        ? "需要处理"
+                        : "未检查"}
+                  </span>
+                  <span className="account-health-count">{account.domainCount}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="health-footer">
+              <span>
+                {accountPreview.length === accounts.length
+                  ? `共 ${accounts.length} 个账号`
+                  : `显示 ${accountPreview.length} / ${accounts.length} 个账号`}{" "}
+                · 只读 {readOnlyCount} / 可写 {readWriteCount}
+              </span>
+              <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {attentionAccounts.length > 0 ? (
+                  <button
+                    className="btn-link"
+                    type="button"
+                    onClick={() => navigate("/accounts?status=attention")}
+                  >
+                    查看需要处理
+                  </button>
+                ) : null}
+                <button className="btn-link" type="button" onClick={() => navigate("/accounts")}>
+                  查看全部账号
+                </button>
+              </span>
+            </div>
           </div>
         </section>
       </div>

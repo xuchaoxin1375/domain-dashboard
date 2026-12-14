@@ -1,5 +1,6 @@
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import "./network/dns.js";
 import { lanUrls } from "./network/lan.js";
 
 const config = loadConfig();

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "../api/client.js";
 import { useAccounts, useAuthStatus, useStats } from "../api/queries.js";
@@ -56,6 +56,7 @@ export function AppShell() {
   const sidebarCollapsed = isWide ? !pinned : !isMobile;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState("");
+  const globalSearchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.body.classList.toggle("mobile-nav-open", mobileOpen);
@@ -70,6 +71,17 @@ export function AppShell() {
     document.body.classList.toggle("sidebar-collapsed", sidebarCollapsed);
     return () => document.body.classList.remove("sidebar-collapsed");
   }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      globalSearchRef.current?.focus();
+      globalSearchRef.current?.select();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, []);
 
   async function handleLogout() {
     try {
@@ -132,8 +144,10 @@ export function AppShell() {
             <span className="sr-only">全局搜索域名</span>
             <Icon name="search" size={15} />
             <input
+              ref={globalSearchRef}
               type="search"
               placeholder="搜索域名…"
+              aria-keyshortcuts="Control+K Meta+K"
               value={globalQuery}
               onChange={(event) => setGlobalQuery(event.target.value)}
               onKeyDown={(event) => {

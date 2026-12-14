@@ -3,6 +3,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 export interface Credentials {
   apiKey: string;
   apiSecret: string;
+  // 可选：OpenProvider 适配器据此使用生产/沙箱 API 基址；其他注册商忽略。
+  endpoint?: string;
 }
 
 const ALGORITHM = "aes-256-gcm";
@@ -29,9 +31,9 @@ export function decryptCredentials(payload: string, key: Buffer): Credentials | 
       decipher.final(),
     ]).toString("utf8");
     const parsed = JSON.parse(plaintext) as Credentials;
-    return typeof parsed.apiKey === "string" && typeof parsed.apiSecret === "string"
-      ? parsed
-      : null;
+    if (typeof parsed.apiKey !== "string" || typeof parsed.apiSecret !== "string") return null;
+    if (parsed.endpoint !== undefined && typeof parsed.endpoint !== "string") return null;
+    return parsed;
   } catch {
     return null;
   }

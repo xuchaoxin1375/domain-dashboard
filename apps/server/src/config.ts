@@ -16,6 +16,7 @@ export interface AppConfig {
   authMode: AuthMode;
   lanAccess: boolean;
   spaceshipConfigPath: string;
+  accountsDirectory: string;
 }
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
@@ -70,6 +71,13 @@ export function loadConfig(): AppConfig {
   const spaceshipConfigPath = path.resolve(
     process.env.DD_SPACESHIP_CONFIG ?? defaultSpaceshipConfig,
   );
+  const defaultAccountsDirectory = path.join(
+    os.homedir(),
+    "Desktop",
+    "deploy_configs",
+    "domain_accounts",
+  );
+  const accountsDirectory = path.resolve(process.env.DD_ACCOUNTS_DIR ?? defaultAccountsDirectory);
 
   const port = Number(process.env.PORT ?? "8765");
   const lanRequested = readBoolean("DD_LAN_ACCESS", false);
@@ -103,5 +111,6 @@ export function loadConfig(): AppConfig {
     authMode,
     lanAccess: !isLoopbackHost(host),
     spaceshipConfigPath,
+    accountsDirectory,
   };
 }
