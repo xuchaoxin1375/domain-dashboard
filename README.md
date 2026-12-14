@@ -50,6 +50,7 @@ pnpm start
 - [表格组件复用说明](apps/web/src/components/table/README.md)
 - [多注册商域名管理面板调研报告](docs/multi-registrar-domain-panel-research.md)
 - [ADR-0001：全 TypeScript 本地域名管理面板技术栈](docs/adr/0001-tech-stack.md)
+- [ADR-0002：表格正式基线采用自研精确列宽组件](docs/adr/0002-table-baseline.md)
 - [域名管理面板架构设计](docs/architecture.md)
 - [HTML 原型说明](prototype/README.md)
 
