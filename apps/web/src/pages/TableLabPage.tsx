@@ -1,5 +1,12 @@
 import { Table } from "@cloudflare/kumo/components/table";
-import { useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "react-router";
 import { ColumnResizer } from "../components/table/ColumnResizer.js";
 import {
@@ -16,6 +23,16 @@ type Profile = "base" | "find" | "operate" | "workbench";
 type Status = "active" | "expiring" | "expired";
 type ColumnKey =
   "domain" | "status" | "expiry" | "provider" | "account" | "nameservers" | "autoRenew" | "locked";
+type FilterField =
+  "domain" | "status" | "provider" | "account" | "nameservers" | "autoRenew" | "locked";
+type FilterOperator = "contains" | "equals" | "startsWith" | "is" | "isNot";
+
+interface FilterRule {
+  id: string;
+  field: FilterField;
+  operator: FilterOperator;
+  value: string;
+}
 
 interface LabRow {
   id: string;
@@ -90,6 +107,162 @@ const STATUS_LABELS: Record<Status, string> = {
   expired: "已过期",
 };
 
+const OPERATOR_LABELS: Record<FilterOperator, string> = {
+  contains: "包含",
+  equals: "等于",
+  startsWith: "开头是",
+  is: "是",
+  isNot: "不是",
+};
+
+interface FilterFieldConfig {
+  label: string;
+  kind: "text" | "enum" | "boolean";
+  operators: FilterOperator[];
+  defaultOperator: FilterOperator;
+  defaultValue: string;
+  options?: Array<{ value: string; label: string }>;
+}
+
+const FILTER_FIELDS: Record<FilterField, FilterFieldConfig> = {
+  domain: {
+    label: "域名",
+    kind: "text",
+    operators: ["contains", "equals", "startsWith"],
+    defaultOperator: "contains",
+    defaultValue: "",
+  },
+  status: {
+    label: "状态",
+    kind: "enum",
+    operators: ["is", "isNot"],
+    defaultOperator: "is",
+    defaultValue: "active",
+    options: (Object.keys(STATUS_LABELS) as Status[]).map((value) => ({
+      value,
+      label: STATUS_LABELS[value],
+    })),
+  },
+  provider: {
+    label: "注册商",
+    kind: "enum",
+    operators: ["is", "isNot"],
+    defaultOperator: "is",
+    defaultValue: PROVIDERS[0] ?? "Spaceship",
+    options: PROVIDERS.map((value) => ({ value, label: value })),
+  },
+  account: {
+    label: "账号",
+    kind: "enum",
+    operators: ["is", "isNot"],
+    defaultOperator: "is",
+    defaultValue: ACCOUNTS[0] ?? "个人主账号",
+    options: ACCOUNTS.map((value) => ({ value, label: value })),
+  },
+  nameservers: {
+    label: "名称服务器",
+    kind: "text",
+    operators: ["contains", "equals", "startsWith"],
+    defaultOperator: "contains",
+    defaultValue: "",
+  },
+  autoRenew: {
+    label: "自动续费",
+    kind: "boolean",
+    operators: ["is", "isNot"],
+    defaultOperator: "is",
+    defaultValue: "true",
+    options: [
+      { value: "true", label: "开启" },
+      { value: "false", label: "关闭" },
+    ],
+  },
+  locked: {
+    label: "锁定",
+    kind: "boolean",
+    operators: ["is", "isNot"],
+    defaultOperator: "is",
+    defaultValue: "true",
+    options: [
+      { value: "true", label: "已锁" },
+      { value: "false", label: "未锁" },
+    ],
+  },
+};
+
+const FILTER_FIELD_KEYS: FilterField[] = [
+  "domain",
+  "status",
+  "provider",
+  "account",
+  "nameservers",
+  "autoRenew",
+  "locked",
+];
+
+let filterSeq = 0;
+
+function nextFilterId() {
+  filterSeq += 1;
+  return `filter-${filterSeq}`;
+}
+
+function defaultFilterRule(field: FilterField = "domain"): FilterRule {
+  const config = FILTER_FIELDS[field];
+  return {
+    id: nextFilterId(),
+    field,
+    operator: config.defaultOperator,
+    value: config.defaultValue,
+  };
+}
+
+function matchesFilter(row: LabRow, rule: FilterRule): boolean {
+  const value = rule.value.trim().toLowerCase();
+  if (!value) return true;
+  switch (rule.field) {
+    case "domain": {
+      const target = row.name.toLowerCase();
+      if (rule.operator === "equals") return target === value;
+      if (rule.operator === "startsWith") return target.startsWith(value);
+      return target.includes(value);
+    }
+    case "status": {
+      const match = row.status === value;
+      return rule.operator === "isNot" ? !match : match;
+    }
+    case "provider": {
+      const match = row.provider.toLowerCase() === value;
+      return rule.operator === "isNot" ? !match : match;
+    }
+    case "account": {
+      const match = row.account.toLowerCase() === value;
+      return rule.operator === "isNot" ? !match : match;
+    }
+    case "nameservers": {
+      const targets = row.nameservers.map((item) => item.toLowerCase());
+      if (rule.operator === "equals") return targets.includes(value);
+      if (rule.operator === "startsWith") return targets.some((item) => item.startsWith(value));
+      return targets.some((item) => item.includes(value));
+    }
+    case "autoRenew": {
+      const match = String(row.autoRenew) === value;
+      return rule.operator === "isNot" ? !match : match;
+    }
+    case "locked": {
+      const match = String(row.locked) === value;
+      return rule.operator === "isNot" ? !match : match;
+    }
+  }
+  return true;
+}
+
+function ruleSummary(rule: FilterRule) {
+  const config = FILTER_FIELDS[rule.field];
+  const value = config.options?.find((option) => option.value === rule.value)?.label ?? rule.value;
+  return `${config.label} ${OPERATOR_LABELS[rule.operator]} ${value}`;
+}
+
 const ROWS: LabRow[] = NAMES.map((name, index) => {
   const status: Status = index % 9 === 4 ? "expiring" : index % 11 === 8 ? "expired" : "active";
   return {
@@ -139,9 +312,9 @@ const PROFILE_META: Record<
   find: {
     label: "查找表",
     subtitle: "日常列表",
-    description: "在基础表上增加搜索、筛选、排序、分页和结果计数。",
-    capabilities: ["搜索与状态筛选", "排序与当前页高亮", "分页与结果计数"],
-    omitted: ["复选框与批量条", "列显隐与列顺序", "行内编辑"],
+    description: "在基础表上增加搜索、单条件状态筛选、排序、分页和结果计数。",
+    capabilities: ["搜索 + 单条件状态筛选", "排序与当前页高亮", "分页与结果计数"],
+    omitted: ["多条件筛选器", "复选框与批量条", "列显隐与列顺序"],
     checks: ["搜索/筛选后结果与计数一致", "查询变化回第 1 页", "排序状态有 aria-sort"],
   },
   operate: {
@@ -155,13 +328,14 @@ const PROFILE_META: Record<
   workbench: {
     label: "工作台表",
     subtitle: "高密度操作",
-    description: "在操作表上增加列显隐、列顺序和高密度操作；列宽与分隔线已是基础配置。",
-    capabilities: ["列显隐与列顺序", "粘性操作列与行操作", "精确列宽 + 填充列（基线）"],
+    description:
+      "在操作表上增加多条件筛选器、列显隐、列顺序和高密度操作；列宽与分隔线已是基础配置。",
+    capabilities: ["多条件筛选器 + 生效 chips", "列显隐与列顺序", "粘性操作列与行操作"],
     omitted: ["行内编辑与草稿（当前数据量不需要）", "虚拟化（1,000 行以内不做）", "保存视图"],
     checks: [
-      "拖动只改被拖列，其他列 delta 为 0",
-      "刷新后宽度与存储值一致",
-      "列显隐不丢选择与分页状态",
+      "筛选草稿关闭不生效，应用后计数与结果一致",
+      "单删 chip 后结果立即更新，空态可清除搜索与筛选",
+      "拖动只改被拖列；列显隐不丢分页状态",
     ],
   },
 };
@@ -238,6 +412,7 @@ function Toolbar({
   count,
   optional,
   onOptional,
+  children,
 }: {
   profile: Profile;
   query: string;
@@ -247,6 +422,7 @@ function Toolbar({
   count: number;
   optional: Record<string, boolean>;
   onOptional: (key: string, value: boolean) => void;
+  children?: ReactNode;
 }) {
   if (profile === "base") return null;
   return (
@@ -260,21 +436,26 @@ function Toolbar({
           placeholder="搜索域名"
         />
       </label>
-      <select
-        className="lab-select"
-        aria-label="筛选状态"
-        value={status}
-        onChange={(event) => onStatus(event.target.value as Status | "all")}
-      >
-        <option value="all">全部状态</option>
-        <option value="active">正常</option>
-        <option value="expiring">即将到期</option>
-        <option value="expired">已过期</option>
-      </select>
+      {profile !== "workbench" ? (
+        <select
+          className="lab-select"
+          aria-label="筛选状态"
+          value={status}
+          onChange={(event) => onStatus(event.target.value as Status | "all")}
+        >
+          <option value="all">全部状态</option>
+          <option value="active">正常</option>
+          <option value="expiring">即将到期</option>
+          <option value="expired">已过期</option>
+        </select>
+      ) : null}
+      {children}
       {profile === "workbench" ? (
         <fieldset className="lab-optional">
           <legend className="sr-only">可见列</legend>
-          <span>列</span>
+          <span>
+            <Icon name="columns" size={12} /> 列
+          </span>
           {(["nameservers", "autoRenew", "locked"] as const).map((key) => (
             <label key={key}>
               <input
@@ -288,6 +469,287 @@ function Toolbar({
         </fieldset>
       ) : null}
       <span className="lab-count">共 {count} 个域名</span>
+    </div>
+  );
+}
+
+function FilterControl({
+  applied,
+  draft,
+  open,
+  anchorRef,
+  onToggle,
+  onClose,
+  onChange,
+  onAdd,
+  onApply,
+  onClear,
+}: {
+  applied: FilterRule[];
+  draft: FilterRule[];
+  open: boolean;
+  anchorRef: RefObject<HTMLButtonElement | null>;
+  onToggle: () => void;
+  onClose: () => void;
+  onChange: (rules: FilterRule[]) => void;
+  onAdd: () => void;
+  onApply: () => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="lab-filter-wrap">
+      <button
+        ref={anchorRef}
+        type="button"
+        className={open ? "lab-filter-btn is-open" : "lab-filter-btn"}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-controls="lab-filter-panel"
+        onClick={onToggle}
+      >
+        <Icon name="filter" size={14} />
+        筛选
+        {applied.length > 0 ? <span className="lab-filter-badge">{applied.length}</span> : null}
+      </button>
+      {open ? (
+        <FilterPanel
+          draft={draft}
+          appliedCount={applied.length}
+          anchorRef={anchorRef}
+          onChange={onChange}
+          onAdd={onAdd}
+          onApply={onApply}
+          onClear={onClear}
+          onClose={onClose}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function FilterPanel({
+  draft,
+  appliedCount,
+  anchorRef,
+  onChange,
+  onAdd,
+  onApply,
+  onClear,
+  onClose,
+}: {
+  draft: FilterRule[];
+  appliedCount: number;
+  anchorRef: RefObject<HTMLButtonElement | null>;
+  onChange: (rules: FilterRule[]) => void;
+  onAdd: () => void;
+  onApply: () => void;
+  onClear: () => void;
+  onClose: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const firstFieldRef = useRef<HTMLSelectElement>(null);
+
+  useEffect(() => {
+    firstFieldRef.current?.focus();
+  }, []);
+
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const panel = panelRef.current;
+    if (!anchor || !panel) return;
+
+    function place() {
+      if (!anchor || !panel) return;
+      const rect = anchor.getBoundingClientRect();
+      const stage = anchor.closest(".lab-stage");
+      const stageRight = stage?.getBoundingClientRect().right ?? window.innerWidth;
+      const maxRight = Math.min(window.innerWidth - 16, stageRight - 12);
+      const width = Math.min(560, maxRight - 16);
+      const height = panel.offsetHeight;
+      const left = Math.max(16, Math.min(rect.left, maxRight - width));
+      const below = rect.bottom + 6;
+      const above = rect.top - height - 6;
+      const top =
+        below + height <= window.innerHeight - 16 || above < 16
+          ? Math.max(16, Math.min(below, window.innerHeight - height - 16))
+          : above;
+      panel.style.width = `${width}px`;
+      panel.style.left = `${left}px`;
+      panel.style.top = `${top}px`;
+    }
+
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(panel);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [anchorRef]);
+
+  useEffect(() => {
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target as Node;
+      if (panelRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
+      onClose();
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [anchorRef, onClose]);
+
+  const validCount = draft.filter((rule) => rule.value.trim() !== "").length;
+  const canClear = appliedCount > 0 || draft.some((rule) => rule.value.trim() !== "");
+
+  function updateRule(id: string, patch: Partial<FilterRule>) {
+    onChange(draft.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)));
+  }
+
+  function changeField(id: string, field: FilterField) {
+    const config = FILTER_FIELDS[field];
+    updateRule(id, {
+      field,
+      operator: config.defaultOperator,
+      value: config.defaultValue,
+    });
+  }
+
+  return (
+    <div
+      id="lab-filter-panel"
+      ref={panelRef}
+      className="lab-filter-panel"
+      role="dialog"
+      aria-label="筛选域名"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <div className="lab-filter-head">
+        <strong>筛选域名</strong>
+        <button type="button" className="lab-icon-btn" aria-label="关闭筛选面板" onClick={onClose}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+      <p className="lab-filter-hint">条件按 AND 组合；关闭面板不会应用草稿。</p>
+      <div className="lab-filter-rows">
+        {draft.map((rule, index) => {
+          const config = FILTER_FIELDS[rule.field];
+          return (
+            <div className="lab-filter-row" key={rule.id}>
+              <select
+                ref={index === 0 ? firstFieldRef : undefined}
+                className="lab-filter-field"
+                aria-label={`第 ${index + 1} 条筛选字段`}
+                value={rule.field}
+                onChange={(event) => changeField(rule.id, event.target.value as FilterField)}
+              >
+                {FILTER_FIELD_KEYS.map((key) => (
+                  <option key={key} value={key}>
+                    {FILTER_FIELDS[key].label}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="lab-filter-op"
+                aria-label={`第 ${index + 1} 条筛选运算符`}
+                value={rule.operator}
+                onChange={(event) =>
+                  updateRule(rule.id, { operator: event.target.value as FilterOperator })
+                }
+              >
+                {config.operators.map((operator) => (
+                  <option key={operator} value={operator}>
+                    {OPERATOR_LABELS[operator]}
+                  </option>
+                ))}
+              </select>
+              {config.kind === "text" ? (
+                <input
+                  className="lab-filter-value"
+                  aria-label={`第 ${index + 1} 条筛选值`}
+                  value={rule.value}
+                  placeholder="输入值"
+                  onChange={(event) => updateRule(rule.id, { value: event.target.value })}
+                />
+              ) : (
+                <select
+                  className="lab-filter-value"
+                  aria-label={`第 ${index + 1} 条筛选值`}
+                  value={rule.value}
+                  onChange={(event) => updateRule(rule.id, { value: event.target.value })}
+                >
+                  {config.options?.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                className="lab-icon-btn lab-filter-remove"
+                aria-label={`删除第 ${index + 1} 条筛选`}
+                disabled={draft.length === 1}
+                onClick={() => onChange(draft.filter((item) => item.id !== rule.id))}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="lab-filter-add">
+        <button type="button" className="lab-link" disabled={draft.length >= 6} onClick={onAdd}>
+          <Icon name="plus" size={13} /> 添加筛选
+        </button>
+      </div>
+      <div className="lab-filter-foot">
+        <button type="button" className="lab-link" disabled={!canClear} onClick={onClear}>
+          清除
+        </button>
+        <button type="button" className="lab-primary" disabled={validCount === 0} onClick={onApply}>
+          应用
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FilterChips({
+  rules,
+  onRemove,
+  onClear,
+}: {
+  rules: FilterRule[];
+  onRemove: (id: string) => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="lab-applied" aria-live="polite">
+      <span className="lab-applied-label">已筛选 · {rules.length} 个条件</span>
+      {rules.map((rule) => (
+        <span className="lab-chip" key={rule.id}>
+          <span>{ruleSummary(rule)}</span>
+          <button
+            type="button"
+            className="lab-icon-btn"
+            aria-label={`移除筛选：${ruleSummary(rule)}`}
+            onClick={() => onRemove(rule.id)}
+          >
+            <Icon name="x" size={12} />
+          </button>
+        </span>
+      ))}
+      <button type="button" className="lab-link" onClick={onClear}>
+        清除筛选
+      </button>
     </div>
   );
 }
@@ -658,13 +1120,18 @@ export function TableLabPage() {
   } | null>(null);
   const [notice, setNotice] = useState("");
   const [detail, setDetail] = useState<LabRow | null>(null);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const [filters, setFilters] = useState<FilterRule[]>([]);
+  const [draftFilters, setDraftFilters] = useState<FilterRule[]>(() => [defaultFilterRule()]);
+  const [filterOpen, setFilterOpen] = useState(false);
 
   const columns = columnsFor(profile, optional);
-  const filtered = ROWS.filter(
-    (row) =>
-      (!query || row.name.toLowerCase().includes(query.toLowerCase())) &&
-      (status === "all" || row.status === status),
-  );
+  const filtered = ROWS.filter((row) => {
+    if (query && !row.name.toLowerCase().includes(query.toLowerCase())) return false;
+    if (profile !== "workbench" && status !== "all" && row.status !== status) return false;
+    if (profile === "workbench" && !filters.every((rule) => matchesFilter(row, rule))) return false;
+    return true;
+  });
   const sorted = [...filtered].sort((a, b) => {
     if (!sort) return 0;
     const left = sort.key === "name" ? a.name : sort.key === "expiresAt" ? a.expiresAt : a.provider;
@@ -678,9 +1145,16 @@ export function TableLabPage() {
   const allSelected = eligible.length > 0 && eligible.every((row) => selected.has(row.id));
   const someSelected = eligible.some((row) => selected.has(row.id));
   const profileMeta = PROFILE_META[profile];
+  const hasLookup =
+    query.trim() !== "" || status !== "all" || (profile === "workbench" && filters.length > 0);
 
   function changeProfile(next: Profile) {
     setProfile(next);
+    setQuery("");
+    setStatus("all");
+    setFilters([]);
+    setDraftFilters([defaultFilterRule()]);
+    setFilterOpen(false);
     setPage(1);
     setSelected(new Set());
     setNotice("");
@@ -688,6 +1162,7 @@ export function TableLabPage() {
 
   function changeVariant(next: Variant) {
     setVariant(next);
+    setFilterOpen(false);
     setSelected(new Set());
     setNotice("");
   }
@@ -695,11 +1170,62 @@ export function TableLabPage() {
   function changeQuery(value: string) {
     setQuery(value);
     setPage(1);
+    setSelected(new Set());
   }
 
   function changeStatus(value: Status | "all") {
     setStatus(value);
     setPage(1);
+    setSelected(new Set());
+  }
+
+  function toggleFilters() {
+    if (filterOpen) {
+      closeFilters();
+      return;
+    }
+    setDraftFilters(
+      filters.length > 0 ? filters.map((rule) => ({ ...rule })) : [defaultFilterRule()],
+    );
+    setFilterOpen(true);
+  }
+
+  function closeFilters() {
+    setFilterOpen(false);
+    filterButtonRef.current?.focus();
+  }
+
+  function applyFilters() {
+    const next = draftFilters.filter((rule) => rule.value.trim() !== "");
+    if (next.length === 0) return;
+    setFilters(next);
+    setFilterOpen(false);
+    setPage(1);
+    setSelected(new Set());
+    filterButtonRef.current?.focus();
+  }
+
+  function clearFilters() {
+    setFilters([]);
+    setDraftFilters([defaultFilterRule()]);
+    setPage(1);
+    setSelected(new Set());
+  }
+
+  function removeFilterRule(id: string) {
+    setFilters((current) => current.filter((rule) => rule.id !== id));
+    setPage(1);
+    setSelected(new Set());
+  }
+
+  function clearLookup() {
+    setQuery("");
+    setStatus("all");
+    setFilters([]);
+    setDraftFilters([defaultFilterRule()]);
+    setFilterOpen(false);
+    setPage(1);
+    setSelected(new Set());
   }
 
   function togglePage() {
@@ -804,6 +1330,7 @@ export function TableLabPage() {
                 {profile === "operate" || profile === "workbench" ? "可批量选择" : "只读/查找"}
               </span>
               <span>列宽可调</span>
+              {profile === "workbench" ? <span>多条件筛选</span> : null}
               {variant === "kumo" ? <span>把手悬停表头出现</span> : null}
             </div>
           </div>
@@ -820,10 +1347,44 @@ export function TableLabPage() {
               setOptional((current) => ({ ...current, [key]: value }));
               setSelected(new Set());
             }}
-          />
+          >
+            {profile === "workbench" ? (
+              <FilterControl
+                applied={filters}
+                draft={draftFilters}
+                open={filterOpen}
+                anchorRef={filterButtonRef}
+                onToggle={toggleFilters}
+                onClose={closeFilters}
+                onChange={setDraftFilters}
+                onAdd={() =>
+                  setDraftFilters((current) =>
+                    current.length >= 6 ? current : [...current, defaultFilterRule()],
+                  )
+                }
+                onApply={applyFilters}
+                onClear={clearFilters}
+              />
+            ) : null}
+          </Toolbar>
+
+          {profile === "workbench" && filters.length > 0 ? (
+            <FilterChips rules={filters} onRemove={removeFilterRule} onClear={clearFilters} />
+          ) : null}
 
           <div className={variant === "kumo" ? "lab-kumo-card" : "table-card lab-custom-card"}>
-            {variant === "kumo" ? (
+            {sorted.length === 0 ? (
+              <div className="lab-empty" role="status">
+                <Icon name={profile === "workbench" ? "filter" : "search"} size={20} />
+                <strong>没有匹配的域名</strong>
+                <p>{hasLookup ? "当前搜索或筛选条件没有结果。" : "当前没有可展示的域名。"}</p>
+                {hasLookup ? (
+                  <button type="button" className="lab-primary" onClick={clearLookup}>
+                    清除搜索和筛选
+                  </button>
+                ) : null}
+              </div>
+            ) : variant === "kumo" ? (
               <KumoTable
                 rows={pageRows}
                 columns={columns}
@@ -859,14 +1420,14 @@ export function TableLabPage() {
             <div className="lab-footer">
               <span>
                 {sorted.length === 0
-                  ? "没有匹配的域名"
+                  ? "共 0 个域名"
                   : `第 ${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, sorted.length)} 条，共 ${sorted.length} 个域名`}
               </span>
-              {profile !== "base" ? (
-                <Pager page={page} totalPages={totalPages} onPage={setPage} />
-              ) : (
+              {profile === "base" ? (
                 <span className="lab-muted">基础层示例只展示前 8 条；分页可按需再加</span>
-              )}
+              ) : sorted.length > 0 ? (
+                <Pager page={page} totalPages={totalPages} onPage={setPage} />
+              ) : null}
             </div>
           </div>
 
@@ -974,6 +1535,10 @@ export function TableLabPage() {
             <p className="lab-eyebrow">Design note</p>
             <p>
               档位是推荐组合，不是硬模板。页面可以少选或多选，但新增能力要对应真实任务；不要因为组件库支持，就把选择、批量、列宽全部挂到基础表上。
+            </p>
+            <p>
+              工作台档的多条件筛选器采用草稿/应用分离：关闭面板不应用，只有“应用”后的条件才进入
+              chips 和结果；查找表保留单条件状态筛选。
             </p>
             <p>
               Kumo 的 ResizeHandle 只提供视觉把手，默认仅悬停表头可见；键盘、ARIA
