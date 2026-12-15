@@ -145,6 +145,7 @@ pnpm ops update --backup-out /path/to/backup
 - 命令退出码：`0` 成功，`1` 运行失败，`2` 用法错误；错误与进度输出到 stderr，常规结果输出到 stdout。
 - `setup` 创建的默认 `.env` 仍为仅回环免密；局域网配置需要按下一节修改 `.env` 或环境变量后再启动。
 - `restore` 会校验备份中的数据库文件与 `master.key` 同时存在，并用临时目录完成替换；当前数据的安全备份路径会在结束时列出。
+- 面向普通用户的 Windows 便携包与安装包方案见 [Windows 普通用户分发包设计](design/windows-package.md)（规划中，尚未实现）。
 
 ## 配置
 
