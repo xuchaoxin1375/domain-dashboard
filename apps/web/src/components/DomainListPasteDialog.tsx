@@ -158,7 +158,7 @@ export function DomainListPasteDialog({
       open={open}
       onClose={onClose}
       title="按清单勾选域名"
-      subtitle="粘贴或从文件导入域名清单；只匹配本地数据库中的域名，不受当前筛选影响。"
+      subtitle="粘贴或从文件导入域名清单；始终在本地数据库的全部域名中匹配，不受当前分类、搜索或筛选影响。"
       width={640}
       initialFocusRef={textareaRef}
       footer={

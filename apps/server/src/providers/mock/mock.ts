@@ -33,7 +33,7 @@ export class MockProvider implements ProviderAdapter {
       return {
         ok: false,
         errorCode: "PROVIDER_ERROR",
-        errorMessage: "域名处于停用、待验证、宽限或赎回状态，注册商拒绝修改名称服务器。",
+        errorMessage: "域名处于被停止解析、待验证、宽限或赎回状态，注册商拒绝修改名称服务器。",
       };
     }
     return { ok: true, nameservers: target, providerRequestId: `mock-${Date.now()}` };

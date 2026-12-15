@@ -72,6 +72,15 @@ function domainWhere(query: DomainListQuery): SQL | undefined {
   if (query.q) conditions.push(like(domains.name, `%${query.q}%`));
   if (query.provider) conditions.push(eq(domains.providerId, query.provider));
   if (query.accountId) conditions.push(eq(domains.accountId, query.accountId));
+  if (query.accountDisplayStatus === "auth_failed") {
+    conditions.push(accountBlockedSql());
+  } else if (query.accountDisplayStatus === "normal") {
+    conditions.push(eq(providerAccounts.status, "connected"));
+  } else if (query.accountDisplayStatus === "error") {
+    conditions.push(sql`${providerAccounts.status} = 'error' AND NOT ${accountBlockedSql()}`);
+  } else if (query.accountDisplayStatus === "unknown") {
+    conditions.push(eq(providerAccounts.status, "unknown"));
+  }
   if (query.status) conditions.push(eq(domains.statusNorm, query.status));
   if (query.attention) {
     conditions.push(
@@ -185,6 +194,7 @@ function toSummary(row: DomainRow): DomainSummary {
     accountLabel: row.accountLabel,
     accountKind: row.accountKind as DomainSummary["accountKind"],
     accountMode: row.accountMode as DomainSummary["accountMode"],
+    accountStatus: row.accountStatus as DomainSummary["accountStatus"],
     accountBlocked: row.accountStatus === "error" && row.accountLastErrorCode === "PROVIDER_AUTH",
     stopped: row.statusNorm === "suspended",
     provider: row.provider as DomainSummary["provider"],

@@ -126,12 +126,14 @@ type NameserverBatchPauseCode =
 
 域名分类过滤 `bucket` 由两个正交派生标记 `accountBlocked` 与 `stopped` 计算，不落库；`bucket=all` 只用于查询过滤，表示不按分类收窄：
 
-- `account_blocked`：所属账号 `status=error` 且 `lastErrorCode=PROVIDER_AUTH` 的全部域名，包含其中 `suspended` 的域名。
-- `stopped`：`statusNorm=suspended` 的全部域名，与账号状态无关，可能同时属于被封账号。
+- `account_blocked`：所属账号 `status=error` 且 `lastErrorCode=PROVIDER_AUTH` 的全部域名，包含其中 `suspended` 的域名；界面分类称“账号认证失败”。
+- `stopped`：`statusNorm=suspended` 的全部域名，与账号状态无关，可能同时属于账号认证失败域名；界面分类与标准状态文案均称“被停止解析”。
 - `normal`：`accountBlocked=false` 且 `stopped=false`。
 - `all`：不按分类过滤。
 
-账号维度满足 `normal + accountBlocked`（加上不在被封账号内的 `stopped`）覆盖全部域名；当前数据中 37 个 `stopped` 全部位于被封账号内。
+账号维度满足 `normal + accountBlocked`（加上不在认证失败账号内的 `stopped`）覆盖全部域名；当前数据中 37 个 `stopped` 全部位于认证失败账号内。
+
+界面文案区分：分类 `account_blocked` 称“账号认证失败”；域名状态显示中 `data_stale` 仅用于 `accountBlocked=true && statusNorm=active`，文案为“数据过期”（中性灰），不包含其中 `suspended` 等异常状态；账号状态由 `accountStatus` 与 `accountBlocked` 派生为正常 / 认证失败 / 需要处理 / 未检查。标准状态 `suspended` 文案为“被停止解析”。
 
 ## 通用对象
 
@@ -192,6 +194,7 @@ interface DomainSummary {
   accountId: string;
   accountLabel: string;
   accountMode: AccountMode;
+  accountStatus: AccountStatus;
   accountBlocked: boolean;
   stopped: boolean;
   provider: ProviderId;
@@ -229,11 +232,12 @@ interface DomainDetail extends DomainSummary {
 }
 ```
 
-界面状态徽标由 `resolveDomainDisplayStatus(statusNorm, accountBlocked)` 派生：仅当 `accountBlocked = true` 且 `statusNorm = active` 时显示 `account_blocked`（“所属账号被封”），其他情况显示原标准状态。API 与 CSV 不新增字段，仍返回 `statusNorm` 与 `accountBlocked`；完整判定规则见[域名状态判定与显示规则](domain-status.md)。
+界面“域名状态”徽标由 `resolveDomainDisplayStatus(statusNorm, accountBlocked)` 派生：仅当 `accountBlocked = true` 且 `statusNorm = active` 时显示 `data_stale`（中性灰“数据过期”），其他情况显示原标准状态；界面“账号状态”徽标由 `resolveDomainAccountDisplayStatus(accountStatus, accountBlocked)` 派生为 `正常 / 认证失败 / 需要处理 / 未检查`，独立展示。API 返回 `statusNorm`、`accountStatus` 与 `accountBlocked`，不返回派生显示字段；CSV 列保持不变。完整判定规则见[域名状态判定与显示规则](domain-status.md)。
 
 ```ts
 // 仅为展示层派生说明，不是 API 返回字段
-type DomainDisplayStatus = NormalizedStatus | "account_blocked";
+type DomainDisplayStatus = NormalizedStatus | "data_stale";
+type DomainAccountDisplayStatus = "normal" | "auth_failed" | "error" | "unknown";
 ```
 
 `flags` 是脱敏后的注册商补充字段；原始响应只存服务端，不整包下发。
@@ -826,10 +830,11 @@ interface StatsSummary {
 | `q` | string | — | 域名或 Unicode 名称搜索，最长 200 |
 | `provider` | ProviderId | — | 注册商 |
 | `accountId` | string | — | 账号 |
-| `status` | NormalizedStatus | — | 归一化状态 |
-| `expiry` | `all\|7d\|14d\|30d\|expired\|grace\|redemption` | — | 到期窗口 |
+| `accountDisplayStatus` | `normal\|auth_failed\|error\|unknown` | — | 账号状态筛选（界面展示口径）：正常（账号 connected）/ 认证失败（error + `PROVIDER_AUTH`）/ 需要处理（其他 error）/ 未检查（unknown）；与其他筛选按交集执行 |
+| `status` | NormalizedStatus | — | 标准状态（归一化状态）；界面筛选器按此维度筛选，不按域名状态显示提示或账号状态 |
+| `expiry` | `all\|7d\|14d\|30d\|expired\|grace\|redemption` | — | 到期时间；界面仅提供 `expired/7d/14d/30d`，宽限期与赎回期由 `status` 承担，接口保留 `grace/redemption` 兼容 |
 | `attention` | `true\|1` | — | 只看需要关注的异常/临期状态 |
-| `bucket` | `normal\|account_blocked\|stopped\|all` | `normal` | 域名分类；默认只返回正常分类；`account_blocked` 含被封账号内 `suspended` 域名；`stopped` 为全部 `suspended` 域名；`all` 不按分类过滤；与其他筛选按交集执行 |
+| `bucket` | `normal\|account_blocked\|stopped\|all` | `normal` | 域名分类；默认只返回正常分类；`account_blocked`（账号认证失败）含该账号内 `suspended` 域名；`stopped`（被停止解析）为全部 `suspended` 域名；`all` 不按分类过滤；与其他筛选按交集执行 |
 | `sort` | `name\|expiresAt\|status\|provider\|updatedAt` | `name` | 排序字段 |
 | `order` | `asc\|desc` | `asc` | 排序方向 |
 | `page` | integer | 1 | 页码 |
@@ -880,7 +885,9 @@ interface StatsSummary {
 
 ### `POST /domains/match`
 
-按粘贴或导入的域名清单做精确匹配，不受列表当前搜索或筛选影响。单次最多 500 个名称；`normalize` 默认 `true`，服务端会统一小写、去掉首尾空白、协议、开头 `www.`、路径、端口和末尾点，并去重。`normalize: false` 时按原始输入精确匹配存储名称，不自动处理大小写、协议、`www.` 或路径。
+按粘贴或导入的域名清单做精确匹配，始终在本地全库中匹配，不受列表当前分类、搜索或筛选影响，也不接受筛选参数。单次最多 500 个名称；`normalize` 默认 `true`，服务端会统一小写、去掉首尾空白、协议、开头 `www.`、路径、端口和末尾点，并去重。`normalize: false` 时按原始输入精确匹配存储名称，不自动处理大小写、协议、`www.` 或路径。
+
+域名页应用匹配结果时会清除当前分类、搜索与筛选并切到 `bucket=all`，进入“仅看已选”视图，保证命中并勾选的域名全部可见；NS 变更向导同一入口也保持全库匹配。
 
 请求：
 
@@ -906,7 +913,7 @@ interface StatsSummary {
 }
 ```
 
-- `items` 为完整 `DomainSummary`，只读账号命中的域名也会返回，由客户端决定是否勾选。
+- `items` 为完整 `DomainSummary`（含 `accountStatus`、`accountBlocked`、`statusNorm` 等字段），只读账号命中的域名也会返回，由客户端决定是否勾选。
 - `missing` 按规范化后的输入顺序返回未命中项。
 - 超过 500 个名称返回 `400 VALIDATION_ERROR`。
 
@@ -999,6 +1006,8 @@ interface StatsSummary {
       "accountLabel": "个人主账号",
       "provider": "spaceship",
       "accountMode": "read_write",
+      "accountStatus": "connected",
+      "accountBlocked": false,
       "statusNorm": "active",
       "currentNameservers": ["ns1.olddns.net", "ns2.olddns.net"],
       "targetNameservers": ["ns1.edgehost.net", "ns2.edgehost.net"],
@@ -1022,7 +1031,7 @@ interface StatsSummary {
 | code | 含义 |
 |---|---|
 | `READ_ONLY_ACCOUNT` | 账号只读 |
-| `ABNORMAL_STATUS` | 域名处于停用、待验证、赎回等异常状态 |
+| `ABNORMAL_STATUS` | 域名处于被停止解析、待验证、赎回等异常状态 |
 | `ALREADY_MATCHING` | 当前 NS 与目标一致 |
 | `NS_GROUP_RESET` | OpenProvider 域名使用 NS 分组，切换会解除分组；该路径尚未真实验证 |
 | `BATCH_TOO_LARGE` | 超过批量上限 |

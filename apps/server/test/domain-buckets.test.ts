@@ -158,6 +158,9 @@ describe("domain buckets", () => {
       "pending.com",
     ]);
     expect(normal.items.every((item) => !item.accountBlocked && !item.stopped)).toBe(true);
+    expect(normal.items.find((item) => item.name === "active.com")?.accountStatus).toBe(
+      "connected",
+    );
 
     const blocked = listDomains(database, query({ bucket: "account_blocked", pageSize: 200 }));
     expect(blocked.total).toBe(4);
@@ -168,6 +171,7 @@ describe("domain buckets", () => {
       "blocked-suspended.com",
     ]);
     expect(blocked.items.every((item) => item.accountBlocked)).toBe(true);
+    expect(blocked.items.every((item) => item.accountStatus === "error")).toBe(true);
     expect(blocked.items.filter((item) => item.stopped).map((item) => item.name)).toEqual([
       "blocked-suspended.com",
     ]);
@@ -181,6 +185,10 @@ describe("domain buckets", () => {
 
     const all = listDomains(database, query({ bucket: "all", pageSize: 200 }));
     expect(all.total).toBe(8);
+    expect(all.items.find((item) => item.name === "error-active.com")).toMatchObject({
+      accountStatus: "error",
+      accountBlocked: false,
+    });
 
     const conflict = listDomains(database, query({ status: "suspended", pageSize: 200 }));
     expect(conflict.total).toBe(0);
@@ -196,6 +204,44 @@ describe("domain buckets", () => {
       query({ bucket: "account_blocked", status: "suspended", pageSize: 200 }),
     );
     expect(blockedSuspended.total).toBe(1);
+  });
+
+  it("filters by derived account display status", () => {
+    const normal = listDomains(
+      database,
+      query({ bucket: "all", accountDisplayStatus: "normal", pageSize: 200 }),
+    );
+    expect(normal.items.map((item) => item.name).sort()).toEqual([
+      "active.com",
+      "normal-suspended.com",
+      "pending.com",
+    ]);
+
+    const authFailed = listDomains(
+      database,
+      query({ bucket: "all", accountDisplayStatus: "auth_failed", pageSize: 200 }),
+    );
+    expect(authFailed.total).toBe(4);
+    expect(authFailed.items.every((item) => item.accountBlocked)).toBe(true);
+
+    const otherError = listDomains(
+      database,
+      query({ bucket: "all", accountDisplayStatus: "error", pageSize: 200 }),
+    );
+    expect(otherError.items.map((item) => item.name)).toEqual(["error-active.com"]);
+    expect(otherError.items[0]).toMatchObject({ accountStatus: "error", accountBlocked: false });
+
+    const unknown = listDomains(
+      database,
+      query({ bucket: "all", accountDisplayStatus: "unknown", pageSize: 200 }),
+    );
+    expect(unknown.total).toBe(0);
+
+    const conflict = listDomains(
+      database,
+      query({ accountDisplayStatus: "auth_failed", pageSize: 200 }),
+    );
+    expect(conflict.total).toBe(0);
   });
 
   it("reports global bucket counts alongside scoped stats", () => {

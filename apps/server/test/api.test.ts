@@ -114,6 +114,7 @@ describe("domains and stats", () => {
     expect(body.total).toBeLessThanOrEqual(1000);
     expect(body.items[0].accountMode).toBeDefined();
     expect(body.items[0].accountKind).toBe("mock");
+    expect(body.items[0].accountStatus).toBe("connected");
 
     const allResponse = await app.inject({
       method: "GET",
@@ -589,6 +590,10 @@ describe("nameserver preview and apply", () => {
     expect(previewResponse.statusCode).toBe(201);
     const preview = previewResponse.json();
     expect(preview.summary.eligible).toBe(2);
+    expect(preview.items[0]).toMatchObject({
+      accountStatus: "connected",
+      accountBlocked: false,
+    });
 
     const applyResponse = await app.inject({
       method: "POST",

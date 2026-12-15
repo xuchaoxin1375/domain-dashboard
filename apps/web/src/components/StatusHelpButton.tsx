@@ -37,7 +37,7 @@ const STANDARD_STATUS_RULES: StatusRule[] = [
   },
   {
     status: "suspended",
-    rule: "注册商返回停用、hold 或 suspensions，对应分类中的“被停止解析”。",
+    rule: "注册商返回停用、hold 或 suspensions；对应分类“被停止解析”。",
   },
   {
     status: "pending_verification",
@@ -89,11 +89,12 @@ export function StatusHelpButton({ label }: { label?: string } = {}) {
             <div className="alert alert-warning">
               <Icon name="alert" size={16} />
               <div>
-                <strong>所属账号被封优先提示</strong>
+                <strong>数据过期提示与两个独立维度</strong>
                 <br />
                 所属账号认证失败（账号状态为 <code>error</code> 且错误码为{" "}
                 <code>PROVIDER_AUTH</code>
-                ）时，原标准状态为“正常”的域名不再显示“正常”，改显红色“所属账号被封”；停用、宽限、赎回等其他状态照常显示。账号恢复认证并成功同步后自动恢复为原状态。
+                ）时，域名数据停留在上次成功同步：原标准状态为“正常”的域名在「域名状态」列不再显示绿色“正常”，改以中性灰显示“数据过期”；被停止解析、宽限期、赎回期等其他状态照常显示。「账号状态」列独立展示账号连接状态（正常
+                / 认证失败 / 需要处理 / 未检查），账号恢复认证并成功同步后自动恢复。
               </div>
             </div>
             <p className="status-help-intro">
@@ -108,8 +109,8 @@ export function StatusHelpButton({ label }: { label?: string } = {}) {
               ))}
             </ul>
             <p className="status-help-note">
-              账号分类“正常域名”要求域名既不属于认证失败账号，也不是 <code>suspended</code>
-              （被停止解析）。筛选与排序仍基于域名的标准状态。
+              分类“正常”要求域名既不属于认证失败账号，也不是 <code>suspended</code>
+              （被停止解析）；分类“账号认证失败”包含认证失败账号的全部域名。筛选与排序按标准状态（“标准状态”筛选中的“正常”仍包含显示为“数据过期”的域名），不按“数据过期”提示或账号状态筛选。
             </p>
           </div>
         </Dialog>,

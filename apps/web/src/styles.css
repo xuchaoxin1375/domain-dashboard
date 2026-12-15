@@ -1376,11 +1376,23 @@ body.sidebar-collapsed .main {
 }
 
 .attention-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--c-text-3);
   font-size: var(--text-xs);
+}
+
+.attention-account-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.attention-account .status {
+  flex: none;
 }
 
 .attention-state {
@@ -1645,54 +1657,14 @@ body.sidebar-collapsed .main {
 
 /* ------------------------------------------------------------------ toolbar */
 
-.bucket-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-  padding: 4px;
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--elev-1);
-}
-
-.bucket-tab {
+.bucket-select {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--c-text-2);
-  font-size: var(--text-sm);
+  min-width: 0;
+}
+
+.toolbar .bucket-select .select {
+  min-width: 184px;
   font-weight: 550;
-}
-
-.bucket-tab:hover {
-  background: var(--c-surface-2);
-  color: var(--c-text);
-}
-
-.bucket-tab.active {
-  background: var(--c-primary-soft);
-  border-color: var(--c-primary);
-  color: var(--c-primary-text);
-}
-
-.bucket-tab strong {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.bucket-tab:focus-visible {
-  outline: 2px solid var(--c-focus);
-  outline-offset: 2px;
 }
 
 .toolbar-card {
@@ -1717,6 +1689,13 @@ body.sidebar-collapsed .main {
   width: 360px;
   max-width: 100%;
   flex: 0 1 360px;
+}
+
+@media (max-width: 1439px) and (min-width: 801px) {
+  .search-field {
+    flex-basis: 300px;
+    width: 300px;
+  }
 }
 
 .search-field svg {
@@ -2572,10 +2551,35 @@ body.col-resizing {
 }
 
 .status-expired,
-.status-suspended,
-.status-account_blocked {
+.status-suspended {
   color: #a01f1f;
   background: #fdeaea;
+}
+
+.status-data_stale {
+  color: #5a6069;
+  background: #f0f1f3;
+  border: 1px dashed #c4c8cf;
+}
+
+.account-status-normal {
+  color: #146c32;
+  background: #e9f6ed;
+}
+
+.account-status-auth_failed {
+  color: #a01f1f;
+  background: #fdeaea;
+}
+
+.account-status-error {
+  color: #9a4a00;
+  background: #fff0e1;
+}
+
+.account-status-unknown {
+  color: #5a6069;
+  background: #f0f1f3;
 }
 
 .status-grace,
@@ -2960,6 +2964,14 @@ body.sidebar-collapsed .bulk-bar {
 
   .domain-card-title .domain-name {
     flex: 1;
+  }
+
+  .domain-card-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 6px;
   }
 
   .domain-card-meta {
@@ -3377,6 +3389,10 @@ dialog.drawer[open] {
 .account-line-copy span {
   color: var(--c-text-3);
   font-size: 11px;
+}
+
+.account-line .status {
+  flex: none;
 }
 
 .ops-list {
@@ -4416,6 +4432,13 @@ dialog.modal[open] {
 
 .picker-compact-head .status {
   flex: none;
+}
+
+.picker-compact-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .picker-compact-meta {

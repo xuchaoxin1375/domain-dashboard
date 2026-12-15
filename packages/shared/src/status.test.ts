@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  ACCOUNT_BLOCKED_STATUS,
+  DATA_STALE_STATUS,
+  DOMAIN_ACCOUNT_DISPLAY_STATUSES,
+  DOMAIN_ACCOUNT_STATUS_LABELS,
+  DOMAIN_BUCKET_LABELS,
   DOMAIN_DISPLAY_STATUS_LABELS,
   NORMALIZED_STATUSES,
   PROVIDERS,
+  resolveDomainAccountDisplayStatus,
   resolveDomainDisplayStatus,
   STATUS_LABELS,
 } from "./status.js";
@@ -12,16 +16,19 @@ describe("shared status contract", () => {
   it("keeps a label for every normalized status", () => {
     for (const status of NORMALIZED_STATUSES) {
       expect(STATUS_LABELS[status]).toBeTruthy();
+      expect(DOMAIN_DISPLAY_STATUS_LABELS[status]).toBe(STATUS_LABELS[status]);
     }
-    expect(DOMAIN_DISPLAY_STATUS_LABELS[ACCOUNT_BLOCKED_STATUS]).toBe("所属账号被封");
+    expect(STATUS_LABELS.suspended).toBe("被停止解析");
+    expect(DOMAIN_DISPLAY_STATUS_LABELS[DATA_STALE_STATUS]).toBe("数据过期");
+    expect(DOMAIN_BUCKET_LABELS.account_blocked).toBe("账号认证失败");
   });
 
   it("keeps the five target registrars", () => {
     expect(PROVIDERS).toEqual(["spaceship", "hostinger", "openprovider", "westcn", "truehost"]);
   });
 
-  it("replaces active with account_blocked only when the account is blocked", () => {
-    expect(resolveDomainDisplayStatus("active", true)).toBe("account_blocked");
+  it("replaces active with data_stale only when the account is blocked", () => {
+    expect(resolveDomainDisplayStatus("active", true)).toBe("data_stale");
     expect(resolveDomainDisplayStatus("active", false)).toBe("active");
   });
 
@@ -30,5 +37,19 @@ describe("shared status contract", () => {
       if (status === "active") continue;
       expect(resolveDomainDisplayStatus(status, true)).toBe(status);
     }
+  });
+
+  it("derives a separate account status badge", () => {
+    expect(DOMAIN_ACCOUNT_DISPLAY_STATUSES).toEqual(["normal", "auth_failed", "error", "unknown"]);
+    expect(DOMAIN_ACCOUNT_STATUS_LABELS).toEqual({
+      normal: "正常",
+      auth_failed: "认证失败",
+      error: "需要处理",
+      unknown: "未检查",
+    });
+    expect(resolveDomainAccountDisplayStatus("connected", false)).toBe("normal");
+    expect(resolveDomainAccountDisplayStatus("error", true)).toBe("auth_failed");
+    expect(resolveDomainAccountDisplayStatus("error", false)).toBe("error");
+    expect(resolveDomainAccountDisplayStatus("unknown", false)).toBe("unknown");
   });
 });

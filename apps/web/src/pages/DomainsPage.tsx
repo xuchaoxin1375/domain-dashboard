@@ -1,14 +1,17 @@
 import {
+  DOMAIN_ACCOUNT_DISPLAY_STATUSES,
+  DOMAIN_ACCOUNT_STATUS_LABELS,
   DOMAIN_BUCKET_FILTERS,
   DOMAIN_BUCKET_LABELS,
+  type DomainAccountDisplayStatus,
   type DomainBucketFilter,
   type DomainListQuery,
   type DomainSort,
   type DomainSummary,
-  EXPIRY_WINDOWS,
   NORMALIZED_STATUSES,
   PROVIDER_LABELS,
   PROVIDERS,
+  resolveDomainAccountDisplayStatus,
   type SortOrder,
   STATUS_LABELS,
   STATUS_ORDER,
@@ -33,6 +36,7 @@ import { useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 
 const PAGE_SIZES = [25, 50, 100];
+const EXPIRY_FILTER_OPTIONS = ["expired", "7d", "14d", "30d"] as const;
 const ATTENTION_STATUSES = new Set([
   "expired",
   "expiring",
@@ -49,11 +53,26 @@ function readBucket(params: URLSearchParams): DomainBucketFilter {
     : "normal";
 }
 
+function expiryLabel(value: string): string {
+  if (value === "expired") return "已过期";
+  if (value === "grace") return "宽限期";
+  if (value === "redemption") return "赎回期";
+  return value.endsWith("d") ? `${value.slice(0, -1)} 天内` : value;
+}
+
+function readAccountDisplayStatus(params: URLSearchParams): DomainAccountDisplayStatus | undefined {
+  const value = params.get("accountDisplayStatus");
+  return DOMAIN_ACCOUNT_DISPLAY_STATUSES.includes(value as DomainAccountDisplayStatus)
+    ? (value as DomainAccountDisplayStatus)
+    : undefined;
+}
+
 function readFilters(params: URLSearchParams): DomainListQuery {
   return {
     q: params.get("q") ?? "",
     provider: (params.get("provider") as DomainListQuery["provider"]) ?? undefined,
     accountId: params.get("accountId") ?? undefined,
+    accountDisplayStatus: readAccountDisplayStatus(params),
     status: (params.get("status") as DomainListQuery["status"]) ?? undefined,
     expiry: (params.get("expiry") as DomainListQuery["expiry"]) ?? undefined,
     attention: (params.get("attention") as DomainListQuery["attention"]) ?? undefined,
@@ -77,6 +96,13 @@ function matchesClientFilters(domain: DomainSummary, filters: DomainListQuery): 
   }
   if (filters.provider && domain.provider !== filters.provider) return false;
   if (filters.accountId && domain.accountId !== filters.accountId) return false;
+  if (
+    filters.accountDisplayStatus &&
+    resolveDomainAccountDisplayStatus(domain.accountStatus, domain.accountBlocked) !==
+      filters.accountDisplayStatus
+  ) {
+    return false;
+  }
   if (filters.bucket === "normal" && (domain.accountBlocked || domain.stopped)) return false;
   if (filters.bucket === "account_blocked" && !domain.accountBlocked) return false;
   if (filters.bucket === "stopped" && !domain.stopped) return false;
@@ -153,6 +179,7 @@ export function DomainsPage() {
   const [draft, setDraft] = useState({
     provider: filters.provider ?? "",
     accountId: filters.accountId ?? "",
+    accountDisplayStatus: filters.accountDisplayStatus ?? "",
     status: filters.status ?? "",
     expiry: filters.expiry ?? "",
   });
@@ -288,7 +315,19 @@ export function DomainsPage() {
       return next;
     });
     setSelectedOnly(true);
-    updateParams({ page: "1" });
+    // 清单始终全库匹配；进入仅看已选时清掉分类/搜索/筛选并切到“全部域名”，
+    // 保证命中并勾选的域名全部可见，不被当前视图隐藏。
+    updateParams({
+      bucket: "all",
+      q: undefined,
+      provider: undefined,
+      accountId: undefined,
+      accountDisplayStatus: undefined,
+      status: undefined,
+      expiry: undefined,
+      attention: undefined,
+      page: "1",
+    });
   }
 
   function clearSelection() {
@@ -357,11 +396,21 @@ export function DomainsPage() {
     filters.q ||
       filters.provider ||
       filters.accountId ||
+      filters.accountDisplayStatus ||
       filters.status ||
       filters.expiry ||
       filters.attention ||
       filters.bucket !== "normal",
   );
+  const bucketConflictAccount =
+    filters.accountDisplayStatus === "auth_failed" && filters.bucket === "normal";
+  const bucketConflictStopped =
+    !bucketConflictAccount && filters.status === "suspended" && filters.bucket === "normal";
+  const suggestedBucket = bucketConflictAccount
+    ? "account_blocked"
+    : bucketConflictStopped
+      ? "stopped"
+      : null;
   const accountScoped = Boolean(filters.accountId);
   const scopedAccount = filters.accountId
     ? accounts.find((account) => account.id === filters.accountId)
@@ -466,7 +515,7 @@ export function DomainsPage() {
     <div className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}>
       <PageHeader
         title="域名"
-        description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。默认只显示正常域名，可切换分类查看所属账号被封、被停止解析或全部域名。单击行打开详情或编辑。"
+        description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。默认只显示正常域名，可在工具栏切换分类查看账号认证失败、被停止解析或全部域名。单击行打开详情或编辑。"
         actions={
           <>
             <button className="btn btn-primary" type="button" onClick={() => startWizard()}>
@@ -566,29 +615,33 @@ export function DomainsPage() {
         </section>
       ) : null}
 
-      <section className="bucket-tabs" aria-label="域名分类">
-        {DOMAIN_BUCKET_FILTERS.map((value) => {
-          const active = filters.bucket === value;
-          const count = bucketCount(value);
-          return (
-            <button
-              key={value}
-              className={`bucket-tab ${active ? "active" : ""}`}
-              type="button"
-              aria-pressed={active}
-              onClick={() =>
-                updateParams({ bucket: value === "normal" ? undefined : value, page: "1" })
-              }
-            >
-              <span>{DOMAIN_BUCKET_LABELS[value]}</span>
-              {count !== undefined ? <strong>{count.toLocaleString("zh-CN")}</strong> : null}
-            </button>
-          );
-        })}
-      </section>
-
       <div className="toolbar-card">
         <div className="toolbar">
+          <label className="bucket-select">
+            <span className="sr-only">域名分类</span>
+            <select
+              className="select"
+              aria-label="域名分类"
+              title="切换域名分类"
+              value={filters.bucket}
+              onChange={(event) =>
+                updateParams({
+                  bucket: event.target.value === "normal" ? undefined : event.target.value,
+                  page: "1",
+                })
+              }
+            >
+              {DOMAIN_BUCKET_FILTERS.map((value) => {
+                const count = bucketCount(value);
+                return (
+                  <option key={value} value={value}>
+                    {DOMAIN_BUCKET_LABELS[value]}
+                    {count !== undefined ? `（${count.toLocaleString("zh-CN")}）` : null}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
           <label className="search-field">
             <span className="sr-only">搜索域名</span>
             <Icon name="search" size={15} />
@@ -619,6 +672,7 @@ export function DomainsPage() {
               setDraft({
                 provider: filters.provider ?? "",
                 accountId: filters.accountId ?? "",
+                accountDisplayStatus: filters.accountDisplayStatus ?? "",
                 status: filters.status ?? "",
                 expiry: filters.expiry ?? "",
               });
@@ -710,23 +764,24 @@ export function DomainsPage() {
                 onRemove={() => setFilter("accountId", "")}
               />
             ) : null}
+            {filters.accountDisplayStatus ? (
+              <Chip
+                label="账号状态"
+                value={DOMAIN_ACCOUNT_STATUS_LABELS[filters.accountDisplayStatus]}
+                onRemove={() => setFilter("accountDisplayStatus", "")}
+              />
+            ) : null}
             {filters.status ? (
               <Chip
-                label="状态"
+                label="标准状态"
                 value={STATUS_LABELS[filters.status]}
                 onRemove={() => setFilter("status", "")}
               />
             ) : null}
             {filters.expiry ? (
               <Chip
-                label="到期"
-                value={
-                  filters.expiry === "expired"
-                    ? "已过期"
-                    : filters.expiry === "30d"
-                      ? "30 天内"
-                      : filters.expiry
-                }
+                label="到期时间"
+                value={expiryLabel(filters.expiry)}
                 onRemove={() => setFilter("expiry", "")}
               />
             ) : null}
@@ -792,37 +847,52 @@ export function DomainsPage() {
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="filter-status">状态</label>
+                <label htmlFor="filter-account-status">账号状态</label>
+                <select
+                  id="filter-account-status"
+                  value={draft.accountDisplayStatus}
+                  onChange={(event) =>
+                    setDraft({ ...draft, accountDisplayStatus: event.target.value })
+                  }
+                >
+                  <option value="">全部账号状态</option>
+                  {DOMAIN_ACCOUNT_DISPLAY_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {DOMAIN_ACCOUNT_STATUS_LABELS[status]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="filter-status">标准状态</label>
                 <select
                   id="filter-status"
+                  aria-describedby="filter-status-help"
                   value={draft.status}
                   onChange={(event) => setDraft({ ...draft, status: event.target.value })}
                 >
-                  <option value="">全部状态</option>
+                  <option value="">全部标准状态</option>
                   {NORMALIZED_STATUSES.map((status) => (
                     <option key={status} value={status}>
                       {STATUS_LABELS[status]}
                     </option>
                   ))}
                 </select>
+                <p className="field-help" id="filter-status-help">
+                  按注册商归一化后的标准状态筛选；账号认证失败且原状态为正常的域名，在“域名状态”列显示为“数据过期”。
+                </p>
               </div>
               <div className="field">
-                <label htmlFor="filter-expiry">到期窗口</label>
+                <label htmlFor="filter-expiry">到期时间</label>
                 <select
                   id="filter-expiry"
                   value={draft.expiry}
                   onChange={(event) => setDraft({ ...draft, expiry: event.target.value })}
                 >
-                  <option value="">全部到期状态</option>
-                  {EXPIRY_WINDOWS.filter((value) => value !== "all").map((value) => (
+                  <option value="">全部到期时间</option>
+                  {EXPIRY_FILTER_OPTIONS.map((value) => (
                     <option key={value} value={value}>
-                      {value === "expired"
-                        ? "已过期"
-                        : value === "grace"
-                          ? "宽限期"
-                          : value === "redemption"
-                            ? "赎回期"
-                            : `${value.replace("d", "")} 天内`}
+                      {expiryLabel(value)}
                     </option>
                   ))}
                 </select>
@@ -839,6 +909,7 @@ export function DomainsPage() {
                   updateParams({
                     provider: draft.provider,
                     accountId: draft.accountId,
+                    accountDisplayStatus: draft.accountDisplayStatus,
                     status: draft.status,
                     expiry: draft.expiry,
                     attention: undefined,
@@ -916,6 +987,7 @@ export function DomainsPage() {
             scopedAccount.domainCount === 0 &&
             !filters.q &&
             !filters.provider &&
+            !filters.accountDisplayStatus &&
             !filters.status &&
             !filters.expiry &&
             !filters.attention &&
@@ -925,12 +997,14 @@ export function DomainsPage() {
                   scopedAccount &&
                   filters.bucket === "normal" &&
                   scopedAccount.domainCount > 0
-                ? "该账号的域名不在“正常”分类；切换上方分类为“所属账号被封”或“全部域名”查看。"
-                : filters.status === "suspended" && filters.bucket === "normal"
-                  ? "当前分类为“正常”，停用域名归在“被停止解析”分类；请切换上方分类查看。"
-                  : hasFilters
-                    ? "当前筛选条件没有结果。若按停用、赎回或宽限状态筛选，可能需要把分类切换为“被停止解析”“所属账号被封”或“全部域名”。"
-                    : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
+                ? "该账号的域名不在“正常”分类；切换分类为“账号认证失败”或“全部域名”查看。"
+                : bucketConflictAccount
+                  ? "当前分类为“正常”，账号状态为“认证失败”的域名归在“账号认证失败”分类；请切换分类查看。"
+                  : bucketConflictStopped
+                    ? "当前分类为“正常”，标准状态为“被停止解析”的域名归在“被停止解析”分类；请切换分类查看。"
+                    : hasFilters
+                      ? "当前筛选条件没有结果。若按被停止解析、赎回期或宽限期等标准状态，或按账号状态筛选，目标域名可能位于“被停止解析”“账号认证失败”或“全部域名”分类，可切换分类查看。"
+                      : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
           }
           action={
             hasFilters ? (
@@ -938,16 +1012,18 @@ export function DomainsPage() {
                 className="btn btn-primary"
                 type="button"
                 onClick={() =>
-                  filters.status === "suspended" && filters.bucket === "normal"
-                    ? updateParams({ bucket: "stopped", page: "1" })
+                  suggestedBucket
+                    ? updateParams({ bucket: suggestedBucket, page: "1" })
                     : setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
                         replace: true,
                       })
                 }
               >
-                {filters.status === "suspended" && filters.bucket === "normal"
-                  ? "查看被停止解析"
-                  : "清除筛选"}
+                {bucketConflictAccount
+                  ? "查看账号认证失败"
+                  : bucketConflictStopped
+                    ? "查看被停止解析"
+                    : "清除筛选"}
               </button>
             ) : (
               <button
@@ -1092,11 +1168,11 @@ export function DomainsPage() {
             导出内容包含分类、状态、到期、账号、注册商、NS、自动续费、锁定与隐私字段。凭据与原始密钥不会出现在
             CSV 中。
             {filters.bucket === "normal"
-              ? " 当前仅导出正常分类；需要包含全部域名，请先切换上方分类为“全部域名”。"
+              ? " 当前仅导出正常分类；需要包含全部域名，请先把分类切换为“全部域名”。"
               : filters.bucket === "all"
                 ? ""
                 : filters.bucket === "account_blocked"
-                  ? " 当前导出“所属账号被封”的全部域名，包含其中被停止解析的域名。"
+                  ? " 当前导出“账号认证失败”的全部域名，包含其中被停止解析的域名。"
                   : ` 当前导出范围限于“${DOMAIN_BUCKET_LABELS[filters.bucket]}”分类。`}
           </div>
         </div>

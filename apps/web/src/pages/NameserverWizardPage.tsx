@@ -21,6 +21,7 @@ import {
   useDomains,
   usePlanNameservers,
 } from "../api/queries.js";
+import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
 import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
@@ -44,14 +45,16 @@ const PICKER_PAGE_SIZE = 10;
 const PICKER_COMPACT_BREAKPOINT = 780;
 const PICKER_SELECT_WIDTH = 44;
 const PICKER_COLUMNS_STORAGE_KEY = "domain-dashboard.picker-columns.v1";
-type PickerColumnKey = "domain" | "status" | "provider" | "account" | "nameservers";
+type PickerColumnKey =
+  "domain" | "status" | "accountStatus" | "provider" | "account" | "nameservers";
 interface PickerColumn extends ColumnWidthSpec {
   key: PickerColumnKey;
   label: string;
 }
 const PICKER_COLUMNS: PickerColumn[] = [
   { key: "domain", label: "域名", width: 260, min: 160, max: 420 },
-  { key: "status", label: "状态", width: 104, min: 96, max: 160 },
+  { key: "status", label: "域名状态", width: 112, min: 104, max: 160 },
+  { key: "accountStatus", label: "账号状态", width: 104, min: 96, max: 140 },
   { key: "provider", label: "注册商", width: 132, min: 120, max: 200 },
   { key: "account", label: "账号", width: 148, min: 120, max: 240 },
   { key: "nameservers", label: "NS", width: 72, min: 64, max: 120 },
@@ -475,7 +478,8 @@ export function NameserverWizardPage() {
                   </select>
                   <select
                     className="select"
-                    aria-label="按状态筛选"
+                    aria-label="按标准状态筛选"
+                    title="按标准状态筛选"
                     value={candidateFilters.status}
                     onChange={(event) =>
                       updateCandidateFilter({
@@ -483,7 +487,7 @@ export function NameserverWizardPage() {
                       })
                     }
                   >
-                    <option value="">全部状态</option>
+                    <option value="">全部标准状态</option>
                     {NORMALIZED_STATUSES.map((status) => (
                       <option key={status} value={status}>
                         {STATUS_LABELS[status]}
@@ -590,8 +594,14 @@ export function NameserverWizardPage() {
                                 <span className="domain-name" title={domain.name}>
                                   {domain.name}
                                 </span>
+                              </span>
+                              <span className="picker-compact-badges">
                                 <StatusBadge
                                   status={domain.statusNorm}
+                                  accountBlocked={domain.accountBlocked}
+                                />
+                                <AccountStatusBadge
+                                  status={domain.accountStatus}
                                   accountBlocked={domain.accountBlocked}
                                 />
                               </span>
@@ -717,6 +727,12 @@ export function NameserverWizardPage() {
                                 <td>
                                   <StatusBadge
                                     status={domain.statusNorm}
+                                    accountBlocked={domain.accountBlocked}
+                                  />
+                                </td>
+                                <td>
+                                  <AccountStatusBadge
+                                    status={domain.accountStatus}
                                     accountBlocked={domain.accountBlocked}
                                   />
                                 </td>
@@ -1041,7 +1057,8 @@ export function NameserverWizardPage() {
                         <th>域名</th>
                         <th>当前 NS</th>
                         <th>目标 NS</th>
-                        <th>状态</th>
+                        <th>域名状态</th>
+                        <th>账号状态</th>
                         <th>资格</th>
                       </tr>
                     </thead>
@@ -1078,9 +1095,13 @@ export function NameserverWizardPage() {
                           <td>
                             <StatusBadge
                               status={item.statusNorm}
-                              accountBlocked={
-                                selectedDetails.get(item.domainId)?.accountBlocked ?? false
-                              }
+                              accountBlocked={item.accountBlocked}
+                            />
+                          </td>
+                          <td>
+                            <AccountStatusBadge
+                              status={item.accountStatus}
+                              accountBlocked={item.accountBlocked}
                             />
                           </td>
                           <td>

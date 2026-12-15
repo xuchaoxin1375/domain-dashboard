@@ -27,7 +27,7 @@ export function DisplayPanel({
         <div className="display-section-label">可见列</div>
         <div className="display-item locked">
           <Icon name="globe" size={14} />
-          <span>域名、状态、到期、注册商</span>
+          <span>域名、域名状态、账号状态、到期、注册商</span>
           <span>固定</span>
         </div>
         {OPTIONAL_COLUMNS.map((key: OptionalColumnKey) => {

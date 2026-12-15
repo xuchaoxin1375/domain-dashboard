@@ -1,6 +1,7 @@
 import type { DomainSummary } from "@domain-dashboard/shared";
 import { useNavigate } from "react-router";
 import { useAccounts, useDomains, useStats } from "../api/queries.js";
+import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
@@ -221,7 +222,7 @@ export function DashboardPage() {
             type="button"
             onClick={() => navigate("/domains?bucket=account_blocked")}
           >
-            <span className="stat-label">所属账号被封</span>
+            <span className="stat-label">账号认证失败</span>
             <span className="stat-value">
               {domainBuckets.accountBlocked.toLocaleString("zh-CN")}
             </span>
@@ -301,7 +302,13 @@ export function DashboardPage() {
                     {formatDateShort(domain.expiresAt)}
                     <span className="expiry-relative">{expiryText(domain)}</span>
                   </span>
-                  <span className="attention-account">{domain.accountLabel}</span>
+                  <span className="attention-account">
+                    <span className="attention-account-label">{domain.accountLabel}</span>
+                    <AccountStatusBadge
+                      status={domain.accountStatus}
+                      accountBlocked={domain.accountBlocked}
+                    />
+                  </span>
                   <Icon name="chevronRight" size={14} className="row-chevron" />
                 </button>
               ))}
@@ -455,7 +462,7 @@ export function DashboardPage() {
             <div className="card-header">
               <div>
                 <h2 className="card-title">注册商分布</h2>
-                <p className="card-subtitle">按正常分类域名统计，不含被封账号与被停止解析</p>
+                <p className="card-subtitle">按正常分类域名统计，不含账号认证失败与被停止解析</p>
               </div>
             </div>
             <div className="card-body provider-list">

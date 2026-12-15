@@ -14,6 +14,7 @@ import {
   TABLE_COLUMNS,
   type TablePrefsController,
 } from "../lib/table-prefs.js";
+import { AccountStatusBadge } from "./AccountStatusBadge.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 import { StatusHelpButton } from "./StatusHelpButton.js";
@@ -143,6 +144,12 @@ function BodyCell({
         <StatusBadge status={domain.statusNorm} accountBlocked={domain.accountBlocked} />
       </td>
     );
+  if (column.key === "accountStatus")
+    return (
+      <td>
+        <AccountStatusBadge status={domain.accountStatus} accountBlocked={domain.accountBlocked} />
+      </td>
+    );
   if (column.key === "expiry") {
     return (
       <td>
@@ -245,7 +252,7 @@ export function DomainTable({
     return (
       <>
         <div className="domain-cards-toolbar">
-          <span>状态徽标</span>
+          <span>域名状态 · 账号状态</span>
           <StatusHelpButton label="查看判断标准" />
         </div>
         <div className="domain-cards" style={{ display: "flex" }}>
@@ -292,8 +299,14 @@ export function DomainTable({
                           <span className="domain-tld">{suffix}</span>
                         </span>
                       </button>
+                    </div>
+                    <div className="domain-card-badges">
                       <StatusBadge
                         status={domain.statusNorm}
+                        accountBlocked={domain.accountBlocked}
+                      />
+                      <AccountStatusBadge
+                        status={domain.accountStatus}
                         accountBlocked={domain.accountBlocked}
                       />
                     </div>

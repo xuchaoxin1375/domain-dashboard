@@ -160,6 +160,8 @@ function buildPreview(
       accountLabel: account.label,
       provider: domain.providerId as ProviderId,
       accountMode: account.mode as AccountMode,
+      accountStatus: account.status as NameserverPreview["items"][number]["accountStatus"],
+      accountBlocked: account.status === "error" && account.lastErrorCode === "PROVIDER_AUTH",
       statusNorm: domain.statusNorm as NameserverPreview["items"][number]["statusNorm"],
       currentNameservers: current,
       targetNameservers: targets,
@@ -190,7 +192,7 @@ function buildPreview(
   if (abnormal.length > 0) {
     risks.push({
       code: "ABNORMAL_STATUS",
-      message: `${abnormal.length} 个域名处于停用、待验证、宽限或赎回状态，注册商可能拒绝变更。`,
+      message: `${abnormal.length} 个域名处于被停止解析、待验证、宽限或赎回状态，注册商可能拒绝变更。`,
       domainIds: abnormal.map((item) => item.domainId),
     });
   }

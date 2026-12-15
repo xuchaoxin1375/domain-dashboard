@@ -510,7 +510,7 @@ export function AccountsPage() {
           <strong>{buckets.normal.toLocaleString("zh-CN")}</strong> 正常域名
         </div>
         <div className="summary-item">
-          <strong>{buckets.accountBlocked.toLocaleString("zh-CN")}</strong> 所属账号被封
+          <strong>{buckets.accountBlocked.toLocaleString("zh-CN")}</strong> 账号认证失败
         </div>
         <div className="summary-item">
           <strong>{buckets.stopped.toLocaleString("zh-CN")}</strong> 被停止解析

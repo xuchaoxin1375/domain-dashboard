@@ -1,4 +1,5 @@
 import {
+  DATA_STALE_STATUS,
   DOMAIN_DISPLAY_STATUS_LABELS,
   type NormalizedStatus,
   resolveDomainDisplayStatus,
@@ -16,8 +17,8 @@ export function StatusBadge({
     <span
       className={`status status-${display}`}
       title={
-        display === "account_blocked"
-          ? "所属账号认证失败，无法确认域名当前状态；依据为该账号最近一次成功同步的数据"
+        display === DATA_STALE_STATUS
+          ? "所属账号认证失败，域名状态停留在上次成功同步的数据，可能已过期"
           : undefined
       }
     >

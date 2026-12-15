@@ -4,6 +4,7 @@ import { clampColumnWidth, defaultColumnWidths } from "./table-geometry.js";
 export type ColumnKey =
   | "domain"
   | "status"
+  | "accountStatus"
   | "expiry"
   | "provider"
   | "account"
@@ -28,11 +29,19 @@ export const TABLE_COLUMNS: ColumnConfig[] = [
   { key: "domain", label: "域名", width: 230, min: 160, max: 420, sortKey: "name", required: true },
   {
     key: "status",
-    label: "状态",
-    width: 128,
-    min: 120,
-    max: 160,
+    label: "域名状态",
+    width: 148,
+    min: 140,
+    max: 180,
     sortKey: "status",
+    required: true,
+  },
+  {
+    key: "accountStatus",
+    label: "账号状态",
+    width: 108,
+    min: 100,
+    max: 140,
     required: true,
   },
   {

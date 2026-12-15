@@ -17,6 +17,7 @@ import { Icon } from "../lib/icons.js";
 import { createIdempotencyKey } from "../lib/ids.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
 import { useMediaQuery } from "../lib/use-media.js";
+import { AccountStatusBadge } from "./AccountStatusBadge.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 import { useToast } from "./ToastProvider.js";
@@ -288,7 +289,13 @@ export function DomainDrawer({
                 {split ? <span className="domain-tld">{split.suffix}</span> : null}
               </span>
               {domain ? (
-                <StatusBadge status={domain.statusNorm} accountBlocked={domain.accountBlocked} />
+                <>
+                  <StatusBadge status={domain.statusNorm} accountBlocked={domain.accountBlocked} />
+                  <AccountStatusBadge
+                    status={domain.accountStatus}
+                    accountBlocked={domain.accountBlocked}
+                  />
+                </>
               ) : null}
             </div>
             {domain ? (
@@ -548,6 +555,10 @@ export function DomainDrawer({
                       {domain.accountMode === "read_write" ? "可写" : "只读"} · {domain.accountId}
                     </span>
                   </div>
+                  <AccountStatusBadge
+                    status={domain.accountStatus}
+                    accountBlocked={domain.accountBlocked}
+                  />
                 </div>
               </section>
               <section className="drawer-section">

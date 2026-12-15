@@ -84,7 +84,7 @@ export const STATUS_LABELS: Record<NormalizedStatus, string> = {
   grace: "宽限期",
   redemption: "赎回期",
   pending_delete: "待删除",
-  suspended: "停用",
+  suspended: "被停止解析",
   pending_verification: "待验证",
   transferring: "转移中",
   unknown: "未知",
@@ -114,35 +114,62 @@ export type DomainBucketFilter = (typeof DOMAIN_BUCKET_FILTERS)[number];
 
 export const DOMAIN_BUCKET_LABELS: Record<DomainBucketFilter, string> = {
   normal: "正常",
-  account_blocked: "所属账号被封",
+  account_blocked: "账号认证失败",
   stopped: "被停止解析",
   all: "全部域名",
 };
 
-export const ACCOUNT_BLOCKED_STATUS = "account_blocked" as const;
-export type DomainDisplayStatus = NormalizedStatus | typeof ACCOUNT_BLOCKED_STATUS;
+export const DATA_STALE_STATUS = "data_stale" as const;
+export type DomainDisplayStatus = NormalizedStatus | typeof DATA_STALE_STATUS;
 
 export const DOMAIN_DISPLAY_STATUS_LABELS: Record<DomainDisplayStatus, string> = {
   ...STATUS_LABELS,
-  account_blocked: DOMAIN_BUCKET_LABELS.account_blocked,
+  // 账号认证失败且数据停留在上次同步的 active 状态；不是标准状态，也不属于分类。
+  data_stale: "数据过期",
 };
 
 /**
  * 计算界面上展示的域名状态徽标。
  *
  * 所属账号认证失败时，域名状态停留在上一次成功同步的数据；原标准状态为
- * active 的域名不能再显示为“正常”，改以“所属账号被封”提示。其余状态
- * （停用、宽限、赎回、过期等）本身已是异常信号，保留原状态显示。
+ * active 的域名不能再显示为“正常”，改以中性“数据过期”提示。其余状态
+ * （被停止解析、宽限、赎回、过期等）本身已是异常信号，保留原状态显示。
+ * 账号是否正常由独立的账号状态列/徽标展示。
  */
 export function resolveDomainDisplayStatus(
   status: NormalizedStatus,
   accountBlocked: boolean,
 ): DomainDisplayStatus {
-  return accountBlocked && status === "active" ? ACCOUNT_BLOCKED_STATUS : status;
+  return accountBlocked && status === "active" ? DATA_STALE_STATUS : status;
 }
 
 export const ACCOUNT_STATUSES = ["connected", "error", "unknown"] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
+export const DOMAIN_ACCOUNT_DISPLAY_STATUSES = [
+  "normal",
+  "auth_failed",
+  "error",
+  "unknown",
+] as const;
+export type DomainAccountDisplayStatus = (typeof DOMAIN_ACCOUNT_DISPLAY_STATUSES)[number];
+
+export const DOMAIN_ACCOUNT_STATUS_LABELS: Record<DomainAccountDisplayStatus, string> = {
+  normal: "正常",
+  auth_failed: "认证失败",
+  error: "需要处理",
+  unknown: "未检查",
+};
+
+export function resolveDomainAccountDisplayStatus(
+  accountStatus: AccountStatus,
+  accountBlocked: boolean,
+): DomainAccountDisplayStatus {
+  if (accountBlocked) return "auth_failed";
+  if (accountStatus === "error") return "error";
+  if (accountStatus === "unknown") return "unknown";
+  return "normal";
+}
 
 export const OPERATION_STATUSES = [
   "queued",
