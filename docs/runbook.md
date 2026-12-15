@@ -5,19 +5,42 @@
 - 读者：在本机或可信局域网部署、重启和备份这个控制台的人
 - 相关：[README](../README.md)、[局域网访问](design/lan-access.md)、[本地认证模式](design/auth-mode.md)
 
-## 前提
+## 前提与依赖
 
-- Node.js 使用项目基线 `24.x`；低于 24 的版本未验证。用 `node -v` 确认。
-- pnpm 使用 `12.x`；仓库 `packageManager` 固定为 `pnpm@12.4.1`。未安装时执行 `npm i -g pnpm@12`，用 `pnpm -v` 确认。
-- 所有命令都在仓库根目录执行。`pnpm dev` 会在 `apps/server` 下启动服务，但配置和静态资源路径仍按仓库根解析。
-- 默认端口 `8765`；首次启动会在根目录创建 `data/`（已在 `.gitignore` 中排除）。
-- Windows 原生 PowerShell 已实测；macOS/Linux 使用相同 pnpm 命令，但本仓库尚未实测。
+### 平台与验证范围
+
+- 已实测：Windows 11、Node `24.21.0`、pnpm `12.4.1`、PowerShell（2026-12-14）。
+- 未实测：macOS 与 Linux（x64/arm64）使用相同的 pnpm 命令和 Node 运行时；下文给出对应的 bash/zsh 命令，但尚未在这些平台执行验收。
+- 部署形态：单个 Node 进程同时提供 API 与构建后的前端静态资源，默认前台运行。仓库不提供 Docker、systemd、PM2 或 Windows 服务配置；需要常驻时由系统现有的进程管理器托管。
+- 所有命令都在仓库根目录执行。`pnpm dev` 会在 `apps/server` 下启动服务，但配置、数据和静态资源路径仍按仓库根解析。
+
+### 依赖清单
+
+| 依赖 | 版本或范围 | 作用 | 说明 |
+| --- | --- | --- | --- |
+| Node.js | `24.x`（验证基线 `24.21.0`） | 运行时、构建与测试 | 根 [package.json](../package.json) 声明 `engines.node` 为 `>=24 <25`；低于 24 未验证 |
+| pnpm | `12.x`（验证基线 `12.4.1`） | 依赖安装与脚本执行 | 根 [package.json](../package.json) 的 `packageManager` 固定 `pnpm@12.4.1` 并声明 `engines.pnpm` 为 `>=12 <13`；未安装时执行 `npm i -g pnpm@12`，不要混用 npm/yarn 安装项目依赖 |
+| SQLite 驱动 | `better-sqlite3@13.2.0` | 内嵌 SQLite 数据库 | 包内自带 `win32-x64/arm64`、`darwin-x64/arm64`、`linux-x64/arm64`、`linuxmusl-x64/arm64` 预编译产物；该范围外的平台或架构没有预编译，需要自行按 `better-sqlite3` 上游说明编译或更换环境，支持范围内通常不需要 Python 或 C/C++ 编译工具 |
+| 构建与开发工具 | 按 [pnpm-lock.yaml](../pnpm-lock.yaml) 锁定 | TypeScript、Vite、esbuild、Biome、Vitest 等 | 由 `pnpm install` 安装，平台相关二进制由 pnpm 按当前系统选择；`pnpm start` 每次启动都会先完整构建，因此 `devDependencies` 也是部署依赖，不要使用 `pnpm install --prod` |
+| Git | 任意近期版本 | 拉取代码更新 | 仅在 `git pull` 更新时使用，运行服务本身不需要 |
+
+- 首次 `pnpm install` 需要访问 npm registry；真实账号的连接测试、同步与 NS 变更需要访问注册商 API；服务本身不依赖外部数据库、缓存或消息队列。
+- 默认 CSV 凭据目录是 `~/Desktop/deploy_configs/`，在无桌面目录的 Linux 服务器上请用 `DD_ACCOUNTS_DIR` / `DD_SPACESHIP_CONFIG` 覆盖，见[配置](#配置)。
+
+### 端口与网络
+
+- 入站：默认只监听回环地址 `127.0.0.1:8765`；局域网模式监听 `0.0.0.0:8765`，需要放行 `TCP 8765` 且只限本地子网。
+- 出站：真实账号的连接测试、同步与 NS 变更通过 HTTPS 访问 `https://spaceship.dev`、`https://developers.hostinger.com`、`https://api.openprovider.eu`；Mock 账号与本机离线操作不需要出站。
+- 首次依赖安装与更新代码需要访问 npm registry 和 Git 仓库。
+- 首次启动会在仓库根目录创建 `data/`（已在 `.gitignore` 中排除），可用 `DD_DATA_DIR` 指向其他目录。
 
 ## 启动
 
 ### 本地开发
 
-```powershell
+PowerShell 与 bash/zsh 命令相同：
+
+```shell
 pnpm install
 pnpm dev
 ```
@@ -26,31 +49,56 @@ pnpm dev
 
 ### 本地生产模式
 
-```powershell
+```shell
 pnpm install
 pnpm start
 ```
 
 `pnpm start` 会先执行完整构建，再用 Node 启动 `apps/server/dist/index.js`。适合日常使用；每次启动都会重新构建。
 
+需要常驻运行且不想每次启动都重新构建时，先在仓库根目录执行 `pnpm build`，再由进程管理器运行 `node apps/server/dist/index.js`；更新代码后重新构建并重启服务。进程管理器需使用与 `pnpm start` 相同的用户、仓库根目录和 `.env`/环境变量。
+
 ### 停止、重启与端口
 
 - 前台运行时按 `Ctrl+C` 停止；等待进程退出后再启动新实例。
-- 端口被占用时先确认占用进程：
+- 端口被占用时先确认占用进程。
 
-  ```powershell
-  Get-NetTCPConnection -LocalPort 8765 -State Listen |
-    Select-Object LocalAddress, LocalPort, OwningProcess
-  ```
+PowerShell：
 
-  确认是该项目的旧实例后，用 `Stop-Process -Id <PID>` 停止。
+```powershell
+Get-NetTCPConnection -LocalPort 8765 -State Listen |
+  Select-Object LocalAddress, LocalPort, OwningProcess
+```
+
+bash/zsh（Linux，如看不到进程名可加 `sudo`）：
+
+```bash
+ss -ltnp | grep ':8765'
+```
+
+bash/zsh（macOS）：
+
+```bash
+lsof -nP -iTCP:8765 -sTCP:LISTEN
+```
+
+- 确认是该项目的旧实例后停止：PowerShell 用 `Stop-Process -Id <PID>`，bash/zsh 用 `kill <PID>`。
 - 不要在 `pnpm dev` 还在运行时再执行 `pnpm start`，两者会争用 `8765`。
 
 ### 验证启动
 
+PowerShell：
+
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8765/api/v1/health
 Invoke-RestMethod http://127.0.0.1:8765/api/v1/auth/status
+```
+
+bash/zsh：
+
+```bash
+curl -s http://127.0.0.1:8765/api/v1/health
+curl -s http://127.0.0.1:8765/api/v1/auth/status
 ```
 
 - 健康接口返回 `status: "ok"`、`database: "ok"`。
@@ -93,18 +141,18 @@ Invoke-RestMethod http://127.0.0.1:8765/api/v1/auth/status
 推荐用 `.env` 持久化配置，避免每次打开终端都重设环境变量。
 
 1. 停止正在运行的实例。
-2. 如果还没有 `.env`，复制模板：`Copy-Item .env.example .env`。
+2. 如果还没有 `.env`，复制模板：PowerShell 执行 `Copy-Item .env.example .env`，bash/zsh 执行 `cp .env.example .env`。
 3. 编辑 `.env`：注释掉 `HOST=127.0.0.1`，取消注释 `DD_LAN_ACCESS=1`，并确保没有设置 `DD_AUTH_MODE=off`。
 4. 启动：
 
-   ```powershell
+   ```shell
    pnpm start
    ```
 
 5. 在**服务器本机**打开 <http://127.0.0.1:8765/> 完成首次设密（已设过密码则登录）；日志会同时打印局域网地址。
 6. 在其他设备打开 `http://<服务器局域网 IP>:8765/`，用同一密码登录。
 
-如果不想创建 `.env`，也可以只为当前 PowerShell 会话设置：
+如果不想创建 `.env`，也可以只为当前终端会话设置。PowerShell：
 
 ```powershell
 Remove-Item Env:DD_AUTH_MODE -ErrorAction SilentlyContinue
@@ -112,16 +160,37 @@ $env:DD_LAN_ACCESS = "1"
 pnpm start
 ```
 
+bash/zsh：
+
+```bash
+unset DD_AUTH_MODE
+export DD_LAN_ACCESS=1
+pnpm start
+```
+
 - **首次设密必须在服务器本机完成**。局域网请求会看到“首次设置需要在服务器本机完成”，这是防止局域网内其他人抢先设置管理员密码。
 - **不要用固定 `HOST=<局域网 IP>` 做首次启动**。服务只绑定该 IP，`127.0.0.1:8765` 不会监听，而首次设密又只接受回环请求，结果无法完成设密。先在 `DD_LAN_ACCESS=1` 下完成设密，再考虑固定 `HOST`。
-- 其他设备连不上时，依次检查：服务器和客户端在同一子网、服务器监听 `0.0.0.0:8765`、Windows 防火墙允许 TCP 8765 且只限本地子网、客户端使用当前局域网 IP。
-- 防火墙规则（管理员 PowerShell）：
+- 其他设备连不上时，依次检查：服务器和客户端在同一子网、服务器监听 `0.0.0.0:8765`、防火墙允许 TCP 8765 且只限本地子网、客户端使用当前局域网 IP。
+- 防火墙规则只放行本地子网的 TCP 8765。Windows（管理员 PowerShell）：
 
   ```powershell
   New-NetFirewallRule -DisplayName "Domain Dashboard LAN (TCP 8765)" `
     -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 `
     -Profile Public,Private -RemoteAddress LocalSubnet
   ```
+
+- Linux（命令示例，未实测；按实际发行版和 `ufw`/`firewalld` 选择其一，把 `<LAN_CIDR>` 换成本地子网，例如 `192.168.1.0/24`）：
+
+  ```bash
+  sudo ufw allow from <LAN_CIDR> to any port 8765 proto tcp
+  ```
+
+  ```bash
+  sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="<LAN_CIDR>" port port="8765" protocol="tcp" accept'
+  sudo firewall-cmd --reload
+  ```
+
+- macOS：在“系统设置 → 网络 → 防火墙 → 选项”中允许 `node` 接收传入连接，或使用已配置的防火墙工具把 TCP 8765 限制到本地子网；命令行未实测。
 
 - 恢复仅本机：注释掉 `DD_LAN_ACCESS`，设置 `HOST=127.0.0.1`，重启；密码哈希会保留，但本机默认仍按 `DD_AUTH_MODE` 决定是否免密。
 - 局域网模式使用 HTTP，密码和会话在传输中不加密。只在可信局域网使用，不要做端口转发或暴露到公网。
@@ -141,12 +210,22 @@ pnpm start
 
 ### 备份
 
-推荐停服后复制整个 `data/` 到仓库外的备份目录：
+推荐停服后复制整个 `data/` 到仓库外的备份目录。
+
+PowerShell：
 
 ```powershell
 # 先按 Ctrl+C 停止服务
-$backupRoot = "<备份根目录>"   # 例如外置盘或仓库外目录
+$backupRoot = "/path/to/backup"   # 替换为仓库外的备份目录
 Copy-Item data "$backupRoot/domain-dashboard-$(Get-Date -Format yyyyMMdd-HHmmss)" -Recurse
+```
+
+bash/zsh：
+
+```bash
+# 先按 Ctrl+C 停止服务
+backup_root="/path/to/backup"  # 替换为仓库外的备份目录
+cp -R -p data "$backup_root/domain-dashboard-$(date +%Y%m%d-%H%M%S)"
 ```
 
 - 运行中只复制 `.sqlite` 可能拿到不一致快照；需要热备份时使用 SQLite 的一致性备份方式，并同时备份 `master.key`。
@@ -164,7 +243,7 @@ Copy-Item data "$backupRoot/domain-dashboard-$(Get-Date -Format yyyyMMdd-HHmmss)
 1. 先备份 `data/`。
 2. 拉取代码并重新安装依赖：
 
-   ```powershell
+   ```shell
    git pull
    pnpm install
    ```
@@ -178,7 +257,7 @@ Copy-Item data "$backupRoot/domain-dashboard-$(Get-Date -Format yyyyMMdd-HHmmss)
 | 现象 | 先查 | 处理 |
 | --- | --- | --- |
 | 打开页面 404 或空白 | 访问端口是否为 `8765`；服务是否已完成构建并开始监听；是否访问了其他端口 | 用 `pnpm start` 验证生产模式；确认命令在仓库根执行；检查启动日志 |
-| 启动报端口占用 | `Get-NetTCPConnection -LocalPort 8765 -State Listen` | 停止旧实例或换 `PORT`；不要同时跑 dev 和 start |
+| 启动报端口占用 | 按“停止、重启与端口”中的对应系统命令确认占用进程 | 停止旧实例或换 `PORT`；不要同时跑 dev 和 start |
 | `DD_LAN_ACCESS=1 cannot be combined with a loopback HOST` | 环境或 `.env` 中的 `HOST` | 删除 `HOST` 或设为 `0.0.0.0` |
 | `DD_AUTH_MODE=off only supports a loopback HOST` | `DD_AUTH_MODE` 与 `HOST` | 删除 `off` 配置，或改回 `127.0.0.1` |
 | 局域网设备连不上 | 监听地址、防火墙、IP 是否变化 | 绑定 `0.0.0.0`；添加仅本地子网的防火墙规则；用日志中的当前 IP |
@@ -186,6 +265,7 @@ Copy-Item data "$backupRoot/domain-dashboard-$(Get-Date -Format yyyyMMdd-HHmmss)
 | 改了 `.env` 不生效 | 文件是否在仓库根；是否重启 | 重启 `pnpm dev` / `pnpm start`；进程环境变量会覆盖 `.env` |
 | 恢复后账号提示凭据无法解密 | `master.key` 是否与数据库匹配 | 换回同一份备份中的 `master.key`；否则重新录入凭据 |
 | `pnpm` 或 Node 版本错误 | `node -v`、`pnpm -v` | 使用 Node 24.x 与 pnpm 12.x；不要在仓库内混用其他包管理器 |
+| 启动报 `better-sqlite3` 原生绑定加载失败 | 当前系统与 CPU 架构是否在“依赖清单”的预编译范围 | 换用受支持平台/架构，或按 `better-sqlite3` 上游说明自行编译 |
 
 ## 安全边界
 

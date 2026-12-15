@@ -6,9 +6,9 @@
 
 ### 快速开始
 
-前提：Node.js `24.x`、pnpm `12.x`；Windows 已实测，macOS/Linux 尚未实测。命令都在仓库根目录执行。用 `node -v` 与 `pnpm -v` 确认版本；未安装 pnpm 时先执行 `npm i -g pnpm@12`。
+前提：Node.js `24.x`、pnpm `12.x`（仓库固定 `pnpm@12.4.1`）；命令都在仓库根目录执行。用 `node -v` 与 `pnpm -v` 确认版本；未安装 pnpm 时先执行 `npm i -g pnpm@12`。Windows 11 + PowerShell 已实测，macOS/Linux 预期可用但尚未实测。SQLite 随依赖内置，Windows/macOS/Linux 的 x64/arm64 使用预编译产物，不需要单独安装数据库或 Docker；完整依赖、端口与网络要求见 [前提与依赖](docs/runbook.md#前提与依赖)。
 
-```bash
+```shell
 pnpm install
 pnpm start
 ```
@@ -22,16 +22,24 @@ pnpm start
 默认只监听 `127.0.0.1`。需要从同一局域网的手机或电脑访问时，推荐用根目录 `.env` 持久化：
 
 1. 停止已有实例。
-2. 如果还没有 `.env`，执行 `Copy-Item .env.example .env`；已有则直接编辑。
+2. 如果还没有 `.env`，复制模板：PowerShell 执行 `Copy-Item .env.example .env`，bash/zsh 执行 `cp .env.example .env`；已有则直接编辑。
 3. 注释掉 `HOST=127.0.0.1`，取消注释 `DD_LAN_ACCESS=1`，并确保没有设置 `DD_AUTH_MODE=off`。
 4. 执行 `pnpm start`。
 5. 在**服务器本机**打开 <http://127.0.0.1:8765/> 完成首次设密（已设过密码则登录）；其他设备打开 `http://<服务器局域网 IP>:8765/`。
 
-不想创建 `.env` 时，也可以只为当前 PowerShell 会话设置：
+不想创建 `.env` 时，也可以只为当前终端会话设置。PowerShell：
 
 ```powershell
 Remove-Item Env:DD_AUTH_MODE -ErrorAction SilentlyContinue
 $env:DD_LAN_ACCESS = "1"
+pnpm start
+```
+
+bash/zsh：
+
+```bash
+unset DD_AUTH_MODE
+export DD_LAN_ACCESS=1
 pnpm start
 ```
 

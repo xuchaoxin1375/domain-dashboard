@@ -4,6 +4,10 @@
   "version": "0.2.0",
   "type": "module",
   "packageManager": "pnpm@12.4.1",
+  "engines": {
+    "node": ">=24 <25",
+    "pnpm": ">=12 <13"
+  },
   "scripts": {
     "dev": "pnpm --filter @domain-dashboard/shared build && concurrently -k \"pnpm --filter @domain-dashboard/web build:watch\" \"pnpm --filter @domain-dashboard/server dev\"",
     "build": "pnpm -r build",
