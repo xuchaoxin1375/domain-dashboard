@@ -571,8 +571,8 @@ export function AccountsPage() {
                 </button>
               </span>
             ) : null}
-            <button className="btn-link" type="button" onClick={clearFilters}>
-              清除全部
+            <button className="btn btn-secondary btn-sm" type="button" onClick={clearFilters}>
+              <Icon name="x" size={12} /> 清除全部
             </button>
           </div>
         ) : null}

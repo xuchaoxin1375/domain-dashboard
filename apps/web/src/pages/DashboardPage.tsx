@@ -181,26 +181,46 @@ export function DashboardPage() {
 
       <div className="stat-grid">
         <button className="stat" type="button" onClick={() => navigate("/domains")}>
-          <span className="stat-label">全部域名</span>
+          <span className="stat-head">
+            <span className="stat-label">全部域名</span>
+            <span className="stat-go" aria-hidden="true">
+              <Icon name="chevronRight" size={14} />
+            </span>
+          </span>
           <span className="stat-value">{stats.total.toLocaleString("zh-CN")}</span>
           <span className="stat-hint">来自 {accounts.length} 个账号</span>
         </button>
         <button className="stat" type="button" onClick={() => navigate("/domains?expiry=30d")}>
-          <span className="stat-label">30 天内到期</span>
+          <span className="stat-head">
+            <span className="stat-label">30 天内到期</span>
+            <span className="stat-go" aria-hidden="true">
+              <Icon name="chevronRight" size={14} />
+            </span>
+          </span>
           <span className="stat-value">{stats.expiring30.toLocaleString("zh-CN")}</span>
           <span className={`stat-hint ${stats.expiring7 > 0 ? "warn" : ""}`}>
             {stats.expiring7} 个在 7 天内
           </span>
         </button>
         <button className="stat" type="button" onClick={() => navigate("/domains?expiry=expired")}>
-          <span className="stat-label">已过期</span>
+          <span className="stat-head">
+            <span className="stat-label">已过期</span>
+            <span className="stat-go" aria-hidden="true">
+              <Icon name="chevronRight" size={14} />
+            </span>
+          </span>
           <span className="stat-value">{stats.expired.toLocaleString("zh-CN")}</span>
           <span className={`stat-hint ${stats.expired > 0 ? "danger" : ""}`}>
             {stats.grace + stats.redemption} 个在宽限/赎回期
           </span>
         </button>
         <button className="stat" type="button" onClick={() => navigate("/domains?status=unknown")}>
-          <span className="stat-label">未知状态</span>
+          <span className="stat-head">
+            <span className="stat-label">未知状态</span>
+            <span className="stat-go" aria-hidden="true">
+              <Icon name="chevronRight" size={14} />
+            </span>
+          </span>
           <span className="stat-value">{stats.unknown.toLocaleString("zh-CN")}</span>
           <span className="stat-hint">缺少注册商状态字段</span>
         </button>
@@ -211,7 +231,7 @@ export function DashboardPage() {
           <div className="card-header">
             <div>
               <h2 className="card-title">需要关注</h2>
-              <p className="card-subtitle">按风险优先级排序，点击行查看域名详情</p>
+              <p className="card-subtitle">按风险优先级排序，单击行查看域名详情</p>
             </div>
             <button
               className="btn-link"
@@ -313,6 +333,7 @@ export function DashboardPage() {
                         : "未检查"}
                   </span>
                   <span className="account-health-count">{account.domainCount}</span>
+                  <Icon name="chevronRight" size={14} className="row-chevron" />
                 </button>
               ))}
             </div>

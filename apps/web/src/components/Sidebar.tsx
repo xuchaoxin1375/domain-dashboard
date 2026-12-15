@@ -64,7 +64,6 @@ export function Sidebar({
   const suppressHover = useRef(false);
   const suppressFocus = useRef(false);
   const pressHold = useRef(false);
-  const hostLabel = window.location.host;
   const isLocalHost = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(window.location.hostname);
   const accessLabel = passwordMode
     ? isLocalHost
@@ -282,16 +281,6 @@ export function Sidebar({
           >
             <Icon name="x" size={18} />
           </button>
-        </div>
-        <div className="sidebar-instance" title={`当前实例：${hostLabel}`}>
-          <span className="sidebar-instance-icon">
-            <Icon name="server" size={16} />
-            <span className="status-dot" style={{ background: "var(--c-success)" }} />
-          </span>
-          <span className="sidebar-instance-copy">
-            <strong>本地实例</strong>
-            <span>{hostLabel}</span>
-          </span>
         </div>
         <nav className="nav-scroll" aria-label="控制台导航">
           {groups.map((group) => (

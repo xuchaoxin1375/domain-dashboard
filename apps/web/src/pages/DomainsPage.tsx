@@ -219,7 +219,7 @@ export function DomainsPage() {
     <div className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}>
       <PageHeader
         title="域名"
-        description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。双击行打开编辑。"
+        description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。单击行打开详情或编辑。"
         actions={
           <>
             <button className="btn btn-primary" type="button" onClick={() => startWizard()}>
@@ -382,7 +382,7 @@ export function DomainsPage() {
               />
             ) : null}
             <button
-              className="btn-link"
+              className="btn btn-secondary btn-sm"
               type="button"
               onClick={() =>
                 setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
@@ -390,7 +390,7 @@ export function DomainsPage() {
                 })
               }
             >
-              清除全部
+              <Icon name="x" size={12} /> 清除全部
             </button>
           </div>
         ) : null}

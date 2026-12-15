@@ -495,8 +495,12 @@ export function NameserverWizardPage() {
                     ))}
                   </select>
                   {hasCandidateFilters ? (
-                    <button className="btn-link" type="button" onClick={resetCandidateFilters}>
-                      重置筛选
+                    <button
+                      className="btn btn-secondary"
+                      type="button"
+                      onClick={resetCandidateFilters}
+                    >
+                      <Icon name="rotate" size={13} /> 重置筛选
                     </button>
                   ) : null}
                 </div>
@@ -667,8 +671,20 @@ export function NameserverWizardPage() {
                             const selectedRow = selected.has(domain.id);
                             return (
                               <tr
-                                className={`${selectedRow ? "is-selected" : ""} ${readOnly ? "is-disabled" : ""}`.trim()}
+                                className={`${readOnly ? "is-disabled" : "is-clickable"} ${selectedRow ? "is-selected" : ""}`.trim()}
                                 key={domain.id}
+                                onClick={(event) => {
+                                  if (readOnly) return;
+                                  if (
+                                    (event.target as HTMLElement).closest(
+                                      "input, button, a, label, select, textarea",
+                                    )
+                                  ) {
+                                    return;
+                                  }
+                                  if (window.getSelection()?.toString().trim()) return;
+                                  toggleSelected(domain);
+                                }}
                               >
                                 <td className="col-check">
                                   <input

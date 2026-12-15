@@ -417,16 +417,19 @@ export function DomainTable({
         <tbody>
           {items.map((domain) => (
             <tr
-              className={`${selected.has(domain.id) ? "is-selected" : ""} ${
+              className={`is-clickable ${selected.has(domain.id) ? "is-selected" : ""} ${
                 domain.id === activeId ? "is-active" : ""
               }`.trim()}
               key={domain.id}
-              onDoubleClick={(event) => {
+              onClick={(event) => {
                 if (
-                  (event.target as HTMLElement).closest("button, a, input, select, textarea, label")
+                  (event.target as HTMLElement).closest(
+                    "button, a, input, select, textarea, label, summary",
+                  )
                 ) {
                   return;
                 }
+                if (window.getSelection()?.toString().trim()) return;
                 onOpen(domain.id);
               }}
             >

@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router";
+import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "../api/client.js";
-import { useAccounts, useAuthStatus, useStats } from "../api/queries.js";
+import { useAccounts, useAuthStatus, useDomain, useStats } from "../api/queries.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon, type IconName } from "../lib/icons.js";
@@ -30,11 +30,18 @@ const NAV: Array<{
   },
 ];
 
-const ROUTE_LABELS: Record<string, string> = {
-  "/": "概览",
-  "/domains": "域名",
-  "/accounts": "账号",
-  "/nameservers/change": "名称服务器变更",
+const ROUTE_CRUMBS: Record<string, Array<{ label: string; to?: string }>> = {
+  "/": [{ label: "控制台", to: "/" }, { label: "概览" }],
+  "/domains": [
+    { label: "控制台", to: "/" },
+    { label: "域名", to: "/domains" },
+  ],
+  "/accounts": [{ label: "控制台", to: "/" }, { label: "账号" }],
+  "/nameservers/change": [
+    { label: "控制台", to: "/" },
+    { label: "域名", to: "/domains" },
+    { label: "名称服务器变更" },
+  ],
 };
 
 export function AppShell() {
@@ -44,6 +51,10 @@ export function AppShell() {
   const accounts = useAccounts();
   const stats = useStats({});
   const auth = useAuthStatus();
+  const activeDomainId =
+    location.pathname === "/domains" ? new URLSearchParams(location.search).get("domain") : null;
+  const activeDomain = useDomain(activeDomainId);
+  const hostLabel = window.location.host;
   const passwordMode = auth.data?.authMode !== "off";
   const isWide = useMediaQuery("(min-width: 1025px)");
   const isMobile = useMediaQuery("(max-width: 768px)");
@@ -115,6 +126,27 @@ export function AppShell() {
     })),
   }));
 
+  const routeCrumbs = ROUTE_CRUMBS[location.pathname] ?? [
+    { label: "控制台", to: "/" },
+    { label: "概览" },
+  ];
+  const crumbs =
+    location.pathname === "/domains" && activeDomainId
+      ? (() => {
+          const next = new URLSearchParams(location.search);
+          next.delete("domain");
+          const listSearch = next.toString();
+          return [
+            { label: "控制台", to: "/" },
+            { label: "域名", to: `/domains${listSearch ? `?${listSearch}` : ""}` },
+            { label: activeDomain.data?.name ?? "域名详情", current: true, mono: true },
+          ];
+        })()
+      : routeCrumbs.map((crumb, index) => ({
+          ...crumb,
+          current: index === routeCrumbs.length - 1,
+        }));
+
   return (
     <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       <header className="topbar">
@@ -127,20 +159,40 @@ export function AppShell() {
           >
             <Icon name="menu" size={18} />
           </button>
-          <span className="brand-mark" aria-hidden="true">
-            D
-          </span>
-          <div className="brand-copy">
-            <div className="brand-name">Domain Dashboard</div>
-            <span className="brand-sub">本地域名控制台</span>
-          </div>
+          <Link className="brand-home" to="/" aria-label="Domain Dashboard，返回概览">
+            <span className="brand-mark" aria-hidden="true">
+              D
+            </span>
+            <div className="brand-copy">
+              <div className="brand-name">Domain Dashboard</div>
+              <span className="brand-sub">本地域名控制台</span>
+            </div>
+          </Link>
         </div>
         <div className="topbar-main">
-          <div className="breadcrumbs">
-            <span>控制台</span>
-            <Icon name="chevronRight" size={12} />
-            <strong>{ROUTE_LABELS[location.pathname] ?? "概览"}</strong>
-          </div>
+          <nav className="breadcrumbs" aria-label="面包屑">
+            <ol>
+              {crumbs.map((crumb, index) => (
+                <li key={`${crumb.label}-${crumb.to ?? "current"}`}>
+                  {index > 0 ? <Icon name="chevronRight" size={12} /> : null}
+                  {"current" in crumb && crumb.current ? (
+                    <strong
+                      className={"mono" in crumb && crumb.mono ? "mono" : undefined}
+                      aria-current="page"
+                    >
+                      {crumb.label}
+                    </strong>
+                  ) : crumb.to ? (
+                    <Link className="breadcrumb-link" to={crumb.to}>
+                      {crumb.label}
+                    </Link>
+                  ) : (
+                    <span>{crumb.label}</span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </nav>
           <label className="global-search">
             <span className="sr-only">全局搜索域名</span>
             <Icon name="search" size={15} />
@@ -158,6 +210,16 @@ export function AppShell() {
             <span className="kbd">Ctrl K</span>
           </label>
           <div className="topbar-right">
+            <span className="topbar-instance" title={`当前实例：${hostLabel}`}>
+              <span className="topbar-instance-icon">
+                <Icon name="server" size={15} />
+                <span className="status-dot" />
+              </span>
+              <span className="topbar-instance-copy">
+                <strong>本地实例</strong>
+                <span className="mono">{hostLabel}</span>
+              </span>
+            </span>
             <span className="mock-pill">
               <i />
               {accountDataLabel(accounts.data?.items ?? [])}
