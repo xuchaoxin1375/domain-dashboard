@@ -4,14 +4,16 @@ import {
   MAX_DOMAIN_MATCH,
   MAX_NAMESERVER_BATCH,
 } from "@domain-dashboard/shared";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client.js";
 import { useMatchDomains } from "../api/queries.js";
-import { parseDomainList } from "../lib/domain-list.js";
+import { extractFirstColumn, parseDomainList } from "../lib/domain-list.js";
 import { Icon } from "../lib/icons.js";
 import { Dialog } from "./Dialog.js";
 import { LineNumberedTextarea } from "./LineNumberedTextarea.js";
 import { useToast } from "./ToastProvider.js";
+
+const MAX_DOMAIN_LIST_FILE_BYTES = 1024 * 1024;
 
 export function DomainListPasteDialog({
   open,
@@ -28,9 +30,13 @@ export function DomainListPasteDialog({
   const [replaceExisting, setReplaceExisting] = useState(false);
   const [result, setResult] = useState<DomainMatchResponse | null>(null);
   const [error, setError] = useState("");
+  const [sourceFile, setSourceFile] = useState<string | null>(null);
+  const [sourceEdited, setSourceEdited] = useState(false);
+  const [cleanupEnabled, setCleanupEnabled] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const applyButtonRef = useRef<HTMLButtonElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const matchMutation = useMatchDomains();
   const { notify } = useToast();
 
@@ -40,13 +46,23 @@ export function DomainListPasteDialog({
     setReplaceExisting(false);
     setResult(null);
     setError("");
+    setSourceFile(null);
+    setSourceEdited(false);
+    setCleanupEnabled(true);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }, [open]);
 
   useEffect(() => {
     if (open && !result) textareaRef.current?.focus();
   }, [open, result]);
 
-  const parsed = useMemo(() => parseDomainList(text), [text]);
+  const parsed = useMemo(() => parseDomainList(text, cleanupEnabled), [text, cleanupEnabled]);
+  const cleanedCount = parsed.cleanedNames.length;
+  const ignoredCount = parsed.entries.filter((entry) => entry.cleaned === null).length;
+  const previewEntries = useMemo(
+    () => [...new Map(parsed.entries.map((entry) => [entry.raw, entry])).values()],
+    [parsed.entries],
+  );
   const overLimit = parsed.names.length > MAX_DOMAIN_MATCH;
   const canMatch = parsed.names.length > 0 && !overLimit && !matchMutation.isPending;
 
@@ -64,11 +80,44 @@ export function DomainListPasteDialog({
     else backButtonRef.current?.focus();
   }, [result, selectable.length]);
 
+  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) void importFile(file);
+  }
+
+  async function importFile(file: File) {
+    if (file.size > MAX_DOMAIN_LIST_FILE_BYTES) {
+      setError("文件超过 1 MB，请拆分后再导入。");
+      return;
+    }
+    try {
+      const raw = await file.text();
+      const content = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+      const firstColumn = extractFirstColumn(content);
+      setText(firstColumn);
+      setSourceFile(file.name);
+      setSourceEdited(false);
+      setResult(null);
+      setError(
+        parseDomainList(firstColumn, cleanupEnabled).names.length === 0
+          ? "文件中没有可匹配的域名。"
+          : "",
+      );
+      textareaRef.current?.focus();
+    } catch {
+      setError("文件读取失败，请确认文件是 UTF-8 文本。");
+    }
+  }
+
   async function runMatch() {
     if (!canMatch) return;
     setError("");
     try {
-      const response = await matchMutation.mutateAsync({ names: parsed.names });
+      const response = await matchMutation.mutateAsync({
+        names: parsed.names,
+        normalize: cleanupEnabled,
+      });
       setResult(response);
     } catch (matchError) {
       setError(matchError instanceof ApiError ? matchError.message : "匹配失败，请稍后重试。");
@@ -105,8 +154,8 @@ export function DomainListPasteDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="粘贴域名清单"
-      subtitle="每行一个域名，也支持逗号或空格分隔。只匹配本地数据库中的域名，不受当前筛选影响。"
+      title="通过清单选择"
+      subtitle="粘贴或从文件导入域名清单；只匹配本地数据库中的域名，不受当前筛选影响。"
       width={640}
       initialFocusRef={textareaRef}
       footer={
@@ -162,8 +211,8 @@ export function DomainListPasteDialog({
             <div>
               <strong>匹配结果</strong>
               <div className="meta-line" style={{ marginTop: 6 }}>
-                输入去重后 {parsed.names.length} 个；命中 {matched.length} 个域名记录；可勾选{" "}
-                {selectable.length} 个
+                输入{cleanupEnabled ? "清理" : "原始"}去重后 {parsed.names.length} 个；命中{" "}
+                {matched.length} 个域名记录；可勾选 {selectable.length} 个
                 {readOnly.length > 0 ? `；只读跳过 ${readOnly.length} 个` : ""}
                 {result.missing.length > 0 ? `；未找到 ${result.missing.length} 个` : ""}。
               </div>
@@ -226,32 +275,115 @@ export function DomainListPasteDialog({
       ) : (
         <div className="form-stack">
           <div className="field">
-            <label htmlFor="paste-domain-list">域名清单</label>
+            <div className="field-head">
+              <label htmlFor="domain-list-input">域名清单</label>
+              <div className="field-head-actions">
+                {sourceFile ? (
+                  <span className="meta-line" title={sourceFile}>
+                    <Icon name="fileDown" size={13} /> 已读取 {sourceFile}（按首列提取）
+                    {sourceEdited ? " · 已修改" : ""}
+                  </span>
+                ) : null}
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={matchMutation.isPending}
+                >
+                  <Icon name="upload" size={13} /> 从文件导入
+                </button>
+              </div>
+            </div>
+            <input ref={fileInputRef} type="file" hidden onChange={handleFileChange} />
             <LineNumberedTextarea
-              id="paste-domain-list"
+              id="domain-list-input"
               value={text}
               onChange={(value) => {
                 setText(value);
+                if (sourceFile) setSourceEdited(true);
                 setResult(null);
                 setError("");
               }}
               rows={10}
               textareaRef={textareaRef}
-              placeholder={"example.com\nexample.net\nhttps://example.org/path"}
+              placeholder={"example.com\nexample.net\nhttps://www.example.org/path"}
             />
             <p className="field-help">
-              支持大小写、末尾点、协议和路径；空行与 <code>#</code> 注释会被忽略。
+              支持 .txt、.csv、.tsv、.conf
+              等文本文件，不限制后缀；文件导入按每行第一列读取，自动识别
+              Tab、逗号、分号或空白，多余列忽略。
+              粘贴时可每行一个，也支持逗号、空格或制表符分隔；空行与 # 注释行跳过。
+              启用清理后自动统一小写、去除首尾空白，并忽略 http(s)://、开头
+              www.、路径、端口和末尾点。
             </p>
           </div>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={cleanupEnabled}
+              onChange={(event) => {
+                setCleanupEnabled(event.target.checked);
+                setResult(null);
+                setError("");
+              }}
+            />
+            <span>
+              <strong>启用清理</strong>
+              <span className="subtle">
+                （默认）统一小写并忽略协议、开头 www.、路径、端口和末尾点。
+              </span>
+            </span>
+          </label>
+          {parsed.entries.length > 0 ? (
+            <div className="domain-list-preview">
+              <div className="domain-list-preview-head">
+                <div>
+                  <strong>清理前后预览</strong>
+                  <div className="meta-line">
+                    清理前 {parsed.total} 条 → 清理后 {cleanedCount} 个
+                    {ignoredCount > 0 ? ` · 无法规范化 ${ignoredCount} 条` : ""}
+                  </div>
+                </div>
+                <span className={`preview-mode ${cleanupEnabled ? "on" : "off"}`}>
+                  {cleanupEnabled ? "清理已启用" : "清理已关闭"}
+                </span>
+              </div>
+              <div className="domain-list-preview-body">
+                {previewEntries.map((entry) => (
+                  <div className="domain-list-preview-row" key={entry.raw}>
+                    <code className="preview-raw" title={entry.raw}>
+                      {entry.raw}
+                    </code>
+                    <Icon name="arrowRight" size={12} />
+                    {entry.cleaned ? (
+                      <code className="preview-clean" title={entry.cleaned}>
+                        {entry.cleaned}
+                      </code>
+                    ) : (
+                      <span className="preview-ignored">无法规范化</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {!cleanupEnabled ? (
+            <div className="callout">
+              <Icon name="info" size={14} /> 清理已关闭：匹配使用原始输入；协议、开头
+              www.、路径、端口和大小写都不会自动处理。
+            </div>
+          ) : null}
           <p className="meta-line" style={overLimit ? { color: "var(--c-danger)" } : undefined}>
-            <Icon name={overLimit ? "alert" : "info"} size={13} /> 共 {parsed.total} 个 · 去重后{" "}
-            {parsed.names.length} 个{parsed.duplicates > 0 ? ` · 重复 ${parsed.duplicates} 个` : ""}{" "}
-            · 上限 {MAX_DOMAIN_MATCH} 个
+            <Icon name={overLimit ? "alert" : "info"} size={13} /> 共 {parsed.total} 条 ·{" "}
+            {cleanupEnabled ? "清理" : "原始"}去重后 {parsed.names.length} 个
+            {parsed.duplicates > 0 ? ` · 重复 ${parsed.duplicates} 个` : ""}
+            {ignoredCount > 0 ? ` · 无法规范化 ${ignoredCount} 条` : ""} · 上限 {MAX_DOMAIN_MATCH}{" "}
+            个
           </p>
           {overLimit ? (
             <div className="inline-error">
               <Icon name="alert" size={15} />
-              <span>超过单次匹配上限 {MAX_DOMAIN_MATCH} 个，请分批粘贴。</span>
+              <span>超过单次匹配上限 {MAX_DOMAIN_MATCH} 个，请分批粘贴或拆分文件。</span>
             </div>
           ) : null}
           {error ? (

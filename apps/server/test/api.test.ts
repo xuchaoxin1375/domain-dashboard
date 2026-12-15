@@ -158,7 +158,13 @@ describe("domain name matching", () => {
       url: "/api/v1/domains/match",
       headers: authHeaders(),
       payload: {
-        names: [`${first.toUpperCase()}.`, second, third, "missing.example", first],
+        names: [
+          `https://WWW.${first.toUpperCase()}/path?x=1`,
+          `\t${second}\t`,
+          third,
+          "missing.example",
+          first,
+        ],
       },
     });
 
@@ -168,6 +174,32 @@ describe("domain name matching", () => {
     expect(body.items.map((item: { name: string }) => item.name)).toEqual(names);
     expect(body.missing).toEqual(["missing.example"]);
     expect(body.items[0].accountMode).toBeDefined();
+  });
+
+  it("matches raw names when normalization is disabled", async () => {
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?pageSize=2&sort=name&order=asc",
+      headers: await loginHeader(),
+    });
+    const names = (list.json().items as Array<{ name: string }>).map((item) => item.name);
+    const [first, second] = names;
+    if (!first || !second) throw new Error("Seed domains are missing.");
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/domains/match",
+      headers: authHeaders(),
+      payload: {
+        names: [first.toUpperCase(), second, `https://${second}`],
+        normalize: false,
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.items.map((item: { name: string }) => item.name)).toEqual([second]);
+    expect(body.missing).toEqual([first.toUpperCase(), `https://${second}`]);
   });
 
   it("returns read-only matches for the client to filter", async () => {

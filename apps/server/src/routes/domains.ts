@@ -31,7 +31,9 @@ export function registerDomainRoutes(app: FastifyInstance, database: AppDatabase
         parsed.error.issues,
       );
     }
-    return domainMatchResponseSchema.parse(matchDomains(database, parsed.data.names));
+    return domainMatchResponseSchema.parse(
+      matchDomains(database, parsed.data.names, parsed.data.normalize),
+    );
   });
 
   app.get("/:id", async (request) => {

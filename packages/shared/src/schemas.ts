@@ -118,6 +118,7 @@ export type DomainListResponse = z.infer<typeof domainListResponseSchema>;
 
 export const domainMatchRequestSchema = z.object({
   names: z.array(z.string().trim().min(1).max(300)).min(1).max(MAX_DOMAIN_MATCH),
+  normalize: z.boolean().default(true),
 });
 export type DomainMatchRequest = z.infer<typeof domainMatchRequestSchema>;
 

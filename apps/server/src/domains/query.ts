@@ -223,14 +223,17 @@ export function listAllDomains(database: AppDatabase, query: DomainListQuery): D
 export function matchDomains(
   database: AppDatabase,
   values: string[],
+  normalize = true,
 ): { items: DomainSummary[]; missing: string[] } {
-  const names = [
-    ...new Set(
-      values
-        .map(normalizeDomainName)
-        .filter((name): name is string => typeof name === "string" && name.length > 0),
-    ),
-  ];
+  const names = normalize
+    ? [
+        ...new Set(
+          values
+            .map(normalizeDomainName)
+            .filter((name): name is string => typeof name === "string" && name.length > 0),
+        ),
+      ]
+    : [...new Set(values)];
   if (names.length === 0) return { items: [], missing: [] };
 
   const rows = database.db
@@ -243,6 +246,11 @@ export function matchDomains(
 
   const matched = new Set<string>();
   for (const row of rows) {
+    if (!normalize) {
+      matched.add(row.name);
+      if (row.unicodeName) matched.add(row.unicodeName);
+      continue;
+    }
     const name = normalizeDomainName(row.name);
     if (name) matched.add(name);
     const unicode = row.unicodeName ? normalizeDomainName(row.unicodeName) : null;

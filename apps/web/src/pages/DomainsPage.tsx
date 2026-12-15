@@ -294,7 +294,7 @@ export function DomainsPage() {
             <Icon name="columns" size={15} /> 显示选项
           </button>
           <button className="btn btn-secondary" type="button" onClick={() => setPasteOpen(true)}>
-            <Icon name="copy" size={15} /> 粘贴域名清单
+            <Icon name="copy" size={15} /> 通过清单选择
           </button>
           <select
             className="select mobile-sort"

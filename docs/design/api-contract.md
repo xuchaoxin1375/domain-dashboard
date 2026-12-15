@@ -664,13 +664,14 @@ interface StatsSummary {
 
 ### `POST /domains/match`
 
-按粘贴的域名清单做精确匹配，不受列表当前搜索或筛选影响。单次最多 500 个名称；服务端会统一大小写、去掉协议、路径、端口和末尾点，并去重。
+按粘贴或导入的域名清单做精确匹配，不受列表当前搜索或筛选影响。单次最多 500 个名称；`normalize` 默认 `true`，服务端会统一小写、去掉首尾空白、协议、开头 `www.`、路径、端口和末尾点，并去重。`normalize: false` 时按原始输入精确匹配存储名称，不自动处理大小写、协议、`www.` 或路径。
 
 请求：
 
 ```json
 {
-  "names": ["example.com", "例子.测试"]
+  "names": ["example.com", "例子.测试"],
+  "normalize": true
 }
 ```
 

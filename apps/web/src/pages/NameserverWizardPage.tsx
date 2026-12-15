@@ -433,7 +433,7 @@ export function NameserverWizardPage() {
                     type="button"
                     onClick={() => setPasteOpen(true)}
                   >
-                    <Icon name="copy" size={12} /> 粘贴域名清单
+                    <Icon name="copy" size={12} /> 通过清单选择
                   </button>
                   <button
                     className="btn btn-secondary btn-sm"
