@@ -13,10 +13,12 @@
     "build": "pnpm -r build",
     "start": "pnpm build && node apps/server/dist/index.js",
     "ops": "node scripts/ops.mjs",
+    "package:windows": "node scripts/package-windows.mjs",
     "typecheck": "pnpm --filter @domain-dashboard/shared build && pnpm -r typecheck",
     "lint": "biome check .",
-    "test": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/shared test && pnpm --filter @domain-dashboard/server test && pnpm test:ops",
+    "test": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/shared test && pnpm --filter @domain-dashboard/server test && pnpm test:ops && pnpm test:windows",
     "test:ops": "node --test scripts/ops.test.mjs",
+    "test:windows": "node --test scripts/package-windows.test.mjs",
     "check": "pnpm typecheck && pnpm lint && pnpm test"
   },
   "devDependencies": {

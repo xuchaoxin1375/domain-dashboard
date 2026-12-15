@@ -15,7 +15,7 @@ pnpm start
 
 打开 <http://127.0.0.1:8765/>。默认 `DD_AUTH_MODE=off`，只监听回环地址，打开即进入，不需要创建密码；需要密码登录时在 `.env` 或环境变量中设置 `DD_AUTH_MODE=password`。开发模式使用 `pnpm dev`（前端 watch + 服务端 watch，页面同样在 `8765`），完整检查使用 `pnpm check`；按 `Ctrl+C` 停止。
 
-跨平台部署与运维（预检、安装构建、启动、备份恢复、更新）可用 `pnpm ops --help`，说明见 [部署与运维脚本](docs/runbook.md#部署与运维脚本)；Windows 普通用户分发包方案见 [Windows 普通用户分发包设计](docs/design/windows-package.md)（规划中，尚未实现）。
+跨平台部署与运维（预检、安装构建、启动、备份恢复、更新）可用 `pnpm ops --help`，说明见 [部署与运维脚本](docs/runbook.md#部署与运维脚本)。Windows 普通用户便携包可用 `pnpm package:windows` 生成（内置 Node 运行时）；目标机器已有 Node 24.x 时用 `node scripts/package-windows.mjs --runtime system` 生成精简版，说明与验收范围见 [Windows 普通用户分发包设计](docs/design/windows-package.md)。
 
 运行时数据写入根目录 `data/`（不进入版本库）。配置示例见 [.env.example](.env.example)；启动、配置、备份与排障见 [启动、配置与数据运维](docs/runbook.md)。
 

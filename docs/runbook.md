@@ -145,7 +145,38 @@ pnpm ops update --backup-out /path/to/backup
 - 命令退出码：`0` 成功，`1` 运行失败，`2` 用法错误；错误与进度输出到 stderr，常规结果输出到 stdout。
 - `setup` 创建的默认 `.env` 仍为仅回环免密；局域网配置需要按下一节修改 `.env` 或环境变量后再启动。
 - `restore` 会校验备份中的数据库文件与 `master.key` 同时存在，并用临时目录完成替换；当前数据的安全备份路径会在结束时列出。
-- 面向普通用户的 Windows 便携包与安装包方案见 [Windows 普通用户分发包设计](design/windows-package.md)（规划中，尚未实现）。
+- 面向普通用户的 Windows 便携包见下一节；Inno Setup 安装包（`setup.exe`）仍作为后续步骤，设计见 [Windows 普通用户分发包设计](design/windows-package.md)。
+
+## Windows 便携包
+
+面向不熟悉终端的 Windows 10/11 x64 用户，生成免安装便携包：解压后双击 `start.cmd` 启动后台服务并打开默认浏览器，双击 `stop.cmd` 停止。详细设计、目标环境已有 Node 24.x 时的精简版说明与验收范围见 [Windows 普通用户分发包设计](design/windows-package.md)。
+
+构建端要求 Windows x64、Node 24.x 与 pnpm 12.x。默认生成内置 Node 24.21.0 运行时的便携包：
+
+```shell
+pnpm package:windows
+```
+
+目标机器已安装 Node 24.x 且 `node` 在 PATH 中时，可生成不内置运行时的精简版：
+
+```shell
+node scripts/package-windows.mjs --runtime system
+```
+
+- 产物输出到 `dist/windows/`（已被 `.gitignore` 排除），同时生成同名 `.sha256` 校验文件；可用 `--out <目录>` 更改输出位置，`--skip-build` 复用已有构建产物，`--node-zip <文件>` 复用本地官方 Node win-x64 压缩包（会校验 SHA-256）。
+- 打包脚本会执行 `pnpm install --frozen-lockfile`、`pnpm build`、`pnpm deploy --prod`、载荷清单校验和临时数据目录冒烟测试（健康接口与首页）；任何一步失败都不输出残缺包。
+- 两种形态都需要构建端 Node 24.x 与 pnpm 12.x；`--runtime system` 不会下载或内置 Node 运行时。
+
+使用步骤：
+
+1. 把 zip 完整解压到任意可写目录。
+2. 双击 `start.cmd` 启动后台服务并打开 <http://127.0.0.1:8765/>；服务已在运行时只打开浏览器。
+3. 双击 `stop.cmd` 停止服务；数据保存在 `%LOCALAPPDATA%\domain-dashboard\data`，日志在同级 `logs/`，可选配置为同级 `.env`。
+4. 从源码部署迁移时，先停止旧服务，再把旧目录的整个 `data/` 复制到 `%LOCALAPPDATA%\domain-dashboard\data`，不要遗漏 `master.key`。
+
+- 内置运行时版无需预装 Node.js、pnpm、Git、Python 或 Docker；`system-node` 精简版只需要目标机器 PATH 中存在 Node 24.x，仍不需要 pnpm、Git、Python 或 Docker。
+- 首版不包含 `setup.exe` 安装器、开机自启、系统服务与托盘常驻；Inno Setup 安装包需要先准备 Inno Setup 6，作为后续步骤。
+- 当前验证范围：已在 Windows 11 x64 上生成并验证两种便携包、启动/停止脚本、重复启动与临时数据目录；尚未在无 Node/pnpm/Git 的干净 Windows 虚拟机或普通用户账户完成最终验收，macOS/Linux 未处理。
 
 ## 配置
 
