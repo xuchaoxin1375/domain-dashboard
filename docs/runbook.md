@@ -1,7 +1,7 @@
 # 启动、配置与数据运维
 
 - 适用版本：`0.2.0`
-- 验证基线：Windows 11、Node `24.21.0`、pnpm `12.4.1`，验证日期 2026-12-14
+- 验证基线：Windows 11、Node `24.21.0`、pnpm `12.4.1`，验证日期 2026-12-15
 - 读者：在本机或可信局域网部署、重启和备份这个控制台的人
 - 相关：[README](../README.md)、[局域网访问](design/lan-access.md)、[本地认证模式](design/auth-mode.md)
 
@@ -9,7 +9,7 @@
 
 ### 平台与验证范围
 
-- 已实测：Windows 11、Node `24.21.0`、pnpm `12.4.1`、PowerShell（2026-12-14）。
+- 已实测：Windows 11、Node `24.21.0`、pnpm `12.4.1`、PowerShell（2026-12-15）。
 - 未实测：macOS 与 Linux（x64/arm64）使用相同的 pnpm 命令和 Node 运行时；下文给出对应的 bash/zsh 命令，但尚未在这些平台执行验收。
 - 部署形态：单个 Node 进程同时提供 API 与构建后的前端静态资源，默认前台运行。仓库不提供 Docker、systemd、PM2 或 Windows 服务配置；需要常驻时由系统现有的进程管理器托管。
 - 所有命令都在仓库根目录执行。`pnpm dev` 会在 `apps/server` 下启动服务，但配置、数据和静态资源路径仍按仓库根解析。
@@ -29,7 +29,7 @@
 
 ### 端口与网络
 
-- 入站：默认只监听回环地址 `127.0.0.1:8765`；局域网模式监听 `0.0.0.0:8765`，需要放行 `TCP 8765` 且只限本地子网。
+- 入站：默认只监听回环地址 `127.0.0.1:8765`。`PORT` 是首选端口；被其他进程占用时默认自动尝试后续最多 20 个端口，实际端口记录在数据目录的 `runtime-port.json` 并打印在启动日志中。设置 `DD_PORT_AUTO=0` 可禁用自动退避。局域网模式监听 `0.0.0.0`，需要按实际端口放行 TCP 且只限本地子网。
 - 出站：真实账号的连接测试、同步与 NS 变更通过 HTTPS 访问 `https://spaceship.dev`、`https://developers.hostinger.com`、`https://api.openprovider.eu`；Mock 账号与本机离线操作不需要出站。
 - 首次依赖安装与更新代码需要访问 npm registry 和 Git 仓库。
 - 首次启动会在仓库根目录创建 `data/`（已在 `.gitignore` 中排除），可用 `DD_DATA_DIR` 指向其他目录。
@@ -45,7 +45,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` 会先构建 `packages/shared`，再以 watch 模式构建前端并启动服务端。打开 <http://127.0.0.1:8765/>；首次运行会在根目录创建 `data/`、会话密钥和主密钥。
+`pnpm dev` 会先构建 `packages/shared`，再以 watch 模式构建前端并启动服务端。打开启动日志显示的实际地址（默认 <http://127.0.0.1:8765/>，端口被占用时会自动退避）；首次运行会在根目录创建 `data/`、会话密钥和主密钥。
 
 ### 本地生产模式
 
@@ -61,7 +61,7 @@ pnpm start
 ### 停止、重启与端口
 
 - 前台运行时按 `Ctrl+C` 停止；等待进程退出后再启动新实例。
-- 端口被占用时先确认占用进程。
+- 首选端口被占用时服务会自动尝试后续端口，实际地址以启动日志或 `pnpm ops status` 为准；需要排查占用进程时，把下面命令中的 `8765` 替换为实际端口。
 
 PowerShell：
 
@@ -83,9 +83,11 @@ lsof -nP -iTCP:8765 -sTCP:LISTEN
 ```
 
 - 确认是该项目的旧实例后停止：PowerShell 用 `Stop-Process -Id <PID>`，bash/zsh 用 `kill <PID>`。
-- 不要在 `pnpm dev` 还在运行时再执行 `pnpm start`，两者会争用 `8765`。
+- 不要同时运行多个实例：同一数据目录使用 `server.lock` 单实例锁，第二个进程会被拒绝；确需并行时使用不同的 `DD_DATA_DIR` 与端口。
 
 ### 验证启动
+
+以下命令按默认端口 `8765`；发生自动退避时替换为日志显示的实际端口，或直接运行 `pnpm ops status`。
 
 PowerShell：
 
@@ -103,7 +105,7 @@ curl -s http://127.0.0.1:8765/api/v1/auth/status
 
 - 健康接口返回 `status: "ok"`、`database: "ok"`。
 - 页面能打开，浏览器控制台无资源加载错误。
-- 日志出现 `Server listening at http://127.0.0.1:8765`；局域网模式还会打印局域网地址。
+- 日志出现 `Server listening at http://127.0.0.1:<实际端口>`；首选端口被占用时还会打印退避警告，局域网模式打印包含实际端口的局域网地址。
 
 ## 部署与运维脚本
 
@@ -111,12 +113,12 @@ curl -s http://127.0.0.1:8765/api/v1/auth/status
 
 | 命令 | 作用 | 写入行为与前置 |
 | --- | --- | --- |
-| `pnpm ops check` | 检查 Node/pnpm 版本、锁文件、仓库与数据目录权限、`.env`、构建产物、端口占用 | 只读；端口已被本服务占用且健康检查正常时视为通过 |
+| `pnpm ops check` | 检查 Node/pnpm 版本、锁文件、仓库与数据目录权限、`.env`、构建产物、端口占用与已有实例 | 只读；已有本服务实例时通过并显示实际地址；首选端口被占用时提示将自动退避的首个可用端口 |
 | `pnpm ops setup` | 不存在 `.env` 时从 `.env.example` 创建，再执行 `pnpm install --frozen-lockfile`、`pnpm build` | 不覆盖已有 `.env`；要求 Node 24.x 与 pnpm 12.x |
-| `pnpm ops start` | 以前台进程启动已构建的服务，`Ctrl+C` 停止 | 要求已执行 `setup` 或 `pnpm build`；端口被占用或服务已运行则拒绝 |
-| `pnpm ops status` | 请求 `/api/v1/health`，输出状态、数据库、版本与运行时长 | 只读 |
-| `pnpm ops backup --out <目录>` | 停止服务后备份 `DD_DATA_DIR`（默认 `data/`） | 备份目录必须在仓库外；服务运行或端口被占用时拒绝；备份包含 `master.key` 与账号凭据 |
-| `pnpm ops restore --from <备份目录> --safety-out <目录>` | 停止服务后从备份恢复数据目录 | 当前数据目录存在时必须提供 `--safety-out` 先保存安全备份；服务运行或端口被占用时拒绝 |
+| `pnpm ops start` | 启动已构建的服务，`Ctrl+C` 停止 | 要求已执行 `setup` 或 `pnpm build`；已有实例则提示实际地址；默认自动退避端口，`DD_PORT_AUTO=0` 时要求精确 `PORT` |
+| `pnpm ops status` | 读取运行时记录并请求 `/api/v1/health`，输出实际地址、状态、数据库、版本与运行时长 | 只读 |
+| `pnpm ops backup --out <目录>` | 停止服务后备份 `DD_DATA_DIR`（默认 `data/`） | 备份目录必须在仓库外；服务运行或实例仍在启动时拒绝；备份包含 `master.key` 与账号凭据 |
+| `pnpm ops restore --from <备份目录> --safety-out <目录>` | 停止服务后从备份恢复数据目录 | 当前数据目录存在时必须提供 `--safety-out` 先保存安全备份；服务运行或实例仍在启动时拒绝 |
 | `pnpm ops update --backup-out <目录>` | 停止服务、备份数据、`git pull --ff-only`、安装依赖并构建 | 要求 Git 且工作区无未提交改动；存在数据目录时必须提供 `--backup-out`；失败不自动回滚代码，但保留数据备份 |
 
 首次部署与启动：
@@ -145,6 +147,7 @@ pnpm ops update --backup-out /path/to/backup
 - 命令退出码：`0` 成功，`1` 运行失败，`2` 用法错误；错误与进度输出到 stderr，常规结果输出到 stdout。
 - `setup` 创建的默认 `.env` 仍为仅回环免密；局域网配置需要按下一节修改 `.env` 或环境变量后再启动。
 - `restore` 会校验备份中的数据库文件与 `master.key` 同时存在，并用临时目录完成替换；当前数据的安全备份路径会在结束时列出。
+- 端口自动退避与单实例锁的完整规则见 [端口自动退避与单实例运行控制](design/port-auto-fallback.md)。
 - 面向普通用户的 Windows 便携包见下一节；Inno Setup 安装包（`setup.exe`）仍作为后续步骤，设计见 [Windows 普通用户分发包设计](design/windows-package.md)。
 
 ## Windows 便携包
@@ -170,13 +173,14 @@ node scripts/package-windows.mjs --runtime system
 使用步骤：
 
 1. 把 zip 完整解压到任意可写目录。
-2. 双击 `start.cmd` 启动后台服务并打开 <http://127.0.0.1:8765/>；服务已在运行时只打开浏览器。
+2. 双击 `start.cmd` 启动后台服务并打开实际监听地址（默认 <http://127.0.0.1:8765/>；被占用时自动退避并打开后续实际端口）；服务已在运行时只打开实际地址。
 3. 双击 `stop.cmd` 停止服务；数据保存在 `%LOCALAPPDATA%\domain-dashboard\data`，日志在同级 `logs/`，可选配置为同级 `.env`。
 4. 从源码部署迁移时，先停止旧服务，再把旧目录的整个 `data/` 复制到 `%LOCALAPPDATA%\domain-dashboard\data`，不要遗漏 `master.key`。
 
+- 端口自动退避默认开启（首选端口起最多 20 个端口）；如需固定端口，在 `%LOCALAPPDATA%\domain-dashboard\.env` 中设置 `DD_PORT_AUTO=0`。局域网防火墙按日志实际端口放行。
 - 内置运行时版无需预装 Node.js、pnpm、Git、Python 或 Docker；`system-node` 精简版只需要目标机器 PATH 中存在 Node 24.x，仍不需要 pnpm、Git、Python 或 Docker。
 - 首版不包含 `setup.exe` 安装器、开机自启、系统服务与托盘常驻；Inno Setup 安装包需要先准备 Inno Setup 6，作为后续步骤。
-- 当前验证范围：已在 Windows 11 x64 上生成并验证两种便携包、启动/停止脚本、重复启动与临时数据目录；尚未在无 Node/pnpm/Git 的干净 Windows 虚拟机或普通用户账户完成最终验收，macOS/Linux 未处理。
+- 当前验证范围：已在 Windows 11 x64 上生成并验证两种便携包、启动/停止脚本、重复启动、端口自动退避与临时数据目录；尚未在无 Node/pnpm/Git 的干净 Windows 虚拟机或普通用户账户完成最终验收，macOS/Linux 未处理。
 
 ## 配置
 
@@ -192,8 +196,9 @@ node scripts/package-windows.mjs --runtime system
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` | 监听地址。局域网模式通常不设置，交给 `DD_LAN_ACCESS` 绑定 `0.0.0.0` |
-| `PORT` | `8765` | HTTP 端口；无效值会回退到 8765 |
-| `DD_DATA_DIR` | `./data` | SQLite、`master.key`、会话密钥的目录 |
+| `PORT` | `8765` | 首选 HTTP 端口；自动退避开启时作为起始端口；无效值会回退到 8765 |
+| `DD_PORT_AUTO` | 开启 | 设为 `0` 时禁用端口自动退避，要求精确使用 `PORT` |
+| `DD_DATA_DIR` | `./data` | SQLite、`master.key`、会话密钥与运行时记录的目录 |
 | `DD_DB_PATH` | `<DD_DATA_DIR>/domain-dashboard.sqlite` | 单独指定数据库文件时使用 |
 | `DD_AUTH_MODE` | `off` | `off` 仅允许回环地址且免密；`password` 启用登录 |
 | `DD_LAN_ACCESS` | 未设置 | 设为 `1` 时绑定 `0.0.0.0`；未显式设置认证模式时自动切到 `password` |
@@ -208,6 +213,7 @@ node scripts/package-windows.mjs --runtime system
 - 非回环 `HOST` + `DD_AUTH_MODE=off`：启动失败。共享接口必须使用密码模式。
 - `DD_LAN_ACCESS=1` + 显式 `DD_AUTH_MODE=off`：启动失败；不要只改 LAN 开关而保留旧的 `off` 配置。
 - 固定 `HOST=<局域网 IP>` 只适用于**已经设置密码**的实例；首次设密请看下一节。
+- `DD_PORT_AUTO=0` + `PORT` 被占用：启动失败，不尝试后续端口；非法的 `DD_PORT_AUTO` 值导致启动失败。
 
 ## 局域网访问
 
@@ -222,8 +228,8 @@ node scripts/package-windows.mjs --runtime system
    pnpm start
    ```
 
-5. 在**服务器本机**打开 <http://127.0.0.1:8765/> 完成首次设密（已设过密码则登录）；日志会同时打印局域网地址。
-6. 在其他设备打开 `http://<服务器局域网 IP>:8765/`，用同一密码登录。
+5. 在**服务器本机**打开实际地址（默认 <http://127.0.0.1:8765/>；发生端口退避时使用日志中的实际端口）完成首次设密（已设过密码则登录）；日志会同时打印包含实际端口的局域网地址。
+6. 在其他设备打开 `http://<服务器局域网 IP>:<实际端口>/`，用同一密码登录。
 
 如果不想创建 `.env`，也可以只为当前终端会话设置。PowerShell：
 
@@ -243,8 +249,8 @@ pnpm start
 
 - **首次设密必须在服务器本机完成**。局域网请求会看到“首次设置需要在服务器本机完成”，这是防止局域网内其他人抢先设置管理员密码。
 - **不要用固定 `HOST=<局域网 IP>` 做首次启动**。服务只绑定该 IP，`127.0.0.1:8765` 不会监听，而首次设密又只接受回环请求，结果无法完成设密。先在 `DD_LAN_ACCESS=1` 下完成设密，再考虑固定 `HOST`。
-- 其他设备连不上时，依次检查：服务器和客户端在同一子网、服务器监听 `0.0.0.0:8765`、防火墙允许 TCP 8765 且只限本地子网、客户端使用当前局域网 IP。
-- 防火墙规则只放行本地子网的 TCP 8765。Windows（管理员 PowerShell）：
+- 其他设备连不上时，依次检查：服务器和客户端在同一子网、服务器监听实际端口、防火墙允许实际 TCP 端口且只限本地子网、客户端使用当前局域网 IP。
+- 以下防火墙示例按默认端口 `8765`；如发生端口自动退避，请替换为实际监听端口，或设置 `DD_PORT_AUTO=0` 固定端口。Windows（管理员 PowerShell）：
 
   ```powershell
   New-NetFirewallRule -DisplayName "Domain Dashboard LAN (TCP 8765)" `
@@ -278,6 +284,8 @@ pnpm start
 - `master.key`：加密注册商凭据的主密钥。
 - `session-secret`：会话 Cookie 签名密钥；删除后旧会话失效。
 - `domain-dashboard.sqlite-wal` / `-shm`：SQLite 运行期文件，备份时不要单独挑主库文件。
+- `runtime-port.json`：当前运行实例的 PID、监听地址、实际端口与启动时间；正常退出时清理。
+- `server.lock`：同一数据目录的单实例锁；异常退出后下次启动按 PID 存活状态清理。
 
 `master.key` 与数据库必须成对保留。只恢复数据库、不恢复对应 `master.key`，账号凭据将无法解密，需要重新录入。
 
@@ -329,12 +337,13 @@ cp -R -p data "$backup_root/domain-dashboard-$(date +%Y%m%d-%H%M%S)"
 
 | 现象 | 先查 | 处理 |
 | --- | --- | --- |
-| 打开页面 404 或空白 | 访问端口是否为 `8765`；服务是否已完成构建并开始监听；是否访问了其他端口 | 用 `pnpm start` 验证生产模式；确认命令在仓库根执行；检查启动日志 |
-| 启动报端口占用 | 按“停止、重启与端口”中的对应系统命令确认占用进程 | 停止旧实例或换 `PORT`；不要同时跑 dev 和 start |
+| 打开页面 404 或空白 | 访问端口是否为实际监听端口（默认 `8765`，退避后以日志或 `pnpm ops status` 为准）；服务是否已完成构建并开始监听 | 用 `pnpm ops status` 确认实际地址；用 `pnpm ops start` 验证生产模式；确认命令在仓库根执行；检查启动日志 |
+| 启动报端口占用 | 默认会自动退避；若仍失败或被 `DD_PORT_AUTO=0` 禁用，按“停止、重启与端口”中的对应系统命令确认占用进程 | 停止占用进程、换 `PORT` 或允许自动退避；不要同时运行多个实例 |
+| 提示“已有本服务实例在运行” | 同一数据目录是否已有存活实例 | 先停止旧实例；确认进程已退出后重试，残留的过期锁会在下次启动时清理 |
 | `DD_LAN_ACCESS=1 cannot be combined with a loopback HOST` | 环境或 `.env` 中的 `HOST` | 删除 `HOST` 或设为 `0.0.0.0` |
 | `DD_AUTH_MODE=off only supports a loopback HOST` | `DD_AUTH_MODE` 与 `HOST` | 删除 `off` 配置，或改回 `127.0.0.1` |
-| 局域网设备连不上 | 监听地址、防火墙、IP 是否变化 | 绑定 `0.0.0.0`；添加仅本地子网的防火墙规则；用日志中的当前 IP |
-| 局域网页面提示只能本机设密 | 是否在服务器本机访问；是否从不存在的回环端口访问 | 先在服务器本机打开 `http://127.0.0.1:8765/` 设密 |
+| 局域网设备连不上 | 监听地址、实际端口、防火墙、IP 是否变化 | 绑定 `0.0.0.0`；按实际端口添加仅本地子网的防火墙规则；用日志中的当前 IP |
+| 局域网页面提示只能本机设密 | 是否在服务器本机访问；是否从不存在的回环端口访问 | 先在服务器本机打开日志中的实际回环地址（默认 `http://127.0.0.1:8765/`）设密 |
 | 改了 `.env` 不生效 | 文件是否在仓库根；是否重启 | 重启 `pnpm dev` / `pnpm start`；进程环境变量会覆盖 `.env` |
 | 恢复后账号提示凭据无法解密 | `master.key` 是否与数据库匹配 | 换回同一份备份中的 `master.key`；否则重新录入凭据 |
 | `pnpm` 或 Node 版本错误 | `node -v`、`pnpm -v` | 使用 Node 24.x 与 pnpm 12.x；不要在仓库内混用其他包管理器 |

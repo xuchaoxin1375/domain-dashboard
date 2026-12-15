@@ -101,10 +101,12 @@ export function registerAuthRoutes(
       throw new HttpError(409, "SETUP_ALREADY_COMPLETED", "Setup has already been completed.");
     }
     if (!canSetInitialPassword(request, lanAccess)) {
+      const localPort =
+        request.socket.localPort && request.socket.localPort > 0 ? request.socket.localPort : 8765;
       throw new HttpError(
         403,
         "SETUP_LOCAL_ONLY",
-        "首次设置只能在服务器本机打开 http://127.0.0.1:8765/ 完成。",
+        `首次设置只能在服务器本机打开 http://127.0.0.1:${localPort}/ 完成。`,
       );
     }
     const parsed = setupRequestSchema.safeParse(request.body);

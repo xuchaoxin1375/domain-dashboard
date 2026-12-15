@@ -18,6 +18,9 @@ const NODE_MAJOR = 24;
 const PNPM_MAJOR = 12;
 const DEFAULT_PORT = 8765;
 const DEFAULT_HOST = "127.0.0.1";
+const PORT_AUTO_MAX_ATTEMPTS = 20;
+const RUNTIME_PORT_FILE = "runtime-port.json";
+const INSTANCE_LOCK_FILE = "server.lock";
 
 export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
 
@@ -46,7 +49,8 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   - check 只读取配置和状态，不写入文件；.env 不存在时使用默认的回环免密配置。
   - setup 使用 pnpm install --frozen-lockfile 安装锁定依赖，再执行 pnpm build；不会覆盖已有 .env。
   - start 要求已执行过 setup 或 pnpm build；使用当前 Node 进程启动服务，按 Ctrl+C 停止。
-  - backup/restore/update 健康检查可达或配置端口被占用时会拒绝执行，请先停止服务。
+  - 默认启用端口自动退避（PORT 起最多 20 个端口）；DD_PORT_AUTO=0 可禁用，服务实际端口记录在数据的 runtime-port.json。
+  - backup/restore/update 检测到本服务实例在运行（含退避端口或实例锁）时会拒绝执行，请先停止服务。
   - 备份包含 master.key 与账号凭据，请妥善保管，不要提交到仓库或公开分享。
   - 退出码：0 成功，1 运行失败，2 用法错误。
 
@@ -136,12 +140,12 @@ export function isSupportedPnpmVersion(text) {
   return parseVersion(text)?.major === PNPM_MAJOR;
 }
 
-function readBooleanEnv(value) {
-  if (value === undefined || value.trim() === "") return false;
+function parseBooleanEnv(value, name, defaultValue) {
+  if (value === undefined || value.trim() === "") return defaultValue;
   const normalized = value.trim().toLowerCase();
   if (["1", "true", "yes", "on"].includes(normalized)) return true;
   if (["0", "false", "no", "off"].includes(normalized)) return false;
-  throw new Error(`DD_LAN_ACCESS 值无效: "${value}"，请使用 1 或 0`);
+  throw new Error(`${name} 值无效: "${value}"，请使用 1 或 0`);
 }
 
 export function readRuntimeConfig(repoRoot, env = process.env) {
@@ -150,11 +154,123 @@ export function readRuntimeConfig(repoRoot, env = process.env) {
     ? path.resolve(repoRoot, env.DD_DB_PATH)
     : path.join(dataDir, "domain-dashboard.sqlite");
   const rawPort = Number(env.PORT ?? String(DEFAULT_PORT));
-  const port = Number.isInteger(rawPort) && rawPort > 0 ? rawPort : DEFAULT_PORT;
-  const lanRequested = readBooleanEnv(env.DD_LAN_ACCESS);
+  const port =
+    Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : DEFAULT_PORT;
+  const portAuto = parseBooleanEnv(env.DD_PORT_AUTO, "DD_PORT_AUTO", true);
+  const lanRequested = parseBooleanEnv(env.DD_LAN_ACCESS, "DD_LAN_ACCESS", false);
   const explicitHost = env.HOST?.trim();
   const host = explicitHost || (lanRequested ? "0.0.0.0" : DEFAULT_HOST);
-  return { dataDir, dbPath, port, host, envPath: path.join(repoRoot, ".env") };
+  return { dataDir, dbPath, port, portAuto, host, envPath: path.join(repoRoot, ".env") };
+}
+
+export function portCandidates(preferredPort, auto, maxAttempts = PORT_AUTO_MAX_ATTEMPTS) {
+  if (!Number.isInteger(preferredPort) || preferredPort < 1 || preferredPort > 65535) {
+    throw new Error(`Invalid preferred port: ${preferredPort}`);
+  }
+  const attempts = Number.isInteger(maxAttempts) && maxAttempts > 0 ? maxAttempts : 1;
+  if (!auto) return [preferredPort];
+  const candidates = [];
+  for (let port = preferredPort; port <= 65535 && candidates.length < attempts; port += 1) {
+    candidates.push(port);
+  }
+  return candidates;
+}
+
+export function runtimePortPath(dataDir) {
+  return path.join(dataDir, RUNTIME_PORT_FILE);
+}
+
+export function instanceLockPath(dataDir) {
+  return path.join(dataDir, INSTANCE_LOCK_FILE);
+}
+
+export function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+export function readRuntimeRecord(dataDir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(runtimePortPath(dataDir), "utf8"));
+    if (
+      Number.isInteger(parsed.pid) &&
+      parsed.pid > 0 &&
+      typeof parsed.host === "string" &&
+      parsed.host.trim() !== "" &&
+      Number.isInteger(parsed.port) &&
+      parsed.port > 0 &&
+      parsed.port <= 65535 &&
+      typeof parsed.startedAt === "string"
+    ) {
+      return {
+        pid: parsed.pid,
+        host: parsed.host,
+        port: parsed.port,
+        startedAt: parsed.startedAt,
+      };
+    }
+  } catch {
+    // Missing or malformed runtime record is treated as absent.
+  }
+  return null;
+}
+
+export function readInstanceLock(dataDir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(instanceLockPath(dataDir), "utf8"));
+    if (Number.isInteger(parsed.pid) && parsed.pid > 0 && typeof parsed.startedAt === "string") {
+      return { pid: parsed.pid, startedAt: parsed.startedAt };
+    }
+  } catch {
+    // Missing or malformed instance lock is treated as absent.
+  }
+  return null;
+}
+
+export function clearRuntimeRecordForPid(dataDir, pid) {
+  const record = readRuntimeRecord(dataDir);
+  if (record?.pid === pid) {
+    fs.rmSync(runtimePortPath(dataDir), { force: true });
+  }
+}
+
+export function clearInstanceLockForPid(dataDir, pid) {
+  const lock = readInstanceLock(dataDir);
+  if (lock?.pid === pid) {
+    fs.rmSync(instanceLockPath(dataDir), { force: true });
+  }
+}
+
+export async function findActiveService(config, timeoutMs = 1500) {
+  const candidates = [];
+  const record = readRuntimeRecord(config.dataDir);
+  if (record && isProcessAlive(record.pid)) {
+    candidates.push({
+      config: { ...config, host: record.host, port: record.port },
+      record,
+    });
+  }
+  candidates.push({ config: { ...config }, record: null });
+  const seen = new Set();
+  for (const candidate of candidates) {
+    const key = `${candidate.config.host}:${candidate.config.port}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    try {
+      const health = await fetchHealth(candidate.config, timeoutMs);
+      if (health.ok) {
+        return { health, config: candidate.config, record: candidate.record };
+      }
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return null;
 }
 
 function loadEnv(repoRoot) {
@@ -331,17 +447,6 @@ export async function checkPortAvailable(host, port) {
   });
 }
 
-function describeError(error) {
-  if (!(error instanceof Error)) return String(error);
-  if (error.name === "TimeoutError" || error.name === "AbortError") return "请求超时";
-  const cause = error.cause;
-  if (cause instanceof Error) {
-    const code = cause.code ? ` (${cause.code})` : "";
-    return `${error.message}: ${cause.message}${code}`;
-  }
-  return error.message;
-}
-
 function pnpmInvocation(args) {
   if (process.platform === "win32") {
     // Fixed internal arguments only; no user input is interpolated here.
@@ -443,20 +548,25 @@ function requireNonEmpty(value, flag) {
 }
 
 async function assertServiceStopped(config) {
-  let health = null;
-  try {
-    health = await fetchHealth(config, 1500);
-  } catch {
-    health = null;
+  const active = await findActiveService(config, 1500);
+  if (active) {
+    throw new Error(`检测到服务正在运行（${active.health.url}），请先停止服务后再执行此操作`);
   }
-  if (health?.ok) {
-    throw new Error(`检测到服务正在运行（${health.url}），请先停止服务后再执行此操作`);
-  }
-  const portState = await checkPortAvailable(config.host, config.port);
-  if (!portState.available) {
+  const lock = readInstanceLock(config.dataDir);
+  if (lock && isProcessAlive(lock.pid)) {
+    const runtime = readRuntimeRecord(config.dataDir);
+    const hint = runtime?.pid === lock.pid ? `，实际端口 ${runtime.port}` : "";
     throw new Error(
-      `监听地址 ${config.host}:${config.port} 仍被占用（${portState.code ?? "unknown"}），无法确认服务已停止，请先停止相关进程`,
+      `检测到本服务实例仍在运行或启动中（PID ${lock.pid}${hint}），请先停止服务后再执行此操作`,
     );
+  }
+  if (!config.portAuto) {
+    const portState = await checkPortAvailable(config.host, config.port);
+    if (!portState.available) {
+      throw new Error(
+        `监听地址 ${config.host}:${config.port} 仍被占用（${portState.code ?? "unknown"}），无法确认服务已停止，请先停止相关进程`,
+      );
+    }
   }
 }
 
@@ -556,24 +666,42 @@ async function commandCheck() {
     printCheck("[info]", "构建产物尚未生成（运行 setup 或 pnpm build）");
   }
 
-  const portState = await checkPortAvailable(config.host, config.port);
-  if (portState.available) {
-    printCheck("[ok]", `端口 ${config.host}:${config.port} 可用`);
+  const activeService = await findActiveService(config);
+  if (activeService) {
+    printCheck("[ok]", `已有本服务在运行: ${activeService.health.url}`);
   } else {
-    let health = null;
-    try {
-      health = await fetchHealth(config, 1500);
-    } catch {
-      health = null;
-    }
-    if (health?.ok) {
-      printCheck("[ok]", `端口 ${config.host}:${config.port} 已有本服务在运行（健康检查正常）`);
-    } else {
+    const portState = await checkPortAvailable(config.host, config.port);
+    if (portState.available) {
+      printCheck("[ok]", `端口 ${config.host}:${config.port} 可用`);
+    } else if (!config.portAuto) {
       printCheck(
         "[fail]",
-        `端口 ${config.host}:${config.port} 已被其他进程占用（${portState.code ?? "unknown"}）`,
+        `端口 ${config.host}:${config.port} 已被其他进程占用（${portState.code ?? "unknown"}），且已禁用自动退避`,
       );
       failures += 1;
+    } else {
+      const candidates = portCandidates(config.port, true).slice(1);
+      let nextPort = null;
+      for (const candidatePort of candidates) {
+        const candidateState = await checkPortAvailable(config.host, candidatePort);
+        if (candidateState.available) {
+          nextPort = candidatePort;
+          break;
+        }
+      }
+      const lastPort = candidates[candidates.length - 1] ?? config.port;
+      if (nextPort === null) {
+        printCheck(
+          "[fail]",
+          `端口 ${config.host}:${config.port}-${lastPort} 均被占用，无法自动退避`,
+        );
+        failures += 1;
+      } else {
+        printCheck(
+          "[info]",
+          `端口 ${config.host}:${config.port} 已被其他进程占用（${portState.code ?? "unknown"}）；start 将自动退避，首个可用端口: ${config.host}:${nextPort}`,
+        );
+      }
     }
   }
 
@@ -615,23 +743,24 @@ async function commandStart() {
       "未找到构建产物 apps/server/dist/index.js，请先执行 node scripts/ops.mjs setup",
     );
   }
-  const portState = await checkPortAvailable(config.host, config.port);
-  if (!portState.available) {
-    let health = null;
-    try {
-      health = await fetchHealth(config, 1500);
-    } catch {
-      health = null;
+  const activeService = await findActiveService(config);
+  if (activeService) {
+    throw new Error(`服务已在运行: ${activeService.health.url}`);
+  }
+  if (!config.portAuto) {
+    const portState = await checkPortAvailable(config.host, config.port);
+    if (!portState.available) {
+      throw new Error(
+        `监听地址 ${config.host}:${config.port} 不可用（${portState.code ?? "unknown"}），且已禁用自动退避`,
+      );
     }
-    if (health?.ok) {
-      throw new Error(`服务已在运行: ${health.url}`);
-    }
-    throw new Error(
-      `监听地址 ${config.host}:${config.port} 不可用（${portState.code ?? "unknown"}）`,
-    );
   }
   const baseUrl = localBaseUrl(config.host, config.port);
-  process.stderr.write(`ops: 启动服务 ${baseUrl}（Ctrl+C 停止）\n`);
+  process.stderr.write(
+    config.portAuto
+      ? `ops: 启动服务（首选 ${baseUrl}，被占用时自动尝试后续端口；Ctrl+C 停止）\n`
+      : `ops: 启动服务 ${baseUrl}（Ctrl+C 停止）\n`,
+  );
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [SERVER_ENTRY], {
       cwd: REPO_ROOT,
@@ -673,15 +802,11 @@ async function commandStart() {
 async function commandStatus() {
   loadEnvOrThrow(REPO_ROOT);
   const config = readRuntimeConfig(REPO_ROOT);
-  let result;
-  try {
-    result = await fetchHealth(config);
-  } catch (error) {
-    throw new Error(`无法连接 ${localBaseUrl(config.host, config.port)}: ${describeError(error)}`);
+  const active = await findActiveService(config, 3000);
+  if (!active) {
+    throw new Error(`服务未运行或健康检查失败: ${localBaseUrl(config.host, config.port)}/`);
   }
-  if (!result.ok) {
-    throw new Error(`健康检查失败: ${result.url} 返回 HTTP ${result.status} 或状态异常`);
-  }
+  const result = active.health;
   const body = result.body ?? {};
   process.stdout.write(`地址: ${result.url}\n`);
   process.stdout.write(`状态: ${String(body.status ?? "unknown")}\n`);

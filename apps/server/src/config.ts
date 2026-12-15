@@ -9,6 +9,8 @@ export type AuthMode = "off" | "password";
 export interface AppConfig {
   host: string;
   port: number;
+  portAuto: boolean;
+  dataDir: string;
   dbPath: string;
   sessionSecret: string;
   masterKey: Buffer;
@@ -91,7 +93,9 @@ export function loadConfig(): AppConfig {
     process.env.DD_ACCOUNTS_DIR ?? defaultAccountsDirectory,
   );
 
-  const port = Number(process.env.PORT ?? "8765");
+  const rawPort = Number(process.env.PORT ?? "8765");
+  const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 8765;
+  const portAuto = readBoolean("DD_PORT_AUTO", true);
   const lanRequested = readBoolean("DD_LAN_ACCESS", false);
   const explicitHost = process.env.HOST?.trim();
   if (lanRequested && explicitHost && isLoopbackHost(explicitHost)) {
@@ -114,7 +118,9 @@ export function loadConfig(): AppConfig {
 
   return {
     host,
-    port: Number.isInteger(port) && port > 0 ? port : 8765,
+    port,
+    portAuto,
+    dataDir,
     dbPath,
     sessionSecret,
     masterKey,

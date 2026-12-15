@@ -7,6 +7,7 @@ import { loadConfig, repoRoot } from "../src/config.js";
 const ENV_KEYS = [
   "HOST",
   "PORT",
+  "DD_PORT_AUTO",
   "DD_DATA_DIR",
   "DD_DB_PATH",
   "DD_AUTH_MODE",
@@ -39,6 +40,24 @@ describe("loadConfig LAN access", () => {
     expect(config.host).toBe("127.0.0.1");
     expect(config.authMode).toBe("off");
     expect(config.lanAccess).toBe(false);
+    expect(config.portAuto).toBe(true);
+    expect(config.dataDir).toBe(directory);
+  });
+
+  it("honors DD_PORT_AUTO=0 and rejects invalid values", () => {
+    process.env.DD_PORT_AUTO = "0";
+    expect(loadConfig().portAuto).toBe(false);
+    process.env.DD_PORT_AUTO = "maybe";
+    expect(() => loadConfig()).toThrow(/DD_PORT_AUTO/);
+  });
+
+  it("normalizes invalid ports and prefers valid PORT", () => {
+    process.env.PORT = "9999";
+    expect(loadConfig().port).toBe(9999);
+    process.env.PORT = "70000";
+    expect(loadConfig().port).toBe(8765);
+    process.env.PORT = "not-a-port";
+    expect(loadConfig().port).toBe(8765);
   });
 
   it("enables LAN access with password mode by default", () => {

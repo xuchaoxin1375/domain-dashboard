@@ -17,6 +17,8 @@ pnpm start
 
 跨平台部署与运维（预检、安装构建、启动、备份恢复、更新）可用 `pnpm ops --help`，说明见 [部署与运维脚本](docs/runbook.md#部署与运维脚本)。Windows 普通用户便携包可用 `pnpm package:windows` 生成（内置 Node 运行时）；目标机器已有 Node 24.x 时用 `node scripts/package-windows.mjs --runtime system` 生成精简版，说明与验收范围见 [Windows 普通用户分发包设计](docs/design/windows-package.md)。
 
+默认端口 `8765` 被占用时会自动尝试后续端口（最多 20 个），实际端口记录在 `data/runtime-port.json` 并通过日志与 `pnpm ops status` 显示；设置 `DD_PORT_AUTO=0` 可禁用自动退避。详见 [端口自动退避与单实例运行控制](docs/design/port-auto-fallback.md)。
+
 运行时数据写入根目录 `data/`（不进入版本库）。配置示例见 [.env.example](.env.example)；启动、配置、备份与排障见 [启动、配置与数据运维](docs/runbook.md)。
 
 ### 局域网访问
@@ -102,6 +104,7 @@ pnpm start
 
 - [启动、配置与数据运维](docs/runbook.md)
 - [Windows 普通用户分发包设计](docs/design/windows-package.md)
+- [端口自动退避与单实例运行控制](docs/design/port-auto-fallback.md)
 - [重设计规格](docs/design/console-redesign.md)
 - [Spaceship 真实接入](docs/design/spaceship-live.md)
 - [Hostinger 真实接入](docs/design/hostinger-live.md)

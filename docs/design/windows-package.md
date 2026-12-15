@@ -26,7 +26,7 @@
 | 最终用户（首版默认产物） | 免安装便携 zip（`domain-dashboard-<version>-win-x64.zip`），内置 Node 24.21.0 运行时，解压后双击 `start.cmd` | Windows 10/11 x64；无需 Node.js/pnpm/Git/Python/Docker；本机模式无需管理员；`%LOCALAPPDATA%` 可写 |
 | 最终用户（已有 Node 24.x） | 精简便携 zip（`domain-dashboard-<version>-win-x64-system-node.zip`），不内置运行时，解压后双击 `start.cmd` | Windows 10/11 x64；需要 PATH 中有 Node.js 24.x；无需 pnpm/Git/Python/Docker；本机模式无需管理员 |
 | 最终用户（后续安装形态） | 每用户 Inno Setup `setup.exe`，封装同一份运行时载荷 | 尚未实现；同样不需要管理员，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard` |
-| 局域网访问（高级配置） | 启动器读取 `%LOCALAPPDATA%\domain-dashboard\.env` | 按 runbook 配置密码认证与 `DD_LAN_ACCESS=1`；需要管理员放行本地子网的 TCP 8765；首版不自动改防火墙 |
+| 局域网访问（高级配置） | 启动器读取 `%LOCALAPPDATA%\domain-dashboard\.env` | 按 runbook 配置密码认证与 `DD_LAN_ACCESS=1`；需要管理员放行本地子网的实际监听 TCP 端口（默认 `8765`，自动退避时按日志实际端口）；首版不自动改防火墙 |
 | 构建/发布机器 | 通过 `pnpm package:windows` 生成载荷与便携 zip；后续生成 `setup.exe` | Windows x64；Node 24.x、pnpm 12.x；bundled 模式下载/缓存固定版本 Node win-x64 运行时并校验 SHA-256；`system` 模式无需下载；生成安装包时需 Inno Setup 6（当前开发机未安装） |
 
 ### 决策
@@ -34,7 +34,7 @@
 - **运行时两种模式**：默认 `bundled` 模式在载荷中放入固定版本官方 Node `24.21.0` win-x64 运行时及其 LICENSE，下载后校验 SHA-256，最终用户无需安装 Node/pnpm。`--runtime system` 模式不内置运行时，入口调用目标机器 PATH 中的 `node`，启动器校验主版本必须为 24；适合已确认目标环境有 Node 24.x 的场景，产物更小且无需下载运行时，但运行时安全更新与次版本差异由目标机器承担。两种模式都不需要用户安装 pnpm/Git/Python/Docker。
 - **保留现有目录布局**：载荷包含 `apps/server/dist`、`apps/server/drizzle`、`apps/web/dist`、`node_modules`（其中包含 `@domain-dashboard/shared`）、`scripts/ops.mjs`、`scripts/windows-launcher.mjs`、`start.cmd`/`stop.cmd` 与 `README.txt`。服务端按编译后文件位置解析静态资源与迁移目录，并且 `better-sqlite3` 依赖包内 `win32-x64` 预编译产物；首版不改核心路径解析，打包后必须实测启动与迁移。
 - **应用与数据分离**：便携包应用目录是解压目录；后续安装包应用目录是 `%LOCALAPPDATA%\Programs\domain-dashboard`。运行数据固定放在 `%LOCALAPPDATA%\domain-dashboard\data`，日志放在 `%LOCALAPPDATA%\domain-dashboard\logs`；可选配置放在 `%LOCALAPPDATA%\domain-dashboard\.env`，由启动器读取后注入服务进程环境变量，不写入应用目录。启动器设置 `DD_DATA_DIR` 指向该数据目录。
-- **启动与停止入口**：首版载荷提供 `start.cmd` 与 `stop.cmd`（使用 ASCII 文件名避免 zip 在 Windows 不同解压工具下的编码兼容问题，随包中文 `README.txt` 说明用法）。`scripts/windows-launcher.mjs` 在 `start` 时先访问 `/api/v1/health`：服务已运行则直接打开默认浏览器；未运行则以后台分离进程启动内置或系统 Node 服务、写入日志与 PID 文件，健康检查成功后打开 `http://127.0.0.1:8765/`，失败时显示日志路径并返回非零退出码。`stop` 读取 PID 文件并停止对应进程。后续安装包再提供中文开始菜单快捷方式。
+- **启动与停止入口**：首版载荷提供 `start.cmd` 与 `stop.cmd`（使用 ASCII 文件名避免 zip 在 Windows 不同解压工具下的编码兼容问题，随包中文 `README.txt` 说明用法）。`scripts/windows-launcher.mjs` 在 `start` 时先检查已有服务：服务已运行则直接打开实际浏览器地址；未运行则以后台分离进程启动内置或系统 Node 服务、写入日志与 PID 文件，等待健康检查成功后打开实际监听地址（首选端口被占用时由服务端自动退避并记录实际端口），失败时显示日志路径并返回非零退出码。`stop` 读取 PID 文件并停止对应进程、清理运行记录与实例锁。后续安装包再提供中文开始菜单快捷方式。
 - **安装包封装（后续）**：同一份载荷既生成便携 zip，也作为每用户 Inno Setup 安装包的输入。首版已实现便携包构建，尚未调用 Inno Setup；当前开发机没有 `ISCC.exe`，后续实现 `setup.exe` 时检测到缺失必须明确失败并给出安装提示。
 - **升级与回退**：首版便携包升级通过停服后用新版本应用目录覆盖旧应用目录完成，数据目录与配置保持不变；不做应用内在线自动更新。回退时换回上一版本应用目录即可继续使用同一数据目录；升级前仍建议复制整个数据目录作为备份。
 - **卸载策略**：便携包删除应用目录即可，数据目录默认保留；后续安装包的卸载器删除应用文件、快捷方式与卸载器自身，默认保留 `%LOCALAPPDATA%\domain-dashboard` 并提示数据路径，删除数据需要用户显式手动操作。
@@ -66,8 +66,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  A["双击启动入口"] --> B{"服务 8765 可达?"}
-  B -->|"是"| E["打开默认浏览器"]
+  A["双击启动入口"] --> B{"已有服务运行?"}
+  B -->|"是"| E["打开实际地址"]
   B -->|"否"| C["读取本机配置<br>启动内置服务"]
   C --> D{"等待健康检查"}
   D -->|"成功"| E
@@ -108,7 +108,7 @@ node scripts/package-windows.mjs --runtime system
 
 - **下载或校验运行时失败**：立即停止，不生成 zip 与安装包；保留上一次成功产物。
 - **缺少 Inno Setup**：便携 zip 可单独产出，但 `setup.exe` 目标必须失败并提示安装工具，不伪装成功。
-- **端口 8765 被占用**：若健康接口可达则视为已有实例并打开浏览器；否则提示端口被占用与日志路径，不覆盖或终止其他进程。
+- **端口 8765 被占用**：若已有本服务实例则打开实际地址；否则服务端默认自动尝试后续端口（最多 20 个），启动器打开实际监听地址并在日志中记录。全部候选端口被占用或在配置中设置 `DD_PORT_AUTO=0` 时启动失败并提示日志路径，不覆盖或终止其他进程。
 - **启动失败**：保留数据目录不变，日志写入 `%LOCALAPPDATA%\domain-dashboard\logs`，用户可据日志排查或重启。
 - **升级或数据异常**：不自动回滚数据库迁移；重新安装上一版本并使用升级前备份的整个数据目录恢复，数据库与 `master.key` 必须来自同一份备份。
 
@@ -126,6 +126,7 @@ node scripts/package-windows.mjs --runtime system
 - `pnpm test:ops`、`pnpm test:windows`、语法检查与 Biome 检查通过；打包脚本实际生成 bundled（约 46 MB）与 system-node（约 13 MB）两个 zip，并生成 `.sha256`。
 - 打包载荷冒烟测试通过：两个形态都能用对应 Node 启动，健康接口返回 `status: "ok"` 与 `database: "ok"`，首页返回 200，并在临时数据目录创建数据库与 `master.key`。
 - 解压两个最终 zip（路径包含空格）后通过 `start.cmd`/`stop.cmd` 实测：服务启动、健康接口可用、页面可访问；数据/日志/PID 文件写入 `%LOCALAPPDATA%\domain-dashboard`；重复启动不创建第二个进程且只提示已在运行；停止后 PID 文件清理、健康接口不可达。
+- 端口自动退避已在服务端、`pnpm ops` 与 Windows 启动器验证：首选端口被占用时自动退避到实际端口并打开实际地址，重复启动识别已有实例，运行中拒绝备份，停止后清理记录；详见 [端口自动退避与单实例运行控制](port-auto-fallback.md)。
 - 载荷清单校验会拒绝 `.env`、`data/`、日志、密钥与数据库文件，并校验 `win32-x64` 原生绑定、迁移文件与许可证存在。
 - 尚未执行的验收：在未安装 Node/pnpm/Git 的干净 Windows 11 x64 虚拟机或普通用户账户中走查；从现有源码 `data/` 迁移后的凭据解密；局域网配置与防火墙规则；`setup.exe` 尚未实现；macOS/Linux 不在本轮范围。
 

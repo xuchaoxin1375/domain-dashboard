@@ -114,6 +114,8 @@ const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-sync-runs-"));
 const config: AppConfig = {
   host: "127.0.0.1",
   port: 0,
+  portAuto: true,
+  dataDir: dir,
   dbPath: path.join(dir, "test.sqlite"),
   sessionSecret: "test-session-secret-test-session-secret",
   masterKey: Buffer.alloc(32, 7),

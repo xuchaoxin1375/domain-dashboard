@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -11,16 +12,37 @@ import {
   backupTimestamp,
   checkPortAvailable,
   copyDataDir,
+  findActiveService,
   isInside,
   isSupportedNodeVersion,
   isSupportedPnpmVersion,
   localBaseUrl,
   parseCliArgs,
   parseVersion,
+  portCandidates,
   readRuntimeConfig,
+  readRuntimeRecord,
   replaceDataDir,
+  runtimePortPath,
   UsageError,
 } from "./ops.mjs";
+
+function getFreePortForTest() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address !== "object") {
+        server.close();
+        reject(new Error("Failed to allocate a free port"));
+        return;
+      }
+      const port = address.port;
+      server.close(() => resolve(port));
+    });
+  });
+}
 
 test("version helpers enforce the supported Node and pnpm majors", () => {
   assert.deepEqual(parseVersion("v24.21.0"), { major: 24, minor: 21, patch: 0 });
@@ -60,22 +82,78 @@ test("readRuntimeConfig matches defaults and supports environment overrides", ()
   const defaults = readRuntimeConfig(root, {});
   assert.equal(defaults.host, "127.0.0.1");
   assert.equal(defaults.port, 8765);
+  assert.equal(defaults.portAuto, true);
   assert.equal(defaults.dataDir, path.resolve(root, "data"));
   assert.equal(defaults.dbPath, path.join(defaults.dataDir, "domain-dashboard.sqlite"));
 
   const lan = readRuntimeConfig(root, {
     DD_LAN_ACCESS: "1",
+    DD_PORT_AUTO: "0",
     PORT: "9999",
     DD_DATA_DIR: "./runtime-data",
     DD_DB_PATH: "./runtime-data/custom.sqlite",
   });
   assert.equal(lan.host, "0.0.0.0");
+  assert.equal(lan.portAuto, false);
   assert.equal(lan.port, 9999);
   assert.equal(lan.dataDir, path.resolve(root, "runtime-data"));
   assert.equal(lan.dbPath, path.resolve(root, "runtime-data/custom.sqlite"));
 
   assert.equal(readRuntimeConfig(root, { PORT: "invalid" }).port, 8765);
+  assert.equal(readRuntimeConfig(root, { PORT: "70000" }).port, 8765);
   assert.throws(() => readRuntimeConfig(root, { DD_LAN_ACCESS: "maybe" }), /DD_LAN_ACCESS/);
+  assert.throws(() => readRuntimeConfig(root, { DD_PORT_AUTO: "maybe" }), /DD_PORT_AUTO/);
+});
+
+test("portCandidates builds bounded sequential fallback ports", () => {
+  assert.deepEqual(portCandidates(8765, true, 3), [8765, 8766, 8767]);
+  assert.deepEqual(portCandidates(8765, false, 3), [8765]);
+  assert.deepEqual(portCandidates(65534, true, 20), [65534, 65535]);
+  assert.equal(portCandidates(8765, true).length, 20);
+});
+
+test("findActiveService resolves a fallback port from the runtime record", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-active-"));
+  const server = http.createServer((request, response) => {
+    if (request.url === "/api/v1/health") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ status: "ok", database: "ok" }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  try {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const dataDir = path.join(temp, "data");
+    fs.mkdirSync(dataDir, { recursive: true });
+    const preferredPort = await getFreePortForTest();
+    fs.writeFileSync(
+      runtimePortPath(dataDir),
+      JSON.stringify({
+        pid: process.pid,
+        host: "127.0.0.1",
+        port: address.port,
+        startedAt: "2026-12-15T00:00:00.000Z",
+      }),
+      "utf8",
+    );
+    assert.equal(readRuntimeRecord(dataDir)?.port, address.port);
+    const config = readRuntimeConfig(temp, {
+      DD_DATA_DIR: "./data",
+      PORT: String(preferredPort),
+      HOST: "127.0.0.1",
+    });
+    const active = await findActiveService(config, 1000);
+    assert.ok(active);
+    assert.equal(active.config.port, address.port);
+    assert.equal(active.health.url, `http://127.0.0.1:${address.port}/api/v1/health`);
+  } finally {
+    await new Promise((resolve) => server.close(() => resolve()));
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 });
 
 test("URL and path helpers handle loopback, wildcard and containment cases", () => {
@@ -183,7 +261,7 @@ test("CLI backup and restore operate on a temporary repository", async () => {
     );
     fs.writeFileSync(path.join(dataDir, "domain-dashboard.sqlite"), "original-db");
     fs.writeFileSync(path.join(dataDir, "master.key"), "original-key");
-    const env = { ...process.env, PORT: String(port), HOST: "127.0.0.1" };
+    const env = { ...process.env, PORT: String(port), HOST: "127.0.0.1", DD_PORT_AUTO: "0" };
     delete env.DD_DATA_DIR;
     delete env.DD_DB_PATH;
     delete env.DD_LAN_ACCESS;

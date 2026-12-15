@@ -7,11 +7,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
-  checkPortAvailable,
+  clearInstanceLockForPid,
+  clearRuntimeRecordForPid,
   fetchHealth,
+  findActiveService,
+  isProcessAlive,
   isSupportedNodeVersion,
   localBaseUrl,
   readRuntimeConfig,
+  readRuntimeRecord,
 } from "./ops.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -32,6 +36,7 @@ export const HELP = `windows-launcher.mjs - Windows 便携包启动与停止入�
 
 说明
   - start 会在后台启动服务并打开默认浏览器；服务已在运行时只打开浏览器。
+  - 首选端口被占用时会自动尝试后续端口（最多 20 个），并打开实际监听地址；DD_PORT_AUTO=0 可禁用。
   - stop 会根据运行记录停止由启动器启动的服务进程。
   - 数据保存在 %LOCALAPPDATA%\\domain-dashboard\\data，日志保存在同级 logs 目录。
   - 退出码：0 成功，1 运行失败，2 用法错误。
@@ -104,39 +109,19 @@ function openBrowser(url) {
   }
 }
 
-function isProcessRunning(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error?.code === "EPERM";
-  }
-}
-
 async function commandStart() {
   assertNodeSupported();
   loadProfileEnv();
   const config = readRuntimeConfig(APP_ROOT, process.env);
-  const baseUrl = `${localBaseUrl(config.host, config.port)}/`;
-  let existing = null;
-  try {
-    existing = await fetchHealth(config, 1500);
-  } catch {
-    existing = null;
-  }
-  if (existing?.ok) {
-    process.stdout.write(`服务已在运行：${baseUrl}\n`);
-    openBrowser(baseUrl);
+  const active = await findActiveService(config, 1500);
+  if (active) {
+    const activeUrl = `${localBaseUrl(active.config.host, active.config.port)}/`;
+    process.stdout.write(`服务已在运行：${activeUrl}\n`);
+    openBrowser(activeUrl);
     return 0;
   }
   if (!fs.existsSync(SERVER_ENTRY)) {
     throw new Error(`缺少服务文件: ${SERVER_ENTRY}`);
-  }
-  const portState = await checkPortAvailable(config.host, config.port);
-  if (!portState.available) {
-    throw new Error(
-      `端口 ${config.host}:${config.port} 已被其他进程占用（${portState.code ?? "unknown"}），请先关闭占用程序。`,
-    );
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(LOG_DIR, { recursive: true });
@@ -167,39 +152,34 @@ async function commandStart() {
   child.once("error", (error) => {
     spawnError = error;
   });
-  if (child.pid) {
-    fs.writeFileSync(
-      PID_FILE,
-      JSON.stringify(
-        {
-          pid: child.pid,
-          host: config.host,
-          port: config.port,
-          startedAt: new Date().toISOString(),
-        },
-        null,
-        2,
-      ),
-      "utf8",
-    );
-  }
   child.unref();
 
   let healthy = false;
+  let actualConfig = null;
   for (let attempt = 0; attempt < 80; attempt += 1) {
     if (spawnError || exited) break;
     await delay(250);
-    try {
-      const health = await fetchHealth(config, 1000);
-      if (health.ok) {
-        healthy = true;
-        break;
-      }
-    } catch {
-      // Server is still starting.
+    const candidates = [];
+    const record = readRuntimeRecord(DATA_DIR);
+    if (record && child.pid && record.pid === child.pid) {
+      candidates.push({ ...config, host: record.host, port: record.port });
     }
+    candidates.push(config);
+    for (const candidate of candidates) {
+      try {
+        const health = await fetchHealth(candidate, 1000);
+        if (health.ok) {
+          actualConfig = candidate;
+          healthy = true;
+          break;
+        }
+      } catch {
+        // Server is still starting.
+      }
+    }
+    if (healthy) break;
   }
-  if (!healthy) {
+  if (!healthy || !actualConfig) {
     if (child.pid && !exited) {
       try {
         child.kill();
@@ -215,6 +195,24 @@ async function commandStart() {
         : "健康检查超时";
     throw new Error(`服务启动失败：${detail}。请查看日志目录: ${LOG_DIR}`);
   }
+  if (child.pid) {
+    fs.writeFileSync(
+      PID_FILE,
+      JSON.stringify(
+        {
+          pid: child.pid,
+          host: actualConfig.host,
+          port: actualConfig.port,
+          preferredPort: config.port,
+          startedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+  }
+  const baseUrl = `${localBaseUrl(actualConfig.host, actualConfig.port)}/`;
   process.stdout.write(`服务已启动：${baseUrl}\n数据目录：${DATA_DIR}\n日志目录：${LOG_DIR}\n`);
   openBrowser(baseUrl);
   return 0;
@@ -236,22 +234,19 @@ async function commandStop() {
     }
   }
   if (!pid) {
-    let healthOk = false;
-    try {
-      healthOk = (await fetchHealth(config, 1200)).ok;
-    } catch {
-      healthOk = false;
-    }
-    if (healthOk) {
+    const active = await findActiveService(config, 1200);
+    if (active) {
       throw new Error(
-        `服务正在运行，但未找到进程记录: ${PID_FILE}；请在任务管理器中结束占用端口 ${config.port} 的进程`,
+        `服务正在运行（${active.health.url}），但未找到进程记录: ${PID_FILE}；请在任务管理器中结束该进程`,
       );
     }
     process.stdout.write("服务未在运行。\n");
     return 0;
   }
-  if (!isProcessRunning(pid)) {
+  if (!isProcessAlive(pid)) {
     fs.rmSync(PID_FILE, { force: true });
+    clearRuntimeRecordForPid(DATA_DIR, pid);
+    clearInstanceLockForPid(DATA_DIR, pid);
     process.stdout.write("服务未在运行（已清理过期进程记录）。\n");
     return 0;
   }
@@ -267,7 +262,7 @@ async function commandStop() {
   let stopped = false;
   for (let attempt = 0; attempt < 40; attempt += 1) {
     await delay(250);
-    if (!isProcessRunning(pid)) {
+    if (!isProcessAlive(pid)) {
       stopped = true;
       break;
     }
@@ -276,6 +271,8 @@ async function commandStop() {
     throw new Error(`进程 ${pid} 未在预期时间内退出，请在任务管理器中手动结束。`);
   }
   fs.rmSync(PID_FILE, { force: true });
+  clearRuntimeRecordForPid(DATA_DIR, pid);
+  clearInstanceLockForPid(DATA_DIR, pid);
   process.stdout.write(`服务已停止（PID ${pid}）。\n`);
   return 0;
 }
@@ -284,10 +281,11 @@ async function commandStatus() {
   assertNodeSupported();
   loadProfileEnv();
   const config = readRuntimeConfig(APP_ROOT, process.env);
-  const result = await fetchHealth(config, 3000).catch(() => null);
-  if (!result?.ok) {
+  const active = await findActiveService(config, 3000);
+  if (!active) {
     throw new Error(`服务未运行或健康检查失败: ${localBaseUrl(config.host, config.port)}/`);
   }
+  const result = active.health;
   process.stdout.write(`地址: ${result.url}\n`);
   process.stdout.write(`状态: ${String(result.body?.status ?? "unknown")}\n`);
   process.stdout.write(`数据库: ${String(result.body?.database ?? "unknown")}\n`);

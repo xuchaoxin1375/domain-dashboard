@@ -10,6 +10,8 @@ const directory = mkdtempSync(path.join(tmpdir(), "domain-dashboard-lan-"));
 const config: AppConfig = {
   host: "0.0.0.0",
   port: 0,
+  portAuto: true,
+  dataDir: directory,
   dbPath: path.join(directory, "lan.sqlite"),
   sessionSecret: "test-session-secret-test-session-secret",
   masterKey: Buffer.alloc(32, 9),

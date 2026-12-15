@@ -15,6 +15,8 @@ const assetBody = `export const payload = "${"a".repeat(4096)}";\n`;
 const config: AppConfig = {
   host: "127.0.0.1",
   port: 0,
+  portAuto: true,
+  dataDir: directory,
   dbPath: path.join(directory, "test.sqlite"),
   sessionSecret: "test-session-secret-test-session-secret",
   masterKey: Buffer.alloc(32, 3),
