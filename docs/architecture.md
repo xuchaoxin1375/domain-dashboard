@@ -120,6 +120,7 @@ flowchart LR
 
 - 总数（默认分类 `normal`，排除所属账号被封与被停止解析）、正常、即将到期（30/14/7）、已过期、宽限、赎回、停用、待验证、未知。
 - 分类计数：`normal`（非认证失败账号且非 `suspended`）、`account_blocked`（认证失败账号全部域名，含其中 `suspended`）、`stopped`（全部 `suspended`，与账号状态正交）与 `total`；`stopped` 可能与 `account_blocked` 重叠，不单独提供交集计数。域名分类见[域名分类与默认总数口径](design/domain-buckets.md)。
+- 状态显示：标准状态来自同步时注册商字段归一化；所属账号认证失败（`accountBlocked = true`）且标准状态为 `active` 时，界面改显「所属账号被封」；判断依据与显示规则见[域名状态判定与显示规则](design/domain-status.md)。
 - 自动续费关闭数、转移锁关闭数、隐私未开启数。
 - 按注册商、账号、TLD 的分布。
 - 每个卡片可下钻到筛选后的域名表；页面显示最后同步时间与数据陈旧标记。

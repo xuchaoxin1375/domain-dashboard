@@ -25,6 +25,7 @@ import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { StatusBadge } from "../components/StatusBadge.js";
+import { StatusHelpButton } from "../components/StatusHelpButton.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ColumnResizer } from "../components/table/ColumnResizer.js";
 import {
@@ -589,7 +590,10 @@ export function NameserverWizardPage() {
                                 <span className="domain-name" title={domain.name}>
                                   {domain.name}
                                 </span>
-                                <StatusBadge status={domain.statusNorm} />
+                                <StatusBadge
+                                  status={domain.statusNorm}
+                                  accountBlocked={domain.accountBlocked}
+                                />
                               </span>
                               <span className="picker-compact-meta">
                                 <ProviderBadge provider={domain.provider} />
@@ -654,7 +658,10 @@ export function NameserverWizardPage() {
                                 style={{ width: pickerWidths.widths[column.key] }}
                                 key={column.key}
                               >
-                                <span className="th-label">{column.label}</span>
+                                <span className="th-head">
+                                  <span className="th-label">{column.label}</span>
+                                  {column.key === "status" ? <StatusHelpButton /> : null}
+                                </span>
                                 <ColumnResizer
                                   label={column.label}
                                   width={pickerWidths.widths[column.key]}
@@ -708,7 +715,10 @@ export function NameserverWizardPage() {
                                   <span className="domain-name">{domain.name}</span>
                                 </td>
                                 <td>
-                                  <StatusBadge status={domain.statusNorm} />
+                                  <StatusBadge
+                                    status={domain.statusNorm}
+                                    accountBlocked={domain.accountBlocked}
+                                  />
                                 </td>
                                 <td>
                                   <ProviderBadge provider={domain.provider} />
@@ -1066,7 +1076,12 @@ export function NameserverWizardPage() {
                             </div>
                           </td>
                           <td>
-                            <StatusBadge status={item.statusNorm} />
+                            <StatusBadge
+                              status={item.statusNorm}
+                              accountBlocked={
+                                selectedDetails.get(item.domainId)?.accountBlocked ?? false
+                              }
+                            />
                           </td>
                           <td>
                             {item.eligible ? (

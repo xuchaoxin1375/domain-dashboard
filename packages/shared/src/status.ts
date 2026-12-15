@@ -119,6 +119,28 @@ export const DOMAIN_BUCKET_LABELS: Record<DomainBucketFilter, string> = {
   all: "全部域名",
 };
 
+export const ACCOUNT_BLOCKED_STATUS = "account_blocked" as const;
+export type DomainDisplayStatus = NormalizedStatus | typeof ACCOUNT_BLOCKED_STATUS;
+
+export const DOMAIN_DISPLAY_STATUS_LABELS: Record<DomainDisplayStatus, string> = {
+  ...STATUS_LABELS,
+  account_blocked: DOMAIN_BUCKET_LABELS.account_blocked,
+};
+
+/**
+ * 计算界面上展示的域名状态徽标。
+ *
+ * 所属账号认证失败时，域名状态停留在上一次成功同步的数据；原标准状态为
+ * active 的域名不能再显示为“正常”，改以“所属账号被封”提示。其余状态
+ * （停用、宽限、赎回、过期等）本身已是异常信号，保留原状态显示。
+ */
+export function resolveDomainDisplayStatus(
+  status: NormalizedStatus,
+  accountBlocked: boolean,
+): DomainDisplayStatus {
+  return accountBlocked && status === "active" ? ACCOUNT_BLOCKED_STATUS : status;
+}
+
 export const ACCOUNT_STATUSES = ["connected", "error", "unknown"] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 

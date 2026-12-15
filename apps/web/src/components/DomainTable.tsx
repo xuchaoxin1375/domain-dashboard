@@ -16,6 +16,7 @@ import {
 } from "../lib/table-prefs.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
+import { StatusHelpButton } from "./StatusHelpButton.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
@@ -47,17 +48,20 @@ function SortHeader({
       aria-sort={ariaSort}
       style={{ width: prefs.prefs.widths[column.key] }}
     >
-      <button
-        className="th-sort"
-        type="button"
-        onClick={() => onSort(column.sortKey as DomainSort)}
-        aria-label={`按${column.label}${nextOrder === "asc" ? "升序" : "降序"}排序`}
-      >
-        <span>{column.label}</span>
-        <span className={`sort-icon ${active ? "active" : ""}`}>
-          <Icon name={active && order === "asc" ? "chevronUp" : "chevronDown"} size={13} />
-        </span>
-      </button>
+      <div className="th-head">
+        <button
+          className="th-sort"
+          type="button"
+          onClick={() => onSort(column.sortKey as DomainSort)}
+          aria-label={`按${column.label}${nextOrder === "asc" ? "升序" : "降序"}排序`}
+        >
+          <span>{column.label}</span>
+          <span className={`sort-icon ${active ? "active" : ""}`}>
+            <Icon name={active && order === "asc" ? "chevronUp" : "chevronDown"} size={13} />
+          </span>
+        </button>
+        {column.key === "status" ? <StatusHelpButton /> : null}
+      </div>
       <ColumnResizer
         label={column.label}
         width={prefs.prefs.widths[column.key]}
@@ -136,7 +140,7 @@ function BodyCell({
   if (column.key === "status")
     return (
       <td>
-        <StatusBadge status={domain.statusNorm} />
+        <StatusBadge status={domain.statusNorm} accountBlocked={domain.accountBlocked} />
       </td>
     );
   if (column.key === "expiry") {
@@ -239,115 +243,131 @@ export function DomainTable({
 
   if (isNarrow) {
     return (
-      <div className="domain-cards" style={{ display: "flex" }}>
-        {items.map((domain) => {
-          const open = openCardId === domain.id;
-          const { base, suffix } = splitDomain(domain.name, domain.tld);
-          const details: Array<[string, string]> = [];
-          for (const key of prefs.prefs.optionalOrder) {
-            if (key === "account" || !prefs.prefs.columns[key]) continue;
-            if (key === "nameservers")
-              details.push(["名称服务器", domain.nameservers.map((ns) => ns.host).join(", ")]);
-            else if (key === "autoRenew")
-              details.push(["自动续费", domain.autoRenew ? "开启" : "关闭"]);
-            else if (key === "locked") details.push(["转移锁", domain.locked ? "已锁" : "未锁"]);
-            else if (key === "privacy")
-              details.push(["隐私保护", domain.privacy ? "开启" : "关闭"]);
-          }
-          return (
-            <article
-              className="domain-card"
-              data-open={open}
-              data-active={domain.id === activeId}
-              key={domain.id}
-            >
-              <div className="domain-card-head">
-                <input
-                  className="row-check"
-                  type="checkbox"
-                  aria-label={`选择 ${domain.name}`}
-                  checked={selected.has(domain.id)}
-                  disabled={domain.accountMode !== "read_write"}
-                  onChange={() => onToggleSelect(domain)}
-                  style={{ marginTop: 3 }}
-                />
-                <div className="domain-card-main">
-                  <div className="domain-card-title">
-                    <button className="domain-open" type="button" onClick={() => onOpen(domain.id)}>
-                      <span className="domain-name">
-                        {base}
-                        <span className="domain-tld">{suffix}</span>
-                      </span>
-                    </button>
-                    <StatusBadge status={domain.statusNorm} />
-                  </div>
-                  <div className="domain-card-meta">
-                    <span>
-                      {formatDateShort(domain.expiresAt)} · {expiryRelative(domain)}
-                    </span>
-                    <span>
-                      <ProviderBadge provider={domain.provider} />
-                    </span>
-                    {prefs.prefs.columns.account ? <span>{domain.accountLabel}</span> : null}
-                  </div>
-                </div>
-                <div className="table-actions">
-                  <button
-                    className="icon-btn icon-btn-sm"
-                    type="button"
-                    aria-label={
-                      domain.accountMode === "read_write"
-                        ? `编辑 ${domain.name}`
-                        : `查看 ${domain.name} 详情`
-                    }
-                    title={domain.accountMode === "read_write" ? "编辑名称服务器" : "查看详情"}
-                    onClick={() => onOpen(domain.id)}
-                  >
-                    <Icon name={domain.accountMode === "read_write" ? "pencil" : "eye"} size={15} />
-                  </button>
-                </div>
-              </div>
-              <button
-                className="domain-card-expand"
-                type="button"
-                aria-expanded={open}
-                onClick={() => setOpenCardId(open ? null : domain.id)}
+      <>
+        <div className="domain-cards-toolbar">
+          <span>状态徽标</span>
+          <StatusHelpButton label="查看判断标准" />
+        </div>
+        <div className="domain-cards" style={{ display: "flex" }}>
+          {items.map((domain) => {
+            const open = openCardId === domain.id;
+            const { base, suffix } = splitDomain(domain.name, domain.tld);
+            const details: Array<[string, string]> = [];
+            for (const key of prefs.prefs.optionalOrder) {
+              if (key === "account" || !prefs.prefs.columns[key]) continue;
+              if (key === "nameservers")
+                details.push(["名称服务器", domain.nameservers.map((ns) => ns.host).join(", ")]);
+              else if (key === "autoRenew")
+                details.push(["自动续费", domain.autoRenew ? "开启" : "关闭"]);
+              else if (key === "locked") details.push(["转移锁", domain.locked ? "已锁" : "未锁"]);
+              else if (key === "privacy")
+                details.push(["隐私保护", domain.privacy ? "开启" : "关闭"]);
+            }
+            return (
+              <article
+                className="domain-card"
+                data-open={open}
+                data-active={domain.id === activeId}
+                key={domain.id}
               >
-                <span>{details.length > 0 ? "更多字段与操作" : "原始状态与操作"}</span>
-                <Icon name="chevronDown" size={14} />
-              </button>
-              <div className="domain-card-details">
-                <dl className="detail-pairs">
-                  {details.map(([label, value]) => (
-                    <div key={label} style={{ display: "contents" }}>
-                      <dt>{label}</dt>
-                      <dd className={label === "名称服务器" ? "mono" : undefined}>{value}</dd>
+                <div className="domain-card-head">
+                  <input
+                    className="row-check"
+                    type="checkbox"
+                    aria-label={`选择 ${domain.name}`}
+                    checked={selected.has(domain.id)}
+                    disabled={domain.accountMode !== "read_write"}
+                    onChange={() => onToggleSelect(domain)}
+                    style={{ marginTop: 3 }}
+                  />
+                  <div className="domain-card-main">
+                    <div className="domain-card-title">
+                      <button
+                        className="domain-open"
+                        type="button"
+                        onClick={() => onOpen(domain.id)}
+                      >
+                        <span className="domain-name">
+                          {base}
+                          <span className="domain-tld">{suffix}</span>
+                        </span>
+                      </button>
+                      <StatusBadge
+                        status={domain.statusNorm}
+                        accountBlocked={domain.accountBlocked}
+                      />
                     </div>
-                  ))}
-                  <dt>原始状态</dt>
-                  <dd className="mono">{domain.statusRaw}</dd>
-                </dl>
-                <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    type="button"
-                    onClick={() => onOpen(domain.id)}
-                  >
-                    查看详情
-                  </button>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    type="button"
-                    onClick={() => onCopy(domain)}
-                  >
-                    <Icon name="copy" size={13} /> 复制域名
-                  </button>
+                    <div className="domain-card-meta">
+                      <span>
+                        {formatDateShort(domain.expiresAt)} · {expiryRelative(domain)}
+                      </span>
+                      <span>
+                        <ProviderBadge provider={domain.provider} />
+                      </span>
+                      {prefs.prefs.columns.account ? <span>{domain.accountLabel}</span> : null}
+                    </div>
+                  </div>
+                  <div className="table-actions">
+                    <button
+                      className="icon-btn icon-btn-sm"
+                      type="button"
+                      aria-label={
+                        domain.accountMode === "read_write"
+                          ? `编辑 ${domain.name}`
+                          : `查看 ${domain.name} 详情`
+                      }
+                      title={domain.accountMode === "read_write" ? "编辑名称服务器" : "查看详情"}
+                      onClick={() => onOpen(domain.id)}
+                    >
+                      <Icon
+                        name={domain.accountMode === "read_write" ? "pencil" : "eye"}
+                        size={15}
+                      />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+                <button
+                  className="domain-card-expand"
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpenCardId(open ? null : domain.id)}
+                >
+                  <span>{details.length > 0 ? "更多字段与操作" : "原始状态与操作"}</span>
+                  <Icon name="chevronDown" size={14} />
+                </button>
+                <div className="domain-card-details">
+                  <dl className="detail-pairs">
+                    {details.map(([label, value]) => (
+                      <div key={label} style={{ display: "contents" }}>
+                        <dt>{label}</dt>
+                        <dd className={label === "名称服务器" ? "mono" : undefined}>{value}</dd>
+                      </div>
+                    ))}
+                    <dt>原始状态</dt>
+                    <dd className="mono">{domain.statusRaw}</dd>
+                  </dl>
+                  <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      onClick={() => onOpen(domain.id)}
+                    >
+                      查看详情
+                    </button>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      onClick={() => onCopy(domain)}
+                    >
+                      <Icon name="copy" size={13} /> 复制域名
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </>
     );
   }
 

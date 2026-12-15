@@ -229,6 +229,13 @@ interface DomainDetail extends DomainSummary {
 }
 ```
 
+界面状态徽标由 `resolveDomainDisplayStatus(statusNorm, accountBlocked)` 派生：仅当 `accountBlocked = true` 且 `statusNorm = active` 时显示 `account_blocked`（“所属账号被封”），其他情况显示原标准状态。API 与 CSV 不新增字段，仍返回 `statusNorm` 与 `accountBlocked`；完整判定规则见[域名状态判定与显示规则](domain-status.md)。
+
+```ts
+// 仅为展示层派生说明，不是 API 返回字段
+type DomainDisplayStatus = NormalizedStatus | "account_blocked";
+```
+
 `flags` 是脱敏后的注册商补充字段；原始响应只存服务端，不整包下发。
 
 ### StatsSummary

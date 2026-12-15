@@ -29,8 +29,8 @@ export const TABLE_COLUMNS: ColumnConfig[] = [
   {
     key: "status",
     label: "状态",
-    width: 108,
-    min: 90,
+    width: 128,
+    min: 120,
     max: 160,
     sortKey: "status",
     required: true,

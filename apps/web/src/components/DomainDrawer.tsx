@@ -287,7 +287,9 @@ export function DomainDrawer({
                 {split ? split.base : "加载中…"}
                 {split ? <span className="domain-tld">{split.suffix}</span> : null}
               </span>
-              {domain ? <StatusBadge status={domain.statusNorm} /> : null}
+              {domain ? (
+                <StatusBadge status={domain.statusNorm} accountBlocked={domain.accountBlocked} />
+              ) : null}
             </div>
             {domain ? (
               <div className="drawer-sub">

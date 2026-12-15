@@ -292,7 +292,10 @@ export function DashboardPage() {
                 >
                   <span className="attention-domain">{domain.name}</span>
                   <span className="attention-status">
-                    <StatusBadge status={domain.statusNorm} />
+                    <StatusBadge
+                      status={domain.statusNorm}
+                      accountBlocked={domain.accountBlocked}
+                    />
                   </span>
                   <span className="attention-expiry">
                     {formatDateShort(domain.expiresAt)}
