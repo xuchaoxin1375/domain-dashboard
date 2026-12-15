@@ -129,6 +129,7 @@ export function NameserverWizardPage() {
     provider: candidateFilters.provider || undefined,
     accountId: candidateFilters.accountId || undefined,
     status: candidateFilters.status || undefined,
+    bucket: "normal",
     page: candidatePage,
     pageSize: PICKER_PAGE_SIZE,
     sort: "name",

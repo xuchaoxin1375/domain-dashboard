@@ -40,6 +40,7 @@ export function DashboardPage() {
   const attentionQuery = useDomains({
     q: "",
     attention: "true",
+    bucket: "normal",
     sort: "expiresAt",
     order: "asc",
     page: 1,
@@ -106,7 +107,26 @@ export function DashboardPage() {
     }
     if (!added) break;
   }
-  const riskCount = stats.expiring7 + stats.suspended + stats.pendingVerification;
+  const domainBuckets = stats.buckets;
+  const blockedAccountCount = accounts.filter(
+    (account) => account.status === "error" && account.lastErrorCode === "PROVIDER_AUTH",
+  ).length;
+  const riskCount =
+    stats.expiring7 + stats.suspended + stats.pendingVerification + domainBuckets.stopped;
+  const riskParts: string[] = [];
+  if (domainBuckets.stopped > 0) {
+    riskParts.push(`${domainBuckets.stopped} 个域名被停止解析`);
+  }
+  if (blockedAccountCount > 0) {
+    riskParts.push(
+      `${blockedAccountCount} 个账号认证失败（${domainBuckets.accountBlocked} 个域名未计入默认总数）`,
+    );
+  }
+  if (stats.expiring7 > 0) riskParts.push(`${stats.expiring7} 个域名将在 7 天内到期`);
+  if (stats.pendingVerification > 0) {
+    riskParts.push(`${stats.pendingVerification} 个域名处于待验证状态`);
+  }
+  const showRisk = riskParts.length > 0 || riskCount > 0;
   const attentionAccounts = accounts.filter((account) => account.status !== "connected");
   const healthyCount = accounts.filter((account) => account.status === "connected").length;
   const uncheckedCount = accounts.filter((account) => account.status === "unknown").length;
@@ -187,21 +207,23 @@ export function DashboardPage() {
 
       <SyncRunPanel />
 
-      {riskCount > 0 ? (
+      {showRisk ? (
         <div className="alert alert-warning dashboard-risk">
           <Icon name="alert" size={17} />
           <div>
-            <strong>{stats.expiring7} 个域名将在 7 天内到期</strong>，
-            {stats.suspended + stats.pendingVerification}{" "}
-            个域名处于停用或待验证状态。先处理高风险项，再执行批量变更。
+            <strong>{riskParts.join("；")}</strong>。先处理高风险项，再执行批量变更。
           </div>
           <div className="alert-action">
             <button
               className="btn-link"
               type="button"
-              onClick={() => navigate("/domains?attention=1")}
+              onClick={() =>
+                navigate(
+                  domainBuckets.stopped > 0 ? "/domains?bucket=stopped" : "/domains?attention=1",
+                )
+              }
             >
-              查看需要关注
+              {domainBuckets.stopped > 0 ? "查看被停止解析" : "查看需要关注"}
             </button>
           </div>
         </div>
@@ -210,47 +232,43 @@ export function DashboardPage() {
       <div className="stat-grid">
         <button className="stat" type="button" onClick={() => navigate("/domains")}>
           <span className="stat-head">
+            <span className="stat-label">正常域名</span>
+            <span className="stat-go" aria-hidden="true">
+              <Icon name="chevronRight" size={14} />
+            </span>
+          </span>
+          <span className="stat-value">{domainBuckets.normal.toLocaleString("zh-CN")}</span>
+        </button>
+        <button
+          className="stat"
+          type="button"
+          onClick={() => navigate("/domains?bucket=account_blocked")}
+        >
+          <span className="stat-head">
+            <span className="stat-label">所属账号被封</span>
+            <span className="stat-go" aria-hidden="true">
+              <Icon name="chevronRight" size={14} />
+            </span>
+          </span>
+          <span className="stat-value">{domainBuckets.accountBlocked.toLocaleString("zh-CN")}</span>
+        </button>
+        <button className="stat" type="button" onClick={() => navigate("/domains?bucket=stopped")}>
+          <span className="stat-head">
+            <span className="stat-label">被停止解析</span>
+            <span className="stat-go" aria-hidden="true">
+              <Icon name="chevronRight" size={14} />
+            </span>
+          </span>
+          <span className="stat-value">{domainBuckets.stopped.toLocaleString("zh-CN")}</span>
+        </button>
+        <button className="stat" type="button" onClick={() => navigate("/domains?bucket=all")}>
+          <span className="stat-head">
             <span className="stat-label">全部域名</span>
             <span className="stat-go" aria-hidden="true">
               <Icon name="chevronRight" size={14} />
             </span>
           </span>
-          <span className="stat-value">{stats.total.toLocaleString("zh-CN")}</span>
-          <span className="stat-hint">来自 {accounts.length} 个账号</span>
-        </button>
-        <button className="stat" type="button" onClick={() => navigate("/domains?expiry=30d")}>
-          <span className="stat-head">
-            <span className="stat-label">30 天内到期</span>
-            <span className="stat-go" aria-hidden="true">
-              <Icon name="chevronRight" size={14} />
-            </span>
-          </span>
-          <span className="stat-value">{stats.expiring30.toLocaleString("zh-CN")}</span>
-          <span className={`stat-hint ${stats.expiring7 > 0 ? "warn" : ""}`}>
-            {stats.expiring7} 个在 7 天内
-          </span>
-        </button>
-        <button className="stat" type="button" onClick={() => navigate("/domains?expiry=expired")}>
-          <span className="stat-head">
-            <span className="stat-label">已过期</span>
-            <span className="stat-go" aria-hidden="true">
-              <Icon name="chevronRight" size={14} />
-            </span>
-          </span>
-          <span className="stat-value">{stats.expired.toLocaleString("zh-CN")}</span>
-          <span className={`stat-hint ${stats.expired > 0 ? "danger" : ""}`}>
-            {stats.grace + stats.redemption} 个在宽限/赎回期
-          </span>
-        </button>
-        <button className="stat" type="button" onClick={() => navigate("/domains?status=unknown")}>
-          <span className="stat-head">
-            <span className="stat-label">未知状态</span>
-            <span className="stat-go" aria-hidden="true">
-              <Icon name="chevronRight" size={14} />
-            </span>
-          </span>
-          <span className="stat-value">{stats.unknown.toLocaleString("zh-CN")}</span>
-          <span className="stat-hint">缺少注册商状态字段</span>
+          <span className="stat-value">{domainBuckets.total.toLocaleString("zh-CN")}</span>
         </button>
       </div>
 
@@ -356,9 +374,11 @@ export function DashboardPage() {
                     <span className="status-dot" />
                     {account.status === "connected"
                       ? "正常"
-                      : account.status === "error"
-                        ? "需要处理"
-                        : "未检查"}
+                      : account.status === "error" && account.lastErrorCode === "PROVIDER_AUTH"
+                        ? "认证失败"
+                        : account.status === "error"
+                          ? "需要处理"
+                          : "未检查"}
                   </span>
                   <span className="account-health-count">{account.domainCount}</span>
                   <Icon name="chevronRight" size={14} className="row-chevron" />
@@ -397,7 +417,7 @@ export function DashboardPage() {
           <div className="card-header">
             <div>
               <h2 className="card-title">到期分布</h2>
-              <p className="card-subtitle">按到期时间分组，未知不并入正常</p>
+              <p className="card-subtitle">按到期时间分组，仅统计当前正常分类；未知不并入正常</p>
             </div>
             <button
               className="btn-link"
@@ -440,7 +460,7 @@ export function DashboardPage() {
           <div className="card-header">
             <div>
               <h2 className="card-title">注册商分布</h2>
-              <p className="card-subtitle">按账号所属注册商统计</p>
+              <p className="card-subtitle">按正常分类域名统计，不含被封账号与被停止解析</p>
             </div>
           </div>
           <div className="card-body provider-list">

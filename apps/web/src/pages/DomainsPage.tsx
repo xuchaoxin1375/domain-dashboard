@@ -1,4 +1,7 @@
 import {
+  DOMAIN_BUCKET_FILTERS,
+  DOMAIN_BUCKET_LABELS,
+  type DomainBucketFilter,
   type DomainListQuery,
   type DomainSort,
   type DomainSummary,
@@ -12,7 +15,7 @@ import {
 } from "@domain-dashboard/shared";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { useAccounts, useDomains, useExportDomains } from "../api/queries.js";
+import { useAccounts, useDomains, useExportDomains, useStats } from "../api/queries.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { DomainDrawer } from "../components/DomainDrawer.js";
@@ -39,6 +42,13 @@ const ATTENTION_STATUSES = new Set([
   "pending_verification",
 ]);
 
+function readBucket(params: URLSearchParams): DomainBucketFilter {
+  const value = params.get("bucket");
+  return DOMAIN_BUCKET_FILTERS.includes(value as DomainBucketFilter)
+    ? (value as DomainBucketFilter)
+    : "normal";
+}
+
 function readFilters(params: URLSearchParams): DomainListQuery {
   return {
     q: params.get("q") ?? "",
@@ -47,6 +57,7 @@ function readFilters(params: URLSearchParams): DomainListQuery {
     status: (params.get("status") as DomainListQuery["status"]) ?? undefined,
     expiry: (params.get("expiry") as DomainListQuery["expiry"]) ?? undefined,
     attention: (params.get("attention") as DomainListQuery["attention"]) ?? undefined,
+    bucket: readBucket(params),
     sort: (params.get("sort") as DomainSort) ?? "name",
     order: (params.get("order") as SortOrder) ?? "asc",
     page: Math.max(1, Number(params.get("page") ?? "1") || 1),
@@ -66,6 +77,9 @@ function matchesClientFilters(domain: DomainSummary, filters: DomainListQuery): 
   }
   if (filters.provider && domain.provider !== filters.provider) return false;
   if (filters.accountId && domain.accountId !== filters.accountId) return false;
+  if (filters.bucket === "normal" && (domain.accountBlocked || domain.stopped)) return false;
+  if (filters.bucket === "account_blocked" && !domain.accountBlocked) return false;
+  if (filters.bucket === "stopped" && !domain.stopped) return false;
   if (filters.status && domain.statusNorm !== filters.status) return false;
   if (filters.attention && !ATTENTION_STATUSES.has(domain.statusNorm)) return false;
   if (filters.expiry && filters.expiry !== "all") {
@@ -119,6 +133,7 @@ export function DomainsPage() {
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => readFilters(params), [params]);
   const query = useDomains(filters);
+  const statsQuery = useStats({});
   const accountsQuery = useAccounts();
   const accounts = accountsQuery.data?.items ?? [];
   const prefs = useTablePrefs();
@@ -344,7 +359,8 @@ export function DomainsPage() {
       filters.accountId ||
       filters.status ||
       filters.expiry ||
-      filters.attention,
+      filters.attention ||
+      filters.bucket !== "normal",
   );
   const accountScoped = Boolean(filters.accountId);
   const scopedAccount = filters.accountId
@@ -356,6 +372,13 @@ export function DomainsPage() {
     (domain) => domain.accountMode !== "read_write",
   ).length;
   const activeDomainId = params.get("domain");
+  const bucketCounts = statsQuery.data?.buckets;
+  const bucketCount = (value: DomainBucketFilter): number | undefined => {
+    if (!bucketCounts) return undefined;
+    if (value === "all") return bucketCounts.total;
+    if (value === "account_blocked") return bucketCounts.accountBlocked;
+    return bucketCounts[value];
+  };
 
   const tableCard = (
     <div className="table-card">
@@ -443,7 +466,7 @@ export function DomainsPage() {
     <div className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}>
       <PageHeader
         title="域名"
-        description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。单击行打开详情或编辑。"
+        description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。默认只显示正常域名，可切换分类查看所属账号被封、被停止解析或全部域名。单击行打开详情或编辑。"
         actions={
           <>
             <button className="btn btn-primary" type="button" onClick={() => startWizard()}>
@@ -506,9 +529,12 @@ export function DomainsPage() {
                   <span className="status-dot" />
                   {scopedAccount.status === "connected"
                     ? "正常"
-                    : scopedAccount.status === "error"
-                      ? "需要处理"
-                      : "未检查"}
+                    : scopedAccount.status === "error" &&
+                        scopedAccount.lastErrorCode === "PROVIDER_AUTH"
+                      ? "认证失败"
+                      : scopedAccount.status === "error"
+                        ? "需要处理"
+                        : "未检查"}
                 </span>
                 <span className="scope-meta">
                   {scopedAccount.domainCount.toLocaleString("zh-CN")} 个域名 · 最后同步{" "}
@@ -539,6 +565,27 @@ export function DomainsPage() {
           </div>
         </section>
       ) : null}
+
+      <section className="bucket-tabs" aria-label="域名分类">
+        {DOMAIN_BUCKET_FILTERS.map((value) => {
+          const active = filters.bucket === value;
+          const count = bucketCount(value);
+          return (
+            <button
+              key={value}
+              className={`bucket-tab ${active ? "active" : ""}`}
+              type="button"
+              aria-pressed={active}
+              onClick={() =>
+                updateParams({ bucket: value === "normal" ? undefined : value, page: "1" })
+              }
+            >
+              <span>{DOMAIN_BUCKET_LABELS[value]}</span>
+              {count !== undefined ? <strong>{count.toLocaleString("zh-CN")}</strong> : null}
+            </button>
+          );
+        })}
+      </section>
 
       <div className="toolbar-card">
         <div className="toolbar">
@@ -688,6 +735,13 @@ export function DomainsPage() {
                 label="视图"
                 value="需要关注"
                 onRemove={() => updateParams({ attention: undefined, page: "1" })}
+              />
+            ) : null}
+            {filters.bucket !== "normal" ? (
+              <Chip
+                label="分类"
+                value={DOMAIN_BUCKET_LABELS[filters.bucket]}
+                onRemove={() => updateParams({ bucket: undefined, page: "1" })}
               />
             ) : null}
             <button
@@ -864,11 +918,19 @@ export function DomainsPage() {
             !filters.provider &&
             !filters.status &&
             !filters.expiry &&
-            !filters.attention
+            !filters.attention &&
+            filters.bucket === "normal"
               ? "该账号下还没有域名；可到账号页同步该账号，或清除账号筛选查看全部域名。"
-              : hasFilters
-                ? "当前筛选条件没有结果。清除筛选或换一个搜索词再试。"
-                : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
+              : accountScoped &&
+                  scopedAccount &&
+                  filters.bucket === "normal" &&
+                  scopedAccount.domainCount > 0
+                ? "该账号的域名不在“正常”分类；切换上方分类为“所属账号被封”或“全部域名”查看。"
+                : filters.status === "suspended" && filters.bucket === "normal"
+                  ? "当前分类为“正常”，停用域名归在“被停止解析”分类；请切换上方分类查看。"
+                  : hasFilters
+                    ? "当前筛选条件没有结果。若按停用、赎回或宽限状态筛选，可能需要把分类切换为“被停止解析”“所属账号被封”或“全部域名”。"
+                    : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
           }
           action={
             hasFilters ? (
@@ -876,12 +938,16 @@ export function DomainsPage() {
                 className="btn btn-primary"
                 type="button"
                 onClick={() =>
-                  setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
-                    replace: true,
-                  })
+                  filters.status === "suspended" && filters.bucket === "normal"
+                    ? updateParams({ bucket: "stopped", page: "1" })
+                    : setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
+                        replace: true,
+                      })
                 }
               >
-                清除筛选
+                {filters.status === "suspended" && filters.bucket === "normal"
+                  ? "查看被停止解析"
+                  : "清除筛选"}
               </button>
             ) : (
               <button
@@ -999,8 +1065,9 @@ export function DomainsPage() {
               <strong>全部域名（当前筛选）</strong>
               <br />
               <span className="subtle">
-                {total.toLocaleString("zh-CN")} 个域名，不受当前页限制。
-                {selectedOnly ? "不受仅看已选视图影响。" : ""}
+                {total.toLocaleString("zh-CN")} 个域名，当前分类：
+                {DOMAIN_BUCKET_LABELS[filters.bucket]}
+                ，不受当前页限制。{selectedOnly ? "不受仅看已选视图影响。" : ""}
               </span>
             </span>
           </label>
@@ -1022,8 +1089,15 @@ export function DomainsPage() {
             </span>
           </label>
           <div className="callout">
-            导出内容包含状态、到期、账号、注册商、NS、自动续费、锁定与隐私字段。凭据与原始密钥不会出现在
+            导出内容包含分类、状态、到期、账号、注册商、NS、自动续费、锁定与隐私字段。凭据与原始密钥不会出现在
             CSV 中。
+            {filters.bucket === "normal"
+              ? " 当前仅导出正常分类；需要包含全部域名，请先切换上方分类为“全部域名”。"
+              : filters.bucket === "all"
+                ? ""
+                : filters.bucket === "account_blocked"
+                  ? " 当前导出“所属账号被封”的全部域名，包含其中被停止解析的域名。"
+                  : ` 当前导出范围限于“${DOMAIN_BUCKET_LABELS[filters.bucket]}”分类。`}
           </div>
         </div>
       </Dialog>

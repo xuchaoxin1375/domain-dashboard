@@ -3,6 +3,7 @@ import { MAX_DOMAIN_MATCH } from "./domains.js";
 import {
   ACCOUNT_MODES,
   ACCOUNT_STATUSES,
+  DOMAIN_BUCKET_FILTERS,
   DOMAIN_SORTS,
   EXPIRY_WINDOWS,
   MAX_NAMESERVER_BATCH,
@@ -68,6 +69,8 @@ export const domainSummarySchema = z.object({
   accountLabel: z.string(),
   accountKind: z.enum(["mock", "live"]),
   accountMode: z.enum(ACCOUNT_MODES),
+  accountBlocked: z.boolean(),
+  stopped: z.boolean(),
   provider: z.enum(PROVIDERS),
   name,
   unicodeName: z.string().max(255).nullable(),
@@ -109,6 +112,7 @@ export const domainListQuerySchema = z.object({
   status: z.enum(NORMALIZED_STATUSES).optional(),
   expiry: z.enum(EXPIRY_WINDOWS).optional(),
   attention: z.enum(["true", "1"]).optional(),
+  bucket: z.enum(DOMAIN_BUCKET_FILTERS).default("normal"),
   sort: z.enum(DOMAIN_SORTS).default("name"),
   order: z.enum(SORT_ORDERS).default("asc"),
   page: z.coerce.number().int().min(1).default(1),
@@ -152,6 +156,12 @@ export const statsSummarySchema = z.object({
   autoRenewOff: z.number().int().nonnegative(),
   lockOff: z.number().int().nonnegative(),
   privacyOff: z.number().int().nonnegative(),
+  buckets: z.object({
+    normal: z.number().int().nonnegative(),
+    accountBlocked: z.number().int().nonnegative(),
+    stopped: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+  }),
   byProvider: z.array(
     z.object({ provider: z.enum(PROVIDERS), count: z.number().int().nonnegative() }),
   ),

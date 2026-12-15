@@ -105,9 +105,23 @@ describe("domains and stats", () => {
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.items).toHaveLength(5);
-    expect(body.total).toBe(1000);
+    expect(
+      body.items.every(
+        (item: { accountBlocked: boolean; stopped: boolean }) =>
+          !item.accountBlocked && !item.stopped,
+      ),
+    ).toBe(true);
+    expect(body.total).toBeLessThanOrEqual(1000);
     expect(body.items[0].accountMode).toBeDefined();
     expect(body.items[0].accountKind).toBe("mock");
+
+    const allResponse = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?bucket=all&pageSize=5&sort=name&order=asc",
+      headers: await loginHeader(),
+    });
+    expect(allResponse.statusCode).toBe(200);
+    expect(allResponse.json().total).toBe(1000);
   });
 
   it("filters by attention and stats", async () => {
@@ -127,20 +141,40 @@ describe("domains and stats", () => {
       headers: await loginHeader(),
     });
     expect(stats.statusCode).toBe(200);
-    expect(stats.json().total).toBe(1000);
-    expect(stats.json().expiringBuckets).toBeDefined();
+    const statsBody = stats.json();
+    expect(statsBody.total).toBe(statsBody.buckets.normal);
+    expect(statsBody.buckets.total).toBe(1000);
+    expect(statsBody.buckets.accountBlocked).toBe(0);
+    expect(statsBody.buckets.normal + statsBody.buckets.stopped).toBe(1000);
+    expect(statsBody.expiringBuckets).toBeDefined();
+    const allStats = await app.inject({
+      method: "GET",
+      url: "/api/v1/stats/summary?bucket=all",
+      headers: await loginHeader(),
+    });
+    expect(allStats.statusCode).toBe(200);
+    expect(allStats.json().total).toBe(1000);
+    expect(allStats.json().buckets).toEqual(statsBody.buckets);
   });
 
   it("exports filtered domains as BOM CSV", async () => {
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?bucket=stopped&pageSize=1",
+      headers: await loginHeader(),
+    });
+    expect(list.json().total).toBeGreaterThan(0);
     const response = await app.inject({
       method: "GET",
-      url: "/api/v1/export/domains.csv?status=suspended",
+      url: "/api/v1/export/domains.csv?bucket=stopped&status=suspended",
       headers: await loginHeader(),
     });
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toContain("text/csv");
     expect(response.headers["content-disposition"]).toContain("domain-dashboard_domains_");
     expect(response.body.startsWith("\uFEFFname,")).toBe(true);
+    expect(response.body).toContain(",account_blocked,stopped,status,");
+    expect(response.body.trimEnd().split("\n").length).toBeGreaterThan(1);
   });
 
   it("streams large filtered CSV exports with compression", async () => {
@@ -474,7 +508,7 @@ describe("offline auth mode", () => {
   it("serves protected data without a password session", async () => {
     const response = await offlineApp.inject({
       method: "GET",
-      url: "/api/v1/domains?pageSize=1",
+      url: "/api/v1/domains?pageSize=1&bucket=all",
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().total).toBe(1000);

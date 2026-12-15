@@ -13,7 +13,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, testConnection } from "../api/client.js";
-import { useAccounts, useCreateAccount, useTestAccount, useUpdateAccount } from "../api/queries.js";
+import {
+  useAccounts,
+  useCreateAccount,
+  useStats,
+  useTestAccount,
+  useUpdateAccount,
+} from "../api/queries.js";
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { Dialog } from "../components/Dialog.js";
 import { EmptyState } from "../components/EmptyState.js";
@@ -113,6 +119,7 @@ function accountMatches(
 
 export function AccountsPage() {
   const accountsQuery = useAccounts();
+  const statsQuery = useStats({});
   const createAccount = useCreateAccount();
   const updateAccount = useUpdateAccount();
   const testAccount = useTestAccount();
@@ -179,8 +186,10 @@ export function AccountsPage() {
     if (filters.page > totalPages) updateParams({ page: String(totalPages) });
   }, [filters.page, totalPages, updateParams]);
 
-  if (accountsQuery.isPending) return <LoadingScreen label="正在加载账号…" />;
-  if (accountsQuery.isError) {
+  if (accountsQuery.isPending || statsQuery.isPending) {
+    return <LoadingScreen label="正在加载账号…" />;
+  }
+  if (accountsQuery.isError || statsQuery.isError) {
     return (
       <div className="error-state">
         <span className="error-icon">
@@ -204,7 +213,7 @@ export function AccountsPage() {
   const skippedCount = accounts.filter(
     (account) => account.syncPaused || account.lastErrorCode === "PROVIDER_AUTH",
   ).length;
-  const totalDomains = accounts.reduce((sum, account) => sum + account.domainCount, 0);
+  const buckets = statsQuery.data.buckets;
   const open = createOpen || editing !== null;
   const editingMode = editing !== null;
   const providerLive = PROVIDER_INTEGRATIONS[form.provider] === "live" && form.kind === "live";
@@ -498,7 +507,13 @@ export function AccountsPage() {
           <strong>{accounts.length}</strong> 个账号
         </div>
         <div className="summary-item">
-          <strong>{totalDomains.toLocaleString("zh-CN")}</strong> 个域名
+          <strong>{buckets.normal.toLocaleString("zh-CN")}</strong> 正常域名
+        </div>
+        <div className="summary-item">
+          <strong>{buckets.accountBlocked.toLocaleString("zh-CN")}</strong> 所属账号被封
+        </div>
+        <div className="summary-item">
+          <strong>{buckets.stopped.toLocaleString("zh-CN")}</strong> 被停止解析
         </div>
         <div className="summary-item">
           <strong>{healthy}</strong> 正常连接
@@ -728,8 +743,8 @@ export function AccountsPage() {
                       <td className="mono">
                         <Link
                           className="domain-count-link"
-                          to={`/domains?accountId=${encodeURIComponent(account.id)}`}
-                          aria-label={`查看 ${account.label} 的 ${account.domainCount} 个域名`}
+                          to={`/domains?accountId=${encodeURIComponent(account.id)}&bucket=all`}
+                          aria-label={`查看 ${account.label} 的全部 ${account.domainCount} 个域名`}
                         >
                           {account.domainCount}
                           <Icon name="chevronRight" size={13} />

@@ -106,6 +106,19 @@ export const STATUS_ORDER: Record<NormalizedStatus, number> = {
 export const ACCOUNT_MODES = ["read_only", "read_write"] as const;
 export type AccountMode = (typeof ACCOUNT_MODES)[number];
 
+export const DOMAIN_BUCKETS = ["normal", "account_blocked", "stopped"] as const;
+export type DomainBucket = (typeof DOMAIN_BUCKETS)[number];
+
+export const DOMAIN_BUCKET_FILTERS = [...DOMAIN_BUCKETS, "all"] as const;
+export type DomainBucketFilter = (typeof DOMAIN_BUCKET_FILTERS)[number];
+
+export const DOMAIN_BUCKET_LABELS: Record<DomainBucketFilter, string> = {
+  normal: "正常",
+  account_blocked: "所属账号被封",
+  stopped: "被停止解析",
+  all: "全部域名",
+};
+
 export const ACCOUNT_STATUSES = ["connected", "error", "unknown"] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 

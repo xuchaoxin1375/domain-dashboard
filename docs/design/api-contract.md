@@ -87,6 +87,10 @@ type NormalizedStatus =
   | "transferring"
   | "unknown";
 
+type DomainBucket = "normal" | "account_blocked" | "stopped";
+
+type DomainBucketFilter = DomainBucket | "all";
+
 type OperationStatus =
   | "queued"
   | "running"
@@ -119,6 +123,15 @@ type NameserverBatchPauseCode =
 ```
 
 `unknown` 永远不并入 `active`。`expiring` 是派生状态，不覆盖注册商原始状态；`statusRaw` 始终保留。
+
+域名分类过滤 `bucket` 由两个正交派生标记 `accountBlocked` 与 `stopped` 计算，不落库；`bucket=all` 只用于查询过滤，表示不按分类收窄：
+
+- `account_blocked`：所属账号 `status=error` 且 `lastErrorCode=PROVIDER_AUTH` 的全部域名，包含其中 `suspended` 的域名。
+- `stopped`：`statusNorm=suspended` 的全部域名，与账号状态无关，可能同时属于被封账号。
+- `normal`：`accountBlocked=false` 且 `stopped=false`。
+- `all`：不按分类过滤。
+
+账号维度满足 `normal + accountBlocked`（加上不在被封账号内的 `stopped`）覆盖全部域名；当前数据中 37 个 `stopped` 全部位于被封账号内。
 
 ## 通用对象
 
@@ -179,6 +192,8 @@ interface DomainSummary {
   accountId: string;
   accountLabel: string;
   accountMode: AccountMode;
+  accountBlocked: boolean;
+  stopped: boolean;
   provider: ProviderId;
   name: string;
   unicodeName: string | null;
@@ -235,6 +250,12 @@ interface StatsSummary {
   autoRenewOff: number;
   lockOff: number;
   privacyOff: number;
+  buckets: {
+    normal: number;
+    accountBlocked: number;
+    stopped: number;
+    total: number;
+  };
   byProvider: Array<{ provider: ProviderId; count: number }>;
   byAccount: Array<{ accountId: string; label: string; count: number }>;
   byTld: Array<{ tld: string; count: number }>;
@@ -252,7 +273,7 @@ interface StatsSummary {
 }
 ```
 
-统计接受与域名列表相同的筛选参数；`latestSyncedAt` 为筛选范围内最近一次同步时间。
+统计接受与域名列表相同的筛选参数，`bucket` 默认 `normal`；`total`、状态计数、到期分布、注册商分布等按筛选与分类过滤后计算，`latestSyncedAt` 为筛选范围内最近一次同步时间。`buckets` 始终按全库口径计算，不随筛选或 `bucket` 变化：`accountBlocked` 包含其中 `stopped` 的域名，`stopped` 与账号状态正交；三个分类计数存在重叠，不能直接相加。
 
 ## 认证
 
@@ -765,6 +786,7 @@ interface StatsSummary {
 | `status` | NormalizedStatus | — | 归一化状态 |
 | `expiry` | `all\|7d\|14d\|30d\|expired\|grace\|redemption` | — | 到期窗口 |
 | `attention` | `true\|1` | — | 只看需要关注的异常/临期状态 |
+| `bucket` | `normal\|account_blocked\|stopped\|all` | `normal` | 域名分类；默认只返回正常分类；`account_blocked` 含被封账号内 `suspended` 域名；`stopped` 为全部 `suspended` 域名；`all` 不按分类过滤；与其他筛选按交集执行 |
 | `sort` | `name\|expiresAt\|status\|provider\|updatedAt` | `name` | 排序字段 |
 | `order` | `asc\|desc` | `asc` | 排序方向 |
 | `page` | integer | 1 | 页码 |
@@ -780,6 +802,8 @@ interface StatsSummary {
       "accountId": "a1b2…",
       "accountLabel": "个人主账号",
       "accountKind": "live",
+      "accountBlocked": false,
+      "stopped": false,
       "provider": "spaceship",
       "name": "atlas-cloud.com",
       "unicodeName": null,
@@ -862,7 +886,8 @@ interface StatsSummary {
 - `200`，`Content-Type: text/csv; charset=utf-8`
 - `Content-Disposition: attachment; filename="domain-dashboard_domains_2026-12-13_1130.csv"`
 - UTF-8 BOM 开头，Excel 直接打开不乱码
-- 列：`name,unicode_name,provider,account,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at`
+- 列：`name,unicode_name,provider,account,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at`
+- `account_blocked` 与 `stopped` 为 `true`/`false`；筛选导出默认 `bucket=normal`；需要导出全部域名时显式传 `bucket=all`；`bucket=account_blocked` 包含其中 `stopped=true` 的域名；`scope=selected` 仅按 ID 导出，不受 `bucket` 影响
 - 字段按 RFC 4180 转义；NS 用 `;` 连接
 - 空结果也返回表头与 200，不返回 404
 

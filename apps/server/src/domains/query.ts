@@ -61,6 +61,10 @@ function parseRecord(value: string): Record<string, unknown> {
   }
 }
 
+function accountBlockedSql(): SQL {
+  return sql`(${providerAccounts.status} = 'error' AND COALESCE(${providerAccounts.lastErrorCode}, '') = 'PROVIDER_AUTH')`;
+}
+
 function domainWhere(query: DomainListQuery): SQL | undefined {
   const conditions: SQL[] = [];
   const now = new Date();
@@ -80,6 +84,13 @@ function domainWhere(query: DomainListQuery): SQL | undefined {
         "pending_verification",
       ]),
     );
+  }
+  if (query.bucket === "stopped") {
+    conditions.push(eq(domains.statusNorm, "suspended"));
+  } else if (query.bucket === "account_blocked") {
+    conditions.push(accountBlockedSql());
+  } else if (query.bucket === "normal") {
+    conditions.push(sql`${domains.statusNorm} <> 'suspended' AND NOT ${accountBlockedSql()}`);
   }
 
   if (query.expiry) {
@@ -121,6 +132,8 @@ const selectDomain = {
   accountLabel: providerAccounts.label,
   accountKind: providerAccounts.kind,
   accountMode: providerAccounts.mode,
+  accountStatus: providerAccounts.status,
+  accountLastErrorCode: providerAccounts.lastErrorCode,
   provider: domains.providerId,
   name: domains.name,
   unicodeName: domains.unicodeName,
@@ -145,6 +158,8 @@ type DomainRow = {
   accountLabel: string;
   accountKind: string;
   accountMode: string;
+  accountStatus: string;
+  accountLastErrorCode: string | null;
   provider: string;
   name: string;
   unicodeName: string | null;
@@ -170,6 +185,8 @@ function toSummary(row: DomainRow): DomainSummary {
     accountLabel: row.accountLabel,
     accountKind: row.accountKind as DomainSummary["accountKind"],
     accountMode: row.accountMode as DomainSummary["accountMode"],
+    accountBlocked: row.accountStatus === "error" && row.accountLastErrorCode === "PROVIDER_AUTH",
+    stopped: row.statusNorm === "suspended",
     provider: row.provider as DomainSummary["provider"],
     name: row.name,
     unicodeName: row.unicodeName,
@@ -323,6 +340,27 @@ export function countDomainsByAccount(database: AppDatabase): Map<string, number
   return new Map(rows.map((row) => [row.accountId, row.value]));
 }
 
+export function countDomainBuckets(database: AppDatabase): StatsSummary["buckets"] {
+  const rows = database.db
+    .select({
+      statusNorm: domains.statusNorm,
+      accountStatus: providerAccounts.status,
+      lastErrorCode: providerAccounts.lastErrorCode,
+    })
+    .from(domains)
+    .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id))
+    .all();
+  const buckets = { normal: 0, accountBlocked: 0, stopped: 0, total: rows.length };
+  for (const row of rows) {
+    const accountBlocked = row.accountStatus === "error" && row.lastErrorCode === "PROVIDER_AUTH";
+    const stopped = row.statusNorm === "suspended";
+    if (accountBlocked) buckets.accountBlocked += 1;
+    if (stopped) buckets.stopped += 1;
+    if (!accountBlocked && !stopped) buckets.normal += 1;
+  }
+  return buckets;
+}
+
 export function getStats(database: AppDatabase, query: DomainListQuery): StatsSummary {
   const where = domainWhere(query);
   const base = database.db
@@ -412,6 +450,7 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
     autoRenewOff,
     lockOff,
     privacyOff,
+    buckets: countDomainBuckets(database),
     byProvider: [...providerCounts.entries()].map(([provider, value]) => ({
       provider: provider as StatsSummary["byProvider"][number]["provider"],
       count: value,
