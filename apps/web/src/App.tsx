@@ -32,6 +32,9 @@ const NameserverBatchPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import("./pages/SettingsPage.js").then((module) => ({ default: module.SettingsPage })),
 );
+const WhoisToolPage = lazy(() =>
+  import("./pages/WhoisToolPage.js").then((module) => ({ default: module.WhoisToolPage })),
+);
 const TableLabPage = lazy(() =>
   import("./pages/TableLabPage.js").then((module) => ({ default: module.TableLabPage })),
 );
@@ -98,6 +101,7 @@ export function App() {
         <Route path="nameservers/change" element={<NameserverWizardPage />} />
         <Route path="nameservers/batches" element={<NameserverBatchesPage />} />
         <Route path="nameservers/batches/:id" element={<NameserverBatchPage />} />
+        <Route path="whois" element={<WhoisToolPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="login" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />

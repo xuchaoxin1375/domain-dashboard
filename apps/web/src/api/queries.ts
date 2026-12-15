@@ -14,11 +14,14 @@ import {
   applyNameservers,
   createAccount,
   createNameserverBatch,
+  createWhoisJob,
   exportDomains,
+  exportWhoisJobCsv,
   getAccountImportList,
   getAccounts,
   getAuthStatus,
   getCurrentSyncRun,
+  getCurrentWhoisJob,
   getDomain,
   getDomains,
   getNameserverBatch,
@@ -26,11 +29,15 @@ import {
   getOperation,
   getSettings,
   getStats,
+  getWhoisJob,
+  lookupDomainWhois,
+  lookupWhois,
   matchDomains,
   type NameserverBatchFilters,
   planNameservers,
   previewNameservers,
   resumeNameserverBatch,
+  retryWhoisJob,
   stopNameserverBatch,
   syncAccount,
   testAccount,
@@ -294,5 +301,69 @@ export function useExportDomains() {
     mutationFn: (
       filters: Partial<DomainListQuery> & { scope?: "filtered" | "selected"; ids?: string },
     ) => exportDomains(filters),
+  });
+}
+
+export function useDomainWhoisLookup() {
+  return useMutation({
+    mutationFn: ({ id, refresh }: { id: string; refresh?: boolean }) =>
+      lookupDomainWhois(id, refresh === undefined ? {} : { refresh }),
+  });
+}
+
+export function useWhoisLookup() {
+  return useMutation({
+    mutationFn: ({ domain, refresh }: { domain: string; refresh?: boolean }) =>
+      lookupWhois(refresh === undefined ? { domain } : { domain, refresh }),
+  });
+}
+
+export function useCurrentWhoisJob(enabled = true) {
+  return useQuery({
+    queryKey: ["whois-job-current"],
+    queryFn: getCurrentWhoisJob,
+    enabled,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useWhoisJob(id: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["whois-job", id],
+    queryFn: () => getWhoisJob(id as string),
+    enabled: enabled && Boolean(id),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.status === "running" ? 1000 : false),
+  });
+}
+
+export function useCreateWhoisJob() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (domains: string[]) => createWhoisJob({ domains }),
+    onSuccess: (job) => {
+      queryClient.setQueryData(["whois-job", job.id], job);
+      queryClient.setQueryData(["whois-job-current"], { job });
+    },
+  });
+}
+
+export function useRetryWhoisJob() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => retryWhoisJob(id),
+    onSuccess: (job) => {
+      queryClient.setQueryData(["whois-job", job.id], job);
+      queryClient.setQueryData(["whois-job-current"], { job });
+    },
+  });
+}
+
+export function useExportWhoisJob() {
+  return useMutation({
+    mutationFn: (id: string) => exportWhoisJobCsv(id),
   });
 }

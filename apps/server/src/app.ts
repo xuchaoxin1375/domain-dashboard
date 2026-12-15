@@ -27,7 +27,10 @@ import { registerNameserverRoutes } from "./routes/nameservers.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerStatsRoutes } from "./routes/stats.js";
 import { registerSyncRunRoutes } from "./routes/sync-runs.js";
+import { registerWhoisRoutes } from "./routes/whois.js";
 import { seedMockData } from "./services/seed.js";
+import { WhoisJobManager } from "./whois/jobs.js";
+import { WhoisService } from "./whois/lookup.js";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const PUBLIC_API_PATHS = new Set([
@@ -42,6 +45,7 @@ export interface BuildAppOptions {
   database?: AppDatabase;
   seed?: boolean;
   staticRoot?: string | null;
+  whoisService?: WhoisService;
 }
 
 function pathnameOf(url: string): string {
@@ -150,6 +154,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return sendError(reply, 500, "INTERNAL", "Unexpected server error.");
   });
 
+  const whoisService = options.whoisService ?? new WhoisService();
+  const whoisJobs = new WhoisJobManager(whoisService);
   await app.register(
     async (instance) => {
       registerAuthRoutes(instance, database, options.config.authMode, options.config.lanAccess);
@@ -219,6 +225,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
     { prefix: "/api/v1" },
   );
+  await app.register(
+    async (instance) => {
+      registerWhoisRoutes(instance, database, whoisService, whoisJobs);
+    },
+    { prefix: "/api/v1" },
+  );
 
   app.all("/api", (_request, reply) => sendError(reply, 404, "NOT_FOUND", "Endpoint not found."));
   app.all("/api/*", (_request, reply) => sendError(reply, 404, "NOT_FOUND", "Endpoint not found."));
@@ -248,6 +260,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.addHook("onClose", async () => {
+    await whoisJobs.dispose();
     await syncRuns.dispose();
     if (!options.database) closeDatabase(database);
   });

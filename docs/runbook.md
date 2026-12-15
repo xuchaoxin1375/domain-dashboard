@@ -30,7 +30,7 @@
 ### 端口与网络
 
 - 入站：默认只监听回环地址 `127.0.0.1:8765`。`PORT` 是首选端口；被其他进程占用时默认自动尝试后续最多 20 个端口，实际端口记录在数据目录的 `runtime-port.json` 并打印在启动日志中。设置 `DD_PORT_AUTO=0` 可禁用自动退避。局域网模式监听 `0.0.0.0`，需要按实际端口放行 TCP 且只限本地子网。
-- 出站：真实账号的连接测试、同步与 NS 变更通过 HTTPS 访问 `https://spaceship.dev`、`https://developers.hostinger.com`、`https://api.openprovider.eu`；Mock 账号与本机离线操作不需要出站。
+- 出站：真实账号的连接测试、同步与 NS 变更通过 HTTPS 访问 `https://spaceship.dev`、`https://developers.hostinger.com`、`https://api.openprovider.eu`；注册局 WHOIS/RDAP 查询会访问 `https://data.iana.org/rdap/dns.json`、各注册局 RDAP HTTPS 服务，必要时回退到 TCP 43 端口的 WHOIS(先访问 `whois.iana.org` 再访问注册局/注册商 WHOIS)。Mock 账号、本地域名列表与不使用 WHOIS 查询的本机操作不需要出站；无外网时 WHOIS 查询项返回失败或超时，不影响本地数据。
 - 首次依赖安装与更新代码需要访问 npm registry 和 Git 仓库。
 - 首次启动会在仓库根目录创建 `data/`（已在 `.gitignore` 中排除），可用 `DD_DATA_DIR` 指向其他目录。
 

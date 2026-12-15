@@ -219,7 +219,7 @@ export function DomainTable({
   prefs,
   sort,
   order,
-  selectAllLabel = "选择当前页可变更域名",
+  selectAllLabel = "选择当前页全部域名",
   onSort,
   onOpen,
   onToggleSelect,
@@ -244,9 +244,8 @@ export function DomainTable({
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const columns = prefs.visibleColumns;
   const lastColumnKey = columns[columns.length - 1]?.key;
-  const eligible = items.filter((domain) => domain.accountMode === "read_write");
-  const allSelected = eligible.length > 0 && eligible.every((domain) => selected.has(domain.id));
-  const someSelected = eligible.some((domain) => selected.has(domain.id));
+  const allSelected = items.length > 0 && items.every((domain) => selected.has(domain.id));
+  const someSelected = items.some((domain) => selected.has(domain.id));
 
   if (isNarrow) {
     return (
@@ -283,7 +282,6 @@ export function DomainTable({
                     type="checkbox"
                     aria-label={`选择 ${domain.name}`}
                     checked={selected.has(domain.id)}
-                    disabled={domain.accountMode !== "read_write"}
                     onChange={() => onToggleSelect(domain)}
                     style={{ marginTop: 3 }}
                   />
@@ -419,7 +417,7 @@ export function DomainTable({
                 ref={(element) => {
                   if (element) element.indeterminate = someSelected && !allSelected;
                 }}
-                disabled={eligible.length === 0}
+                disabled={items.length === 0}
                 onChange={onTogglePage}
               />
             </th>
@@ -474,7 +472,6 @@ export function DomainTable({
                   type="checkbox"
                   aria-label={`选择 ${domain.name}`}
                   checked={selected.has(domain.id)}
-                  disabled={domain.accountMode !== "read_write"}
                   onChange={() => onToggleSelect(domain)}
                 />
               </td>

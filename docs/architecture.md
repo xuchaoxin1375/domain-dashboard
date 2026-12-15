@@ -59,6 +59,7 @@ flowchart LR
 - `sync`：列表同步、详情补全、同步任务状态、断点续跑。
 - `nameservers`：预览、校验、执行、回读、回滚。
 - `operations`：写操作账本、逐域名结果、审计。
+- `whois`：RDAP 优先/WHOIS 回退的注册局查询封装、注册局/注册商公开字段映射、IANA Bootstrap 与结果内存缓存、单槽内存批量任务与 CSV 导出；不落库。
 - `auth`：免密本地会话与可选密码模式（首次设置、登录、会话、CSRF、登录限流）。
 - `jobs`：Croner 调度、进程内任务锁、启动时中断恢复。
 
@@ -88,6 +89,7 @@ flowchart LR
 - `domains(status_norm)`、`domains(expires_at)`、`domains(provider)`、`domains(tld)` 普通索引。
 - `sync_runs(account_id, started_at)`、`operations(created_at)`、`operation_items(operation_id, status)`。
 - SQLite 开启 WAL(Write-Ahead Logging, 预写日志) 与 `busy_timeout`；写操作串行化。
+- WHOIS/RDAP 查询结果、IANA Bootstrap 与批量任务只保存在服务端内存，不创建数据表；服务重启后清空，不写 `domains` 表。设计与状态判定见[域名注册局 WHOIS/RDAP 查询设计](design/whois-lookup.md)。
 
 ### 状态模型
 
@@ -305,6 +307,13 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 | `POST /api/v1/accounts/:id/test` | 连接测试 |
 | `GET /api/v1/domains` | 域名列表；支持分类、搜索、注册商、账号、标准状态、到期时间、排序、分页 |
 | `GET /api/v1/domains/:id` | 域名详情、原始状态、NS、最近操作 |
+| `POST /api/v1/whois/lookup` | 工具页任意单域名的 RDAP/WHOIS 注册局数据查询 |
+| `POST /api/v1/domains/:id/whois` | 查询详情抽屉当前域名的 RDAP/WHOIS 注册局数据 |
+| `POST /api/v1/whois/jobs` | 创建内存中的 WHOIS 批量查询任务 |
+| `GET /api/v1/whois/jobs/current` | 当前运行中或最近一次完成的 WHOIS 任务 |
+| `GET /api/v1/whois/jobs/:id` | WHOIS 任务进度与逐项结果 |
+| `POST /api/v1/whois/jobs/:id/retry` | 重试 WHOIS 任务中的失败或超时项 |
+| `GET /api/v1/whois/jobs/:id/export.csv` | 导出已完成的 WHOIS 任务结果 CSV |
 | `GET /api/v1/stats/summary` | 统计卡片与分布；接受与列表相同的筛选参数 |
 | `POST /api/v1/sync` | 触发账号或全量同步 |
 | `GET /api/v1/sync/runs/:id` | 同步进度与逐账号结果 |
@@ -324,8 +333,9 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 |---|---|---|
 | 首次设置 / 登录 | 建立本地访问凭据 | 设置密码、登录、错误与限流提示 |
 | 仪表盘 | 快速判断组合健康度 | 总数、正常、即将到期、异常、未知、按注册商/TLD 分布、最后同步时间 |
-| 域名 | 查找、筛选、批量操作 | 服务端分页表格、筛选条、批量选择、列宽、CSV 导出、详情抽屉 |
-| 域名详情 | 判断单个域名风险 | 状态原始值、到期/续费、NS、锁、隐私、同步错误、最近操作 |
+| 域名 | 查找、筛选、批量操作 | 服务端分页表格、筛选条、批量选择、列宽、CSV 导出、详情抽屉、WHOIS 工具页入口 |
+| 域名详情 | 判断单个域名风险 | 状态原始值、到期/续费、NS、锁、隐私、同步错误、注册局 WHOIS/RDAP 数据（可跳转工具页）、最近操作 |
+| WHOIS 查询 | 单域名深查与批量查询注册局数据 | 批量粘贴与进度、状态筛选、结果表显示选项与详情抽屉、失败/超时重试、CSV 导出、单域名完整公开字段/EPP 状态说明/名称服务器与 IP/DNSSEC DS/查询尝试路径/原始响应 |
 | NS 变更向导 | 安全地批量改 NS | 选择域名、输入目标 NS、diff、风险提示、确认、进度、逐条结果 |
 | 账号 | 管理注册商连接 | 新增/编辑、连接测试、只读/可写、最后同步、错误 |
 | 操作审计 | 追溯写操作 | 时间、账号、动作、结果、before/after、请求 ID、回滚入口 |

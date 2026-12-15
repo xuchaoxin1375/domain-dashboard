@@ -14,6 +14,7 @@ import type {
   DomainListResponse,
   DomainMatchRequest,
   DomainMatchResponse,
+  DomainWhoisLookupRequest,
   NameserverApplyRequest,
   NameserverBatchAdvance,
   NameserverBatchCore,
@@ -31,6 +32,11 @@ import type {
   StatsSummary,
   SyncRun,
   SyncRunResponse,
+  WhoisJob,
+  WhoisJobCreateRequest,
+  WhoisJobResponse,
+  WhoisLookupRequest,
+  WhoisLookupResult,
 } from "@domain-dashboard/shared";
 
 let csrfToken = "";
@@ -332,6 +338,75 @@ export async function exportDomains(
   const disposition = response.headers.get("content-disposition") ?? "";
   const match = /filename="([^"]+)"/.exec(disposition);
   const filename = match?.[1] ?? `domain-dashboard_domains_${Date.now()}.csv`;
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { filename };
+}
+
+export function lookupDomainWhois(
+  id: string,
+  input: DomainWhoisLookupRequest = {},
+): Promise<WhoisLookupResult> {
+  return apiFetch(`/domains/${encodeURIComponent(id)}/whois`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function lookupWhois(input: WhoisLookupRequest): Promise<WhoisLookupResult> {
+  return apiFetch("/whois/lookup", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getCurrentWhoisJob(): Promise<WhoisJobResponse> {
+  return apiFetch("/whois/jobs/current", { cache: "no-store" });
+}
+
+export function getWhoisJob(id: string): Promise<WhoisJob> {
+  return apiFetch(`/whois/jobs/${encodeURIComponent(id)}`, { cache: "no-store" });
+}
+
+export function createWhoisJob(input: WhoisJobCreateRequest): Promise<WhoisJob> {
+  return apiFetch("/whois/jobs", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function retryWhoisJob(id: string): Promise<WhoisJob> {
+  return apiFetch(`/whois/jobs/${encodeURIComponent(id)}/retry`, {
+    method: "POST",
+  });
+}
+
+export async function exportWhoisJobCsv(id: string): Promise<{ filename: string }> {
+  const response = await fetch(`/api/v1/whois/jobs/${encodeURIComponent(id)}/export.csv`, {
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    let payload: { error?: { code?: string; message?: string } } = {};
+    try {
+      payload = (await response.json()) as typeof payload;
+    } catch {
+      /* non-JSON error */
+    }
+    throw new ApiError(
+      payload.error?.code ?? "HTTP_ERROR",
+      payload.error?.message ?? "导出失败，请稍后重试。",
+    );
+  }
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename = match?.[1] ?? `domain-dashboard_whois_${Date.now()}.csv`;
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

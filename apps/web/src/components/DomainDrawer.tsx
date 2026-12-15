@@ -2,13 +2,16 @@ import {
   type DomainDetail,
   type NameserverPreview,
   PROVIDER_AUTO_RENEW_KNOWN,
+  type WhoisLookupResult,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { ApiError } from "../api/client.js";
 import {
   useApplyNameservers,
   useDomain,
+  useDomainWhoisLookup,
   useOperation,
   usePreviewNameservers,
 } from "../api/queries.js";
@@ -21,6 +24,7 @@ import { AccountStatusBadge } from "./AccountStatusBadge.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 import { useToast } from "./ToastProvider.js";
+import { WhoisDetails } from "./WhoisDetails.js";
 
 type NsMode = "view" | "edit" | "confirm" | "running" | "done";
 
@@ -71,6 +75,11 @@ export function DomainDrawer({
   const previewMutation = usePreviewNameservers();
   const applyMutation = useApplyNameservers();
   const operation = useOperation(operationId);
+  const whoisLookup = useDomainWhoisLookup();
+  const [whoisResult, setWhoisResult] = useState<WhoisLookupResult | null>(null);
+  const [whoisError, setWhoisError] = useState("");
+  const [whoisPending, setWhoisPending] = useState(false);
+  const whoisRequestRef = useRef(0);
   const completedOperationRef = useRef<string | null>(null);
   const lastDomainIdRef = useRef<string | null>(null);
   const autoEditRef = useRef<string | null>(null);
@@ -141,6 +150,10 @@ export function DomainDrawer({
     setOperationId(null);
     completedOperationRef.current = null;
     autoEditRef.current = null;
+    whoisRequestRef.current += 1;
+    setWhoisResult(null);
+    setWhoisError("");
+    setWhoisPending(false);
   }, [domainId]);
 
   useEffect(() => {
@@ -177,6 +190,24 @@ export function DomainDrawer({
       notify("ok", "已复制", value);
     } catch {
       notify("bad", "复制失败", "请手动选择文本复制。");
+    }
+  }
+
+  async function queryWhois(refresh: boolean) {
+    if (!domain) return;
+    const requestedId = domain.id;
+    const requestId = ++whoisRequestRef.current;
+    setWhoisPending(true);
+    setWhoisError("");
+    try {
+      const result = await whoisLookup.mutateAsync({ id: requestedId, refresh });
+      if (whoisRequestRef.current !== requestId) return;
+      setWhoisResult(result);
+    } catch (error) {
+      if (whoisRequestRef.current !== requestId) return;
+      setWhoisError(error instanceof ApiError ? error.message : "查询失败，请稍后重试。");
+    } finally {
+      if (whoisRequestRef.current === requestId) setWhoisPending(false);
     }
   }
 
@@ -544,6 +575,58 @@ export function DomainDrawer({
                     )}
                   </div>
                 ) : null}
+              </section>
+              <section className="drawer-section">
+                <div className="drawer-section-title" style={{ flexWrap: "wrap" }}>
+                  <span>注册局数据</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <Link
+                      className="btn btn-ghost btn-sm"
+                      to={`/whois?domain=${encodeURIComponent(domain.name)}`}
+                    >
+                      <Icon name="arrowRight" size={13} /> 在工具页打开
+                    </Link>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      disabled={whoisPending}
+                      onClick={() => void queryWhois(Boolean(whoisResult))}
+                    >
+                      <Icon
+                        name={whoisPending ? "loader" : whoisResult ? "refresh" : "search"}
+                        size={13}
+                        className={whoisPending ? "spin" : undefined}
+                      />
+                      {whoisPending ? "查询中…" : whoisResult ? "重新查询" : "查询"}
+                    </button>
+                  </span>
+                </div>
+                {!whoisResult && !whoisPending && !whoisError ? (
+                  <div className="callout">
+                    尚未查询该域名的注册局数据。通过 WHOIS / RDAP
+                    查询注册局、注册商、关键日期、状态与名称服务器，不修改任何配置。
+                  </div>
+                ) : null}
+                {whoisPending && !whoisResult ? (
+                  <div className="callout">
+                    <Icon name="loader" size={14} className="spin" /> 正在查询注册局数据…
+                  </div>
+                ) : null}
+                {whoisError ? (
+                  <div
+                    className="alert alert-warning"
+                    style={{ marginBottom: whoisResult ? 8 : 0 }}
+                    role="alert"
+                  >
+                    <Icon name="alert" size={16} />
+                    <div>
+                      <strong>查询未完成</strong>
+                      <br />
+                      {whoisError}
+                    </div>
+                  </div>
+                ) : null}
+                {whoisResult ? <WhoisDetails result={whoisResult} raw={whoisResult.raw} /> : null}
               </section>
               <section className="drawer-section">
                 <div className="drawer-section-title">账号</div>

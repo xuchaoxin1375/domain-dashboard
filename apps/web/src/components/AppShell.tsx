@@ -27,6 +27,7 @@ const NAV: Array<{
     group: "操作",
     items: [
       { label: "名称服务器变更", icon: "network", path: "/nameservers/change" },
+      { label: "WHOIS 查询", icon: "search", path: "/whois" },
       { label: "批次历史", icon: "clock", path: "/nameservers/batches" },
       { label: "账号", icon: "users", path: "/accounts", badge: "accounts" },
     ],
@@ -50,6 +51,7 @@ const ROUTE_CRUMBS: Record<string, Array<{ label: string; to?: string }>> = {
     { label: "名称服务器变更" },
   ],
   "/nameservers/batches": [{ label: "控制台", to: "/" }, { label: "批次历史" }],
+  "/whois": [{ label: "控制台", to: "/" }, { label: "WHOIS 查询" }],
   "/settings": [{ label: "控制台", to: "/" }, { label: "设置" }],
 };
 

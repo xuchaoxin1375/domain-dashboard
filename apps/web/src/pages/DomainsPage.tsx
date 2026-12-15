@@ -273,8 +273,16 @@ export function DomainsPage() {
     navigate(`/nameservers/change${query}`);
   }
 
+  function openWhoisQuery(withSelection: boolean) {
+    const names = withSelection
+      ? [...selected]
+          .map((id) => selectedDetails.get(id)?.name)
+          .filter((name): name is string => Boolean(name))
+      : [];
+    navigate(names.length > 0 ? `/whois?domains=${encodeURIComponent(names.join(","))}` : "/whois");
+  }
+
   function toggleSelect(domain: DomainSummary) {
-    if (domain.accountMode !== "read_write") return;
     const adding = !selected.has(domain.id);
     setSelected((current) => {
       const next = new Set(current);
@@ -291,7 +299,7 @@ export function DomainsPage() {
   }
 
   function togglePage() {
-    const eligible = pageItems.filter((domain) => domain.accountMode === "read_write");
+    const eligible = pageItems;
     const allSelected = eligible.length > 0 && eligible.every((domain) => selected.has(domain.id));
     setSelected((current) => {
       const next = new Set(current);
@@ -509,7 +517,7 @@ export function DomainsPage() {
         prefs={prefs}
         sort={filters.sort}
         order={filters.order}
-        selectAllLabel={selectedOnly ? "取消选择当前页已选域名" : "选择当前页可变更域名"}
+        selectAllLabel={selectedOnly ? "取消选择当前页已选域名" : "选择当前页全部域名"}
         onSort={(sort) =>
           updateParams({
             sort,
@@ -771,6 +779,9 @@ export function DomainsPage() {
           >
             <Icon name="check" size={15} /> 按清单勾选
           </button>
+          <button className="btn btn-secondary" type="button" onClick={() => openWhoisQuery(false)}>
+            <Icon name="search" size={15} /> WHOIS 查询
+          </button>
           <select
             className="select mobile-sort"
             aria-label="排序"
@@ -798,7 +809,7 @@ export function DomainsPage() {
             type="button"
             onClick={togglePage}
           >
-            {selectedOnly ? "取消本页已选" : "选择本页可变更"}
+            {selectedOnly ? "取消本页已选" : "选择本页全部域名"}
           </button>
           <div className="toolbar-spacer" />
           <span className="toolbar-count">
@@ -1121,7 +1132,7 @@ export function DomainsPage() {
               <span className="bulk-sub"> · 其中 {hiddenSelectedCount} 个不在当前结果</span>
             ) : null}
             {skipped > 0 ? (
-              <span className="bulk-sub"> · {skipped} 个只读账号域名已跳过</span>
+              <span className="bulk-sub"> · {skipped} 个只读账号域名不参与名称服务器变更</span>
             ) : null}
           </div>
           <div className="bulk-actions">
@@ -1143,6 +1154,13 @@ export function DomainsPage() {
             </button>
             <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
               <Icon name="x" size={12} /> 清除选择
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              onClick={() => openWhoisQuery(true)}
+            >
+              <Icon name="search" size={13} /> WHOIS 查询（{selected.size}）
             </button>
             <button
               className="btn btn-primary btn-sm"

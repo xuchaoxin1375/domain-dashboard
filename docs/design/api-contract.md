@@ -56,6 +56,9 @@
 | 409 | `BATCH_APPLY_FAILED` | 创建或提交下一批失败，批次已暂停 |
 | 409 | `NO_ELIGIBLE_DOMAINS` | 没有可执行域名 |
 | 409 | `SYNC_RUN_ACTIVE` | 已有同步任务进行中，`details.runId` 为当前任务 ID |
+| 409 | `WHOIS_JOB_ACTIVE` | 已有 WHOIS 批量任务运行中，`details.jobId` 为当前任务 ID |
+| 409 | `WHOIS_JOB_RUNNING` | WHOIS 任务仍在运行，不能重试或导出 |
+| 409 | `NO_RETRYABLE_ITEMS` | WHOIS 任务没有失败或超时项可重试 |
 | 409 | `IDEMPOTENCY_CONFLICT` | 同一幂等键对应不同请求 |
 | 422 | `NO_SYNCABLE_ACCOUNTS` | 没有可同步的 live 账号 |
 | 422 | `PROVIDER_AUTH` | 注册商认证失败 |
@@ -1245,6 +1248,147 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 - 关闭页面后当前 operation 继续在服务端执行，但不会自动开始下一批；剩余批次需回到详情页调用 `advance`。
 - 进程重启时先恢复中断的 operation，再把对应 `running` 批次归档并置为 `paused`（`interrupted`）。
 - 批次历史默认保留，不自动清理。
+
+## 注册局 WHOIS/RDAP 查询
+
+完整设计与判定规则见 [域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)。所有端点沿用全局认证与 CSRF 校验；`POST` 需要 `X-CSRF-Token`。查询结果和任务仅保存在服务端内存，不写入数据库。
+
+### `POST /whois/lookup`
+
+工具页任意单域名查询。请求体 `{ "domain": "example.com", "refresh": false }`，`domain` 为 1–300 字符字符串、`refresh` 可省略并默认 `false`，请求体严格校验；缺失或空白 `domain` 返回 `400 VALIDATION_ERROR`。非空无效域名返回 `200` 与 `status: "invalid"` 且不发起网络查询；成功结果包含完整公开字段、`attempts` 与 `raw`，`refresh: true` 绕过内存缓存强制联网。
+
+### `POST /domains/:id/whois`
+
+同步查询域名详情抽屉当前域名，请求体可选 `{ "refresh": false }`；`refresh: true` 绕过内存缓存强制联网。域名不存在返回 `404 NOT_FOUND`；其余查询结果(包括失败、超时和无效)返回 `200` `WhoisLookupResult`，由 `status` 表达结论，包含 `raw` 原始响应对象或 `null`。
+
+### `POST /whois/jobs`
+
+请求体 `{ "domains": ["example.com", "https://www.example.org/path"] }`，1–500 个字符串条目；服务端忽略空白行、归一化为可注册域名并去重，无效非空行保留为 `invalid` 项。全部为空白或超过上限返回 `400 VALIDATION_ERROR`；已有运行中任务返回 `409 WHOIS_JOB_ACTIVE` 且 `details.jobId` 为当前任务 ID；成功返回 `202 WhoisJob` 并替换最近一次已完成任务。
+
+### `GET /whois/jobs/current`
+
+返回 `{ "job": WhoisJob | null }`：运行中任务或最近一次已完成任务；进程重启后为 `null`。
+
+### `GET /whois/jobs/:id`
+
+返回任务快照；不存在、已被替换或服务重启丢失时返回 `404 NOT_FOUND`。
+
+### `POST /whois/jobs/:id/retry`
+
+仅将 `failed` 与 `timeout` 项重置为 `queued` 并绕过缓存重新查询；任务运行中返回 `409 WHOIS_JOB_RUNNING`，没有可重试项返回 `409 NO_RETRYABLE_ITEMS`，成功返回 `202 WhoisJob`。
+
+### `GET /whois/jobs/:id/export.csv`
+
+任务运行中返回 `409 WHOIS_JOB_RUNNING`；完成后导出 `text/csv; charset=utf-8`(带 UTF-8 BOM)，文件名 `domain-dashboard_whois_YYYY-MM-DD_HHmm.csv`。列含域名、状态、来源、顶级域、注册局、经销商、注册商、IANA ID、注册商网站/邮箱/电话/地址、状态码与状态说明、注册/更新/到期/删除时间、转移锁、名称服务器与 IP、DNSSEC 与 DS 记录、隐私、滥用邮箱、WHOIS 服务器、RDAP 服务器、查询尝试路径摘要、错误码、错误说明、警告、查询时间、耗时与缓存标记，不含原始响应；外部文本做 CSV 转义与公式注入防护。
+
+### `WhoisLookupResult` 与 `WhoisBatchItem`
+
+```ts
+type WhoisTerminalStatus = "registered" | "not_registered" | "invalid" | "timeout" | "failed";
+type WhoisItemStatus = "queued" | "running" | WhoisTerminalStatus;
+type WhoisSource = "rdap" | "whois";
+type WhoisHoldStatus = "clientHold" | "serverHold";
+
+interface WhoisStatusDetail {
+  status: string;
+  description: string | null;
+  raw: string | null;
+}
+
+interface WhoisDsRecord {
+  keyTag: number | null;
+  algorithm: number | null;
+  digestType: number | null;
+  digest: string | null;
+}
+
+interface WhoisNameserverDetail {
+  host: string;
+  ipv4: string[];
+  ipv6: string[];
+}
+
+interface WhoisAttempt {
+  phase: "rdap_bootstrap" | "rdap" | "rdap_link" | "iana" | "whois";
+  server: string;
+  ok: boolean;
+  durationMs: number;
+  errorCode: string | null;
+  error: string | null;
+  stage: "connect" | "read" | null;
+  partial: boolean;
+}
+
+interface WhoisLookupResult {
+  domain: string;
+  status: WhoisTerminalStatus;
+  source: WhoisSource | null;
+  tld: string | null;
+  unicodeName: string | null;
+  punycodeName: string | null;
+  registry: string | null;
+  reseller: string | null;
+  registrar: string | null;
+  registrarIanaId: string | null;
+  registrarUrl: string | null;
+  registrarEmail: string | null;
+  registrarPhone: string | null;
+  registrarAddress: string | null;
+  statuses: string[];
+  statusDetails: WhoisStatusDetail[];
+  holdStatuses: WhoisHoldStatus[];
+  createdAt: string | null;
+  updatedAt: string | null;
+  expiresAt: string | null;
+  deletionDate: string | null;
+  transferLock: boolean | null;
+  nameservers: string[];
+  nameserverDetails: WhoisNameserverDetail[];
+  dnssec: boolean | null;
+  dsRecords: WhoisDsRecord[];
+  privacyEnabled: boolean | null;
+  abuseEmail: string | null;
+  whoisServer: string | null;
+  rdapServers: string[];
+  attempts: WhoisAttempt[];
+  errorCode: string | null;
+  errorMessage: string | null;
+  warnings: string[];
+  fetchedAt: string;
+  durationMs: number;
+  cached: boolean;
+  raw: { format: "rdap_json" | "whois_text"; text: string } | null;
+}
+```
+
+`WhoisBatchItem` 与上述查询字段相同，但 `status` 扩展为 `WhoisItemStatus`，`fetchedAt` 在排队或查询中为 `null`，且不返回 `raw`。
+
+```ts
+interface WhoisJob {
+  id: string;
+  status: "running" | "completed";
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  summary: {
+    total: number;
+    completed: number;
+    queued: number;
+    running: number;
+    registered: number;
+    notRegistered: number;
+    invalid: number;
+    timeout: number;
+    failed: number;
+    cached: number;
+  };
+  items: WhoisBatchItem[];
+}
+```
+
+- 只有 `registered` 与 `not_registered` 会进入 1 小时内存缓存(最多 1000 条，LRU 淘汰)；`invalid`、`timeout`、`failed` 不缓存。
+- 仅当查询返回 `ok: true` 且 `isRegistered: false` 时判定 `not_registered`；超时、限流、拒绝访问、无可用服务、空响应或无法解析均归为 `failed` 或 `timeout`。
+- 不返回完整联系人对象或 RDAP 脱敏明细；`abuseEmail` 仅取滥用联系人或注册商邮箱回退，注册商网站/邮箱/电话/地址属于注册商公开信息。
 
 ## 健康检查
 

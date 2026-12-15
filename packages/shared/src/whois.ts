@@ -1,0 +1,194 @@
+import { z } from "zod";
+
+export const MAX_WHOIS_BATCH = 500;
+
+export const WHOIS_TERMINAL_STATUSES = [
+  "registered",
+  "not_registered",
+  "invalid",
+  "timeout",
+  "failed",
+] as const;
+export type WhoisTerminalStatus = (typeof WHOIS_TERMINAL_STATUSES)[number];
+
+export const WHOIS_ITEM_STATUSES = ["queued", "running", ...WHOIS_TERMINAL_STATUSES] as const;
+export type WhoisItemStatus = (typeof WHOIS_ITEM_STATUSES)[number];
+
+export const WHOIS_JOB_STATUSES = ["running", "completed"] as const;
+export type WhoisJobStatus = (typeof WHOIS_JOB_STATUSES)[number];
+
+export const WHOIS_SOURCES = ["rdap", "whois"] as const;
+export type WhoisSource = (typeof WHOIS_SOURCES)[number];
+
+export const WHOIS_HOLD_STATUSES = ["clientHold", "serverHold"] as const;
+export type WhoisHoldStatus = (typeof WHOIS_HOLD_STATUSES)[number];
+
+export const WHOIS_RAW_FORMATS = ["rdap_json", "whois_text"] as const;
+export type WhoisRawFormat = (typeof WHOIS_RAW_FORMATS)[number];
+
+export const WHOIS_ATTEMPT_PHASES = [
+  "rdap_bootstrap",
+  "rdap",
+  "rdap_link",
+  "iana",
+  "whois",
+] as const;
+export type WhoisAttemptPhase = (typeof WHOIS_ATTEMPT_PHASES)[number];
+
+export const WHOIS_ATTEMPT_STAGES = ["connect", "read"] as const;
+export type WhoisAttemptStage = (typeof WHOIS_ATTEMPT_STAGES)[number];
+
+const isoString = z.string().min(1);
+const nullableIso = isoString.nullable();
+
+export const whoisRawSchema = z.object({
+  format: z.enum(WHOIS_RAW_FORMATS),
+  text: z.string(),
+});
+export type WhoisRaw = z.infer<typeof whoisRawSchema>;
+
+export const whoisStatusDetailSchema = z.object({
+  status: z.string().min(1),
+  description: z.string().nullable(),
+  raw: z.string().nullable(),
+});
+export type WhoisStatusDetail = z.infer<typeof whoisStatusDetailSchema>;
+
+export const whoisDsRecordSchema = z.object({
+  keyTag: z.number().int().nullable(),
+  algorithm: z.number().int().nullable(),
+  digestType: z.number().int().nullable(),
+  digest: z.string().nullable(),
+});
+export type WhoisDsRecord = z.infer<typeof whoisDsRecordSchema>;
+
+export const whoisNameserverDetailSchema = z.object({
+  host: z.string().min(1),
+  ipv4: z.array(z.string()),
+  ipv6: z.array(z.string()),
+});
+export type WhoisNameserverDetail = z.infer<typeof whoisNameserverDetailSchema>;
+
+export const whoisAttemptSchema = z.object({
+  phase: z.enum(WHOIS_ATTEMPT_PHASES),
+  server: z.string(),
+  ok: z.boolean(),
+  durationMs: z.number().int().nonnegative(),
+  errorCode: z.string().nullable(),
+  error: z.string().nullable(),
+  stage: z.enum(WHOIS_ATTEMPT_STAGES).nullable(),
+  partial: z.boolean(),
+});
+export type WhoisAttempt = z.infer<typeof whoisAttemptSchema>;
+
+const whoisResultFields = {
+  domain: z.string().min(1).max(300),
+  source: z.enum(WHOIS_SOURCES).nullable(),
+  tld: z.string().nullable(),
+  unicodeName: z.string().nullable(),
+  punycodeName: z.string().nullable(),
+  registry: z.string().nullable(),
+  reseller: z.string().nullable(),
+  registrar: z.string().nullable(),
+  registrarIanaId: z.string().nullable(),
+  registrarUrl: z.string().nullable(),
+  registrarEmail: z.string().nullable(),
+  registrarPhone: z.string().nullable(),
+  registrarAddress: z.string().nullable(),
+  statuses: z.array(z.string()),
+  statusDetails: z.array(whoisStatusDetailSchema),
+  holdStatuses: z.array(z.enum(WHOIS_HOLD_STATUSES)),
+  createdAt: nullableIso,
+  updatedAt: nullableIso,
+  expiresAt: nullableIso,
+  deletionDate: nullableIso,
+  transferLock: z.boolean().nullable(),
+  nameservers: z.array(z.string()),
+  nameserverDetails: z.array(whoisNameserverDetailSchema),
+  dnssec: z.boolean().nullable(),
+  dsRecords: z.array(whoisDsRecordSchema),
+  privacyEnabled: z.boolean().nullable(),
+  abuseEmail: z.string().nullable(),
+  whoisServer: z.string().nullable(),
+  rdapServers: z.array(z.string()),
+  attempts: z.array(whoisAttemptSchema),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  warnings: z.array(z.string()),
+  fetchedAt: nullableIso,
+  durationMs: z.number().int().nonnegative(),
+  cached: z.boolean(),
+};
+
+/** 单域名查询结果：终态且始终带查询时间与原始响应字段。 */
+export const whoisLookupResultSchema = z.object({
+  ...whoisResultFields,
+  status: z.enum(WHOIS_TERMINAL_STATUSES),
+  fetchedAt: isoString,
+  raw: whoisRawSchema.nullable(),
+});
+export type WhoisLookupResult = z.infer<typeof whoisLookupResultSchema>;
+
+/** 批量任务项：带任务态，不含原始响应，未完成时查询字段为空。 */
+export const whoisBatchItemSchema = z.object({
+  ...whoisResultFields,
+  status: z.enum(WHOIS_ITEM_STATUSES),
+});
+export type WhoisBatchItem = z.infer<typeof whoisBatchItemSchema>;
+
+export const whoisSummarySchema = z.object({
+  total: z.number().int().nonnegative(),
+  completed: z.number().int().nonnegative(),
+  queued: z.number().int().nonnegative(),
+  running: z.number().int().nonnegative(),
+  registered: z.number().int().nonnegative(),
+  notRegistered: z.number().int().nonnegative(),
+  invalid: z.number().int().nonnegative(),
+  timeout: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  cached: z.number().int().nonnegative(),
+});
+export type WhoisSummary = z.infer<typeof whoisSummarySchema>;
+
+export const whoisJobSchema = z.object({
+  id: z.string().min(1).max(80),
+  status: z.enum(WHOIS_JOB_STATUSES),
+  createdAt: isoString,
+  startedAt: nullableIso,
+  finishedAt: nullableIso,
+  summary: whoisSummarySchema,
+  items: z.array(whoisBatchItemSchema),
+});
+export type WhoisJob = z.infer<typeof whoisJobSchema>;
+
+export const whoisJobResponseSchema = z.object({
+  job: whoisJobSchema.nullable(),
+});
+export type WhoisJobResponse = z.infer<typeof whoisJobResponseSchema>;
+
+export const domainWhoisLookupRequestSchema = z
+  .object({
+    refresh: z.boolean().optional(),
+  })
+  .strict()
+  .default({});
+export type DomainWhoisLookupRequest = z.infer<typeof domainWhoisLookupRequestSchema>;
+
+/** 工具页任意域名单查请求。 */
+export const whoisLookupRequestSchema = z
+  .object({
+    domain: z.string().trim().min(1).max(300),
+    refresh: z.boolean().optional(),
+  })
+  .strict();
+export type WhoisLookupRequest = z.infer<typeof whoisLookupRequestSchema>;
+
+export const whoisJobCreateRequestSchema = z
+  .object({
+    domains: z.array(z.string().max(300)).min(1).max(MAX_WHOIS_BATCH),
+  })
+  .strict()
+  .refine((value) => value.domains.some((item) => item.trim().length > 0), {
+    message: "At least one domain is required.",
+  });
+export type WhoisJobCreateRequest = z.infer<typeof whoisJobCreateRequestSchema>;

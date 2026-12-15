@@ -103,6 +103,58 @@ export const ACCOUNT_OPTIONAL_COLUMNS: AccountOptionalColumnKey[] = [
   "skipSync",
 ];
 
+export type WhoisRequiredColumnKey =
+  "domain" | "status" | "registrar" | "expiresAt" | "source" | "message";
+
+export type WhoisOptionalColumnKey =
+  | "registry"
+  | "createdAt"
+  | "updatedAt"
+  | "nameservers"
+  | "statuses"
+  | "abuseEmail"
+  | "dnssec"
+  | "whoisServer"
+  | "fetchedAt"
+  | "durationMs";
+
+export type WhoisResultColumnKey = WhoisRequiredColumnKey | WhoisOptionalColumnKey;
+
+export interface WhoisResultColumnConfig extends BaseColumnConfig<WhoisResultColumnKey> {}
+
+/** WHOIS 工具页查询结果表：无选择列/操作列，由填充列吸收剩余宽度；新增字段列可由显示选项控制。 */
+export const WHOIS_RESULT_COLUMNS: WhoisResultColumnConfig[] = [
+  { key: "domain", label: "域名", width: 220, min: 160, max: 360, required: true },
+  { key: "status", label: "状态", width: 104, min: 96, max: 140, required: true },
+  { key: "registrar", label: "注册商", width: 200, min: 140, max: 320, required: true },
+  { key: "expiresAt", label: "到期时间", width: 110, min: 104, max: 160, required: true },
+  { key: "source", label: "来源", width: 84, min: 76, max: 120, required: true },
+  { key: "message", label: "说明", width: 240, min: 180, max: 420, required: true },
+  { key: "registry", label: "注册局", width: 180, min: 140, max: 320 },
+  { key: "createdAt", label: "注册时间", width: 110, min: 104, max: 160 },
+  { key: "updatedAt", label: "更新时间", width: 110, min: 104, max: 160 },
+  { key: "nameservers", label: "名称服务器", width: 230, min: 160, max: 380 },
+  { key: "statuses", label: "域名状态", width: 200, min: 160, max: 380 },
+  { key: "abuseEmail", label: "滥用邮箱", width: 200, min: 160, max: 320 },
+  { key: "dnssec", label: "DNSSEC", width: 92, min: 84, max: 120 },
+  { key: "whoisServer", label: "WHOIS 服务器", width: 180, min: 140, max: 300 },
+  { key: "fetchedAt", label: "查询时间", width: 160, min: 140, max: 220 },
+  { key: "durationMs", label: "耗时", width: 92, min: 84, max: 120 },
+];
+
+export const WHOIS_OPTIONAL_COLUMNS: WhoisOptionalColumnKey[] = [
+  "registry",
+  "createdAt",
+  "updatedAt",
+  "nameservers",
+  "statuses",
+  "abuseEmail",
+  "dnssec",
+  "whoisServer",
+  "fetchedAt",
+  "durationMs",
+];
+
 export interface TablePrefsState<K extends string, O extends string> {
   columns: Record<O, boolean>;
   optionalOrder: O[];
@@ -280,6 +332,23 @@ export function useAccountTablePrefs(): TablePrefsController<
   AccountOptionalColumnKey
 > {
   return usePrefsController(ACCOUNT_PREFS_OPTIONS);
+}
+
+const WHOIS_RESULT_PREFS_OPTIONS: TablePrefsOptions<
+  WhoisResultColumnConfig,
+  WhoisOptionalColumnKey
+> = {
+  storageKey: "domain-dashboard.whois-result-table.v1",
+  columns: WHOIS_RESULT_COLUMNS,
+  optionalColumns: WHOIS_OPTIONAL_COLUMNS,
+  defaultVisible: { whoisServer: false },
+};
+
+export function useWhoisResultTablePrefs(): TablePrefsController<
+  WhoisResultColumnConfig,
+  WhoisOptionalColumnKey
+> {
+  return usePrefsController(WHOIS_RESULT_PREFS_OPTIONS);
 }
 
 export type AccountTablePrefsController = TablePrefsController<
