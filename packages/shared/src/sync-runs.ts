@@ -20,6 +20,7 @@ export const SYNC_RUN_ITEM_STATUSES = [
   "succeeded",
   "failed",
   "cancelled",
+  "skipped",
 ] as const;
 export type SyncRunItemStatus = (typeof SYNC_RUN_ITEM_STATUSES)[number];
 
@@ -31,18 +32,46 @@ export const syncProgressSchema = z.object({
   processed: z.number().int().nonnegative(),
   total: z.number().int().nonnegative().nullable(),
   current: z.string().nullable(),
+  detail: z.string().nullable(),
 });
 export type SyncProgress = z.infer<typeof syncProgressSchema>;
+
+export const syncRunItemStatsSchema = z.object({
+  pages: z.number().int().nonnegative(),
+  listRequests: z.number().int().nonnegative(),
+  detailRequests: z.number().int().nonnegative(),
+  detailTargets: z.number().int().nonnegative(),
+  detailFailures: z.number().int().nonnegative(),
+  listOnly: z.number().int().nonnegative(),
+});
+export type SyncRunItemStats = z.infer<typeof syncRunItemStatsSchema>;
+
+export const SYNC_RUN_EVENT_LEVELS = ["info", "warn"] as const;
+export type SyncRunEventLevel = (typeof SYNC_RUN_EVENT_LEVELS)[number];
+
+export const SYNC_RUN_SKIP_REASONS = ["paused", "auth_blocked", "fresh"] as const;
+export type SyncRunSkipReason = (typeof SYNC_RUN_SKIP_REASONS)[number];
+
+export const syncRunEventSchema = z.object({
+  at: isoString,
+  level: z.enum(SYNC_RUN_EVENT_LEVELS),
+  message: z.string(),
+});
+export type SyncRunEvent = z.infer<typeof syncRunEventSchema>;
 
 export const syncRunItemSchema = z.object({
   accountId: id,
   accountLabel: z.string(),
   provider: z.enum(PROVIDERS),
   status: z.enum(SYNC_RUN_ITEM_STATUSES),
+  skipReason: z.enum(SYNC_RUN_SKIP_REASONS).nullable(),
   progress: syncProgressSchema.nullable(),
+  stats: syncRunItemStatsSchema,
+  events: z.array(syncRunEventSchema),
   domainCount: z.number().int().nonnegative().nullable(),
   removed: z.number().int().nonnegative().nullable(),
   error: z.string().nullable(),
+  lastListSyncAt: nullableIso,
   startedAt: nullableIso,
   finishedAt: nullableIso,
 });
@@ -55,8 +84,22 @@ export const syncRunSummarySchema = z.object({
   succeeded: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
   cancelled: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
 });
 export type SyncRunSummary = z.infer<typeof syncRunSummarySchema>;
+
+export const syncRunLaneSchema = z.object({
+  provider: z.enum(PROVIDERS),
+  concurrency: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+  queued: z.number().int().nonnegative(),
+  running: z.number().int().nonnegative(),
+  succeeded: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  cancelled: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+});
+export type SyncRunLane = z.infer<typeof syncRunLaneSchema>;
 
 export const syncRunSchema = z.object({
   id,
@@ -65,7 +108,9 @@ export const syncRunSchema = z.object({
   startedAt: nullableIso,
   finishedAt: nullableIso,
   cancelRequested: z.boolean(),
+  skipFreshMinutes: z.number().int().nonnegative(),
   summary: syncRunSummarySchema,
+  lanes: z.array(syncRunLaneSchema),
   items: z.array(syncRunItemSchema),
 });
 export type SyncRun = z.infer<typeof syncRunSchema>;
@@ -78,6 +123,7 @@ export type SyncRunResponse = z.infer<typeof syncRunResponseSchema>;
 export const syncRunCreateRequestSchema = z
   .object({
     accountIds: z.array(id).min(1).max(200).optional(),
+    skipFreshMinutes: z.number().int().min(0).max(1440).default(0),
   })
-  .default({});
+  .default({ skipFreshMinutes: 0 });
 export type SyncRunCreateRequest = z.infer<typeof syncRunCreateRequestSchema>;

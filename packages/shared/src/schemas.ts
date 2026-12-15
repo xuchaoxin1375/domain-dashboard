@@ -46,6 +46,10 @@ export const accountSummarySchema = z.object({
   status: z.enum(ACCOUNT_STATUSES),
   capabilities: providerCapabilitiesSchema,
   domainCount: z.number().int().nonnegative(),
+  syncPaused: z.boolean(),
+  lastErrorCode: z.string().nullable(),
+  lastErrorMessage: z.string().nullable(),
+  lastErrorAt: nullableIso,
   lastCheckedAt: nullableIso,
   lastListSyncAt: nullableIso,
   createdAt: isoString,
@@ -415,6 +419,7 @@ export const accountUpdateSchema = z
   .object({
     label: z.string().trim().min(1).max(80).optional(),
     mode: z.enum(ACCOUNT_MODES).optional(),
+    syncPaused: z.boolean().optional(),
     credentials: z
       .object({
         apiKey: z.string().min(1).max(500),

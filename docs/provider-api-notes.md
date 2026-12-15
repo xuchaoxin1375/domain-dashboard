@@ -338,9 +338,9 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
   - `OPENPROVIDER_API_BASE`：测试用，覆盖 OpenProvider API 基址。
 - **凭据安全**：不要把 CSV/Excel/Token 提交到仓库；`data/` 已被 `.gitignore` 排除。日志只记录账号 ID、行号、结果，不记录 Token 或授权码。
 - **备份**：备份 `data/domain-dashboard.sqlite` 时同时备份 `data/master.key`，否则恢复后无法解密旧凭据。
-- **限流**：Spaceship 列表 300/300s、Hostinger 90/min、OpenProvider 登录 30/60s 与相同参数 300/300s。服务端同步任务按注册商限制并发（Hostinger、OpenProvider 各 1 个，Spaceship 最多 3 个，整体最多 3 个）；不要绕过应用另行并发放大请求，失败后等待再重试。
+- **限流**：Spaceship 列表 300/300s、Hostinger 90/min、OpenProvider 登录 30/60s 与相同参数 300/300s。服务端同步任务按注册商分独立 lane（Spaceship 最多 3 个账号并发、Hostinger 与 OpenProvider 各 1 个，整体安全上限 6 个）；Hostinger 详情仍按每条 800ms 节流。429 不自动重试，只记录失败事件；不要绕过应用另行并发放大请求。
 - **同步耗时**：Spaceship 数百域名约数秒；Hostinger 按 active 域名逐个详情，35 个约 35 秒；OpenProvider 21 个域名一次列表约数秒。
-- **同步全部**：概览页“全量刷新”与账号页“全量刷新/同步”走服务端同步任务，有界并发、显示账号/阶段/域名级进度、耗时、取消、失败重试，并可在离开后恢复；2026-12-15 实际入口全量 15 个账号（3 并发、含 2 个认证失败）约 36 秒，对比旧的顺序调用约 63 秒；Hostinger 单账号详情仍逐域名节流，期间可取消；实现见 [账号同步任务与账号域名入口设计](design/sync-runs-and-account-domains.md)。
+- **同步全部**：概览页“全量刷新”与账号页“全量刷新/同步”走服务端同步任务，provider lane、分页/详情/失败统计与事件、耗时、取消、失败重试均可见，并可在离开后恢复；全量刷新支持 `skipFreshMinutes` 新鲜度阈值、账号级“跳过全量”与 401/403 自动跳过，显式账号同步与重试强制执行。2026-12-15 走查：5 个 lane 槽位同时启动，全量 15 个账号（13 成功、2 个 Spaceship 认证失败，移除 69 条陈旧记录）约 34 秒；设置 60 分钟阈值后不足 1 秒跳过 15 个账号；实现见 [账号同步任务与账号域名入口设计](design/sync-runs-and-account-domains.md)。
 - **失败重试**：账号状态为 `error` 时先看账号页提示或日志，再点“同步”；凭据错误需要编辑账号重新测试，限流/网络错误可直接稍后重试。
 - **服务验证**：生产构建后从实际入口 `http://127.0.0.1:8765/` 走查；健康检查为 `/api/v1/health`。只在临时端口通过不算完成。
 

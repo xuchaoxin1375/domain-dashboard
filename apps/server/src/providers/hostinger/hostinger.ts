@@ -92,7 +92,14 @@ export class HostingerProvider implements ProviderAdapter {
   }
 
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
-    ctx.onProgress?.({ phase: "listing", processed: 0, total: null, current: null });
+    const delay = detailDelayMs();
+    ctx.onProgress?.({
+      phase: "listing",
+      processed: 0,
+      total: null,
+      current: null,
+      detail: "请求域名组合（单次全量）",
+    });
     const items = await hostingerRequest<HostingerDomainListItem[]>(
       ctx.credentials,
       "/api/domains/v1/portfolio",
@@ -101,19 +108,56 @@ export class HostingerProvider implements ProviderAdapter {
     if (ctx.signal?.aborted) throw new SyncAbortError();
     const domainItems = items.filter((item) => Boolean(item.domain));
     const total = domainItems.length;
+    const detailTargets = domainItems.filter(
+      (item) => item.status === "active" && item.type === "domain",
+    ).length;
+    const listOnly = total - detailTargets;
     let processed = 0;
-    ctx.onProgress?.({ phase: "details", processed, total, current: null });
+    let detailProcessed = 0;
+    let detailRequests = 0;
+    let detailFailures = 0;
+    const stats = () => ({
+      pages: 1,
+      listRequests: 1,
+      detailRequests,
+      detailTargets,
+      detailFailures,
+      listOnly,
+    });
+    ctx.onProgress?.({
+      phase: "details",
+      processed,
+      total,
+      current: null,
+      detail: `列表返回 ${total} 个域名：${detailTargets} 个读取详情，${listOnly} 个仅列表`,
+      stats: stats(),
+    });
     for (const item of domainItems) {
       if (ctx.signal?.aborted) throw new SyncAbortError();
       const needsDetail = item.status === "active" && item.type === "domain";
       if (!needsDetail) {
         yield mapHostingerDomain(item, null, null, ctx.now);
         processed += 1;
-        ctx.onProgress?.({ phase: "details", processed, total, current: null });
+        ctx.onProgress?.({
+          phase: "details",
+          processed,
+          total,
+          current: null,
+          detail: `仅列表 · 已处理 ${processed}/${total}`,
+          stats: stats(),
+        });
         continue;
       }
-      ctx.onProgress?.({ phase: "details", processed, total, current: item.domain });
-      await sleep(detailDelayMs(), ctx.signal);
+      detailRequests += 1;
+      ctx.onProgress?.({
+        phase: "details",
+        processed,
+        total,
+        current: item.domain,
+        detail: `读取详情 ${detailProcessed + 1}/${detailTargets} · 每条间隔 ${delay}ms`,
+        stats: stats(),
+      });
+      await sleep(delay, ctx.signal);
       if (ctx.signal?.aborted) throw new SyncAbortError();
       try {
         const detail = await hostingerRequest<HostingerDomainDetail>(
@@ -124,11 +168,24 @@ export class HostingerProvider implements ProviderAdapter {
         yield mapHostingerDomain(item, detail, null, ctx.now);
       } catch (error) {
         if (ctx.signal?.aborted) throw error;
+        detailFailures += 1;
         const message = error instanceof Error ? error.message : "域名详情读取失败。";
+        ctx.onEvent?.({
+          level: "warn",
+          message: `详情读取失败：${item.domain ?? "未知域名"} · ${message}`,
+        });
         yield mapHostingerDomain(item, null, message, ctx.now);
       }
+      detailProcessed += 1;
       processed += 1;
-      ctx.onProgress?.({ phase: "details", processed, total, current: null });
+      ctx.onProgress?.({
+        phase: "details",
+        processed,
+        total,
+        current: null,
+        detail: `详情 ${detailProcessed}/${detailTargets} · 已处理 ${processed}/${total}`,
+        stats: stats(),
+      });
     }
   }
 

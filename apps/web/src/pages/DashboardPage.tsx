@@ -6,6 +6,7 @@ import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { StatusBadge } from "../components/StatusBadge.js";
+import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { accountDataLabel } from "../lib/accounts.js";
@@ -139,35 +140,38 @@ export function DashboardPage() {
         title="概览"
         description="本地 SQLite 中的域名资产、生命周期状态与名称服务器配置。全量刷新会从所有真实账号拉取最新域名列表，不修改 DNS 或名称服务器。"
         actions={
-          <button
-            className="btn btn-primary"
-            type="button"
-            disabled={Boolean(activeRun) || starting || !hasLiveAccounts}
-            aria-busy={Boolean(activeRun) || starting}
-            title={
-              activeRun
-                ? "全量刷新进行中，可在下方或账号页查看进度、取消任务"
-                : !hasLiveAccounts
-                  ? "没有可同步的真实账号"
-                  : "从所有真实账号拉取最新域名列表，不改动 DNS 或名称服务器"
-            }
-            onClick={() => void startSync()}
-          >
-            {activeRun ? (
-              <>
-                <Icon name="loader" size={15} className="spin" /> 刷新中{" "}
-                {completedItemCount(activeRun)}/{activeRun.summary.total}
-              </>
-            ) : starting ? (
-              <>
-                <Icon name="loader" size={15} className="spin" /> 启动中…
-              </>
-            ) : (
-              <>
-                <Icon name="refresh" size={15} /> 全量刷新
-              </>
-            )}
-          </button>
+          <>
+            <SyncFreshnessControl disabled={!hasLiveAccounts} />
+            <button
+              className="btn btn-primary"
+              type="button"
+              disabled={Boolean(activeRun) || starting || !hasLiveAccounts}
+              aria-busy={Boolean(activeRun) || starting}
+              title={
+                activeRun
+                  ? "全量刷新进行中，可在下方或账号页查看进度、取消任务"
+                  : !hasLiveAccounts
+                    ? "没有可同步的真实账号"
+                    : "从所有真实账号拉取最新域名列表，不改动 DNS 或名称服务器"
+              }
+              onClick={() => void startSync()}
+            >
+              {activeRun ? (
+                <>
+                  <Icon name="loader" size={15} className="spin" /> 刷新中{" "}
+                  {completedItemCount(activeRun)}/{activeRun.summary.total}
+                </>
+              ) : starting ? (
+                <>
+                  <Icon name="loader" size={15} className="spin" /> 启动中…
+                </>
+              ) : (
+                <>
+                  <Icon name="refresh" size={15} /> 全量刷新
+                </>
+              )}
+            </button>
+          </>
         }
         meta={
           <>
@@ -175,7 +179,7 @@ export function DashboardPage() {
               <i />
               {accountDataLabel(accounts)}
             </span>
-            <span>最后检查 {relativeTime(stats.latestSyncedAt)}</span>
+            <span>最后同步 {relativeTime(stats.latestSyncedAt)}</span>
             <span>{accounts.length} 个账号</span>
           </>
         }

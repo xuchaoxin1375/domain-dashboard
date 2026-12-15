@@ -9,6 +9,8 @@ import type { AppConfig } from "../src/config.js";
 
 let spaceshipDelayMs = 0;
 const failingSpaceshipKeys = new Set<string>();
+const spaceshipRequestCounts = new Map<string, number>();
+const failingHostingerDomains = new Set<string>();
 
 function spaceshipItem(name: string) {
   return {
@@ -75,6 +77,7 @@ const stubServer: Server = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://localhost");
   if (url.pathname === "/spaceship/domains") {
     const key = String(request.headers["x-api-key"] ?? "");
+    spaceshipRequestCounts.set(key, (spaceshipRequestCounts.get(key) ?? 0) + 1);
     if (failingSpaceshipKeys.has(key)) {
       json(response, 401, { detail: "unauthorized" });
       return;
@@ -97,6 +100,10 @@ const stubServer: Server = createServer((request, response) => {
   }
   if (url.pathname.startsWith("/hostinger/api/domains/v1/portfolio/")) {
     const domain = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
+    if (failingHostingerDomains.has(domain)) {
+      json(response, 404, { message: "Domain detail unavailable." });
+      return;
+    }
     json(response, 200, hostingerDetail(domain));
     return;
   }
@@ -154,18 +161,72 @@ async function pollRun(
   throw new Error(`sync run did not reach expected state: ${JSON.stringify(last)}`);
 }
 
+async function setSyncPaused(accountId: string, syncPaused: boolean) {
+  const response = await app.inject({
+    method: "PATCH",
+    url: `/api/v1/accounts/${accountId}`,
+    headers: writeHeaders(),
+    payload: { syncPaused },
+  });
+  expect(response.statusCode).toBe(200);
+  return response.json() as {
+    id: string;
+    syncPaused: boolean;
+    lastErrorCode: string | null;
+  };
+}
+
+async function getAccount(accountId: string) {
+  const response = await app.inject({
+    method: "GET",
+    url: "/api/v1/accounts",
+    headers: getHeaders(),
+  });
+  expect(response.statusCode).toBe(200);
+  return (
+    response.json() as {
+      items: Array<{
+        id: string;
+        status: string;
+        syncPaused: boolean;
+        lastErrorCode: string | null;
+        lastListSyncAt: string | null;
+      }>;
+    }
+  ).items.find((item) => item.id === accountId);
+}
+
 interface SyncRunItemBody {
   accountId: string;
+  provider: string;
   status: string;
-  progress: { phase: string; processed: number; total: number | null } | null;
+  skipReason: "paused" | "auth_blocked" | "fresh" | null;
+  progress: {
+    phase: string;
+    processed: number;
+    total: number | null;
+    current: string | null;
+    detail: string | null;
+  } | null;
+  stats: {
+    pages: number;
+    listRequests: number;
+    detailRequests: number;
+    detailTargets: number;
+    detailFailures: number;
+    listOnly: number;
+  };
+  events: Array<{ at: string; level: string; message: string }>;
   error: string | null;
   domainCount: number | null;
+  lastListSyncAt: string | null;
 }
 
 interface SyncRunBody {
   id: string;
   status: string;
   cancelRequested: boolean;
+  skipFreshMinutes: number;
   summary: {
     total: number;
     queued: number;
@@ -173,7 +234,19 @@ interface SyncRunBody {
     succeeded: number;
     failed: number;
     cancelled: number;
+    skipped: number;
   };
+  lanes: Array<{
+    provider: string;
+    concurrency: number;
+    total: number;
+    queued: number;
+    running: number;
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+    skipped: number;
+  }>;
   items: SyncRunItemBody[];
 }
 
@@ -216,6 +289,7 @@ beforeAll(async () => {
 
   key1AccountId = await createAccount("spaceship", "Space One", "key1", "secret1");
   key2AccountId = await createAccount("spaceship", "Space Two", "key2", "secret2");
+  await createAccount("spaceship", "Space Three", "key3", "secret3");
   hostingerAccountId = await createAccount("hostinger", "Host One", "token-1", "");
 });
 
@@ -241,8 +315,9 @@ describe("sync runs", () => {
     expect(response.json()).toEqual({ run: null });
   });
 
-  it("runs all live accounts with progress and completes", async () => {
-    spaceshipDelayMs = 80;
+  it("runs all live accounts in provider lanes with progress details and completes", async () => {
+    spaceshipDelayMs = 250;
+    process.env.HOSTINGER_DETAIL_DELAY_MS = "120";
     const start = await app.inject({
       method: "POST",
       url: "/api/v1/sync-runs",
@@ -252,24 +327,64 @@ describe("sync runs", () => {
     expect(start.statusCode).toBe(202);
     const started = start.json() as SyncRunBody;
     expect(started.status).toBe("running");
-    expect(started.items).toHaveLength(3);
+    expect(started.items).toHaveLength(4);
+    expect(started.skipFreshMinutes).toBe(0);
 
-    const sawProgress = await pollRun(started.id, (run) =>
-      run.items.some(
-        (item) =>
-          item.status === "running" &&
-          item.progress?.phase === "listing" &&
-          item.progress.processed === 0,
-      ),
+    const sawLanes = await pollRun(
+      started.id,
+      (run) => {
+        const host = run.items.find((item) => item.accountId === hostingerAccountId);
+        const spaceshipRunning = run.items.filter(
+          (item) => item.provider === "spaceship" && item.status === "running",
+        );
+        return (
+          host?.status === "running" &&
+          host.progress?.detail?.includes("读取详情") === true &&
+          spaceshipRunning.length === 3
+        );
+      },
+      4000,
     );
-    expect(sawProgress.status).toBe("running");
+    expect(sawLanes.status).toBe("running");
+    expect(sawLanes.lanes.find((lane) => lane.provider === "spaceship")?.running).toBe(3);
+    expect(sawLanes.lanes.find((lane) => lane.provider === "hostinger")?.running).toBe(1);
 
     const completed = await pollRun(started.id, (run) => run.status !== "running");
     spaceshipDelayMs = 0;
+    process.env.HOSTINGER_DETAIL_DELAY_MS = "5";
     expect(completed.status).toBe("completed");
-    expect(completed.summary).toMatchObject({ total: 3, succeeded: 3, failed: 0, cancelled: 0 });
+    expect(completed.summary).toMatchObject({
+      total: 4,
+      succeeded: 4,
+      failed: 0,
+      cancelled: 0,
+      skipped: 0,
+    });
     expect(completed.items.every((item) => item.domainCount === 2)).toBe(true);
     expect(completed.cancelRequested).toBe(false);
+
+    const spaceshipLane = completed.lanes.find((lane) => lane.provider === "spaceship");
+    const hostingerLane = completed.lanes.find((lane) => lane.provider === "hostinger");
+    expect(spaceshipLane).toMatchObject({ concurrency: 3, total: 3, succeeded: 3 });
+    expect(hostingerLane).toMatchObject({ concurrency: 1, total: 1, succeeded: 1 });
+
+    const hostinger = completed.items.find((item) => item.accountId === hostingerAccountId);
+    expect(hostinger?.stats).toMatchObject({
+      pages: 1,
+      listRequests: 1,
+      detailRequests: 2,
+      detailTargets: 2,
+      detailFailures: 0,
+      listOnly: 0,
+    });
+    expect(hostinger?.events.some((event) => event.message.includes("写入 2 条域名"))).toBe(true);
+    expect(hostinger?.lastListSyncAt).toBeTruthy();
+    const spaceship = completed.items.find((item) => item.provider === "spaceship");
+    expect(spaceship?.stats).toMatchObject({
+      pages: 1,
+      listRequests: 1,
+      detailTargets: 0,
+    });
 
     const current = await app.inject({
       method: "GET",
@@ -278,6 +393,133 @@ describe("sync runs", () => {
     });
     expect((current.json() as { run: SyncRunBody }).run.id).toBe(started.id);
     expect((current.json() as { run: SyncRunBody }).run.status).toBe("completed");
+  });
+
+  it("skips fresh accounts when full refresh threshold is set and forces explicit ids", async () => {
+    const beforeSpaceshipRequests = new Map(spaceshipRequestCounts);
+    const start = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { skipFreshMinutes: 60 },
+    });
+    expect(start.statusCode).toBe(202);
+    const started = start.json() as SyncRunBody;
+    expect(started.skipFreshMinutes).toBe(60);
+
+    const skipped = await pollRun(started.id, (run) => run.status !== "running");
+    expect(skipped.status).toBe("completed");
+    expect(skipped.skipFreshMinutes).toBe(60);
+    expect(skipped.summary).toMatchObject({
+      total: 4,
+      succeeded: 0,
+      failed: 0,
+      skipped: 4,
+    });
+    expect(skipped.items.every((item) => item.status === "skipped")).toBe(true);
+    expect(skipped.items.every((item) => item.skipReason === "fresh")).toBe(true);
+    expect(
+      skipped.items.every((item) => item.events.some((event) => event.message.includes("阈值"))),
+    ).toBe(true);
+    expect(spaceshipRequestCounts).toEqual(beforeSpaceshipRequests);
+
+    const forcedStart = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { accountIds: [key1AccountId], skipFreshMinutes: 60 },
+    });
+    expect(forcedStart.statusCode).toBe(202);
+    const forcedRun = forcedStart.json() as SyncRunBody;
+    expect(forcedRun.skipFreshMinutes).toBe(0);
+    const forced = await pollRun(forcedRun.id, (run) => run.status !== "running");
+    expect(forced.status).toBe("completed");
+    expect(forced.items[0]?.status).toBe("succeeded");
+    expect(forced.summary.skipped).toBe(0);
+  });
+
+  it("auto-skips auth-blocked and manually paused accounts in full refresh", async () => {
+    await setSyncPaused(key1AccountId, false);
+    await setSyncPaused(key2AccountId, false);
+    const paused = await setSyncPaused(key1AccountId, true);
+    expect(paused.syncPaused).toBe(true);
+
+    failingSpaceshipKeys.add("key2");
+    const failStart = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { accountIds: [key2AccountId] },
+    });
+    expect(failStart.statusCode).toBe(202);
+    const failRun = failStart.json() as SyncRunBody;
+    const failFinished = await pollRun(failRun.id, (run) => run.status !== "running");
+    failingSpaceshipKeys.delete("key2");
+    expect(failFinished.status).toBe("failed");
+    const blockedAccount = await getAccount(key2AccountId);
+    expect(blockedAccount?.lastErrorCode).toBe("PROVIDER_AUTH");
+
+    const key2RequestsBefore = spaceshipRequestCounts.get("key2") ?? 0;
+    const start = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: {},
+    });
+    expect(start.statusCode).toBe(202);
+    const started = start.json() as SyncRunBody;
+    const finished = await pollRun(started.id, (run) => run.status !== "running");
+    expect(finished.status).toBe("completed");
+    expect(finished.summary).toMatchObject({
+      total: 4,
+      succeeded: 2,
+      failed: 0,
+      skipped: 2,
+    });
+    const pausedItem = finished.items.find((item) => item.accountId === key1AccountId);
+    const blockedItem = finished.items.find((item) => item.accountId === key2AccountId);
+    expect(pausedItem).toMatchObject({ status: "skipped", skipReason: "paused" });
+    expect(blockedItem).toMatchObject({ status: "skipped", skipReason: "auth_blocked" });
+    expect(pausedItem?.events.some((event) => event.message.includes("跳过全量刷新"))).toBe(true);
+    expect(blockedItem?.events.some((event) => event.message.includes("认证失败"))).toBe(true);
+    expect(spaceshipRequestCounts.get("key2") ?? 0).toBe(key2RequestsBefore);
+
+    const resumed = await setSyncPaused(key1AccountId, false);
+    expect(resumed.syncPaused).toBe(false);
+    const cleared = await setSyncPaused(key2AccountId, false);
+    expect(cleared.syncPaused).toBe(false);
+    expect(cleared.lastErrorCode).toBeNull();
+  });
+
+  it("discloses Hostinger detail failures as events without failing the account", async () => {
+    failingHostingerDomains.add("hostinger-two.com");
+    const start = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { accountIds: [hostingerAccountId] },
+    });
+    expect(start.statusCode).toBe(202);
+    const started = start.json() as SyncRunBody;
+    const finished = await pollRun(started.id, (run) => run.status !== "running");
+    failingHostingerDomains.clear();
+    expect(finished.status).toBe("completed");
+    const item = finished.items[0];
+    expect(item?.status).toBe("succeeded");
+    expect(item?.domainCount).toBe(2);
+    expect(item?.stats).toMatchObject({
+      detailRequests: 2,
+      detailTargets: 2,
+      detailFailures: 1,
+    });
+    expect(
+      item?.events.some(
+        (event) =>
+          event.level === "warn" &&
+          event.message.includes("详情读取失败") &&
+          event.message.includes("hostinger-two.com"),
+      ),
+    ).toBe(true);
   });
 
   it("isolates partial failures per account", async () => {

@@ -1,8 +1,19 @@
-import type { SyncRun, SyncRunItem } from "@domain-dashboard/shared";
+import {
+  PROVIDER_LABELS,
+  type SyncRun,
+  type SyncRunItem,
+  type SyncRunLane,
+} from "@domain-dashboard/shared";
 import { useEffect, useState } from "react";
-import { formatDuration } from "../lib/format.js";
+import { formatDateTime, formatDuration, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
-import { completedItemCount, syncItemPhaseLabel, syncProgressLabel } from "../lib/sync-runs.js";
+import {
+  completedItemCount,
+  syncItemShortLabel,
+  syncProgressLabel,
+  syncSkipBreakdown,
+  syncSkipReasonLabel,
+} from "../lib/sync-runs.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { useSyncRunContext } from "./SyncRunProvider.js";
 
@@ -23,6 +34,93 @@ function elapsedMs(run: SyncRun, now: number): number {
   return Math.max(0, end - start);
 }
 
+function itemElapsedMs(item: SyncRunItem, now: number): number | null {
+  if (!item.startedAt) return null;
+  const start = Date.parse(item.startedAt);
+  if (Number.isNaN(start)) return null;
+  const end = item.finishedAt ? Date.parse(item.finishedAt) : now;
+  return Math.max(0, end - start);
+}
+
+function StatsChips({ item }: { item: SyncRunItem }) {
+  const parts: string[] = [];
+  if (item.stats.pages > 0) parts.push(`列表 ${item.stats.pages} 页`);
+  if (item.stats.detailTargets > 0) {
+    parts.push(`详情 ${item.stats.detailRequests}/${item.stats.detailTargets}`);
+  }
+  if (item.stats.detailFailures > 0) parts.push(`详情失败 ${item.stats.detailFailures}`);
+  if (item.stats.listOnly > 0) parts.push(`仅列表 ${item.stats.listOnly}`);
+  if (parts.length === 0) return null;
+  return (
+    <div className="sync-stat-chips">
+      {parts.map((part) => (
+        <span key={part}>{part}</span>
+      ))}
+    </div>
+  );
+}
+
+function EventList({ item }: { item: SyncRunItem }) {
+  if (item.events.length === 0) return null;
+  return (
+    <ul className="sync-event-list" aria-label={`${item.accountLabel} 执行事件`}>
+      {item.events.map((event) => (
+        <li key={`${event.at}-${event.message}`} className={`is-${event.level}`}>
+          <time dateTime={event.at}>
+            {new Date(event.at).toLocaleTimeString("zh-CN", { hour12: false })}
+          </time>
+          <span>{event.message}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AccountDetail({ item, now }: { item: SyncRunItem; now: number }) {
+  const duration = itemElapsedMs(item, now);
+  const rows: Array<[string, string]> = [];
+  if (item.status === "skipped") {
+    rows.push(["跳过原因", syncSkipReasonLabel(item.skipReason)]);
+  }
+  if (item.error) rows.push(["失败原因", item.error]);
+  rows.push(
+    [
+      "上次同步",
+      item.lastListSyncAt
+        ? `${relativeTime(item.lastListSyncAt)}（${formatDateTime(item.lastListSyncAt)}）`
+        : "从未同步",
+    ],
+    ["开始时间", item.startedAt ? formatDateTime(item.startedAt) : "—"],
+    ["耗时", duration !== null ? formatDuration(duration) : "—"],
+    ["域名数", item.domainCount !== null ? item.domainCount.toLocaleString("zh-CN") : "—"],
+    ["移除陈旧", item.removed !== null ? item.removed.toLocaleString("zh-CN") : "—"],
+    [
+      "列表请求",
+      item.stats.listRequests > 0 ? `${item.stats.pages} 页 / ${item.stats.listRequests} 次` : "—",
+    ],
+    [
+      "详情请求",
+      item.stats.detailTargets > 0
+        ? `${item.stats.detailRequests}/${item.stats.detailTargets}${item.stats.detailFailures > 0 ? `，失败 ${item.stats.detailFailures}` : ""}`
+        : "—",
+    ],
+    ["仅列表", item.stats.listOnly > 0 ? item.stats.listOnly.toLocaleString("zh-CN") : "—"],
+  );
+  return (
+    <div className="sync-account-detail">
+      <dl className="sync-detail-grid">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <EventList item={item} />
+    </div>
+  );
+}
+
 function FailedItems({ items }: { items: SyncRunItem[] }) {
   if (items.length === 0) return null;
   return (
@@ -35,9 +133,115 @@ function FailedItems({ items }: { items: SyncRunItem[] }) {
             <span className="sync-failed-tag">失败</span>
           </div>
           <p>{item.error ?? "同步失败，请稍后重试。"}</p>
+          <EventList item={item} />
         </li>
       ))}
     </ul>
+  );
+}
+
+function PolicyNote({ run }: { run: SyncRun }) {
+  if (run.skipFreshMinutes <= 0) return null;
+  return (
+    <p className="sync-policy-note">
+      本次全量刷新会跳过最近 {run.skipFreshMinutes}{" "}
+      分钟内已同步的账号；手动跳过与认证失败阻断的账号同样跳过。
+    </p>
+  );
+}
+
+function ActiveLane({ lane, items }: { lane: SyncRunLane; items: SyncRunItem[] }) {
+  const running = items.filter(
+    (item) => item.provider === lane.provider && item.status === "running",
+  );
+  return (
+    <section className="sync-lane" aria-label={`${PROVIDER_LABELS[lane.provider]} 同步队列`}>
+      <div className="sync-lane-head">
+        <ProviderBadge provider={lane.provider} />
+        <strong>{PROVIDER_LABELS[lane.provider]}</strong>
+        <span className="sync-lane-policy">{lane.concurrency} 并发</span>
+        <span className="sync-lane-counts">
+          运行 {lane.running}
+          {lane.queued > 0 ? ` · 等待 ${lane.queued}` : ""}
+          {lane.succeeded > 0 ? ` · 完成 ${lane.succeeded}` : ""}
+          {lane.skipped > 0 ? ` · 跳过 ${lane.skipped}` : ""}
+        </span>
+      </div>
+      {running.length > 0 ? (
+        <ul
+          className="sync-running-list"
+          aria-label={`${PROVIDER_LABELS[lane.provider]} 正在同步的账号`}
+        >
+          {running.map((item) => (
+            <li key={item.accountId} className="sync-running-item">
+              <div className="sync-running-head">
+                <strong>{item.accountLabel}</strong>
+                <span className="sync-running-phase">{syncProgressLabel(item.progress)}</span>
+              </div>
+              {item.progress?.detail ? (
+                <div className="sync-running-detail">{item.progress.detail}</div>
+              ) : null}
+              {item.progress?.current ? (
+                <div className="sync-current-domain mono" title={item.progress.current}>
+                  当前：{item.progress.current}
+                </div>
+              ) : null}
+              <StatsChips item={item} />
+            </li>
+          ))}
+        </ul>
+      ) : lane.queued > 0 ? (
+        <p className="sync-lane-waiting">等待可用并发槽位…</p>
+      ) : null}
+    </section>
+  );
+}
+
+function LaneSummary({ run }: { run: SyncRun }) {
+  if (run.lanes.length === 0) return null;
+  return (
+    <ul className="sync-lane-summary" aria-label="按注册商同步结果">
+      {run.lanes.map((lane) => {
+        const parts = [`成功 ${lane.succeeded}`];
+        if (lane.failed > 0) parts.push(`失败 ${lane.failed}`);
+        if (lane.skipped > 0) parts.push(`跳过 ${lane.skipped}`);
+        if (lane.cancelled > 0) parts.push(`取消 ${lane.cancelled}`);
+        return (
+          <li key={lane.provider}>
+            <ProviderBadge provider={lane.provider} />
+            <strong>{PROVIDER_LABELS[lane.provider]}</strong>
+            <span className="sync-lane-policy">{lane.concurrency} 并发</span>
+            <span className="sync-lane-counts">
+              {parts.join(" · ")} / 共 {lane.total}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function AllAccounts({ run, now }: { run: SyncRun; now: number }) {
+  return (
+    <details className="sync-all-details">
+      <summary>查看全部 {run.summary.total} 个账号与执行明细</summary>
+      <ul className="sync-account-list">
+        {run.items.map((item) => (
+          <li key={item.accountId} className={`sync-account-row is-${item.status}`}>
+            <details className="sync-account-expand">
+              <summary>
+                <span className="sync-account-name">
+                  <ProviderBadge provider={item.provider} />
+                  <span>{item.accountLabel}</span>
+                </span>
+                <span className="sync-account-state">{syncItemShortLabel(item)}</span>
+              </summary>
+              <AccountDetail item={item} now={now} />
+            </details>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -50,28 +254,12 @@ export function SyncRunPanel() {
 
   const elapsed = elapsedMs(run, now);
   const failedItems = run.items.filter((item) => item.status === "failed");
-  const allAccounts = (
-    <details className="sync-all-details">
-      <summary>查看全部 {run.summary.total} 个账号</summary>
-      <ul className="sync-account-list">
-        {run.items.map((item) => (
-          <li key={item.accountId} className={`sync-account-row is-${item.status}`}>
-            <span className="sync-account-name">
-              <ProviderBadge provider={item.provider} />
-              <span>{item.accountLabel}</span>
-            </span>
-            <span className="sync-account-state">{syncItemPhaseLabel(item)}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
 
   if (active) {
     const processed = completedItemCount(run);
     const percent =
       run.summary.total > 0 ? Math.min(100, Math.round((processed / run.summary.total) * 100)) : 0;
-    const runningItems = run.items.filter((item) => item.status === "running");
+    const activeLanes = run.lanes.filter((lane) => lane.running > 0 || lane.queued > 0);
     return (
       <section className="sync-panel is-active" aria-label="账号同步进度">
         <div className="sync-panel-head">
@@ -84,6 +272,7 @@ export function SyncRunPanel() {
               <p role="status" aria-live="polite">
                 已完成 {processed}/{run.summary.total} 个账号 · 成功 {run.summary.succeeded} · 失败{" "}
                 {run.summary.failed}
+                {run.summary.skipped > 0 ? ` · 跳过 ${run.summary.skipped}` : ""}
                 {run.summary.running > 0 ? ` · 进行中 ${run.summary.running}` : ""}
                 {run.summary.queued > 0 ? ` · 等待 ${run.summary.queued}` : ""}
               </p>
@@ -120,38 +309,33 @@ export function SyncRunPanel() {
         >
           <span style={{ width: `${percent}%` }} />
         </div>
-        {runningItems.length > 0 ? (
-          <ul className="sync-running-list" aria-label="正在同步的账号">
-            {runningItems.map((item) => (
-              <li key={item.accountId} className="sync-running-item">
-                <div className="sync-running-head">
-                  <ProviderBadge provider={item.provider} />
-                  <strong>{item.accountLabel}</strong>
-                  <span className="sync-running-phase">{syncProgressLabel(item.progress)}</span>
-                </div>
-                {item.progress?.current ? (
-                  <div className="sync-current-domain mono" title={item.progress.current}>
-                    当前：{item.progress.current}
-                  </div>
-                ) : null}
-              </li>
+        <PolicyNote run={run} />
+        {activeLanes.length > 0 ? (
+          <div className="sync-lanes">
+            {activeLanes.map((lane) => (
+              <ActiveLane key={lane.provider} lane={lane} items={run.items} />
             ))}
-          </ul>
-        ) : null}
+          </div>
+        ) : (
+          <p className="sync-lane-waiting">正在收尾…</p>
+        )}
         <FailedItems items={failedItems} />
-        {allAccounts}
+        <AllAccounts run={run} now={now} />
       </section>
     );
   }
 
-  const tone =
-    run.status === "completed"
+  const allSkipped = run.summary.skipped === run.summary.total && run.summary.total > 0;
+  const tone = allSkipped
+    ? "info"
+    : run.status === "completed"
       ? "ok"
       : run.status === "partial" || run.status === "failed"
         ? "bad"
         : "info";
-  const title =
-    run.status === "completed"
+  const title = allSkipped
+    ? "全部账号已跳过"
+    : run.status === "completed"
       ? "同步完成"
       : run.status === "partial"
         ? "同步部分完成"
@@ -166,10 +350,12 @@ export function SyncRunPanel() {
     (sum, item) => sum + (item.status === "succeeded" ? (item.removed ?? 0) : 0),
     0,
   );
+  const skippedText = syncSkipBreakdown(run);
   const detailParts = [
     `成功 ${run.summary.succeeded}`,
     run.summary.failed > 0 ? `失败 ${run.summary.failed}` : null,
     run.summary.cancelled > 0 ? `已取消 ${run.summary.cancelled}` : null,
+    run.summary.skipped > 0 ? `跳过 ${run.summary.skipped}` : null,
     `共 ${run.summary.total} 个账号`,
     run.summary.succeeded > 0 ? `成功账号刷新 ${domainTotal.toLocaleString("zh-CN")} 个域名` : null,
     run.summary.succeeded > 0 && removedTotal > 0
@@ -177,6 +363,9 @@ export function SyncRunPanel() {
       : null,
     `耗时 ${formatDuration(elapsed)}`,
   ].filter(Boolean);
+  const forceable = run.items.filter(
+    (item) => item.status === "skipped" && item.skipReason !== "paused",
+  );
 
   return (
     <section className={`sync-panel is-${tone}`} aria-label="同步结果">
@@ -193,9 +382,21 @@ export function SyncRunPanel() {
             <p role="status" aria-live="polite">
               {detailParts.join(" · ")}
             </p>
+            {skippedText ? <p className="sync-skip-breakdown">{skippedText}</p> : null}
           </div>
         </div>
         <div className="sync-panel-actions">
+          {forceable.length > 0 ? (
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={starting}
+              title="忽略时间阈值与认证阻断，强制刷新这些账号"
+              onClick={() => void start(forceable.map((item) => item.accountId))}
+            >
+              <Icon name="refresh" size={13} /> 刷新跳过项（{forceable.length}）
+            </button>
+          ) : null}
           {failedItems.length > 0 ? (
             <button
               className="btn btn-secondary btn-sm"
@@ -217,8 +418,10 @@ export function SyncRunPanel() {
           </button>
         </div>
       </div>
+      <PolicyNote run={run} />
+      <LaneSummary run={run} />
       <FailedItems items={failedItems} />
-      {allAccounts}
+      <AllAccounts run={run} now={now} />
     </section>
   );
 }

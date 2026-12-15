@@ -146,6 +146,10 @@ interface Account {
   status: AccountStatus;
   capabilities: ProviderCapabilities;
   domainCount: number;
+  syncPaused: boolean;
+  lastErrorCode: string | null;
+  lastErrorMessage: string | null;
+  lastErrorAt: string | null;
   lastCheckedAt: string | null;
   lastListSyncAt: string | null;
   createdAt: string;
@@ -154,6 +158,9 @@ interface Account {
 ```
 
 凭据、密文、密钥 ID 永远不出现在响应中。
+
+- `syncPaused`：用户勾选的“跳过全量刷新”；不影响单账号同步。
+- `lastErrorCode` / `lastErrorMessage` / `lastErrorAt`：最近一次同步失败信息；`PROVIDER_AUTH`（401/403）会让账号在下一次全量刷新时自动标记为 `auth_blocked` 跳过。更新凭据、连接测试成功、取消跳过或成功同步后清空。
 
 ### Nameserver
 
@@ -387,6 +394,10 @@ interface StatsSummary {
       "status": "connected",
       "capabilities": { "listDomains": true, "getDomain": true, "readNameservers": true, "updateNameservers": true, "dnsRecords": false, "renew": false },
       "domainCount": 420,
+      "syncPaused": false,
+      "lastErrorCode": null,
+      "lastErrorMessage": null,
+      "lastErrorAt": null,
       "lastCheckedAt": "2026-12-13T08:30:00.000Z",
       "lastListSyncAt": "2026-12-13T08:30:00.000Z",
       "createdAt": "2026-12-01T02:00:00.000Z",
@@ -438,6 +449,7 @@ interface StatsSummary {
 {
   "label": "新标签",
   "mode": "read_write",
+  "syncPaused": true,
   "credentials": { "apiKey": "…", "apiSecret": "…" }
 }
 ```
@@ -445,6 +457,7 @@ interface StatsSummary {
 约束：
 
 - `mode` 可以随时切换；切为 `read_only` 后该账号的域名不能发起 NS 变更。前端不再要求风险勾选，但会在账号表单中说明可写含义。
+- `syncPaused` 控制该账号是否参与全量刷新：`true` 跳过，`false` 恢复并清除最近一次认证失败阻断。单账号 `POST /accounts/:id/sync` 始终强制执行。
 - 凭据字段不传表示保持原值；传空对象视为无效。
 - `kind=live` 且修改凭据时，服务端先校验新凭据，再重新同步域名；同步失败时账号状态置为 `error`，但凭据和配置保留。
 - Hostinger 凭据更新时只需传 `apiKey`，`apiSecret` 传空字符串。
@@ -517,13 +530,15 @@ interface StatsSummary {
 请求：
 
 ```json
-{ "accountIds": ["a1b2…"] }
+{ "accountIds": ["a1b2…"], "skipFreshMinutes": 30 }
 ```
 
-- `accountIds` 可省略：省略时同步全部 live 账号；数组 1–200 项，重复 ID 自动去重。
+- `accountIds` 可省略：省略时同步全部 live 账号；数组 1–200 项，重复 ID 自动去重。显式传 `accountIds` 表示强制刷新，忽略阈值、手动跳过与认证阻断。
+- `skipFreshMinutes`：全量刷新时跳过最近 N 分钟内已成功同步的账号（`0–1440`，默认 `0` 不跳过）。仅省略 `accountIds` 时生效。
 - 不存在账号返回 `404 NOT_FOUND`；请求 Mock 账号返回 `400 SYNC_NOT_SUPPORTED`；已有运行中任务返回 `409 SYNC_RUN_ACTIVE`，`details.runId` 为当前任务 ID；没有可同步账号返回 `422 NO_SYNCABLE_ACCOUNTS`。
-- 并发限制：整体最多 3 个账号同时同步；Hostinger 与 OpenProvider 各最多 1 个，Spaceship 最多 3 个。
-- 响应 `202`：`SyncRun`。
+- 注册商 lane 与并发：Spaceship 最多 3 个账号并发，Hostinger 与 OpenProvider 各最多 1 个；lane 独立排队，整体安全上限 6 个账号并发。Hostinger 详情节流由 provider 保持 800ms/域名；本轮不做 429 自动重试。
+- 全量刷新跳过资格按顺序判断：账号 `syncPaused` → `paused`；`lastErrorCode=PROVIDER_AUTH`（401/403）→ `auth_blocked`；`lastListSyncAt` 在阈值内且账号非 `error` → `fresh`。被跳过的条项不访问注册商，状态为 `skipped` 并保留 `skipReason`。
+- 响应 `202`：`SyncRun`。全部账号被跳过时任务立即以 `completed` 结束，`summary.skipped=total`。
 
 ### `GET /sync-runs/current`
 
@@ -547,29 +562,62 @@ interface StatsSummary {
   "startedAt": "2026-12-15T02:00:00.000Z",
   "finishedAt": null,
   "cancelRequested": false,
+  "skipFreshMinutes": 30,
   "summary": {
-    "total": 3,
+    "total": 4,
     "queued": 1,
     "running": 2,
     "succeeded": 0,
     "failed": 0,
-    "cancelled": 0
+    "cancelled": 0,
+    "skipped": 1
   },
+  "lanes": [
+    {
+      "provider": "spaceship",
+      "concurrency": 3,
+      "total": 3,
+      "queued": 1,
+      "running": 2,
+      "succeeded": 0,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0
+    }
+  ],
   "items": [
     {
       "accountId": "a1b2…",
       "accountLabel": "Hostinger 主账号",
       "provider": "hostinger",
       "status": "running",
+      "skipReason": null,
       "progress": {
         "phase": "details",
         "processed": 12,
         "total": 26,
-        "current": "example.com"
+        "current": "example.com",
+        "detail": "读取详情 12/25 · 每条间隔 800ms"
       },
+      "stats": {
+        "pages": 1,
+        "listRequests": 1,
+        "detailRequests": 12,
+        "detailTargets": 25,
+        "detailFailures": 0,
+        "listOnly": 1
+      },
+      "events": [
+        {
+          "at": "2026-12-15T02:00:00.000Z",
+          "level": "warn",
+          "message": "详情读取失败：example.com · Domain detail unavailable."
+        }
+      ],
       "domainCount": null,
       "removed": null,
       "error": null,
+      "lastListSyncAt": "2026-12-15T01:30:00.000Z",
       "startedAt": "2026-12-15T02:00:00.000Z",
       "finishedAt": null
     }
@@ -578,10 +626,13 @@ interface StatsSummary {
 ```
 
 - 任务状态：`running`、`completed`、`partial`、`failed`、`cancelled`。
-- 条项状态：`queued`、`running`、`succeeded`、`failed`、`cancelled`。
-- 进度阶段：`listing`、`details`、`saving`；`total` 未知时为 `null`，不伪造百分比。
-- 任务终态：无取消且全部成功为 `completed`；部分失败为 `partial`；全部失败为 `failed`；存在被取消条项为 `cancelled`。
-- 单账号失败不影响其他账号；失败条项保存 `error`，账号状态按既有同步逻辑置为 `error`。
+- 条项状态：`queued`、`running`、`succeeded`、`failed`、`cancelled`、`skipped`。
+- 跳过原因：`paused`、`auth_blocked`、`fresh`；仅 `skipped` 条项有值。
+- 进度阶段：`listing`、`details`、`saving`；`total` 未知时为 `null`，不伪造百分比；`detail` 为当前步骤的可读细节。
+- `stats` 为累计执行统计：`pages`、`listRequests`、`detailRequests`、`detailTargets`、`detailFailures`、`listOnly`；只记录实际发生的计数。
+- `events` 最多保留最近 12 条，记录开始/取消/写入/失败与 provider 警告；不把凭据或授权码写入事件。
+- 任务终态：存在取消条项为 `cancelled`；无取消且所有尝试项失败为 `failed`；部分尝试项失败为 `partial`；其余（含全部跳过）为 `completed`。
+- 单账号失败不影响其他账号；失败条项保存 `error`，账号状态置为 `error` 并记录 `lastErrorCode` / `lastErrorMessage` / `lastErrorAt`；`PROVIDER_AUTH` 会让下次全量刷新默认跳过该账号。
 
 ## Spaceship 配置导入
 

@@ -273,7 +273,7 @@ function AppShellContent() {
               </Link>
             ) : null}
             <span className="topbar-status">
-              <Icon name="clock" size={14} /> 最后检查{" "}
+              <Icon name="clock" size={14} /> 最后同步{" "}
               {relativeTime(stats.data?.latestSyncedAt ?? null)}
             </span>
             <details className="topbar-user">

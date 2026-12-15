@@ -20,11 +20,12 @@ import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
+import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { useToast } from "../components/ToastProvider.js";
 import { accountDataLabel } from "../lib/accounts.js";
-import { relativeTime } from "../lib/format.js";
+import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { completedItemCount, syncItemShortLabel } from "../lib/sync-runs.js";
 
@@ -200,6 +201,9 @@ export function AccountsPage() {
 
   const healthy = accounts.filter((account) => account.status === "connected").length;
   const errorCount = accounts.filter((account) => account.status === "error").length;
+  const skippedCount = accounts.filter(
+    (account) => account.syncPaused || account.lastErrorCode === "PROVIDER_AUTH",
+  ).length;
   const totalDomains = accounts.reduce((sum, account) => sum + account.domainCount, 0);
   const open = createOpen || editing !== null;
   const editingMode = editing !== null;
@@ -239,6 +243,26 @@ export function AccountsPage() {
     void queryClient.invalidateQueries({ queryKey: ["accounts"] });
     void queryClient.invalidateQueries({ queryKey: ["domains"] });
     void queryClient.invalidateQueries({ queryKey: ["stats"] });
+  }
+
+  async function toggleSyncPaused(account: AccountSummary, skip: boolean) {
+    const wasAuthBlocked = account.lastErrorCode === "PROVIDER_AUTH";
+    try {
+      await updateAccount.mutateAsync({ id: account.id, input: { syncPaused: skip } });
+      if (skip) {
+        notify(
+          "ok",
+          "已跳过全量刷新",
+          `${account.label} 不再参与全量刷新；单账号“同步”仍可强制执行。`,
+        );
+      } else if (wasAuthBlocked) {
+        notify("ok", "已恢复全量刷新", "已清除认证失败阻断，下次全量刷新会重新尝试。");
+      } else {
+        notify("ok", "已恢复全量刷新", `${account.label} 将参与下次全量刷新。`);
+      }
+    } catch (error) {
+      notify("bad", "更新同步设置失败", error instanceof Error ? error.message : "请稍后重试。");
+    }
   }
 
   function clearFilters() {
@@ -419,6 +443,7 @@ export function AccountsPage() {
         description="Spaceship、Hostinger 和 OpenProvider 直连真实 API。凭据只存本地密文。"
         actions={
           <>
+            <SyncFreshnessControl disabled={!hasLiveAccounts} />
             <button
               className="btn btn-secondary"
               type="button"
@@ -481,6 +506,11 @@ export function AccountsPage() {
         <div className="summary-item">
           <strong>{errorCount}</strong> 需要处理
         </div>
+        {skippedCount > 0 ? (
+          <div className="summary-item">
+            <strong>{skippedCount}</strong> 跳过全量
+          </div>
+        ) : null}
       </div>
 
       <div className="alert alert-info" style={{ marginBottom: 16 }}>
@@ -610,6 +640,7 @@ export function AccountsPage() {
                 <col style={{ width: 120 }} />
                 <col style={{ width: 90 }} />
                 <col style={{ width: 130 }} />
+                <col style={{ width: 92 }} />
                 <col style={{ width: 240 }} />
               </colgroup>
               <thead>
@@ -619,7 +650,10 @@ export function AccountsPage() {
                   <th scope="col">模式</th>
                   <th scope="col">连接状态</th>
                   <th scope="col">域名数</th>
-                  <th scope="col">最后检查</th>
+                  <th scope="col">最后同步</th>
+                  <th scope="col" className="col-skip">
+                    跳过全量
+                  </th>
                   <th scope="col" className="col-actions">
                     <span className="sr-only">操作</span>
                   </th>
@@ -631,6 +665,15 @@ export function AccountsPage() {
                   const runItem = runItemByAccount.get(account.id);
                   const itemPending = runItem?.status === "running" || runItem?.status === "queued";
                   const syncBusy = Boolean(activeRun) || starting;
+                  const authBlocked = account.lastErrorCode === "PROVIDER_AUTH";
+                  const skipChecked = account.syncPaused || authBlocked;
+                  const togglingSkip =
+                    updateAccount.isPending && updateAccount.variables?.id === account.id;
+                  const skipTitle = authBlocked
+                    ? "上次同步认证失败（401/403），已自动跳过全量刷新。取消勾选可清除阻断并在下次全量刷新重试。"
+                    : account.syncPaused
+                      ? "已手动跳过全量刷新。取消勾选恢复；单账号“同步”始终强制执行。"
+                      : "勾选后全量刷新跳过该账号；单账号“同步”仍会强制执行。";
                   return (
                     <tr key={account.id}>
                       <td>
@@ -674,9 +717,11 @@ export function AccountsPage() {
                             <span className="status-dot" />
                             {account.status === "connected"
                               ? "正常"
-                              : account.status === "error"
-                                ? "需要处理"
-                                : "未检查"}
+                              : authBlocked
+                                ? "认证失败"
+                                : account.status === "error"
+                                  ? "需要处理"
+                                  : "未检查"}
                           </span>
                         )}
                       </td>
@@ -690,7 +735,30 @@ export function AccountsPage() {
                           <Icon name="chevronRight" size={13} />
                         </Link>
                       </td>
-                      <td className="expiry-cell">{relativeTime(account.lastCheckedAt)}</td>
+                      <td
+                        className="expiry-cell"
+                        title={`上次同步：${formatDateTime(account.lastListSyncAt)}；上次检查：${formatDateTime(account.lastCheckedAt)}`}
+                      >
+                        {account.lastListSyncAt ? relativeTime(account.lastListSyncAt) : "从未同步"}
+                      </td>
+                      <td className="col-skip">
+                        <label className="sync-skip-toggle" title={skipTitle}>
+                          <input
+                            type="checkbox"
+                            checked={skipChecked}
+                            disabled={togglingSkip || syncBusy}
+                            onChange={(event) =>
+                              void toggleSyncPaused(account, event.target.checked)
+                            }
+                            aria-label={`全量刷新跳过 ${account.label}`}
+                          />
+                          {authBlocked ? (
+                            <span className="sync-skip-flag">认证失败</span>
+                          ) : account.syncPaused ? (
+                            <span className="sync-skip-flag">手动</span>
+                          ) : null}
+                        </label>
+                      </td>
                       <td className="col-actions">
                         <span className="account-actions">
                           {account.kind === "live" ? (

@@ -142,10 +142,13 @@ export function syncAccount(id: string): Promise<AccountSummary> {
   return apiFetch(`/accounts/${encodeURIComponent(id)}/sync`, { method: "POST" });
 }
 
-export function createSyncRun(accountIds?: string[]): Promise<SyncRun> {
+export function createSyncRun(accountIds?: string[], skipFreshMinutes = 0): Promise<SyncRun> {
   return apiFetch("/sync-runs", {
     method: "POST",
-    body: JSON.stringify(accountIds ? { accountIds } : {}),
+    body: JSON.stringify({
+      ...(accountIds ? { accountIds } : {}),
+      ...(skipFreshMinutes > 0 ? { skipFreshMinutes } : {}),
+    }),
   });
 }
 

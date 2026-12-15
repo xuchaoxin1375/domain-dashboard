@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
-import type { ProviderId, SyncProgress } from "@domain-dashboard/shared";
+import type { ProviderId } from "@domain-dashboard/shared";
 import { eq } from "drizzle-orm";
 import { accountCredentials, getAccountRow } from "../accounts/repository.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { providerAccounts } from "../db/schema.js";
 import { createProvider } from "../providers/index.js";
-import { type ProviderDomain, SyncAbortError } from "../providers/types.js";
+import {
+  type ProviderDomain,
+  type ProviderSyncEvent,
+  type ProviderSyncProgress,
+  SyncAbortError,
+} from "../providers/types.js";
 
 export interface SyncResult {
   domainCount: number;
@@ -15,7 +20,8 @@ export interface SyncResult {
 
 export interface SyncOptions {
   signal?: AbortSignal;
-  onProgress?: (progress: SyncProgress) => void;
+  onProgress?: (progress: ProviderSyncProgress) => void;
+  onEvent?: (event: ProviderSyncEvent) => void;
 }
 
 const UPSERT_SQL = `
@@ -109,6 +115,12 @@ function deleteMockDuplicates(database: AppDatabase, names: string[]): number {
   return statement.run(...names).changes;
 }
 
+function providerErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && code.trim() !== "" ? code : null;
+}
+
 export async function syncAccountDomains(
   database: AppDatabase,
   config: AppConfig,
@@ -127,6 +139,7 @@ export async function syncAccountDomains(
     now: new Date(),
     signal: options.signal,
     onProgress: options.onProgress,
+    onEvent: options.onEvent,
   };
 
   try {
@@ -143,6 +156,7 @@ export async function syncAccountDomains(
       processed: rows.length,
       total: rows.length,
       current: null,
+      detail: `正在写入 ${rows.length} 条域名记录`,
     });
 
     const upsert = database.sqlite.prepare(UPSERT_SQL);
@@ -194,6 +208,17 @@ export async function syncAccountDomains(
       return removed;
     });
     const removed = apply();
+    options.onProgress?.({
+      phase: "saving",
+      processed: rows.length,
+      total: rows.length,
+      current: null,
+      detail: `写入 ${rows.length} 条，移除 ${removed} 条陈旧记录`,
+    });
+    options.onEvent?.({
+      level: "info",
+      message: `写入 ${rows.length} 条域名，移除 ${removed} 条陈旧记录`,
+    });
 
     const now = new Date();
     database.db
@@ -202,6 +227,9 @@ export async function syncAccountDomains(
         status: "connected",
         lastCheckedAt: now,
         lastListSyncAt: now,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        lastErrorAt: null,
         updatedAt: now,
       })
       .where(eq(providerAccounts.id, account.id))
@@ -212,11 +240,15 @@ export async function syncAccountDomains(
     // Cancellation is a user action, not a provider failure; keep the last known account status.
     if (options.signal?.aborted) throw error;
     const now = new Date();
+    const message = error instanceof Error ? error.message : "域名同步失败。";
     database.db
       .update(providerAccounts)
       .set({
         status: "error",
         lastCheckedAt: now,
+        lastErrorCode: providerErrorCode(error),
+        lastErrorMessage: message.slice(0, 500),
+        lastErrorAt: now,
         updatedAt: now,
       })
       .where(eq(providerAccounts.id, account.id))

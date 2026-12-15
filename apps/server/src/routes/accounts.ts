@@ -154,8 +154,19 @@ export function registerAccountRoutes(
     const update: Partial<typeof providerAccounts.$inferInsert> = { updatedAt: now };
     if (parsed.data.label) update.label = parsed.data.label;
     if (parsed.data.mode) update.mode = parsed.data.mode;
+    if (parsed.data.syncPaused !== undefined) {
+      update.syncPaused = parsed.data.syncPaused;
+      if (!parsed.data.syncPaused) {
+        update.lastErrorCode = null;
+        update.lastErrorMessage = null;
+        update.lastErrorAt = null;
+      }
+    }
     if (parsed.data.credentials) {
       update.credentialsCiphertext = encryptCredentials(parsed.data.credentials, config.masterKey);
+      update.lastErrorCode = null;
+      update.lastErrorMessage = null;
+      update.lastErrorAt = null;
       if (isLiveProvider(row.providerId as ProviderId)) {
         update.status = "connected";
         update.lastCheckedAt = now;
@@ -232,6 +243,7 @@ export function registerAccountRoutes(
       .set({
         status: result.ok ? "connected" : "error",
         lastCheckedAt: checkedAt,
+        ...(result.ok ? { lastErrorCode: null, lastErrorMessage: null, lastErrorAt: null } : {}),
         updatedAt: checkedAt,
       })
       .where(eq(providerAccounts.id, id))

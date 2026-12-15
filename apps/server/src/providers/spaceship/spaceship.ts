@@ -73,9 +73,17 @@ export class SpaceshipProvider implements ProviderAdapter {
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
     const take = 100;
     let skip = 0;
-    ctx.onProgress?.({ phase: "listing", processed: 0, total: null, current: null });
+    let pages = 0;
+    ctx.onProgress?.({
+      phase: "listing",
+      processed: 0,
+      total: null,
+      current: null,
+      detail: "请求域名列表",
+    });
     while (true) {
       if (ctx.signal?.aborted) throw new SyncAbortError();
+      pages += 1;
       const page = await spaceshipRequest<SpaceshipDomainList>(
         ctx.credentials,
         `/domains?take=${take}&skip=${skip}&orderBy=name`,
@@ -93,6 +101,8 @@ export class SpaceshipProvider implements ProviderAdapter {
         processed: Math.min(skip, page.total),
         total: page.total,
         current: null,
+        detail: `第 ${pages} 页 · 本页 ${items.length} 个 · 累计 ${Math.min(skip, page.total)}/${page.total}`,
+        stats: { pages, listRequests: pages },
       });
       if (skip >= page.total) return;
     }

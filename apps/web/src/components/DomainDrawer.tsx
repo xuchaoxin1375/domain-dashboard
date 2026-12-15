@@ -350,7 +350,7 @@ export function DomainDrawer({
                     ["隐私保护", domain.privacy ? "开启" : "关闭"],
                     ["生命周期", domain.lifecycle ?? "—"],
                     ["原始状态", domain.rawStatus],
-                    ["最后检查", formatDateTime(domain.lastSyncedAt)],
+                    ["最后同步", formatDateTime(domain.lastSyncedAt)],
                   ].map(([label, value]) => (
                     <div className="fact" key={label}>
                       <dt>{label}</dt>

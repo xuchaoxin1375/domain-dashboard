@@ -75,9 +75,17 @@ export class OpenProviderProvider implements ProviderAdapter {
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
     let offset = 0;
     let total = Number.POSITIVE_INFINITY;
-    ctx.onProgress?.({ phase: "listing", processed: 0, total: null, current: null });
+    let pages = 0;
+    ctx.onProgress?.({
+      phase: "listing",
+      processed: 0,
+      total: null,
+      current: null,
+      detail: "请求域名列表（每页 100）",
+    });
     while (offset < total) {
       if (ctx.signal?.aborted) throw new SyncAbortError();
+      pages += 1;
       const data = await openProviderRequest<OpenProviderDomainListData>(
         ctx.credentials,
         ctx.accountId,
@@ -93,11 +101,18 @@ export class OpenProviderProvider implements ProviderAdapter {
       }
       offset += results.length;
       total = typeof data.total === "number" ? data.total : offset;
+      const progressTotal = Number.isFinite(total) ? total : null;
+      const processed = progressTotal === null ? offset : Math.min(offset, progressTotal);
       ctx.onProgress?.({
         phase: "listing",
-        processed: Math.min(offset, total),
-        total: Number.isFinite(total) ? total : null,
+        processed,
+        total: progressTotal,
         current: null,
+        detail:
+          progressTotal === null
+            ? `第 ${pages} 页 · 本页 ${results.length} 个 · 累计 ${processed}`
+            : `第 ${pages} 页 · 本页 ${results.length} 个 · 累计 ${processed}/${progressTotal}`,
+        stats: { pages, listRequests: pages },
       });
     }
   }

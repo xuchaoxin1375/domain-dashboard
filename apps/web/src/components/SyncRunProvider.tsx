@@ -13,14 +13,29 @@ import {
 import { ApiError, cancelSyncRun, createSyncRun } from "../api/client.js";
 import { useCurrentSyncRun } from "../api/queries.js";
 import { formatDuration } from "../lib/format.js";
+import { syncSkipBreakdown } from "../lib/sync-runs.js";
 import { useToast } from "./ToastProvider.js";
 
 const DISMISSED_KEY = "domain-dashboard.sync-run-dismissed";
+const SKIP_FRESH_KEY = "domain-dashboard.sync-skip-fresh-minutes";
+const MAX_SKIP_FRESH_MINUTES = 1440;
+
+function readSkipFreshMinutes(): number {
+  try {
+    const value = Number(localStorage.getItem(SKIP_FRESH_KEY) ?? "0");
+    if (!Number.isFinite(value)) return 0;
+    return Math.min(MAX_SKIP_FRESH_MINUTES, Math.max(0, Math.round(value)));
+  } catch {
+    return 0;
+  }
+}
 
 interface SyncRunContextValue {
   run: SyncRun | null;
   starting: boolean;
   cancelling: boolean;
+  skipFreshMinutes: number;
+  setSkipFreshMinutes: (value: number) => void;
   start: (accountIds?: string[]) => Promise<SyncRun | null>;
   cancel: () => Promise<void>;
   dismiss: () => void;
@@ -38,7 +53,7 @@ function terminalNotice(run: SyncRun): {
   title: string;
   message: string;
 } {
-  const { succeeded, failed, cancelled, total } = run.summary;
+  const { succeeded, failed, cancelled, skipped, total } = run.summary;
   const start = Date.parse(run.startedAt ?? run.createdAt);
   const end = run.finishedAt ? Date.parse(run.finishedAt) : Date.now();
   const duration = formatDuration(Math.max(0, end - start));
@@ -46,31 +61,48 @@ function terminalNotice(run: SyncRun): {
     (sum, item) => sum + (item.status === "succeeded" ? (item.domainCount ?? 0) : 0),
     0,
   );
+  const skippedText = syncSkipBreakdown(run);
+  if (run.status === "completed" && succeeded === 0 && skipped === total) {
+    return {
+      kind: "info",
+      title: "全部账号已跳过",
+      message: `${skippedText} · 耗时 ${duration}`,
+    };
+  }
   if (run.status === "completed") {
     return {
       kind: "ok",
-      title: `同步完成：${succeeded}/${total} 个账号`,
-      message: `成功账号刷新 ${domains.toLocaleString("zh-CN")} 个域名 · 耗时 ${duration}`,
+      title:
+        skipped > 0
+          ? `同步完成：${succeeded} 成功，${skipped} 跳过`
+          : `同步完成：${succeeded}/${total} 个账号`,
+      message: [
+        skippedText,
+        succeeded > 0 ? `成功账号刷新 ${domains.toLocaleString("zh-CN")} 个域名` : null,
+        `耗时 ${duration}`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     };
   }
   if (run.status === "partial") {
     return {
       kind: "bad",
-      title: `同步部分完成：${succeeded} 成功，${failed} 失败`,
-      message: `失败账号已保留在同步结果中，可查看原因并重试。耗时 ${duration}`,
+      title: `同步部分完成：${succeeded} 成功，${failed} 失败${skipped > 0 ? `，${skipped} 跳过` : ""}`,
+      message: `失败账号已保留在同步结果中，可查看原因并重试。${skippedText ? ` ${skippedText}。` : ""}耗时 ${duration}`,
     };
   }
   if (run.status === "failed") {
     return {
       kind: "bad",
       title: "同步失败",
-      message: `${failed} 个账号均未同步成功，已保留失败原因与重试入口。耗时 ${duration}`,
+      message: `${failed} 个账号均未同步成功，已保留失败原因与重试入口。${skippedText ? ` ${skippedText}。` : ""}耗时 ${duration}`,
     };
   }
   return {
     kind: "info",
     title: "同步已取消",
-    message: `已完成 ${succeeded} 个账号${failed > 0 ? `，${failed} 个失败` : ""}${cancelled > 0 ? `，${cancelled} 个已取消` : ""} · 耗时 ${duration}`,
+    message: `已完成 ${succeeded} 个账号${failed > 0 ? `，${failed} 个失败` : ""}${cancelled > 0 ? `，${cancelled} 个已取消` : ""}${skipped > 0 ? `，${skipped} 个跳过` : ""} · 耗时 ${duration}`,
   };
 }
 
@@ -80,6 +112,7 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
   const { notify } = useToast();
   const [starting, setStarting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [skipFreshMinutes, setSkipFreshMinutesState] = useState(readSkipFreshMinutes);
   const [dismissedRunId, setDismissedRunId] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem(DISMISSED_KEY);
@@ -108,7 +141,8 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
       previousRef.current = null;
       return;
     }
-    const completed = run.summary.succeeded + run.summary.failed + run.summary.cancelled;
+    const completed =
+      run.summary.succeeded + run.summary.failed + run.summary.cancelled + run.summary.skipped;
     if (!previous) {
       previousRef.current = { id: run.id, status: run.status, completed };
       return;
@@ -132,13 +166,26 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
     previousRef.current = { id: run.id, status: run.status, completed };
   }, [run, invalidateData, notify]);
 
+  const setSkipFreshMinutes = useCallback((value: number) => {
+    const next = Math.min(
+      MAX_SKIP_FRESH_MINUTES,
+      Math.max(0, Math.round(Number.isFinite(value) ? value : 0)),
+    );
+    setSkipFreshMinutesState(next);
+    try {
+      localStorage.setItem(SKIP_FRESH_KEY, String(next));
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+
   const start = useCallback(
     async (accountIds?: string[]): Promise<SyncRun | null> => {
       if (startingRef.current) return null;
       startingRef.current = true;
       setStarting(true);
       try {
-        const next = await createSyncRun(accountIds);
+        const next = await createSyncRun(accountIds, accountIds ? 0 : skipFreshMinutes);
         queryClient.setQueryData(["sync-run", "current"], { run: next });
         setDismissedRunId(null);
         try {
@@ -158,7 +205,7 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
         setStarting(false);
       }
     },
-    [notify, queryClient],
+    [notify, queryClient, skipFreshMinutes],
   );
 
   const cancel = useCallback(async () => {
@@ -196,12 +243,24 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
       run,
       starting,
       cancelling,
+      skipFreshMinutes,
+      setSkipFreshMinutes,
       start,
       cancel,
       dismiss,
       dismissedRunId,
     }),
-    [run, starting, cancelling, start, cancel, dismiss, dismissedRunId],
+    [
+      run,
+      starting,
+      cancelling,
+      skipFreshMinutes,
+      setSkipFreshMinutes,
+      start,
+      cancel,
+      dismiss,
+      dismissedRunId,
+    ],
   );
 
   return <SyncRunContext.Provider value={value}>{children}</SyncRunContext.Provider>;

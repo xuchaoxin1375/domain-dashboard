@@ -1,11 +1,37 @@
-import type { SyncProgress, SyncRun, SyncRunItem } from "@domain-dashboard/shared";
+import type {
+  SyncProgress,
+  SyncRun,
+  SyncRunItem,
+  SyncRunSkipReason,
+} from "@domain-dashboard/shared";
 
 export function isSyncRunActive(run: SyncRun | null | undefined): run is SyncRun {
   return run?.status === "running";
 }
 
 export function completedItemCount(run: SyncRun): number {
-  return run.summary.succeeded + run.summary.failed + run.summary.cancelled;
+  return run.summary.succeeded + run.summary.failed + run.summary.cancelled + run.summary.skipped;
+}
+
+export function syncSkipReasonLabel(reason: SyncRunSkipReason | null): string {
+  if (reason === "paused") return "手动跳过";
+  if (reason === "auth_blocked") return "认证失败自动跳过";
+  if (reason === "fresh") return "近期已同步";
+  return "已跳过";
+}
+
+export function syncSkipBreakdown(run: SyncRun): string {
+  const counts = { paused: 0, auth_blocked: 0, fresh: 0 };
+  for (const item of run.items) {
+    if (item.status !== "skipped" || !item.skipReason) continue;
+    counts[item.skipReason] += 1;
+  }
+  const parts = [
+    counts.paused > 0 ? `${counts.paused} 个手动跳过` : null,
+    counts.auth_blocked > 0 ? `${counts.auth_blocked} 个认证失败自动跳过` : null,
+    counts.fresh > 0 ? `${counts.fresh} 个近期已同步` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? `跳过：${parts.join("，")}` : "";
 }
 
 export function syncProgressLabel(progress: SyncProgress | null): string {
@@ -29,12 +55,13 @@ export function syncItemPhaseLabel(item: SyncRunItem): string {
   if (item.status === "queued") return "排队等待";
   if (item.status === "cancelled") return "已取消";
   if (item.status === "failed") return "同步失败";
+  if (item.status === "skipped") return `已跳过 · ${syncSkipReasonLabel(item.skipReason)}`;
   if (item.status === "succeeded") {
     return item.domainCount !== null
       ? `完成 · ${item.domainCount.toLocaleString("zh-CN")} 个域名`
       : "完成";
   }
-  return syncProgressLabel(item.progress);
+  return item.progress?.detail ?? syncProgressLabel(item.progress);
 }
 
 export function syncItemShortLabel(item: SyncRunItem): string {
@@ -48,5 +75,6 @@ export function syncItemShortLabel(item: SyncRunItem): string {
   }
   if (item.status === "failed") return "失败";
   if (item.status === "cancelled") return "已取消";
+  if (item.status === "skipped") return "跳过";
   return "已完成";
 }

@@ -3,8 +3,19 @@ import type {
   ProviderCapabilities,
   ProviderId,
   SyncProgress,
+  SyncRunEventLevel,
+  SyncRunItemStats,
 } from "@domain-dashboard/shared";
 import type { Credentials } from "../security/credentials.js";
+
+export interface ProviderSyncProgress extends SyncProgress {
+  stats?: Partial<SyncRunItemStats>;
+}
+
+export interface ProviderSyncEvent {
+  level: SyncRunEventLevel;
+  message: string;
+}
 
 export interface ProviderContext {
   accountId: string;
@@ -13,7 +24,8 @@ export interface ProviderContext {
   credentials: Credentials;
   now: Date;
   signal?: AbortSignal;
-  onProgress?: (progress: SyncProgress) => void;
+  onProgress?: (progress: ProviderSyncProgress) => void;
+  onEvent?: (event: ProviderSyncEvent) => void;
 }
 
 export class SyncAbortError extends Error {
