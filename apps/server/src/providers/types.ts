@@ -1,4 +1,9 @@
-import type { AccountMode, ProviderCapabilities, ProviderId } from "@domain-dashboard/shared";
+import type {
+  AccountMode,
+  ProviderCapabilities,
+  ProviderId,
+  SyncProgress,
+} from "@domain-dashboard/shared";
 import type { Credentials } from "../security/credentials.js";
 
 export interface ProviderContext {
@@ -7,6 +12,19 @@ export interface ProviderContext {
   mode: AccountMode;
   credentials: Credentials;
   now: Date;
+  signal?: AbortSignal;
+  onProgress?: (progress: SyncProgress) => void;
+}
+
+export class SyncAbortError extends Error {
+  constructor() {
+    super("Sync cancelled.");
+    this.name = "SyncAbortError";
+  }
+}
+
+export function isSyncAbortError(error: unknown): boolean {
+  return error instanceof SyncAbortError || (error instanceof Error && error.name === "AbortError");
 }
 
 export interface ProviderDomain {

@@ -1,16 +1,21 @@
 import { randomUUID } from "node:crypto";
-import type { ProviderId } from "@domain-dashboard/shared";
+import type { ProviderId, SyncProgress } from "@domain-dashboard/shared";
 import { eq } from "drizzle-orm";
 import { accountCredentials, getAccountRow } from "../accounts/repository.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { providerAccounts } from "../db/schema.js";
 import { createProvider } from "../providers/index.js";
-import type { ProviderDomain } from "../providers/types.js";
+import { type ProviderDomain, SyncAbortError } from "../providers/types.js";
 
 export interface SyncResult {
   domainCount: number;
   removed: number;
+}
+
+export interface SyncOptions {
+  signal?: AbortSignal;
+  onProgress?: (progress: SyncProgress) => void;
 }
 
 const UPSERT_SQL = `
@@ -108,6 +113,7 @@ export async function syncAccountDomains(
   database: AppDatabase,
   config: AppConfig,
   accountId: string,
+  options: SyncOptions = {},
 ): Promise<SyncResult> {
   const account = getAccountRow(database, accountId);
   if (!account) throw new Error("Account not found.");
@@ -119,14 +125,25 @@ export async function syncAccountDomains(
     mode: account.mode as "read_only" | "read_write",
     credentials: accountCredentials(account, config.masterKey),
     now: new Date(),
+    signal: options.signal,
+    onProgress: options.onProgress,
   };
 
   try {
+    if (options.signal?.aborted) throw new SyncAbortError();
     const byName = new Map<string, ProviderDomain>();
     for await (const domain of adapter.listDomains(ctx)) {
+      if (options.signal?.aborted) throw new SyncAbortError();
       byName.set(domain.name, domain);
     }
+    if (options.signal?.aborted) throw new SyncAbortError();
     const rows = [...byName.values()].map((domain) => toInsert(account.id, provider, domain));
+    options.onProgress?.({
+      phase: "saving",
+      processed: rows.length,
+      total: rows.length,
+      current: null,
+    });
 
     const upsert = database.sqlite.prepare(UPSERT_SQL);
     const apply = database.sqlite.transaction(() => {
@@ -192,6 +209,8 @@ export async function syncAccountDomains(
 
     return { domainCount: rows.length, removed };
   } catch (error) {
+    // Cancellation is a user action, not a provider failure; keep the last known account status.
+    if (options.signal?.aborted) throw error;
     const now = new Date();
     database.db
       .update(providerAccounts)

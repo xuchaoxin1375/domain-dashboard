@@ -25,6 +25,16 @@ export function formatDateTime(value: string | null): string {
   ).padStart(2, "0")}`;
 }
 
+export function formatDuration(ms: number): string {
+  const safe = Math.max(0, ms);
+  if (safe < 1000) return "不足 1 秒";
+  const totalSeconds = Math.round(safe / 1000);
+  if (totalSeconds < 60) return `${totalSeconds} 秒`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return seconds === 0 ? `${minutes} 分钟` : `${minutes} 分 ${seconds} 秒`;
+}
+
 export function relativeTime(value: string | null): string {
   if (!value) return "从未";
   const diff = Date.now() - new Date(value).getTime();

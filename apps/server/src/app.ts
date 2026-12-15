@@ -7,6 +7,7 @@ import rateLimit from "@fastify/rate-limit";
 import session from "@fastify/session";
 import staticPlugin from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
+import { SyncRunManager } from "./accounts/sync-runs.js";
 import { constantTimeEqual } from "./auth/csrf.js";
 import { ensureOfflineSession, registerAuthRoutes, requireAuthenticated } from "./auth/routes.js";
 import { SqliteSessionStore } from "./auth/session-store.js";
@@ -24,6 +25,7 @@ import { registerImportRoutes } from "./routes/import.js";
 import { registerMetaRoutes } from "./routes/meta.js";
 import { registerNameserverRoutes } from "./routes/nameservers.js";
 import { registerStatsRoutes } from "./routes/stats.js";
+import { registerSyncRunRoutes } from "./routes/sync-runs.js";
 import { seedMockData } from "./services/seed.js";
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -195,6 +197,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
     { prefix: "/api/v1/health" },
   );
+  const syncRuns = new SyncRunManager(database, options.config, {
+    onError: (error, runId) => app.log.error({ err: error, runId }, "Sync run failed unexpectedly"),
+  });
+  await app.register(
+    async (instance) => {
+      registerSyncRunRoutes(instance, syncRuns);
+    },
+    { prefix: "/api/v1/sync-runs" },
+  );
   await app.register(
     async (instance) => {
       registerNameserverRoutes(instance, database, options.config);
@@ -230,6 +241,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   app.addHook("onClose", async () => {
+    await syncRuns.dispose();
     if (!options.database) closeDatabase(database);
   });
 

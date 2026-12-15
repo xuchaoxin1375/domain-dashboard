@@ -6,9 +6,11 @@ import { useAccounts, useAuthStatus, useDomain, useStats } from "../api/queries.
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon, type IconName } from "../lib/icons.js";
+import { completedItemCount, isSyncRunActive } from "../lib/sync-runs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { LoadingScreen } from "./LoadingScreen.js";
 import { Sidebar, type SidebarNavGroup } from "./Sidebar.js";
+import { SyncRunProvider, useSyncRunContext } from "./SyncRunProvider.js";
 
 const NAV: Array<{
   group: string;
@@ -47,14 +49,28 @@ const ROUTE_CRUMBS: Record<string, Array<{ label: string; to?: string }>> = {
 };
 
 export function AppShell() {
+  return (
+    <SyncRunProvider>
+      <AppShellContent />
+    </SyncRunProvider>
+  );
+}
+
+function AppShellContent() {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const accounts = useAccounts();
   const stats = useStats({});
   const auth = useAuthStatus();
-  const activeDomainId =
-    location.pathname === "/domains" ? new URLSearchParams(location.search).get("domain") : null;
+  const syncRun = useSyncRunContext();
+  const activeSyncRun = isSyncRunActive(syncRun.run) ? syncRun.run : null;
+  const searchParams = new URLSearchParams(location.search);
+  const activeDomainId = location.pathname === "/domains" ? searchParams.get("domain") : null;
+  const activeAccountId = location.pathname === "/domains" ? searchParams.get("accountId") : null;
+  const scopedAccount = activeAccountId
+    ? accounts.data?.items.find((account) => account.id === activeAccountId)
+    : undefined;
   const activeDomain = useDomain(activeDomainId);
   const hostLabel = window.location.host;
   const passwordMode = auth.data?.authMode !== "off";
@@ -147,10 +163,19 @@ export function AppShell() {
             { label: activeDomain.data?.name ?? "域名详情", current: true, mono: true },
           ];
         })()
-      : routeCrumbs.map((crumb, index) => ({
-          ...crumb,
-          current: index === routeCrumbs.length - 1,
-        }));
+      : location.pathname === "/domains" && activeAccountId
+        ? [
+            { label: "控制台", to: "/" },
+            { label: "账号", to: "/accounts" },
+            {
+              label: scopedAccount ? `${scopedAccount.label} 的域名` : "账号域名",
+              current: true,
+            },
+          ]
+        : routeCrumbs.map((crumb, index) => ({
+            ...crumb,
+            current: index === routeCrumbs.length - 1,
+          }));
 
   return (
     <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
@@ -235,6 +260,18 @@ export function AppShell() {
                 免密模式
               </span>
             )}
+            {activeSyncRun ? (
+              <Link
+                className="topbar-sync"
+                to="/accounts"
+                aria-label={`同步任务进行中：已完成 ${completedItemCount(activeSyncRun)}/${activeSyncRun.summary.total} 个账号，查看进度`}
+              >
+                <Icon name="loader" size={14} className="spin" />
+                <span>
+                  同步中 {completedItemCount(activeSyncRun)}/{activeSyncRun.summary.total}
+                </span>
+              </Link>
+            ) : null}
             <span className="topbar-status">
               <Icon name="clock" size={14} /> 最后检查{" "}
               {relativeTime(stats.data?.latestSyncedAt ?? null)}

@@ -1,5 +1,11 @@
 import { HOSTINGER_CAPABILITIES } from "@domain-dashboard/shared";
-import type { ProviderAdapter, ProviderContext, ProviderDomain, WriteResult } from "../types.js";
+import {
+  type ProviderAdapter,
+  type ProviderContext,
+  type ProviderDomain,
+  SyncAbortError,
+  type WriteResult,
+} from "../types.js";
 import {
   HostingerApiError,
   type HostingerDomainDetail,
@@ -14,8 +20,23 @@ function detailDelayMs(): number {
   return Number(process.env.HOSTINGER_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
 }
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+function sleep(ms: number, signal?: AbortSignal) {
+  if (signal?.aborted) return Promise.reject(new SyncAbortError());
+  return new Promise<void>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout>;
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new SyncAbortError());
+    };
+    timer = setTimeout(
+      () => {
+        signal?.removeEventListener("abort", abort);
+        resolve();
+      },
+      Math.max(0, ms),
+    );
+    signal?.addEventListener("abort", abort, { once: true });
+  });
 }
 
 function connectionMessage(error: unknown): string {
@@ -71,28 +92,43 @@ export class HostingerProvider implements ProviderAdapter {
   }
 
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
+    ctx.onProgress?.({ phase: "listing", processed: 0, total: null, current: null });
     const items = await hostingerRequest<HostingerDomainListItem[]>(
       ctx.credentials,
       "/api/domains/v1/portfolio",
+      { signal: ctx.signal },
     );
-    for (const item of items) {
-      if (!item.domain) continue;
+    if (ctx.signal?.aborted) throw new SyncAbortError();
+    const domainItems = items.filter((item) => Boolean(item.domain));
+    const total = domainItems.length;
+    let processed = 0;
+    ctx.onProgress?.({ phase: "details", processed, total, current: null });
+    for (const item of domainItems) {
+      if (ctx.signal?.aborted) throw new SyncAbortError();
       const needsDetail = item.status === "active" && item.type === "domain";
       if (!needsDetail) {
         yield mapHostingerDomain(item, null, null, ctx.now);
+        processed += 1;
+        ctx.onProgress?.({ phase: "details", processed, total, current: null });
         continue;
       }
-      await sleep(detailDelayMs());
+      ctx.onProgress?.({ phase: "details", processed, total, current: item.domain });
+      await sleep(detailDelayMs(), ctx.signal);
+      if (ctx.signal?.aborted) throw new SyncAbortError();
       try {
         const detail = await hostingerRequest<HostingerDomainDetail>(
           ctx.credentials,
-          `/api/domains/v1/portfolio/${encodeURIComponent(item.domain)}`,
+          `/api/domains/v1/portfolio/${encodeURIComponent(item.domain ?? "")}`,
+          { signal: ctx.signal },
         );
         yield mapHostingerDomain(item, detail, null, ctx.now);
       } catch (error) {
+        if (ctx.signal?.aborted) throw error;
         const message = error instanceof Error ? error.message : "域名详情读取失败。";
         yield mapHostingerDomain(item, null, message, ctx.now);
       }
+      processed += 1;
+      ctx.onProgress?.({ phase: "details", processed, total, current: null });
     }
   }
 

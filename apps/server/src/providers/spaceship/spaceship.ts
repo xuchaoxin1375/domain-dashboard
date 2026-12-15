@@ -1,5 +1,11 @@
 import { SPACESHIP_CAPABILITIES } from "@domain-dashboard/shared";
-import type { ProviderAdapter, ProviderContext, ProviderDomain, WriteResult } from "../types.js";
+import {
+  type ProviderAdapter,
+  type ProviderContext,
+  type ProviderDomain,
+  SyncAbortError,
+  type WriteResult,
+} from "../types.js";
 import {
   SpaceshipApiError,
   type SpaceshipDomainItem,
@@ -67,17 +73,27 @@ export class SpaceshipProvider implements ProviderAdapter {
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
     const take = 100;
     let skip = 0;
+    ctx.onProgress?.({ phase: "listing", processed: 0, total: null, current: null });
     while (true) {
+      if (ctx.signal?.aborted) throw new SyncAbortError();
       const page = await spaceshipRequest<SpaceshipDomainList>(
         ctx.credentials,
         `/domains?take=${take}&skip=${skip}&orderBy=name`,
+        { signal: ctx.signal },
       );
       const items = page.items ?? [];
       if (items.length === 0) return;
       for (const item of items) {
+        if (ctx.signal?.aborted) throw new SyncAbortError();
         yield mapSpaceshipDomain(item, ctx.now);
       }
       skip += items.length;
+      ctx.onProgress?.({
+        phase: "listing",
+        processed: Math.min(skip, page.total),
+        total: page.total,
+        current: null,
+      });
       if (skip >= page.total) return;
     }
   }

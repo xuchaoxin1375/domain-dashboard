@@ -31,6 +31,8 @@ import type {
   SpaceshipImportList,
   SpaceshipImportTestResult,
   StatsSummary,
+  SyncRun,
+  SyncRunResponse,
 } from "@domain-dashboard/shared";
 
 let csrfToken = "";
@@ -138,6 +140,21 @@ export function testAccount(id: string): Promise<AccountTestResult> {
 
 export function syncAccount(id: string): Promise<AccountSummary> {
   return apiFetch(`/accounts/${encodeURIComponent(id)}/sync`, { method: "POST" });
+}
+
+export function createSyncRun(accountIds?: string[]): Promise<SyncRun> {
+  return apiFetch("/sync-runs", {
+    method: "POST",
+    body: JSON.stringify(accountIds ? { accountIds } : {}),
+  });
+}
+
+export function getCurrentSyncRun(): Promise<SyncRunResponse> {
+  return apiFetch("/sync-runs/current");
+}
+
+export function cancelSyncRun(id: string): Promise<SyncRun> {
+  return apiFetch(`/sync-runs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
 }
 
 export function getAccountImportList(): Promise<AccountImportList> {

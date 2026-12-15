@@ -105,13 +105,16 @@ export async function hostingerRequest<T>(
   }
 
   let response: Response;
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     response = await fetch(`${hostingerBaseUrl()}${path}`, {
       ...init,
       headers,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal,
     });
   } catch (error) {
+    if (init.signal?.aborted) throw error;
     const message =
       error instanceof Error && error.name === "TimeoutError"
         ? "Hostinger API 请求超时。"

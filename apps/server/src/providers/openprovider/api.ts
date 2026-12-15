@@ -147,8 +147,9 @@ function apiError(
   );
 }
 
-async function login(credentials: Credentials): Promise<TokenCacheEntry> {
+async function login(credentials: Credentials, signal?: AbortSignal): Promise<TokenCacheEntry> {
   let response: Response;
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   try {
     response = await fetch(`${openProviderBaseUrl(credentials)}/auth/login`, {
       method: "POST",
@@ -158,9 +159,10 @@ async function login(credentials: Credentials): Promise<TokenCacheEntry> {
         "user-agent": "domain-dashboard/0.2.0",
       },
       body: JSON.stringify({ username: credentials.apiKey, password: credentials.apiSecret }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch (error) {
+    if (signal?.aborted) throw error;
     const message =
       error instanceof Error && error.name === "TimeoutError"
         ? "OpenProvider 登录请求超时。"
@@ -181,12 +183,16 @@ async function login(credentials: Credentials): Promise<TokenCacheEntry> {
   return { token: envelope.data.token, expiresAt: Date.now() + ttl };
 }
 
-async function authToken(accountId: string, credentials: Credentials): Promise<string> {
+async function authToken(
+  accountId: string,
+  credentials: Credentials,
+  signal?: AbortSignal,
+): Promise<string> {
   if (isTokenCredential(credentials)) return credentials.apiKey;
   const key = tokenCacheKey(accountId, credentials);
   const cached = tokenCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.token;
-  const fresh = await login(credentials);
+  const fresh = await login(credentials, signal);
   tokenCache.set(key, fresh);
   return fresh.token;
 }
@@ -198,7 +204,7 @@ export async function openProviderRequest<T>(
   init: RequestInit = {},
   retry = true,
 ): Promise<T> {
-  const token = await authToken(accountId, credentials);
+  const token = await authToken(accountId, credentials, init.signal ?? undefined);
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
   headers.set("Accept", "application/json");
@@ -208,13 +214,16 @@ export async function openProviderRequest<T>(
   }
 
   let response: Response;
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     response = await fetch(`${openProviderBaseUrl(credentials)}${path}`, {
       ...init,
       headers,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal,
     });
   } catch (error) {
+    if (init.signal?.aborted) throw error;
     const message =
       error instanceof Error && error.name === "TimeoutError"
         ? "OpenProvider API 请求超时。"

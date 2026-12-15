@@ -16,6 +16,7 @@ import {
   exportDomains,
   getAccounts,
   getAuthStatus,
+  getCurrentSyncRun,
   getDomain,
   getDomains,
   getNameserverBatch,
@@ -112,6 +113,15 @@ export function useSyncAccount() {
       void queryClient.invalidateQueries({ queryKey: ["domains"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
+  });
+}
+
+export function useCurrentSyncRun() {
+  return useQuery({
+    queryKey: ["sync-run", "current"],
+    queryFn: getCurrentSyncRun,
+    staleTime: 0,
+    refetchInterval: (query) => (query.state.data?.run?.status === "running" ? 1000 : false),
   });
 }
 

@@ -55,7 +55,9 @@
 | 409 | `BATCH_NOT_ADVANCEABLE` | 已暂停或已结束，需先继续或新建 |
 | 409 | `BATCH_APPLY_FAILED` | 创建或提交下一批失败，批次已暂停 |
 | 409 | `NO_ELIGIBLE_DOMAINS` | 没有可执行域名 |
+| 409 | `SYNC_RUN_ACTIVE` | 已有同步任务进行中，`details.runId` 为当前任务 ID |
 | 409 | `IDEMPOTENCY_CONFLICT` | 同一幂等键对应不同请求 |
+| 422 | `NO_SYNCABLE_ACCOUNTS` | 没有可同步的 live 账号 |
 | 422 | `PROVIDER_AUTH` | 注册商认证失败 |
 | 422 | `PROVIDER_RATE_LIMITED` | 注册商限流 |
 | 422 | `PROVIDER_ERROR` | 注册商返回不可分类错误 |
@@ -505,6 +507,81 @@ interface StatsSummary {
 - Mock 账号返回 `400 SYNC_NOT_SUPPORTED`。
 - 注册商失败或限流返回 `502 SYNC_FAILED`，账号状态置为 `error`。
 - 执行 NS 变更不需要先同步；同步只刷新域名基础字段。
+
+## 账号同步任务
+
+账号页“全量刷新/同步”使用服务端进程内单飞任务；概览页“全量刷新”复用同一任务（省略 `accountIds` 即全部 live 账号）。同一时间只允许一个 `running` 任务；任务状态与进度只保存在内存，服务重启后丢弃未完成任务，不提供历史任务页。既有 `POST /accounts/:id/sync` 保持同步语义不变。
+
+### `POST /sync-runs`
+
+请求：
+
+```json
+{ "accountIds": ["a1b2…"] }
+```
+
+- `accountIds` 可省略：省略时同步全部 live 账号；数组 1–200 项，重复 ID 自动去重。
+- 不存在账号返回 `404 NOT_FOUND`；请求 Mock 账号返回 `400 SYNC_NOT_SUPPORTED`；已有运行中任务返回 `409 SYNC_RUN_ACTIVE`，`details.runId` 为当前任务 ID；没有可同步账号返回 `422 NO_SYNCABLE_ACCOUNTS`。
+- 并发限制：整体最多 3 个账号同时同步；Hostinger 与 OpenProvider 各最多 1 个，Spaceship 最多 3 个。
+- 响应 `202`：`SyncRun`。
+
+### `GET /sync-runs/current`
+
+返回 `{ "run": SyncRun | null }`：当前运行中任务或最近一次已结束任务；尚无任务时为 `null`。
+
+### `GET /sync-runs/:id`
+
+返回指定 `SyncRun`；不存在返回 `404 NOT_FOUND`。
+
+### `POST /sync-runs/:id/cancel`
+
+请求取消运行中任务，返回任务快照；不存在返回 `404 NOT_FOUND`。排队项立即标记为 `cancelled`，正在运行的请求通过中止信号协作停止，被取消账号不标记为 `error`。
+
+### `SyncRun`
+
+```json
+{
+  "id": "r1b2…",
+  "status": "running",
+  "createdAt": "2026-12-15T02:00:00.000Z",
+  "startedAt": "2026-12-15T02:00:00.000Z",
+  "finishedAt": null,
+  "cancelRequested": false,
+  "summary": {
+    "total": 3,
+    "queued": 1,
+    "running": 2,
+    "succeeded": 0,
+    "failed": 0,
+    "cancelled": 0
+  },
+  "items": [
+    {
+      "accountId": "a1b2…",
+      "accountLabel": "Hostinger 主账号",
+      "provider": "hostinger",
+      "status": "running",
+      "progress": {
+        "phase": "details",
+        "processed": 12,
+        "total": 26,
+        "current": "example.com"
+      },
+      "domainCount": null,
+      "removed": null,
+      "error": null,
+      "startedAt": "2026-12-15T02:00:00.000Z",
+      "finishedAt": null
+    }
+  ]
+}
+```
+
+- 任务状态：`running`、`completed`、`partial`、`failed`、`cancelled`。
+- 条项状态：`queued`、`running`、`succeeded`、`failed`、`cancelled`。
+- 进度阶段：`listing`、`details`、`saving`；`total` 未知时为 `null`，不伪造百分比。
+- 任务终态：无取消且全部成功为 `completed`；部分失败为 `partial`；全部失败为 `failed`；存在被取消条项为 `cancelled`。
+- 单账号失败不影响其他账号；失败条项保存 `error`，账号状态按既有同步逻辑置为 `error`。
 
 ## Spaceship 配置导入
 

@@ -10,7 +10,7 @@ import {
   STATUS_LABELS,
 } from "@domain-dashboard/shared";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useAccounts, useDomains, useExportDomains } from "../api/queries.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
@@ -20,8 +20,10 @@ import { DomainTable } from "../components/DomainTable.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
+import { ProviderBadge } from "../components/ProviderBadge.js";
 import { useToast } from "../components/ToastProvider.js";
 import { accountDataLabel } from "../lib/accounts.js";
+import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
@@ -206,8 +208,17 @@ export function DomainsPage() {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const start = (page - 1) * pageSize;
   const hasFilters = Boolean(
-    filters.q || filters.provider || filters.status || filters.expiry || filters.attention,
+    filters.q ||
+      filters.provider ||
+      filters.accountId ||
+      filters.status ||
+      filters.expiry ||
+      filters.attention,
   );
+  const accountScoped = Boolean(filters.accountId);
+  const scopedAccount = filters.accountId
+    ? accounts.find((account) => account.id === filters.accountId)
+    : undefined;
   const visibleSelectedDomains = items.filter((domain) => selected.has(domain.id));
   const hiddenSelectedCount = selected.size - visibleSelectedDomains.length;
   const skipped = visibleSelectedDomains.filter(
@@ -242,6 +253,69 @@ export function DomainsPage() {
           </>
         }
       />
+
+      {accountScoped ? (
+        <section className="scope-banner" aria-label="当前账号作用域">
+          <div className="scope-main">
+            <span className="scope-label">账号域名</span>
+            {scopedAccount ? (
+              <>
+                <strong className="scope-account">{scopedAccount.label}</strong>
+                <ProviderBadge provider={scopedAccount.provider} />
+                <span className={`kind-badge ${scopedAccount.kind}`}>
+                  {scopedAccount.kind === "live" ? "真实" : "Mock"}
+                </span>
+                <span
+                  className={`mode-badge ${scopedAccount.mode === "read_write" ? "write" : ""}`}
+                >
+                  <Icon name={scopedAccount.mode === "read_write" ? "key" : "lock"} size={12} />
+                  {scopedAccount.mode === "read_write" ? "可写" : "只读"}
+                </span>
+                <span
+                  className={`connection ${
+                    scopedAccount.status === "connected"
+                      ? "ok"
+                      : scopedAccount.status === "error"
+                        ? "bad"
+                        : "unknown"
+                  }`}
+                >
+                  <span className="status-dot" />
+                  {scopedAccount.status === "connected"
+                    ? "正常"
+                    : scopedAccount.status === "error"
+                      ? "需要处理"
+                      : "未检查"}
+                </span>
+                <span className="scope-meta">
+                  {scopedAccount.domainCount.toLocaleString("zh-CN")} 个域名 · 最后检查{" "}
+                  {relativeTime(scopedAccount.lastCheckedAt)}
+                </span>
+              </>
+            ) : accountsQuery.isPending ? (
+              <span className="scope-loading">
+                <Icon name="loader" size={14} className="spin" /> 正在读取账号信息…
+              </span>
+            ) : (
+              <span className="scope-warning">
+                <Icon name="alert" size={14} /> 账号不存在或已删除，当前显示可能为空。
+              </span>
+            )}
+          </div>
+          <div className="scope-actions">
+            <Link className="btn btn-secondary btn-sm" to="/accounts">
+              <Icon name="arrowLeft" size={13} /> 返回账号列表
+            </Link>
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              onClick={() => setFilter("accountId", "")}
+            >
+              <Icon name="globe" size={13} /> 查看全部域名
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       <div className="toolbar-card">
         <div className="toolbar">
@@ -510,9 +584,18 @@ export function DomainsPage() {
           icon={hasFilters ? "search" : "globe"}
           title={hasFilters ? "没有匹配的域名" : "还没有域名"}
           description={
-            hasFilters
-              ? "当前筛选条件没有结果。清除筛选或换一个搜索词再试。"
-              : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
+            accountScoped &&
+            scopedAccount &&
+            scopedAccount.domainCount === 0 &&
+            !filters.q &&
+            !filters.provider &&
+            !filters.status &&
+            !filters.expiry &&
+            !filters.attention
+              ? "该账号下还没有域名；可到账号页同步该账号，或清除账号筛选查看全部域名。"
+              : hasFilters
+                ? "当前筛选条件没有结果。清除筛选或换一个搜索词再试。"
+                : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
           }
           action={
             hasFilters ? (

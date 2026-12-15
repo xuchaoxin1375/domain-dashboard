@@ -11,25 +11,22 @@ import {
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { ApiError, testConnection } from "../api/client.js";
-import {
-  useAccounts,
-  useCreateAccount,
-  useSyncAccount,
-  useTestAccount,
-  useUpdateAccount,
-} from "../api/queries.js";
+import { useAccounts, useCreateAccount, useTestAccount, useUpdateAccount } from "../api/queries.js";
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { Dialog } from "../components/Dialog.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
+import { SyncRunPanel } from "../components/SyncRunPanel.js";
+import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { useToast } from "../components/ToastProvider.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { completedItemCount, syncItemShortLabel } from "../lib/sync-runs.js";
 
 interface AccountForm {
   provider: AccountSummary["provider"];
@@ -118,14 +115,12 @@ export function AccountsPage() {
   const createAccount = useCreateAccount();
   const updateAccount = useUpdateAccount();
   const testAccount = useTestAccount();
-  const syncAccount = useSyncAccount();
+  const { run, starting, start: startSync } = useSyncRunContext();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const [editing, setEditing] = useState<AccountSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [syncingAll, setSyncingAll] = useState(false);
-  const [syncAllProgress, setSyncAllProgress] = useState({ done: 0, total: 0 });
   const [form, setForm] = useState<AccountForm>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [params, setParams] = useSearchParams();
@@ -162,6 +157,12 @@ export function AccountsPage() {
   }, [filters.q, search, updateParams]);
 
   const accounts = accountsQuery.data?.items ?? [];
+  const runItemByAccount = useMemo(
+    () => new Map((run?.items ?? []).map((item) => [item.accountId, item])),
+    [run],
+  );
+  const activeRun = run?.status === "running" ? run : null;
+  const hasLiveAccounts = accounts.some((account) => account.kind === "live");
   const filteredAccounts = useMemo(
     () => accounts.filter((account) => accountMatches(account, filters.q, filters.status)),
     [accounts, filters.q, filters.status],
@@ -407,27 +408,8 @@ export function AccountsPage() {
   }
 
   async function syncAll() {
-    const liveAccounts = accounts.filter((account) => account.kind === "live");
-    if (liveAccounts.length === 0) return;
-    setSyncingAll(true);
-    setSyncAllProgress({ done: 0, total: liveAccounts.length });
-    let succeeded = 0;
-    let failed = 0;
-    for (const account of liveAccounts) {
-      try {
-        await syncAccount.mutateAsync(account.id);
-        succeeded += 1;
-      } catch {
-        failed += 1;
-      }
-      setSyncAllProgress({ done: succeeded + failed, total: liveAccounts.length });
-    }
-    setSyncingAll(false);
-    if (failed > 0) {
-      notify("bad", `同步完成：${succeeded} 个成功，${failed} 个失败`, "失败账号请稍后单独重试。");
-    } else {
-      notify("ok", `已同步 ${succeeded} 个账号`, "域名数据已更新。");
-    }
+    if (activeRun || starting || !hasLiveAccounts) return;
+    await startSync();
   }
 
   return (
@@ -440,17 +422,28 @@ export function AccountsPage() {
             <button
               className="btn btn-secondary"
               type="button"
-              disabled={syncingAll || !accounts.some((account) => account.kind === "live")}
+              disabled={Boolean(activeRun) || starting || !hasLiveAccounts}
+              title={
+                activeRun
+                  ? "全量刷新进行中，可在同步面板查看进度或取消"
+                  : !hasLiveAccounts
+                    ? "没有可同步的真实账号"
+                    : "从所有真实账号拉取最新域名列表，不改动 DNS 或名称服务器"
+              }
               onClick={() => void syncAll()}
             >
-              {syncingAll ? (
+              {activeRun ? (
                 <>
-                  <Icon name="loader" size={15} className="spin" /> 同步中 {syncAllProgress.done}/
-                  {syncAllProgress.total}
+                  <Icon name="loader" size={15} className="spin" /> 刷新中{" "}
+                  {completedItemCount(activeRun)}/{activeRun.summary.total}
+                </>
+              ) : starting ? (
+                <>
+                  <Icon name="loader" size={15} className="spin" /> 启动中…
                 </>
               ) : (
                 <>
-                  <Icon name="refresh" size={15} /> 同步全部
+                  <Icon name="refresh" size={15} /> 全量刷新
                 </>
               )}
             </button>
@@ -472,6 +465,8 @@ export function AccountsPage() {
           </>
         }
       />
+
+      <SyncRunPanel />
 
       <div className="summary-strip">
         <div className="summary-item">
@@ -633,7 +628,9 @@ export function AccountsPage() {
               <tbody>
                 {pageAccounts.map((account) => {
                   const testing = testAccount.isPending && testAccount.variables === account.id;
-                  const syncing = syncAccount.isPending && syncAccount.variables === account.id;
+                  const runItem = runItemByAccount.get(account.id);
+                  const itemPending = runItem?.status === "running" || runItem?.status === "queued";
+                  const syncBusy = Boolean(activeRun) || starting;
                   return (
                     <tr key={account.id}>
                       <td>
@@ -661,6 +658,15 @@ export function AccountsPage() {
                           <span className="testing">
                             <Icon name="loader" size={14} className="spin" /> 测试中…
                           </span>
+                        ) : runItem && itemPending ? (
+                          <span className="testing">
+                            {runItem.status === "queued" ? (
+                              <Icon name="clock" size={14} />
+                            ) : (
+                              <Icon name="loader" size={14} className="spin" />
+                            )}
+                            {syncItemShortLabel(runItem)}
+                          </span>
                         ) : (
                           <span
                             className={`connection ${account.status === "connected" ? "ok" : account.status === "error" ? "bad" : "unknown"}`}
@@ -674,7 +680,16 @@ export function AccountsPage() {
                           </span>
                         )}
                       </td>
-                      <td className="mono">{account.domainCount}</td>
+                      <td className="mono">
+                        <Link
+                          className="domain-count-link"
+                          to={`/domains?accountId=${encodeURIComponent(account.id)}`}
+                          aria-label={`查看 ${account.label} 的 ${account.domainCount} 个域名`}
+                        >
+                          {account.domainCount}
+                          <Icon name="chevronRight" size={13} />
+                        </Link>
+                      </td>
                       <td className="expiry-cell">{relativeTime(account.lastCheckedAt)}</td>
                       <td className="col-actions">
                         <span className="account-actions">
@@ -682,26 +697,18 @@ export function AccountsPage() {
                             <button
                               className="btn btn-secondary btn-sm"
                               type="button"
-                              disabled={syncing || syncingAll}
+                              disabled={syncBusy}
+                              title={activeRun ? "同步任务进行中，请等待完成或先取消" : undefined}
                               onClick={() => {
-                                void syncAccount
-                                  .mutateAsync(account.id)
-                                  .then((result) =>
-                                    notify("ok", "同步完成", `${result.domainCount} 个域名。`),
-                                  )
-                                  .catch((error) =>
-                                    notify(
-                                      "bad",
-                                      "同步失败",
-                                      error instanceof Error ? error.message : "",
-                                    ),
-                                  );
+                                void startSync([account.id]);
                               }}
                             >
-                              {syncing ? (
+                              {runItem?.status === "running" ? (
                                 <>
                                   <Icon name="loader" size={13} className="spin" /> 同步中
                                 </>
+                              ) : runItem?.status === "queued" ? (
+                                "排队中"
                               ) : (
                                 "同步"
                               )}

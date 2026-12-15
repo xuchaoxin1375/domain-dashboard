@@ -1,5 +1,11 @@
 import { OPENPROVIDER_CAPABILITIES } from "@domain-dashboard/shared";
-import type { ProviderAdapter, ProviderContext, ProviderDomain, WriteResult } from "../types.js";
+import {
+  type ProviderAdapter,
+  type ProviderContext,
+  type ProviderDomain,
+  SyncAbortError,
+  type WriteResult,
+} from "../types.js";
 import {
   OpenProviderApiError,
   type OpenProviderDomainItem,
@@ -69,20 +75,30 @@ export class OpenProviderProvider implements ProviderAdapter {
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
     let offset = 0;
     let total = Number.POSITIVE_INFINITY;
+    ctx.onProgress?.({ phase: "listing", processed: 0, total: null, current: null });
     while (offset < total) {
+      if (ctx.signal?.aborted) throw new SyncAbortError();
       const data = await openProviderRequest<OpenProviderDomainListData>(
         ctx.credentials,
         ctx.accountId,
         `/domains?limit=${PAGE_SIZE}&offset=${offset}`,
+        { signal: ctx.signal },
       );
       const results = data.results ?? [];
       if (results.length === 0) break;
       for (const item of results) {
+        if (ctx.signal?.aborted) throw new SyncAbortError();
         if (!item.domain?.name || !item.domain?.extension) continue;
         yield mapOpenProviderDomain(item, ctx.now);
       }
       offset += results.length;
       total = typeof data.total === "number" ? data.total : offset;
+      ctx.onProgress?.({
+        phase: "listing",
+        processed: Math.min(offset, total),
+        total: Number.isFinite(total) ? total : null,
+        current: null,
+      });
     }
   }
 
