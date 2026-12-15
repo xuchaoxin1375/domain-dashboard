@@ -40,7 +40,7 @@ export function DashboardPage() {
   const attentionQuery = useDomains({
     q: "",
     attention: "true",
-    bucket: "normal",
+    bucket: "all",
     sort: "expiresAt",
     order: "asc",
     page: 1,
@@ -93,11 +93,18 @@ export function DashboardPage() {
     group.push(domain);
     attentionGroups.set(domain.statusNorm, group);
   }
+  const attentionOrder = [
+    "expired",
+    "expiring",
+    "suspended",
+    "redemption",
+    "grace",
+    "pending_verification",
+  ];
   const attention: DomainSummary[] = [];
-  const order = ["expired", "expiring", "suspended", "redemption", "grace", "pending_verification"];
   for (let round = 0; attention.length < 6; round += 1) {
     let added = false;
-    for (const status of order) {
+    for (const status of attentionOrder) {
       const domain = attentionGroups.get(status)?.[round];
       if (domain) {
         attention.push(domain);
@@ -107,26 +114,21 @@ export function DashboardPage() {
     }
     if (!added) break;
   }
+  attention.sort(
+    (left, right) =>
+      attentionOrder.indexOf(left.statusNorm) - attentionOrder.indexOf(right.statusNorm),
+  );
+  const attentionTotal = attentionQuery.data?.total ?? 0;
+  const attentionSubtitle = attentionQuery.isPending
+    ? "正在加载需要关注的域名…"
+    : attentionQuery.isError
+      ? "列表加载失败，可在下方重试"
+      : attentionTotal === 0
+        ? "当前没有需要关注的域名"
+        : attentionTotal > attention.length
+          ? `共 ${attentionTotal} 个，展示最紧急的 ${attention.length} 个；单击行查看域名详情`
+          : `共 ${attentionTotal} 个；单击行查看域名详情`;
   const domainBuckets = stats.buckets;
-  const blockedAccountCount = accounts.filter(
-    (account) => account.status === "error" && account.lastErrorCode === "PROVIDER_AUTH",
-  ).length;
-  const riskCount =
-    stats.expiring7 + stats.suspended + stats.pendingVerification + domainBuckets.stopped;
-  const riskParts: string[] = [];
-  if (domainBuckets.stopped > 0) {
-    riskParts.push(`${domainBuckets.stopped} 个域名被停止解析`);
-  }
-  if (blockedAccountCount > 0) {
-    riskParts.push(
-      `${blockedAccountCount} 个账号认证失败（${domainBuckets.accountBlocked} 个域名未计入默认总数）`,
-    );
-  }
-  if (stats.expiring7 > 0) riskParts.push(`${stats.expiring7} 个域名将在 7 天内到期`);
-  if (stats.pendingVerification > 0) {
-    riskParts.push(`${stats.pendingVerification} 个域名处于待验证状态`);
-  }
-  const showRisk = riskParts.length > 0 || riskCount > 0;
   const attentionAccounts = accounts.filter((account) => account.status !== "connected");
   const healthyCount = accounts.filter((account) => account.status === "connected").length;
   const uncheckedCount = accounts.filter((account) => account.status === "unknown").length;
@@ -140,7 +142,7 @@ export function DashboardPage() {
         b.domainCount - a.domainCount ||
         a.label.localeCompare(b.label, "zh-CN"),
     )
-    .slice(0, 5);
+    .slice(0, 6);
   const maxProvider = Math.max(...stats.byProvider.map((entry) => entry.count), 1);
   const buckets = stats.expiringBuckets;
   const bucketTotal = Object.values(buckets).reduce((sum, value) => sum + value, 0) || 1;
@@ -158,7 +160,7 @@ export function DashboardPage() {
     <>
       <PageHeader
         title="概览"
-        description="本地 SQLite 中的域名资产、生命周期状态与名称服务器配置。全量刷新会从所有真实账号拉取最新域名列表，不修改 DNS 或名称服务器。"
+        description="本地 SQLite 中的域名资产、状态与名称服务器配置；全量刷新只拉取最新列表，不修改 DNS 或名称服务器。"
         actions={
           <>
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
@@ -207,99 +209,89 @@ export function DashboardPage() {
 
       <SyncRunPanel />
 
-      {showRisk ? (
-        <div className="alert alert-warning dashboard-risk">
-          <Icon name="alert" size={17} />
-          <div>
-            <strong>{riskParts.join("；")}</strong>。先处理高风险项，再执行批量变更。
-          </div>
-          <div className="alert-action">
-            <button
-              className="btn-link"
-              type="button"
-              onClick={() =>
-                navigate(
-                  domainBuckets.stopped > 0 ? "/domains?bucket=stopped" : "/domains?attention=1",
-                )
-              }
-            >
-              {domainBuckets.stopped > 0 ? "查看被停止解析" : "查看需要关注"}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="stat-grid">
-        <button className="stat" type="button" onClick={() => navigate("/domains")}>
-          <span className="stat-head">
+      <div className="overview-stack">
+        <section className="stat-band" aria-label="域名分类">
+          <button className="stat-cell" type="button" onClick={() => navigate("/domains")}>
             <span className="stat-label">正常域名</span>
-            <span className="stat-go" aria-hidden="true">
-              <Icon name="chevronRight" size={14} />
-            </span>
-          </span>
-          <span className="stat-value">{domainBuckets.normal.toLocaleString("zh-CN")}</span>
-        </button>
-        <button
-          className="stat"
-          type="button"
-          onClick={() => navigate("/domains?bucket=account_blocked")}
-        >
-          <span className="stat-head">
+            <span className="stat-value">{domainBuckets.normal.toLocaleString("zh-CN")}</span>
+            <Icon name="chevronRight" size={14} className="stat-go" />
+          </button>
+          <button
+            className="stat-cell"
+            type="button"
+            onClick={() => navigate("/domains?bucket=account_blocked")}
+          >
             <span className="stat-label">所属账号被封</span>
-            <span className="stat-go" aria-hidden="true">
-              <Icon name="chevronRight" size={14} />
+            <span className="stat-value">
+              {domainBuckets.accountBlocked.toLocaleString("zh-CN")}
             </span>
-          </span>
-          <span className="stat-value">{domainBuckets.accountBlocked.toLocaleString("zh-CN")}</span>
-        </button>
-        <button className="stat" type="button" onClick={() => navigate("/domains?bucket=stopped")}>
-          <span className="stat-head">
+            <Icon name="chevronRight" size={14} className="stat-go" />
+          </button>
+          <button
+            className="stat-cell"
+            type="button"
+            onClick={() => navigate("/domains?bucket=stopped")}
+          >
             <span className="stat-label">被停止解析</span>
-            <span className="stat-go" aria-hidden="true">
-              <Icon name="chevronRight" size={14} />
-            </span>
-          </span>
-          <span className="stat-value">{domainBuckets.stopped.toLocaleString("zh-CN")}</span>
-        </button>
-        <button className="stat" type="button" onClick={() => navigate("/domains?bucket=all")}>
-          <span className="stat-head">
+            <span className="stat-value">{domainBuckets.stopped.toLocaleString("zh-CN")}</span>
+            <Icon name="chevronRight" size={14} className="stat-go" />
+          </button>
+          <button
+            className="stat-cell"
+            type="button"
+            onClick={() => navigate("/domains?bucket=all")}
+          >
             <span className="stat-label">全部域名</span>
-            <span className="stat-go" aria-hidden="true">
-              <Icon name="chevronRight" size={14} />
-            </span>
-          </span>
-          <span className="stat-value">{domainBuckets.total.toLocaleString("zh-CN")}</span>
-        </button>
-      </div>
+            <span className="stat-value">{domainBuckets.total.toLocaleString("zh-CN")}</span>
+            <Icon name="chevronRight" size={14} className="stat-go" />
+          </button>
+        </section>
 
-      <div className="dashboard-grid">
         <section className="card">
           <div className="card-header">
             <div>
               <h2 className="card-title">需要关注</h2>
-              <p className="card-subtitle">按风险优先级排序，单击行查看域名详情</p>
+              <p className="card-subtitle">{attentionSubtitle}</p>
             </div>
             <button
               className="btn-link"
               type="button"
-              onClick={() => navigate("/domains?attention=1")}
+              onClick={() => navigate("/domains?attention=1&bucket=all")}
             >
               查看全部
             </button>
           </div>
-          <div className="attention-list" style={{ marginTop: 8 }}>
-            {attention.length === 0 ? (
-              <div className="card-body muted">当前没有需要处理的域名。</div>
-            ) : (
-              attention.map((domain) => (
+          {attentionQuery.isPending ? (
+            <div className="attention-state muted">正在加载需要关注的域名…</div>
+          ) : attentionQuery.isError ? (
+            <div className="attention-state attention-state-error">
+              <span>需要关注列表加载失败。</span>
+              <button
+                className="btn-link"
+                type="button"
+                onClick={() => void attentionQuery.refetch()}
+              >
+                重试
+              </button>
+            </div>
+          ) : attention.length === 0 ? (
+            <div className="attention-state attention-state-ok">
+              <Icon name="checkCircle" size={17} />
+              <span>当前没有需要关注的域名。</span>
+            </div>
+          ) : (
+            <div className="attention-list">
+              {attention.map((domain) => (
                 <button
                   className="attention-row"
                   type="button"
                   key={domain.id}
-                  onClick={() => navigate(`/domains?domain=${encodeURIComponent(domain.id)}`)}
+                  onClick={() =>
+                    navigate(`/domains?bucket=all&domain=${encodeURIComponent(domain.id)}`)
+                  }
                 >
                   <span className="attention-domain">{domain.name}</span>
-                  <span>
+                  <span className="attention-status">
                     <StatusBadge status={domain.statusNorm} />
                   </span>
                   <span className="attention-expiry">
@@ -307,10 +299,11 @@ export function DashboardPage() {
                     <span className="expiry-relative">{expiryText(domain)}</span>
                   </span>
                   <span className="attention-account">{domain.accountLabel}</span>
+                  <Icon name="chevronRight" size={14} className="row-chevron" />
                 </button>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="card">
@@ -393,7 +386,7 @@ export function DashboardPage() {
                   : `显示 ${accountPreview.length} / ${accounts.length} 个账号`}{" "}
                 · 只读 {readOnlyCount} / 可写 {readWriteCount}
               </span>
-              <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <span className="health-footer-links">
                 {attentionAccounts.length > 0 ? (
                   <button
                     className="btn-link"
@@ -410,71 +403,71 @@ export function DashboardPage() {
             </div>
           </div>
         </section>
-      </div>
 
-      <div className="distribution-grid" style={{ marginTop: 16 }}>
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">到期分布</h2>
-              <p className="card-subtitle">按到期时间分组，仅统计当前正常分类；未知不并入正常</p>
-            </div>
-            <button
-              className="btn-link"
-              type="button"
-              onClick={() => navigate("/domains?expiry=30d")}
-            >
-              查看即将到期
-            </button>
-          </div>
-          <div className="card-body">
-            <div className="distribution-bar" role="img" aria-label="到期分布">
-              {bucketParts.map(([key, color]) => (
-                <span
-                  key={key}
-                  style={{ width: `${(buckets[key] / bucketTotal) * 100}%`, background: color }}
-                  title={`${key}: ${buckets[key]}`}
-                />
-              ))}
-            </div>
-            <div className="distribution-legend">
-              {[
-                ["已过期", buckets.expired, "var(--c-danger)"],
-                ["7 天内", buckets.within7, "var(--c-warning)"],
-                ["8–14 天", buckets.within14, "#d19a2a"],
-                ["15–30 天", buckets.within30, "#b58a3a"],
-                ["31–90 天", buckets.within90, "#7c9a63"],
-                ["90 天以上", buckets.beyond90, "var(--c-success)"],
-                ["未知", buckets.unknown, "var(--c-text-3)"],
-              ].map(([label, count, color]) => (
-                <span className="legend-item" key={String(label)}>
-                  <span className="legend-swatch" style={{ background: String(color) }} />
-                  {label}
-                  <strong>{count}</strong>
-                </span>
-              ))}
-            </div>
-          </div>
-        </section>
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">注册商分布</h2>
-              <p className="card-subtitle">按正常分类域名统计，不含被封账号与被停止解析</p>
-            </div>
-          </div>
-          <div className="card-body provider-list">
-            {stats.byProvider.map((entry) => (
-              <div className="provider-row" key={entry.provider}>
-                <ProviderBadge provider={entry.provider} />
-                <div className="provider-meter">
-                  <span style={{ width: `${Math.round((entry.count / maxProvider) * 100)}%` }} />
-                </div>
-                <strong>{entry.count}</strong>
+        <div className="distribution-grid">
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">到期分布</h2>
+                <p className="card-subtitle">按到期时间分组，仅统计当前正常分类；未知不并入正常</p>
               </div>
-            ))}
-          </div>
-        </section>
+              <button
+                className="btn-link"
+                type="button"
+                onClick={() => navigate("/domains?expiry=30d")}
+              >
+                查看即将到期
+              </button>
+            </div>
+            <div className="card-body">
+              <div className="distribution-bar" role="img" aria-label="到期分布">
+                {bucketParts.map(([key, color]) => (
+                  <span
+                    key={key}
+                    style={{ width: `${(buckets[key] / bucketTotal) * 100}%`, background: color }}
+                    title={`${key}: ${buckets[key]}`}
+                  />
+                ))}
+              </div>
+              <div className="distribution-legend">
+                {[
+                  ["已过期", buckets.expired, "var(--c-danger)"],
+                  ["7 天内", buckets.within7, "var(--c-warning)"],
+                  ["8–14 天", buckets.within14, "#d19a2a"],
+                  ["15–30 天", buckets.within30, "#b58a3a"],
+                  ["31–90 天", buckets.within90, "#7c9a63"],
+                  ["90 天以上", buckets.beyond90, "var(--c-success)"],
+                  ["未知", buckets.unknown, "var(--c-text-3)"],
+                ].map(([label, count, color]) => (
+                  <span className="legend-item" key={String(label)}>
+                    <span className="legend-swatch" style={{ background: String(color) }} />
+                    {label}
+                    <strong>{count}</strong>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </section>
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">注册商分布</h2>
+                <p className="card-subtitle">按正常分类域名统计，不含被封账号与被停止解析</p>
+              </div>
+            </div>
+            <div className="card-body provider-list">
+              {stats.byProvider.map((entry) => (
+                <div className="provider-row" key={entry.provider}>
+                  <ProviderBadge provider={entry.provider} />
+                  <div className="provider-meter">
+                    <span style={{ width: `${Math.round((entry.count / maxProvider) * 100)}%` }} />
+                  </div>
+                  <strong>{entry.count}</strong>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
       </div>
     </>
   );
