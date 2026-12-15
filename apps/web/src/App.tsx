@@ -19,6 +19,16 @@ const NameserverWizardPage = lazy(() =>
     default: module.NameserverWizardPage,
   })),
 );
+const NameserverBatchesPage = lazy(() =>
+  import("./pages/NameserverBatchesPage.js").then((module) => ({
+    default: module.NameserverBatchesPage,
+  })),
+);
+const NameserverBatchPage = lazy(() =>
+  import("./pages/NameserverBatchPage.js").then((module) => ({
+    default: module.NameserverBatchPage,
+  })),
+);
 const TableLabPage = lazy(() =>
   import("./pages/TableLabPage.js").then((module) => ({ default: module.TableLabPage })),
 );
@@ -83,6 +93,8 @@ export function App() {
         <Route path="domains" element={<DomainsPage />} />
         <Route path="accounts" element={<AccountsPage />} />
         <Route path="nameservers/change" element={<NameserverWizardPage />} />
+        <Route path="nameservers/batches" element={<NameserverBatchesPage />} />
+        <Route path="nameservers/batches/:id" element={<NameserverBatchPage />} />
         <Route path="login" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

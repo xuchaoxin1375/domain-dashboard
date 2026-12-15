@@ -16,6 +16,14 @@ import type {
   DomainMatchRequest,
   DomainMatchResponse,
   NameserverApplyRequest,
+  NameserverBatchAdvance,
+  NameserverBatchCore,
+  NameserverBatchCreateRequest,
+  NameserverBatchDetail,
+  NameserverBatchListResponse,
+  NameserverBatchStatusValue,
+  NameserverPlan,
+  NameserverPlanRequest,
   NameserverPreview,
   NameserverPreviewRequest,
   Operation,
@@ -71,7 +79,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-function queryString(filters: Partial<DomainListQuery> & Record<string, unknown>): string {
+function queryString(filters: object): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined || value === null || value === "") continue;
@@ -202,6 +210,58 @@ export function previewNameservers(input: NameserverPreviewRequest): Promise<Nam
   return apiFetch("/nameservers/preview", {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+export function planNameservers(input: NameserverPlanRequest): Promise<NameserverPlan> {
+  return apiFetch("/nameservers/plan", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export interface NameserverBatchFilters {
+  status?: NameserverBatchStatusValue;
+  page?: number;
+  pageSize?: number;
+}
+
+export function getNameserverBatches(
+  filters: NameserverBatchFilters = {},
+): Promise<NameserverBatchListResponse> {
+  return apiFetch(`/nameservers/batches?${queryString({ ...filters })}`);
+}
+
+export function getNameserverBatch(id: string): Promise<NameserverBatchDetail> {
+  return apiFetch(`/nameservers/batches/${encodeURIComponent(id)}`);
+}
+
+export function createNameserverBatch(
+  input: NameserverBatchCreateRequest,
+  idempotencyKey: string,
+): Promise<NameserverBatchCore> {
+  return apiFetch("/nameservers/batches", {
+    method: "POST",
+    headers: { "idempotency-key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export function advanceNameserverBatch(id: string): Promise<NameserverBatchAdvance> {
+  return apiFetch(`/nameservers/batches/${encodeURIComponent(id)}/advance`, {
+    method: "POST",
+  });
+}
+
+export function resumeNameserverBatch(id: string): Promise<NameserverBatchCore> {
+  return apiFetch(`/nameservers/batches/${encodeURIComponent(id)}/resume`, {
+    method: "POST",
+  });
+}
+
+export function stopNameserverBatch(id: string): Promise<NameserverBatchCore> {
+  return apiFetch(`/nameservers/batches/${encodeURIComponent(id)}/stop`, {
+    method: "POST",
   });
 }
 

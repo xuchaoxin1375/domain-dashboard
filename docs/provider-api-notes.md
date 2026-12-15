@@ -2,7 +2,7 @@
 
 这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项，也记录已调研但未接入平台的契约与阻塞点。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
 
-最后更新：2026-12-14。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步；NS 写入已实现但未真实执行；Truehost 部分为同日的官方文档调研，**未接入、未实测**。
+最后更新：2026-12-15。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步；NS 写入已实现但未真实执行；Truehost 部分为同日的官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
 
 ## 当前状态快照
 
@@ -311,6 +311,8 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **域名唯一性**：已删除全局 `domains_name_unique`，保留 `(account_id, name)` 唯一约束；跨账号同名域名允许存在。
 - **域名 ID 稳定**：同步使用 `ON CONFLICT(account_id, name) DO UPDATE`，已有域名保留原 ID，操作记录不会因重新同步丢失关联。
 - **NS 写入安全链**：预览只读、确认后执行、`Idempotency-Key`、逐域名结果、写入后回读、回读失败标记 `unknown`、部分成功不汇总成成功。单域名抽屉编辑与批量向导共用同一条链路。
+- **长清单按批执行**：向导单次最多选择 500 个域名，确认后创建服务端批次，按每批 50 个推进；每批仍单独走“预览 → apply → 回读”，子批次 apply 使用确定性幂等键。批次进度、暂停原因和逐域名结果保存在服务端，关闭页面后当前批继续、未开始的批次停在待继续。同一时间只允许一个 `pending` / `running` 批次。
+- **写入节流**：live 账号按每域名 2 秒串行写入并回读，Mock 为 15ms。2 秒是保守估计，不是注册商承诺的配额；触发限流、认证失败或服务重启时批次置为 `paused`，等待或修复后从详情页继续，不自动重试。
 - **默认可写**：新账号和目录导入默认 `read_write`；需要保护时切回 `read_only`。只读账号的域名在列表中禁用选择。2026-12-14 的迁移已把原有 live 只读账号改为可写。
 - **自动续费**：`PROVIDER_AUTO_RENEW_KNOWN` 决定是否展示；Hostinger 未知显示 `—`，CSV 留空；Spaceship 使用 API 值；OpenProvider 的 `on/off` 直接映射，`default` 暂按关闭并保留 `flags.autoRenewRaw`；Truehost 文档未提供该字段，接入时按未知处理。
 - **连接测试必须用保存的密文**：`POST /accounts/:id/test` 解密数据库凭据；不要退回空凭据测试，否则真实账号会误报失败。
@@ -344,7 +346,8 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 
 ## 已知缺口与后续验证
 
-- **真实 NS 写入验证**：Spaceship、Hostinger 和 OpenProvider 都需要一个明确测试域名、目标 NS、可写账号和相应权限；当前只做了 fixture 测试。OpenProvider 还需验证 `ns_group` 清空路径。
+- **真实 NS 写入验证**：Spaceship、Hostinger 和 OpenProvider 都需要一个明确测试域名、目标 NS、可写账号和相应权限；当前只做了 fixture 测试。OpenProvider 还需验证 `ns_group` 清空路径。批次执行同样只用 Mock 和 fixture 验证。
+- **批次后台推进**：关闭页面后当前 operation 继续，但不会自动开始下一批；需要回到批次详情页继续。500 个域名按 2 秒/域名串行写入约需 17 分钟，真实长清单的耗时与限流表现尚未实测。
 - **Hostinger 大账号同步**：详情请求是串行且节流的；账号规模增大后需要异步任务中心、断点续跑或详情懒加载。
 - **Hostinger 列表分页**：当前实测为数组；如果官方后续加分页，需要更新同步循环并补 fixture。
 - **Hostinger 自动续费**：域名 API 不返回；如需该字段，需要评估 billing subscription 接口及其字段语义，不能猜。
@@ -403,6 +406,7 @@ pnpm start
 
 - [Spaceship 真实接入](design/spaceship-live.md)
 - [Hostinger 真实接入](design/hostinger-live.md)
+- [名称服务器批量执行与服务端批次历史](design/nameserver-batch-execution.md)
 - [API 契约](design/api-contract.md)
 - [架构设计](architecture.md)
 - [README](../README.md)

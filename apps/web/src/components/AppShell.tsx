@@ -25,6 +25,7 @@ const NAV: Array<{
     group: "操作",
     items: [
       { label: "名称服务器变更", icon: "network", path: "/nameservers/change" },
+      { label: "批次历史", icon: "clock", path: "/nameservers/batches" },
       { label: "账号", icon: "users", path: "/accounts", badge: "accounts" },
     ],
   },
@@ -42,6 +43,7 @@ const ROUTE_CRUMBS: Record<string, Array<{ label: string; to?: string }>> = {
     { label: "域名", to: "/domains" },
     { label: "名称服务器变更" },
   ],
+  "/nameservers/batches": [{ label: "控制台", to: "/" }, { label: "批次历史" }],
 };
 
 export function AppShell() {
@@ -126,10 +128,13 @@ export function AppShell() {
     })),
   }));
 
-  const routeCrumbs = ROUTE_CRUMBS[location.pathname] ?? [
-    { label: "控制台", to: "/" },
-    { label: "概览" },
-  ];
+  const routeCrumbs = location.pathname.startsWith("/nameservers/batches/")
+    ? [
+        { label: "控制台", to: "/" },
+        { label: "批次历史", to: "/nameservers/batches" },
+        { label: "批次详情" },
+      ]
+    : (ROUTE_CRUMBS[location.pathname] ?? [{ label: "控制台", to: "/" }, { label: "概览" }]);
   const crumbs =
     location.pathname === "/domains" && activeDomainId
       ? (() => {

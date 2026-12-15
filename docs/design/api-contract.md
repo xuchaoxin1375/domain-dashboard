@@ -2,8 +2,8 @@
 
 - 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入
 - 版本：`v1`
-- 日期：2026-12-14
-- 关联：[重设计规格](console-redesign.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
+- 日期：2026-12-15
+- 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
 - 契约真源：`packages/shared/src/schemas.ts`；本文是人可读的契约说明与示例。OpenAPI 生成尚未接入，不单独维护第二套字段。
 
 ## 总则
@@ -49,7 +49,12 @@
 | 409 | `PREVIEW_EXPIRED` | NS 预览已过期，需要重新预览 |
 | 409 | `PREVIEW_CONSUMED` | 预览已被使用 |
 | 409 | `INELIGIBLE_DOMAIN` | 预览中有域名不再满足写入条件 |
-| 409 | `BATCH_TOO_LARGE` | 超过批量上限 |
+| 409 | `BATCH_TOO_LARGE` | 超过单次选择或单批上限 |
+| 409 | `BATCH_RUN_ACTIVE` | 已有 `pending` / `running` 批次 |
+| 409 | `BATCH_NOT_RESUMABLE` | 当前批次状态不允许继续 |
+| 409 | `BATCH_NOT_ADVANCEABLE` | 已暂停或已结束，需先继续或新建 |
+| 409 | `BATCH_APPLY_FAILED` | 创建或提交下一批失败，批次已暂停 |
+| 409 | `NO_ELIGIBLE_DOMAINS` | 没有可执行域名 |
 | 409 | `IDEMPOTENCY_CONFLICT` | 同一幂等键对应不同请求 |
 | 422 | `PROVIDER_AUTH` | 注册商认证失败 |
 | 422 | `PROVIDER_RATE_LIMITED` | 注册商限流 |
@@ -94,6 +99,21 @@ type OperationItemStatus =
   | "succeeded"
   | "failed"
   | "unknown";
+
+type NameserverBatchStatus =
+  | "pending"
+  | "running"
+  | "paused"
+  | "stopped"
+  | "completed"
+  | "partial"
+  | "failed";
+
+type NameserverBatchPauseCode =
+  | "rate_limited"
+  | "auth"
+  | "interrupted"
+  | "apply_failed";
 ```
 
 `unknown` 永远不并入 `active`。`expiring` 是派生状态，不覆盖注册商原始状态；`statusRaw` 始终保留。
@@ -323,6 +343,7 @@ interface StatsSummary {
   "version": "0.2.0",
   "mockMode": true,
   "maxNameserverBatch": 50,
+  "maxNameserverSelection": 500,
   "providers": [
     {
       "id": "spaceship",
@@ -719,6 +740,12 @@ interface StatsSummary {
 
 ## 名称服务器变更
 
+### `POST /nameservers/plan`
+
+请求体与 `POST /nameservers/preview` 相同，但 `domainIds` 最多 500 个。只读取域名、账号与目标 NS，返回 `targetNameservers`、`summary`、`items`、`risks`，不写 `nameserver_previews`，也不产生可执行凭证。
+
+响应 `200`：与 preview 响应相同，但没有 `id` 和 `expiresAt`。超过 500 个返回 `400 VALIDATION_ERROR`。
+
 ### `POST /nameservers/preview`
 
 请求：
@@ -869,6 +896,154 @@ interface StatsSummary {
 ```
 
 轮询建议：客户端每 1 秒拉取一次，终态为 `succeeded`、`partial`、`failed`、`interrupted`；页面离开后任务继续，返回时按 `operationId` 恢复。
+
+## 名称服务器批次
+
+批次把长清单拆成每批 50 个域名执行，并把进度保存在服务端。同一时间只允许一个 `pending` / `running` 批次。
+
+```ts
+interface NameserverBatchCore {
+  id: string;
+  status: NameserverBatchStatus;
+  targetNameservers: string[];
+  totalDomains: number;
+  processedDomains: number;
+  batchSize: number;
+  totalBatches: number;
+  nextBatchIndex: number;
+  currentBatchIndex: number | null;
+  currentOperationId: string | null;
+  pauseCode: NameserverBatchPauseCode | null;
+  pauseMessage: string | null;
+  stopRequested: boolean;
+  summary: { total: number; succeeded: number; failed: number; unknown: number };
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+```
+
+| 状态 | 含义 |
+|---|---|
+| `pending` | 已创建，尚未开始第一批 |
+| `running` | 有批次在推进，或等待下一次 `advance` |
+| `paused` | 因限流、认证失败、服务中断或提交失败暂停 |
+| `stopped` | 用户停止后续批次，当前批可能仍在服务端执行 |
+| `completed` | 所有子批次成功 |
+| `partial` | 部分子批次或逐域名失败/未知 |
+| `failed` | 没有任何成功项 |
+
+### `POST /nameservers/batches`
+
+请求头：`X-CSRF-Token`、`Idempotency-Key`。
+
+请求：
+
+```json
+{
+  "domainIds": ["d1b2…", "d3c4…"],
+  "targetNameservers": ["ns1.edgehost.net", "ns2.edgehost.net"]
+}
+```
+
+约束：
+
+- `domainIds` 1–500；服务端重新计算可执行域名，排除只读或不可变更项后写入批次清单。
+- 没有可执行域名返回 `409 NO_ELIGIBLE_DOMAINS`；已有 `pending` / `running` 批次返回 `409 BATCH_RUN_ACTIVE`。
+- 同一 `Idempotency-Key` 重复提交返回同一批次，不重复创建。
+- 单批大小固定 50；`totalBatches = ceil(eligible / 50)`。
+- 创建后状态为 `pending`；不会自动创建 operation，由详情页调用 `advance`。
+
+响应 `201`：`NameserverBatchCore`。
+
+### `POST /nameservers/batches/:id/advance`
+
+浏览器驱动入口，服务端同步处理但不等待注册商写入。
+
+- 没有当前 operation：创建下一批 preview，使用确定性幂等键 `ns-batch:<batchId>:<batchIndex>` 调用 apply，记录 `currentOperationId` / `currentBatchIndex`，返回 `202`。
+- 当前 operation 未到终态：返回 `202` 和同一 operation，客户端继续轮询。
+- 当前 operation 已到终态：归档子批次、汇总结果、推进 `nextBatchIndex`；按暂停码置为 `paused`，按 `stopRequested` 置为 `stopped`，没有下一批时置为终态。
+- 重复调用或响应丢失后重试不会重复创建 operation。
+
+响应 `202`：`NameserverBatchCore` 加 `operationStatus: OperationStatus | null`。
+
+状态不允许推进时返回 `409 BATCH_NOT_ADVANCEABLE`；下一批 preview/apply 失败返回 `409 BATCH_APPLY_FAILED`，批次置为 `paused`（`apply_failed`）。
+
+### `POST /nameservers/batches/:id/resume`
+
+仅允许 `paused` / `stopped`；清除暂停码与 `stop_requested`，状态置为 `running`，不直接创建 operation。其他活动批次存在时返回 `409 BATCH_RUN_ACTIVE`；状态不允许时返回 `409 BATCH_NOT_RESUMABLE`。
+
+响应：`NameserverBatchCore`。
+
+### `POST /nameservers/batches/:id/stop`
+
+- 没有当前 operation：立即置为 `stopped`。
+- 有当前 operation：设置 `stopRequested=true`，当前批继续；下次 `advance` 归档本批后置为 `stopped`。
+
+响应：`NameserverBatchCore`。
+
+### `GET /nameservers/batches`
+
+查询参数：`status`（批次状态）、`page`（默认 1）、`pageSize`（1–100，默认 20）。按创建时间倒序返回历史摘要。
+
+响应：
+
+```json
+{
+  "items": [
+    {
+      "id": "b1b2…",
+      "status": "paused",
+      "targetNameservers": ["ns1.edgehost.net", "ns2.edgehost.net"],
+      "totalDomains": 120,
+      "processedDomains": 50,
+      "batchSize": 50,
+      "totalBatches": 3,
+      "nextBatchIndex": 1,
+      "currentBatchIndex": 0,
+      "currentOperationId": null,
+      "pauseCode": "rate_limited",
+      "pauseMessage": "注册商触发限流，批次已暂停。请等待后继续剩余批次。",
+      "stopRequested": false,
+      "summary": { "total": 50, "succeeded": 50, "failed": 0, "unknown": 0 },
+      "createdAt": "2026-12-15T08:00:00.000Z",
+      "startedAt": "2026-12-15T08:00:01.000Z",
+      "finishedAt": null
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1
+}
+```
+
+### `GET /nameservers/batches/:id`
+
+返回 `NameserverBatchCore` 加：
+
+```ts
+interface NameserverBatchDetail extends NameserverBatchCore {
+  batches: Array<{
+    index: number;
+    operationId: string;
+    status: OperationStatus;
+    summary: OperationSummary;
+    operation: Operation | null;
+  }>;
+  currentOperation: Operation | null;
+}
+```
+
+- `batches` 为已归档子批次，按 `index` 升序；`operation` 提供逐域名结果。
+- `currentOperation` 为尚未归档的当前批；未开始的批次不返回 operation，用 `totalBatches` 推算。
+- 批次不存在返回 `404 NOT_FOUND`。
+
+### 执行与恢复约定
+
+- live 注册商写入按每域名 2 秒保守节流，Mock 为 15ms；间隔不是注册商承诺的配额。
+- 关闭页面后当前 operation 继续在服务端执行，但不会自动开始下一批；剩余批次需回到详情页调用 `advance`。
+- 进程重启时先恢复中断的 operation，再把对应 `running` 批次归档并置为 `paused`（`interrupted`）。
+- 批次历史默认保留，不自动清理。
 
 ## 健康检查
 

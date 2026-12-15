@@ -55,6 +55,8 @@ pnpm start
 - 账号：新增/编辑、默认可写（可切回只读）、连接测试、Spaceship/Hostinger/OpenProvider 真实同步、Mock 演示账号、目录批量导入（默认 `~/Desktop/deploy_configs/domain_accounts`，按文件名或 `provider` 列识别注册商，支持测试、更新同名账号并立即同步）。
 - 批量刷新：账号页“同步全部”逐个同步所有 live 账号并显示进度，避免只看到旧数据。
 - NS 变更：域名详情抽屉打开即进入 NS 编辑态（可写账号），保存前展示一次确认与风险；批量仍走三步向导，选择域名支持注册商/账号/状态筛选与清单选择（粘贴或文件导入，可切换清理）。两种入口都复用预览 diff、幂等键、逐域名回读、部分失败与重试入口；Spaceship、Hostinger 与 OpenProvider 写入后都调用详情接口回读。OpenProvider 使用 NS 分组的域名会先清空分组再写入自定义 NS。
+- 长清单批次：向导单次最多选择 500 个域名，确认后按每 50 个一批自动推进；每批仍走“预览 → apply → 回读”，限流、认证失败或服务重启会暂停，剩余批次可继续。批次清单、目标 NS、进度、暂停原因和逐批结果保存在服务端，关闭页面后当前批继续、未开始的批次停在待继续。
+- 批次历史：侧栏“批次历史”与 `/nameservers/batches` 可查看任意设备的批次记录、逐域名结果和继续/停止入口；同一时间只允许一个 `pending`/`running` 批次。
 - 窄屏：侧栏抽屉、表格转卡片、卡片保留排序/列显隐/全选/分页等价入口。
 
 ### 本轮边界
@@ -63,6 +65,8 @@ pnpm start
 - OpenProvider 已接真实同步（2026-12-14 实测 21 个域名）；NS 写入已实现，自动续费/锁定/隐私等写操作未实现。西部数码、Truehost 未接入。OpenProvider、Truehost 的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
 - 2026-12-14 起新建账号与目录导入默认可写；已有 live 只读账号已通过数据库迁移改为可写。需要只读保护时在账号编辑弹窗切回只读，NS 向导会跳过只读账号的域名。
 - 域名详情抽屉已支持直接编辑 NS；DNS 记录（A/AAAA/CNAME/MX/TXT 等）仍未实现，记为后续缺口。
+- 批次执行不启动服务端后台自动推进：关闭页面后当前批继续执行，但不会自动开始下一批；需回到批次详情页继续。批次历史默认保留，暂不自动清理。
+- live 注册商写入按每域名 2 秒保守节流，Mock 为 15ms；该间隔是保守估计，不是注册商承诺的配额。真实 NS 写入仍未用真实域名验证。
 - Hostinger 不返回自动续费状态，列表与详情显示 `—`，CSV 导出留空；Spaceship 返回该字段。
 - 同步任务中心、定时同步、完整审计页、设置页、深色模式、DNS 记录、通知、续费/注册/转移/删除未实现。
 - 西部数码与 Truehost 在账号页显示为待接入，需要代理/Reseller 资格。
@@ -87,6 +91,7 @@ pnpm start
 - [Hostinger 真实接入](docs/design/hostinger-live.md)
 - [OpenProvider 真实接入](docs/design/openprovider-live.md)
 - [账号目录导入与批量同步](docs/design/account-directory-import.md)
+- [名称服务器批量执行与服务端批次历史](docs/design/nameserver-batch-execution.md)
 - [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)
 - [本地认证模式](docs/design/auth-mode.md)
 - [局域网访问](docs/design/lan-access.md)

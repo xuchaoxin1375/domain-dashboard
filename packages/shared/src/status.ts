@@ -201,3 +201,23 @@ export const UNAVAILABLE_CAPABILITIES: ProviderCapabilities = {
 };
 
 export const MAX_NAMESERVER_BATCH = 50;
+export const MAX_NAMESERVER_SELECTION = 500;
+
+export const NAMESERVER_BATCH_STATUSES = [
+  "pending",
+  "running",
+  "paused",
+  "stopped",
+  "completed",
+  "partial",
+  "failed",
+] as const;
+export type NameserverBatchStatus = (typeof NAMESERVER_BATCH_STATUSES)[number];
+
+export const NAMESERVER_BATCH_PAUSE_CODES = [
+  "rate_limited",
+  "auth",
+  "interrupted",
+  "apply_failed",
+] as const;
+export type NameserverBatchPauseCode = (typeof NAMESERVER_BATCH_PAUSE_CODES)[number];

@@ -4,21 +4,30 @@ import type {
   DomainListQuery,
   DomainMatchRequest,
   NameserverApplyRequest,
+  NameserverBatchCreateRequest,
   NameserverPreviewRequest,
 } from "@domain-dashboard/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  advanceNameserverBatch,
   applyNameservers,
   createAccount,
+  createNameserverBatch,
   exportDomains,
   getAccounts,
   getAuthStatus,
   getDomain,
   getDomains,
+  getNameserverBatch,
+  getNameserverBatches,
   getOperation,
   getStats,
   matchDomains,
+  type NameserverBatchFilters,
+  planNameservers,
   previewNameservers,
+  resumeNameserverBatch,
+  stopNameserverBatch,
   syncAccount,
   testAccount,
   updateAccount,
@@ -109,6 +118,93 @@ export function useSyncAccount() {
 export function usePreviewNameservers() {
   return useMutation({
     mutationFn: (input: NameserverPreviewRequest) => previewNameservers(input),
+  });
+}
+
+export function usePlanNameservers() {
+  return useMutation({
+    mutationFn: planNameservers,
+  });
+}
+
+export function useNameserverBatches(filters: NameserverBatchFilters) {
+  return useQuery({
+    queryKey: ["nameserver-batches", filters],
+    queryFn: () => getNameserverBatches(filters),
+    refetchInterval: (query) => {
+      const active = query.state.data?.items.some(
+        (batch) => batch.status === "pending" || batch.status === "running",
+      );
+      return active ? 5000 : false;
+    },
+  });
+}
+
+export function useNameserverBatch(id: string | null) {
+  return useQuery({
+    queryKey: ["nameserver-batch", id],
+    queryFn: () => getNameserverBatch(id as string),
+    enabled: Boolean(id),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "pending" || status === "running" ? 2000 : false;
+    },
+  });
+}
+
+export function useCreateNameserverBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ input, key }: { input: NameserverBatchCreateRequest; key: string }) =>
+      createNameserverBatch(input, key),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["nameserver-batches"] });
+    },
+  });
+}
+
+export function useAdvanceNameserverBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => advanceNameserverBatch(id),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["nameserver-batch", result.id], (current: unknown) => {
+        if (!current || typeof current !== "object") return current;
+        return { ...current, ...result };
+      });
+      void queryClient.invalidateQueries({ queryKey: ["nameserver-batch", result.id] });
+      void queryClient.invalidateQueries({ queryKey: ["nameserver-batches"] });
+    },
+  });
+}
+
+export function useResumeNameserverBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => resumeNameserverBatch(id),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["nameserver-batch", result.id], (current: unknown) => {
+        if (!current || typeof current !== "object") return current;
+        return { ...current, ...result };
+      });
+      void queryClient.invalidateQueries({ queryKey: ["nameserver-batch", result.id] });
+      void queryClient.invalidateQueries({ queryKey: ["nameserver-batches"] });
+    },
+  });
+}
+
+export function useStopNameserverBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => stopNameserverBatch(id),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["nameserver-batch", result.id], (current: unknown) => {
+        if (!current || typeof current !== "object") return current;
+        return { ...current, ...result };
+      });
+      void queryClient.invalidateQueries({ queryKey: ["nameserver-batch", result.id] });
+      void queryClient.invalidateQueries({ queryKey: ["nameserver-batches"] });
+    },
   });
 }
 

@@ -1,7 +1,9 @@
 import {
+  batchCount,
   type DomainSummary,
   MAX_NAMESERVER_BATCH,
-  type NameserverPreview,
+  MAX_NAMESERVER_SELECTION,
+  type NameserverPlan,
   NORMALIZED_STATUSES,
   type NormalizedStatus,
   PROVIDER_LABELS,
@@ -11,14 +13,13 @@ import {
 } from "@domain-dashboard/shared";
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { ApiError, getDomain } from "../api/client.js";
 import {
   useAccounts,
-  useApplyNameservers,
+  useCreateNameserverBatch,
   useDomains,
-  useOperation,
-  usePreviewNameservers,
+  usePlanNameservers,
 } from "../api/queries.js";
 import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
@@ -31,7 +32,6 @@ import {
   FillerHeaderCell,
   ResizableColgroup,
 } from "../components/table/TableParts.js";
-import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { createIdempotencyKey } from "../lib/ids.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
@@ -77,10 +77,7 @@ const PRESETS = [
 ];
 
 function Stepper({ step }: { step: number }) {
-  const labels =
-    step === 4
-      ? ["选择域名", "目标名称服务器", "预览并确认", "执行结果"]
-      : ["选择域名", "目标名称服务器", "预览并确认"];
+  const labels = ["选择域名", "目标名称服务器", "确认执行计划"];
   return (
     <ol className="stepper" aria-label="变更步骤">
       {labels.map((label, index) => (
@@ -120,9 +117,9 @@ export function NameserverWizardPage() {
   const [targets, setTargets] = useState<string[]>(["", ""]);
   const [targetErrors, setTargetErrors] = useState<Record<number, string>>({});
   const [generalError, setGeneralError] = useState("");
+  const [createError, setCreateError] = useState("");
   const [confirm, setConfirm] = useState(false);
-  const [preview, setPreview] = useState<NameserverPreview | null>(null);
-  const [operationId, setOperationId] = useState<string | null>(null);
+  const [plan, setPlan] = useState<NameserverPlan | null>(null);
   const [pickerListRef, pickerListWidth] = useElementWidth<HTMLDivElement>();
   const pickerWidths = useColumnWidths(PICKER_COLUMNS_STORAGE_KEY, PICKER_COLUMNS);
 
@@ -137,10 +134,8 @@ export function NameserverWizardPage() {
     sort: "name",
     order: "asc",
   });
-  const previewMutation = usePreviewNameservers();
-  const applyMutation = useApplyNameservers();
-  const operationQuery = useOperation(operationId);
-  const operation = operationQuery.data;
+  const planMutation = usePlanNameservers();
+  const createBatchMutation = useCreateNameserverBatch();
 
   const accounts = accountsQuery.data?.items ?? [];
   const filterAccounts = candidateFilters.provider
@@ -180,11 +175,13 @@ export function NameserverWizardPage() {
   const detailsLoading = missingQueries.some((query) => query.isPending);
   const detailsError = missingQueries.some((query) => query.isError);
   const selectedCount = selected.size;
-  const overLimit = selectedCount > MAX_NAMESERVER_BATCH;
+  const overLimit = selectedCount > MAX_NAMESERVER_SELECTION;
   const hasLiveSelection = selectedDomains.some((domain) => domain.accountKind === "live");
   const summaryEligible = selectedDomains.filter(
     (domain) => domain.accountMode === "read_write",
   ).length;
+  const plannedBatches = batchCount(detailsLoading ? 0 : summaryEligible);
+  const overBatch = !detailsLoading && summaryEligible > MAX_NAMESERVER_BATCH;
 
   useEffect(() => {
     const loaded = missingQueries.flatMap((query) => (query.data ? [query.data] : []));
@@ -220,13 +217,6 @@ export function NameserverWizardPage() {
   useEffect(() => {
     if (candidatePage > candidateTotalPages) setCandidatePage(candidateTotalPages);
   }, [candidatePage, candidateTotalPages]);
-
-  useEffect(() => {
-    if (step !== 4) return;
-    if (operation && ["succeeded", "partial", "failed", "interrupted"].includes(operation.status)) {
-      setStep(4);
-    }
-  }, [operation, step]);
 
   function toggleSelected(domain: DomainSummary) {
     if (domain.accountMode !== "read_write") return;
@@ -299,7 +289,7 @@ export function NameserverWizardPage() {
   }
 
   function selectAllVisible() {
-    const slots = Math.max(0, MAX_NAMESERVER_BATCH - selectedCount);
+    const slots = Math.max(0, MAX_NAMESERVER_SELECTION - selectedCount);
     const toAdd = candidates
       .filter((domain) => domain.accountMode === "read_write" && !selected.has(domain.id))
       .slice(0, slots);
@@ -316,60 +306,61 @@ export function NameserverWizardPage() {
     });
   }
 
-  async function createPreview() {
+  async function createPlan() {
     const validation = validateTargetNameservers(targets);
     setTargetErrors(validation.errors);
     setGeneralError(validation.general);
     if (validation.general || Object.keys(validation.errors).length > 0) return;
     try {
-      const result = await previewMutation.mutateAsync({
+      const result = await planMutation.mutateAsync({
         domainIds: [...selected],
         targetNameservers: validation.values,
       });
-      setPreview(result);
+      setPlan(result);
       setConfirm(false);
+      setCreateError("");
       setStep(3);
     } catch (error) {
-      setGeneralError(error instanceof ApiError ? error.message : "预览失败，请稍后重试。");
+      setGeneralError(error instanceof ApiError ? error.message : "生成执行计划失败，请稍后重试。");
     }
   }
 
   async function execute() {
-    if (!preview || !confirm) return;
+    if (!plan || !confirm) return;
+    setCreateError("");
     try {
-      const result = await applyMutation.mutateAsync({
-        input: { previewId: preview.id, confirmed: true },
+      const batch = await createBatchMutation.mutateAsync({
+        input: { domainIds: [...selected], targetNameservers: plan.targetNameservers },
         key: createIdempotencyKey(),
       });
-      setOperationId(result.operationId);
-      setStep(4);
+      notify("ok", "批次已创建", "正在打开执行详情…");
+      navigate(`/nameservers/batches/${batch.id}`);
     } catch (error) {
-      notify("bad", "执行失败", error instanceof ApiError ? error.message : "请重新预览后再试。");
+      setCreateError(error instanceof ApiError ? error.message : "创建批次失败，请稍后重试。");
+      if (error instanceof ApiError && error.code === "BATCH_RUN_ACTIVE") {
+        notify("bad", "已有活动批次", "请先在批次历史中完成或停止当前批次。");
+      }
     }
-  }
-
-  function retryFailed() {
-    const failed = (operation?.items ?? [])
-      .filter((item) => item.status === "failed" || item.status === "unknown")
-      .map((item) => item.domainId)
-      .filter((id): id is string => Boolean(id));
-    setSelected(new Set(failed));
-    setSelectedDetails(new Map());
-    setPreview(null);
-    setOperationId(null);
-    setConfirm(false);
-    setStep(1);
   }
 
   return (
     <div>
       <PageHeader
         title="名称服务器变更"
-        description="先预览影响，再执行变更。真实账号会调用注册商 API 并回读结果。"
+        description="先确认影响，再创建批次执行。真实账号会调用注册商 API 并回读结果。"
         actions={
-          <button className="btn btn-secondary" type="button" onClick={() => navigate("/domains")}>
-            <Icon name="arrowLeft" size={15} /> 返回域名
-          </button>
+          <>
+            <Link className="btn btn-secondary" to="/nameservers/batches">
+              <Icon name="clock" size={15} /> 批次历史
+            </Link>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={() => navigate("/domains")}
+            >
+              <Icon name="arrowLeft" size={15} /> 返回域名
+            </button>
+          </>
         }
         meta={
           <>
@@ -377,7 +368,9 @@ export function NameserverWizardPage() {
               <i />
               执行前预览
             </span>
-            <span>批量上限 {MAX_NAMESERVER_BATCH} 个域名</span>
+            <span>
+              单次最多选择 {MAX_NAMESERVER_SELECTION} 个域名；每 {MAX_NAMESERVER_BATCH} 个一批执行
+            </span>
           </>
         }
       />
@@ -444,7 +437,7 @@ export function NameserverWizardPage() {
                     <Icon name="x" size={12} /> 清除选择
                   </button>
                   <span className="toolbar-count" style={{ marginLeft: "auto" }}>
-                    已选 {selectedCount} / {MAX_NAMESERVER_BATCH}
+                    已选 {selectedCount} / {MAX_NAMESERVER_SELECTION}
                   </span>
                 </div>
                 <div className="picker-filters">
@@ -508,9 +501,18 @@ export function NameserverWizardPage() {
                   <div className="alert alert-danger" style={{ marginBottom: 10 }}>
                     <Icon name="alert" size={15} />
                     <div>
-                      <strong>超过批量上限</strong>
+                      <strong>超过单次选择上限</strong>
                       <br />
-                      一次最多变更 {MAX_NAMESERVER_BATCH} 个域名。
+                      一次最多选择 {MAX_NAMESERVER_SELECTION}{" "}
+                      个域名；请先取消部分选择，或分多次导入执行。
+                    </div>
+                  </div>
+                ) : overBatch ? (
+                  <div className="callout" style={{ marginBottom: 10 }}>
+                    <Icon name="info" size={15} />
+                    <div>
+                      已选 {summaryEligible} 个可变更域名，将分 {plannedBatches}{" "}
+                      批执行；每批执行前都会重新预览。
                     </div>
                   </div>
                 ) : null}
@@ -833,11 +835,13 @@ export function NameserverWizardPage() {
                   type="button"
                   disabled={summaryEligible === 0 || overLimit || detailsLoading || detailsError}
                   title={
-                    detailsLoading
-                      ? "正在读取已选域名"
-                      : detailsError
-                        ? "部分已选域名无法读取"
-                        : undefined
+                    overLimit
+                      ? `一次最多选择 ${MAX_NAMESERVER_SELECTION} 个域名`
+                      : detailsLoading
+                        ? "正在读取已选域名"
+                        : detailsError
+                          ? "部分已选域名无法读取"
+                          : undefined
                   }
                   onClick={() => setStep(2)}
                 >
@@ -961,14 +965,14 @@ export function NameserverWizardPage() {
                 <button
                   className="btn btn-primary"
                   type="button"
-                  disabled={previewMutation.isPending}
-                  onClick={() => void createPreview()}
+                  disabled={planMutation.isPending}
+                  onClick={() => void createPlan()}
                 >
-                  {previewMutation.isPending ? (
-                    "正在预览…"
+                  {planMutation.isPending ? (
+                    "正在生成计划…"
                   ) : (
                     <>
-                      预览变更 <Icon name="arrowRight" size={15} />
+                      生成执行计划 <Icon name="arrowRight" size={15} />
                     </>
                   )}
                 </button>
@@ -976,12 +980,13 @@ export function NameserverWizardPage() {
             </section>
           ) : null}
 
-          {step === 3 && preview ? (
+          {step === 3 && plan ? (
             <section className="wizard-card">
               <div className="wizard-card-head">
-                <h2 className="wizard-card-title">预览变更</h2>
+                <h2 className="wizard-card-title">确认执行计划</h2>
                 <p className="wizard-card-sub">
-                  确认前不会写入。预览有效期 10 分钟；过期后需要重新预览。
+                  确认后按每批 {MAX_NAMESERVER_BATCH}{" "}
+                  个依次执行；遇到限流或认证错误会暂停，剩余批次可继续。
                 </p>
               </div>
               <div className="wizard-card-body">
@@ -989,14 +994,18 @@ export function NameserverWizardPage() {
                   <Icon name="info" size={16} />
                   <div>
                     <strong>目标 NS：</strong>
-                    <span className="mono">{preview.targetNameservers.join(", ")}</span>
+                    <span className="mono">{plan.targetNameservers.join(", ")}</span>
                     <br />
-                    变更后该域名将由新的名称服务器回答 DNS；生效可能延迟。
+                    将修改 {plan.summary.eligible} 个域名，分 {plannedBatches} 批执行；
+                    变更后由新的名称服务器回答 DNS。
+                    {plan.summary.ineligible > 0
+                      ? ` 其中 ${plan.summary.ineligible} 个只读或不可变更，已跳过。`
+                      : ""}
                   </div>
                 </div>
-                {preview.risks.length > 0 ? (
+                {plan.risks.length > 0 ? (
                   <div className="risk-list">
-                    {preview.risks.map((risk) => (
+                    {plan.risks.map((risk) => (
                       <div className="risk-item" key={risk.code}>
                         <Icon name="alert" size={15} />
                         <div>
@@ -1010,7 +1019,7 @@ export function NameserverWizardPage() {
                 ) : (
                   <div className="alert alert-success" style={{ marginBottom: 14 }}>
                     <Icon name="checkCircle" size={16} />
-                    <div>没有发现阻断项。确认后将执行变更并逐条回读。</div>
+                    <div>没有发现阻断项。确认后将创建批次并逐条回读结果。</div>
                   </div>
                 )}
                 <div className="diff-scroll">
@@ -1025,7 +1034,7 @@ export function NameserverWizardPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {preview.items.map((item) => (
+                      {plan.items.map((item) => (
                         <tr key={item.domainId}>
                           <td>
                             <code>{item.name}</code>
@@ -1069,6 +1078,15 @@ export function NameserverWizardPage() {
                     </tbody>
                   </table>
                 </div>
+                {createError ? (
+                  <div className="inline-error" style={{ marginBottom: 12 }}>
+                    <Icon name="alert" size={15} />
+                    <span>{createError}</span>
+                    <Link className="btn-link" to="/nameservers/batches">
+                      打开批次历史
+                    </Link>
+                  </div>
+                ) : null}
               </div>
               <div className="wizard-card-footer">
                 <label className="check-row footer-confirm">
@@ -1078,7 +1096,8 @@ export function NameserverWizardPage() {
                     onChange={(event) => setConfirm(event.target.checked)}
                   />
                   <span>
-                    确认修改 <strong>{preview.summary.eligible}</strong> 个域名的名称服务器
+                    我已确认将修改 <strong>{plan.summary.eligible}</strong> 个域名的名称服务器（共{" "}
+                    {selectedCount} 个已选，分 {plannedBatches} 批执行）
                   </span>
                 </label>
                 <div className="wizard-footer-actions">
@@ -1088,198 +1107,22 @@ export function NameserverWizardPage() {
                   <button
                     className="btn btn-primary"
                     type="button"
-                    disabled={!confirm || preview.summary.eligible === 0 || applyMutation.isPending}
+                    disabled={
+                      !confirm ||
+                      plan.summary.eligible === 0 ||
+                      createBatchMutation.isPending ||
+                      plannedBatches === 0
+                    }
                     onClick={() => void execute()}
                   >
-                    {applyMutation.isPending ? (
-                      "正在提交…"
+                    {createBatchMutation.isPending ? (
+                      "正在创建批次…"
                     ) : (
                       <>
-                        执行 {preview.summary.eligible} 个变更 <Icon name="arrowRight" size={15} />
+                        创建批次并执行 {plan.summary.eligible} 个变更（{plannedBatches} 批）{" "}
+                        <Icon name="arrowRight" size={15} />
                       </>
                     )}
-                  </button>
-                </div>
-              </div>
-            </section>
-          ) : null}
-
-          {step === 4 ? (
-            <section className="wizard-card">
-              <div className="wizard-card-head">
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-                  <div>
-                    <h2 className="wizard-card-title">
-                      {!operation || operation.status === "queued" || operation.status === "running"
-                        ? "正在执行变更"
-                        : operation.status === "succeeded"
-                          ? "变更完成"
-                          : operation.status === "partial"
-                            ? "部分成功"
-                            : "变更失败"}
-                    </h2>
-                    <p className="wizard-card-sub">逐域名结果由本地任务记录；失败项可以重试。</p>
-                  </div>
-                  <span
-                    className={`status ${operation?.status === "succeeded" ? "status-active" : operation?.status === "partial" ? "status-expiring" : operation?.status === "failed" ? "status-suspended" : "status-pending_verification"}`}
-                  >
-                    {operation?.status === "succeeded"
-                      ? "成功"
-                      : operation?.status === "partial"
-                        ? "部分成功"
-                        : operation?.status === "failed"
-                          ? "失败"
-                          : "执行中"}
-                  </span>
-                </div>
-              </div>
-              <div className="wizard-card-body">
-                {!operation ? (
-                  <div className="muted">正在创建操作…</div>
-                ) : (
-                  <>
-                    <div className="result-summary">
-                      <div className="result-metric">
-                        <span>总计</span>
-                        <strong>{operation.summary.total}</strong>
-                      </div>
-                      <div className="result-metric ok">
-                        <span>成功</span>
-                        <strong>{operation.summary.succeeded}</strong>
-                      </div>
-                      <div className="result-metric bad">
-                        <span>失败</span>
-                        <strong>{operation.summary.failed}</strong>
-                      </div>
-                      <div className="result-metric warn">
-                        <span>未知</span>
-                        <strong>{operation.summary.unknown}</strong>
-                      </div>
-                    </div>
-                    <div
-                      className="progress"
-                      role="progressbar"
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={
-                        operation.status === "succeeded" ||
-                        operation.status === "partial" ||
-                        operation.status === "failed"
-                          ? 100
-                          : 50
-                      }
-                    >
-                      <span
-                        style={{
-                          width: `${operation.status === "succeeded" || operation.status === "partial" || operation.status === "failed" ? 100 : 50}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="progress-meta">
-                      <span>
-                        {operation.finishedAt
-                          ? `完成于 ${formatDateTime(operation.finishedAt)}`
-                          : "任务在后台继续"}
-                      </span>
-                      <span>
-                        {operation.status === "succeeded"
-                          ? "成功"
-                          : operation.status === "partial"
-                            ? "部分成功"
-                            : operation.status === "failed"
-                              ? "失败"
-                              : "执行中"}
-                      </span>
-                    </div>
-                    <div style={{ overflowX: "auto", marginTop: 16 }}>
-                      <table className="result-table">
-                        <thead>
-                          <tr>
-                            <th>域名</th>
-                            <th>结果</th>
-                            <th>读回 NS</th>
-                            <th>错误</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {operation.items.map((item) => (
-                            <tr key={item.id}>
-                              <td>
-                                <code>{item.domainName}</code>
-                              </td>
-                              <td>
-                                <span
-                                  className={`result-state ${item.status === "succeeded" ? "ok" : item.status === "failed" ? "bad" : item.status === "unknown" ? "unknown" : "running"}`}
-                                >
-                                  <Icon
-                                    name={
-                                      item.status === "succeeded"
-                                        ? "checkCircle"
-                                        : item.status === "failed"
-                                          ? "xCircle"
-                                          : item.status === "unknown"
-                                            ? "alertCircle"
-                                            : "loader"
-                                    }
-                                    size={13}
-                                  />
-                                  {
-                                    {
-                                      queued: "排队中",
-                                      running: "执行中",
-                                      succeeded: "成功",
-                                      failed: "失败",
-                                      unknown: "未知",
-                                    }[item.status]
-                                  }
-                                </span>
-                              </td>
-                              <td>
-                                <div className="diff-ns">
-                                  {item.readback?.nameservers.map((host) => (
-                                    <span key={host}>{host}</span>
-                                  )) ?? <span className="subtle">—</span>}
-                                </div>
-                              </td>
-                              <td>
-                                <div className="result-error">{item.errorMessage ?? "—"}</div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
-              </div>
-              <div className="wizard-card-footer">
-                <button
-                  className="btn btn-ghost"
-                  type="button"
-                  onClick={() => {
-                    setStep(1);
-                    clearSelected();
-                    setPreview(null);
-                    setOperationId(null);
-                    setConfirm(false);
-                  }}
-                >
-                  发起新的变更
-                </button>
-                <div className="wizard-footer-actions">
-                  {operation &&
-                  (operation.summary.failed > 0 || operation.summary.unknown > 0) &&
-                  !operationQuery.isFetching ? (
-                    <button className="btn btn-secondary" type="button" onClick={retryFailed}>
-                      <Icon name="rotate" size={14} /> 重试失败项
-                    </button>
-                  ) : null}
-                  <button
-                    className="btn btn-primary"
-                    type="button"
-                    onClick={() => navigate("/domains")}
-                  >
-                    返回域名列表 <Icon name="arrowRight" size={15} />
                   </button>
                 </div>
               </div>
@@ -1306,6 +1149,10 @@ export function NameserverWizardPage() {
               <span>目标 NS</span>
               <strong>{targets.filter(Boolean).length}</strong>
             </div>
+            <div className="summary-metric">
+              <span>执行批次</span>
+              <strong>{detailsLoading ? "…" : plannedBatches}</strong>
+            </div>
             {detailsLoading || detailsError ? (
               <div className="summary-note">
                 {detailsLoading ? "正在读取已选域名…" : "部分已选域名无法读取，请重试。"}
@@ -1315,15 +1162,8 @@ export function NameserverWizardPage() {
                 {step === 1
                   ? "选择域名后继续。只读账号的域名不会进入变更；已选域名跨页、跨筛选保留。"
                   : step === 2
-                    ? "目标 NS 校验通过后生成 diff 预览。"
-                    : step === 3
-                      ? "确认后执行；部分失败会保留在结果页。"
-                      : operation &&
-                          ["succeeded", "partial", "failed", "interrupted"].includes(
-                            operation.status,
-                          )
-                        ? "任务已完成。失败或未知项可以重试。"
-                        : "任务在后台继续，离开页面不会中断。"}
+                    ? "目标 NS 校验通过后生成执行计划。"
+                    : "确认后创建批次并打开执行详情；批次进度保存在服务端，剩余批次可回到详情页继续。"}
               </div>
             )}
           </div>

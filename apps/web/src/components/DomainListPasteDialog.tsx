@@ -1,8 +1,10 @@
 import {
+  batchCount,
   type DomainMatchResponse,
   type DomainSummary,
   MAX_DOMAIN_MATCH,
   MAX_NAMESERVER_BATCH,
+  MAX_NAMESERVER_SELECTION,
 } from "@domain-dashboard/shared";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client.js";
@@ -72,7 +74,8 @@ export function DomainListPasteDialog({
   const alreadySelected = selectable.filter((domain) => selectedIds.has(domain.id)).length;
   const newCount = selectable.length - alreadySelected;
   const projected = replaceExisting ? selectable.length : selectedIds.size + newCount;
-  const overBatch = projected > MAX_NAMESERVER_BATCH;
+  const overBatch = projected > MAX_NAMESERVER_SELECTION;
+  const projectedBatches = batchCount(projected);
 
   useEffect(() => {
     if (!result) return;
@@ -125,12 +128,12 @@ export function DomainListPasteDialog({
   }
 
   function apply() {
-    if (!result || selectable.length === 0) return;
+    if (!result || selectable.length === 0 || overBatch) return;
     onApply(selectable, { replaceExisting });
     const detail = [
       result.missing.length > 0 ? `未找到 ${result.missing.length} 个` : "",
       readOnly.length > 0 ? `只读账号跳过 ${readOnly.length} 个` : "",
-      overBatch ? `超过单次变更上限 ${MAX_NAMESERVER_BATCH} 个` : "",
+      projectedBatches > 1 ? `分 ${projectedBatches} 批执行` : "",
     ]
       .filter(Boolean)
       .join("；");
@@ -174,7 +177,7 @@ export function DomainListPasteDialog({
               className="btn btn-primary"
               type="button"
               onClick={apply}
-              disabled={selectable.length === 0}
+              disabled={selectable.length === 0 || overBatch}
             >
               <Icon name="check" size={14} /> 勾选 {selectable.length} 个
             </button>
@@ -222,9 +225,18 @@ export function DomainListPasteDialog({
             <div className="alert alert-danger">
               <Icon name="alert" size={15} />
               <div>
-                <strong>超过单次变更上限</strong>
+                <strong>超过单次选择上限</strong>
                 <br />
-                勾选后将达到 {projected} 个，NS 向导最多允许 {MAX_NAMESERVER_BATCH} 个。
+                勾选后将达到 {projected} 个，最多选择 {MAX_NAMESERVER_SELECTION}{" "}
+                个域名；请先取消部分已选，或分多次导入。
+              </div>
+            </div>
+          ) : projected > MAX_NAMESERVER_BATCH ? (
+            <div className="callout">
+              <Icon name="info" size={15} />
+              <div>
+                勾选后共 {projected} 个；超过 {MAX_NAMESERVER_BATCH} 个将分 {projectedBatches}{" "}
+                批执行，每批执行前都会重新预览。
               </div>
             </div>
           ) : null}
@@ -377,8 +389,8 @@ export function DomainListPasteDialog({
             <Icon name={overLimit ? "alert" : "info"} size={13} /> 共 {parsed.total} 条 ·{" "}
             {cleanupEnabled ? "清理" : "原始"}去重后 {parsed.names.length} 个
             {parsed.duplicates > 0 ? ` · 重复 ${parsed.duplicates} 个` : ""}
-            {ignoredCount > 0 ? ` · 无法规范化 ${ignoredCount} 条` : ""} · 上限 {MAX_DOMAIN_MATCH}{" "}
-            个
+            {ignoredCount > 0 ? ` · 无法规范化 ${ignoredCount} 条` : ""} · 匹配上限{" "}
+            {MAX_DOMAIN_MATCH} 个 · 单次最多选择 {MAX_NAMESERVER_SELECTION} 个
           </p>
           {overLimit ? (
             <div className="inline-error">

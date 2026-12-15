@@ -14,6 +14,7 @@ import type { AppConfig } from "./config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "./db/client.js";
 import { runMigrations } from "./db/migrations.js";
 import { errorBody, HttpError, sendError } from "./http/errors.js";
+import { recoverInterruptedBatchRuns } from "./nameservers/batches.js";
 import { recoverInterruptedOperations } from "./nameservers/service.js";
 import { registerAccountRoutes } from "./routes/accounts.js";
 import { registerDomainRoutes } from "./routes/domains.js";
@@ -56,6 +57,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   runMigrations(database);
   if (options.seed !== false) seedMockData(database, options.config.masterKey);
   recoverInterruptedOperations(database);
+  recoverInterruptedBatchRuns(database);
 
   const startedAt = Date.now();
   const app = Fastify({

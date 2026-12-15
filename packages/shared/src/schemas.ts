@@ -5,6 +5,10 @@ import {
   ACCOUNT_STATUSES,
   DOMAIN_SORTS,
   EXPIRY_WINDOWS,
+  MAX_NAMESERVER_BATCH,
+  MAX_NAMESERVER_SELECTION,
+  NAMESERVER_BATCH_PAUSE_CODES,
+  NAMESERVER_BATCH_STATUSES,
   NORMALIZED_STATUSES,
   OPERATION_ITEM_STATUSES,
   OPERATION_STATUSES,
@@ -172,10 +176,16 @@ export const exportQuerySchema = domainListQuerySchema.omit({ page: true, pageSi
 export type ExportQuery = z.infer<typeof exportQuerySchema>;
 
 export const nameserverPreviewRequestSchema = z.object({
-  domainIds: z.array(id).min(1).max(50),
+  domainIds: z.array(id).min(1).max(MAX_NAMESERVER_BATCH),
   targetNameservers: z.array(z.string().min(1).max(253)).min(2).max(6),
 });
 export type NameserverPreviewRequest = z.infer<typeof nameserverPreviewRequestSchema>;
+
+export const nameserverPlanRequestSchema = z.object({
+  domainIds: z.array(id).min(1).max(MAX_NAMESERVER_SELECTION),
+  targetNameservers: z.array(z.string().min(1).max(253)).min(2).max(6),
+});
+export type NameserverPlanRequest = z.infer<typeof nameserverPlanRequestSchema>;
 
 export const nameserverPreviewItemSchema = z.object({
   domainId: id,
@@ -225,6 +235,17 @@ export const nameserverApplyRequestSchema = z.object({
 });
 export type NameserverApplyRequest = z.infer<typeof nameserverApplyRequestSchema>;
 
+export const operationSummarySchema = z.object({
+  total: z.number().int().nonnegative(),
+  succeeded: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  unknown: z.number().int().nonnegative(),
+});
+export type OperationSummary = z.infer<typeof operationSummarySchema>;
+
+export const nameserverPlanSchema = nameserverPreviewSchema.omit({ id: true, expiresAt: true });
+export type NameserverPlan = z.infer<typeof nameserverPlanSchema>;
+
 export const operationItemSchema = z.object({
   id,
   domainId: id.nullable(),
@@ -251,12 +272,7 @@ export const operationSchema = z.object({
   createdAt: isoString,
   startedAt: nullableIso,
   finishedAt: nullableIso,
-  summary: z.object({
-    total: z.number().int().nonnegative(),
-    succeeded: z.number().int().nonnegative(),
-    failed: z.number().int().nonnegative(),
-    unknown: z.number().int().nonnegative(),
-  }),
+  summary: operationSummarySchema,
   items: z.array(operationItemSchema),
 });
 export type Operation = z.infer<typeof operationSchema>;
@@ -266,6 +282,77 @@ export const operationAcceptedSchema = z.object({
   status: z.enum(OPERATION_STATUSES),
 });
 export type OperationAccepted = z.infer<typeof operationAcceptedSchema>;
+
+export const nameserverBatchStatusSchema = z.enum(NAMESERVER_BATCH_STATUSES);
+export type NameserverBatchStatusValue = z.infer<typeof nameserverBatchStatusSchema>;
+
+export const nameserverBatchPauseCodeSchema = z.enum(NAMESERVER_BATCH_PAUSE_CODES);
+export type NameserverBatchPauseCodeValue = z.infer<typeof nameserverBatchPauseCodeSchema>;
+
+export const nameserverBatchCoreSchema = z.object({
+  id,
+  status: nameserverBatchStatusSchema,
+  targetNameservers: z.array(z.string()),
+  totalDomains: z.number().int().nonnegative(),
+  processedDomains: z.number().int().nonnegative(),
+  batchSize: z.number().int().positive(),
+  totalBatches: z.number().int().nonnegative(),
+  nextBatchIndex: z.number().int().nonnegative(),
+  currentBatchIndex: z.number().int().nonnegative().nullable(),
+  currentOperationId: id.nullable(),
+  pauseCode: nameserverBatchPauseCodeSchema.nullable(),
+  pauseMessage: z.string().nullable(),
+  stopRequested: z.boolean(),
+  summary: operationSummarySchema,
+  createdAt: isoString,
+  startedAt: nullableIso,
+  finishedAt: nullableIso,
+});
+export type NameserverBatchCore = z.infer<typeof nameserverBatchCoreSchema>;
+
+export const nameserverBatchOperationSchema = z.object({
+  index: z.number().int().nonnegative(),
+  operationId: id,
+  status: z.enum(OPERATION_STATUSES),
+  summary: operationSummarySchema,
+  operation: operationSchema.nullable(),
+});
+export type NameserverBatchOperation = z.infer<typeof nameserverBatchOperationSchema>;
+
+export const nameserverBatchDetailSchema = nameserverBatchCoreSchema.extend({
+  batches: z.array(nameserverBatchOperationSchema),
+  currentOperation: operationSchema.nullable(),
+});
+export type NameserverBatchDetail = z.infer<typeof nameserverBatchDetailSchema>;
+
+export const nameserverBatchAdvanceSchema = nameserverBatchCoreSchema.extend({
+  operationStatus: z.enum(OPERATION_STATUSES).nullable(),
+});
+export type NameserverBatchAdvance = z.infer<typeof nameserverBatchAdvanceSchema>;
+
+export const nameserverBatchCreateRequestSchema = z.object({
+  domainIds: z.array(id).min(1).max(MAX_NAMESERVER_SELECTION),
+  targetNameservers: z.array(z.string().min(1).max(253)).min(2).max(6),
+});
+export type NameserverBatchCreateRequest = z.infer<typeof nameserverBatchCreateRequestSchema>;
+
+export const nameserverBatchListQuerySchema = z.object({
+  status: nameserverBatchStatusSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type NameserverBatchListQuery = z.infer<typeof nameserverBatchListQuerySchema>;
+
+export const nameserverBatchListResponseSchema = z.object({
+  items: z.array(nameserverBatchCoreSchema),
+  page: z.number().int().min(1),
+  pageSize: z.number().int().min(1).max(100),
+  total: z.number().int().nonnegative(),
+});
+export type NameserverBatchListResponse = z.infer<typeof nameserverBatchListResponseSchema>;
+
+export const nameserverBatchActionResponseSchema = nameserverBatchCoreSchema;
+export type NameserverBatchActionResponse = z.infer<typeof nameserverBatchActionResponseSchema>;
 
 export const authStatusSchema = z.object({
   authMode: z.enum(["off", "password"]),
@@ -294,6 +381,7 @@ export const metaSchema = z.object({
   version: z.string(),
   mockMode: z.boolean(),
   maxNameserverBatch: z.number().int().positive(),
+  maxNameserverSelection: z.number().int().positive(),
   providers: z.array(
     z.object({
       id: z.enum(PROVIDERS),

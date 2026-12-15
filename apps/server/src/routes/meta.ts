@@ -1,5 +1,6 @@
 import {
   MAX_NAMESERVER_BATCH,
+  MAX_NAMESERVER_SELECTION,
   type Meta,
   metaSchema,
   NORMALIZED_STATUSES,
@@ -21,6 +22,7 @@ export function registerMetaRoutes(app: FastifyInstance, _database: AppDatabase)
       version: APP_VERSION,
       mockMode: true,
       maxNameserverBatch: MAX_NAMESERVER_BATCH,
+      maxNameserverSelection: MAX_NAMESERVER_SELECTION,
       providers: PROVIDERS.map((id) => ({
         id,
         label: PROVIDER_LABELS[id],

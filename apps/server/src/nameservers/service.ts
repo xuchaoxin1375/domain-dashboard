@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import {
   type AccountMode,
   MAX_NAMESERVER_BATCH,
+  MAX_NAMESERVER_SELECTION,
+  type NameserverPlan,
+  type NameserverPlanRequest,
   type NameserverPreview,
   type NameserverPreviewRequest,
   type Operation,
@@ -25,7 +28,14 @@ import { createProvider } from "../providers/index.js";
 import type { ProviderDomain } from "../providers/types.js";
 
 const PREVIEW_TTL_MS = 10 * 60_000;
+const LIVE_WRITE_INTERVAL_MS = 2_000;
+const MOCK_WRITE_INTERVAL_MS = 15;
 const ABNORMAL_STATUSES = new Set(["suspended", "pending_verification", "grace", "redemption"]);
+
+/** Minimum delay between provider writes. Live providers are throttled conservatively. */
+export function writeIntervalMs(kind: string): number {
+  return kind === "live" ? LIVE_WRITE_INTERVAL_MS : MOCK_WRITE_INTERVAL_MS;
+}
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -98,13 +108,22 @@ function domainRows(database: AppDatabase, ids: string[]) {
     .all();
 }
 
-export function createPreview(
+type PreviewItemWithDiff = NameserverPreview["items"][number] & {
+  added: string[];
+  removed: string[];
+};
+
+interface PreviewBuild {
+  ids: string[];
+  targets: string[];
+  items: PreviewItemWithDiff[];
+  preview: Omit<NameserverPreview, "id" | "expiresAt">;
+}
+
+function buildPreview(
   database: AppDatabase,
-  input: NameserverPreviewRequest,
-): NameserverPreview {
-  if (input.domainIds.length > MAX_NAMESERVER_BATCH) {
-    throw new HttpError(409, "BATCH_TOO_LARGE", `At most ${MAX_NAMESERVER_BATCH} domains.`);
-  }
+  input: { domainIds: string[]; targetNameservers: string[] },
+): PreviewBuild {
   const ids = [...new Set(input.domainIds)];
   const rows = domainRows(database, ids);
   if (rows.length !== ids.length) {
@@ -116,7 +135,7 @@ export function createPreview(
 
   const targets = normalizeTargetNameservers(input.targetNameservers);
   const targetSet = new Set(targets);
-  const items = rows.map(({ domain, account }) => {
+  const items = rows.map(({ domain, account }): PreviewItemWithDiff => {
     const current = parseJson<Array<{ host: string }>>(domain.nameserversJson, []).map((ns) =>
       ns.host.toLowerCase(),
     );
@@ -190,12 +209,7 @@ export function createPreview(
     });
   }
 
-  const now = new Date();
-  const previewId = randomUUID();
-  const expiresAt = new Date(now.getTime() + PREVIEW_TTL_MS);
-  const preview: NameserverPreview = {
-    id: previewId,
-    expiresAt: expiresAt.toISOString(),
+  const preview: Omit<NameserverPreview, "id" | "expiresAt"> = {
     targetNameservers: targets,
     summary: {
       requested: items.length,
@@ -208,19 +222,45 @@ export function createPreview(
     risks,
   };
 
+  return { ids, targets, items, preview };
+}
+
+export function createPreview(
+  database: AppDatabase,
+  input: NameserverPreviewRequest,
+): NameserverPreview {
+  if (input.domainIds.length > MAX_NAMESERVER_BATCH) {
+    throw new HttpError(409, "BATCH_TOO_LARGE", `At most ${MAX_NAMESERVER_BATCH} domains.`);
+  }
+  const built = buildPreview(database, input);
+  const now = new Date();
+  const previewId = randomUUID();
+  const expiresAt = new Date(now.getTime() + PREVIEW_TTL_MS);
+
   database.db
     .insert(nameserverPreviews)
     .values({
       id: previewId,
-      domainIdsJson: JSON.stringify(ids),
-      targetNameserversJson: JSON.stringify(targets),
-      itemsJson: JSON.stringify(items),
+      domainIdsJson: JSON.stringify(built.ids),
+      targetNameserversJson: JSON.stringify(built.targets),
+      itemsJson: JSON.stringify(built.items),
       createdAt: now,
       expiresAt,
     })
     .run();
 
-  return preview;
+  return {
+    id: previewId,
+    expiresAt: expiresAt.toISOString(),
+    ...built.preview,
+  };
+}
+
+export function createPlan(database: AppDatabase, input: NameserverPlanRequest): NameserverPlan {
+  if (input.domainIds.length > MAX_NAMESERVER_SELECTION) {
+    throw new HttpError(409, "BATCH_TOO_LARGE", `At most ${MAX_NAMESERVER_SELECTION} domains.`);
+  }
+  return buildPreview(database, input).preview;
 }
 
 export function applyPreview(
@@ -343,7 +383,7 @@ async function processOperation(
     .where(eq(operationItems.operationId, operationId))
     .all();
 
-  for (const item of items) {
+  for (const [index, item] of items.entries()) {
     const attempt = item.attempts + 1;
     database.db
       .update(operationItems)
@@ -462,7 +502,9 @@ async function processOperation(
         .where(eq(operationItems.id, item.id))
         .run();
     }
-    await sleep(15);
+    if (index < items.length - 1) {
+      await sleep(writeIntervalMs(row.account.kind));
+    }
   }
 
   const finalItems = database.db
@@ -559,6 +601,23 @@ export function recoverInterruptedOperations(database: AppDatabase): void {
           inArray(operationItems.status, ["running", "queued"]),
         ),
       )
+      .run();
+    const items = database.db
+      .select()
+      .from(operationItems)
+      .where(eq(operationItems.operationId, operation.id))
+      .all();
+    database.db
+      .update(operations)
+      .set({
+        summaryJson: JSON.stringify({
+          total: items.length,
+          succeeded: items.filter((item) => item.status === "succeeded").length,
+          failed: items.filter((item) => item.status === "failed").length,
+          unknown: items.filter((item) => item.status === "unknown").length,
+        }),
+      })
+      .where(eq(operations.id, operation.id))
       .run();
   }
 }

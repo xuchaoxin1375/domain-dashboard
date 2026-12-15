@@ -1,4 +1,11 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 const timestamps = {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
@@ -101,6 +108,58 @@ export const operationItems = sqliteTable(
     providerRequestId: text("provider_request_id"),
   },
   (table) => [index("operation_items_operation_idx").on(table.operationId, table.status)],
+);
+
+export const nameserverBatches = sqliteTable(
+  "nameserver_batches",
+  {
+    id: text("id").primaryKey(),
+    status: text("status").notNull(),
+    targetNameserversJson: text("target_nameservers_json").notNull(),
+    domainIdsJson: text("domain_ids_json").notNull(),
+    batchSize: integer("batch_size").notNull(),
+    totalBatches: integer("total_batches").notNull(),
+    nextBatchIndex: integer("next_batch_index").notNull().default(0),
+    currentOperationId: text("current_operation_id").references(() => operations.id, {
+      onDelete: "set null",
+    }),
+    currentBatchIndex: integer("current_batch_index"),
+    pauseCode: text("pause_code"),
+    pauseMessage: text("pause_message"),
+    stopRequested: integer("stop_requested", { mode: "boolean" }).notNull().default(false),
+    summaryJson: text("summary_json").notNull().default("{}"),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    uniqueIndex("nameserver_batches_idempotency_unique").on(table.idempotencyKey),
+    index("nameserver_batches_status_idx").on(table.status),
+    index("nameserver_batches_created_idx").on(table.createdAt),
+  ],
+);
+
+export const nameserverBatchOperations = sqliteTable(
+  "nameserver_batch_operations",
+  {
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => nameserverBatches.id, { onDelete: "cascade" }),
+    batchIndex: integer("batch_index").notNull(),
+    operationId: text("operation_id")
+      .notNull()
+      .references(() => operations.id, { onDelete: "cascade" }),
+    status: text("status").notNull(),
+    summaryJson: text("summary_json").notNull().default("{}"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.batchId, table.batchIndex] }),
+    uniqueIndex("nameserver_batch_operations_operation_unique").on(table.operationId),
+  ],
 );
 
 export const sessions = sqliteTable("sessions", {

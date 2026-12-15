@@ -5,6 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
+import { writeIntervalMs } from "../src/nameservers/service.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-test-"));
 const config: AppConfig = {
@@ -533,5 +534,254 @@ describe("nameserver preview and apply", () => {
     });
     expect(apply.statusCode).toBe(409);
     expect(apply.json().error.code).toBe("INELIGIBLE_DOMAIN");
+  });
+});
+
+describe("nameserver batch history", () => {
+  async function mockDomainIds(count: number): Promise<string[]> {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (let page = 1; page <= 8 && ids.length < count; page += 1) {
+      const response = await app.inject({
+        method: "GET",
+        url: `/api/v1/domains?page=${page}&pageSize=200&sort=name&order=asc&status=active`,
+        headers: await loginHeader(),
+      });
+      const items = response.json().items as Array<{
+        id: string;
+        accountMode: string;
+        accountKind: string;
+      }>;
+      for (const item of items) {
+        if (
+          item.accountMode === "read_write" &&
+          item.accountKind === "mock" &&
+          !seen.has(item.id)
+        ) {
+          seen.add(item.id);
+          ids.push(item.id);
+        }
+      }
+    }
+    return ids.slice(0, count);
+  }
+
+  async function waitForOperation(id: string): Promise<{ status: string }> {
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      const response = await app.inject({
+        method: "GET",
+        url: `/api/v1/operations/${id}`,
+        headers: await loginHeader(),
+      });
+      const operation = response.json() as { status: string };
+      if (["succeeded", "partial", "failed", "interrupted"].includes(operation.status)) {
+        return operation;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`Operation ${id} did not finish.`);
+  }
+
+  it("plans up to 500 domains without creating a preview", async () => {
+    const ids = await mockDomainIds(60);
+    expect(ids).toHaveLength(60);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/nameservers/plan",
+      headers: authHeaders(),
+      payload: {
+        domainIds: ids,
+        targetNameservers: ["ns1.edgehost.net", "ns2.edgehost.net"],
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.items).toHaveLength(60);
+    expect(body.id).toBeUndefined();
+    expect(body.expiresAt).toBeUndefined();
+  });
+
+  it("rejects a plan over 500 and a preview over 50", async () => {
+    const plan = await app.inject({
+      method: "POST",
+      url: "/api/v1/nameservers/plan",
+      headers: authHeaders(),
+      payload: {
+        domainIds: Array.from({ length: 501 }, (_, index) => `limit-${index}`),
+        targetNameservers: ["ns1.edgehost.net", "ns2.edgehost.net"],
+      },
+    });
+    expect(plan.statusCode).toBe(400);
+    expect(plan.json().error.code).toBe("VALIDATION_ERROR");
+
+    const preview = await app.inject({
+      method: "POST",
+      url: "/api/v1/nameservers/preview",
+      headers: authHeaders(),
+      payload: {
+        domainIds: Array.from({ length: 51 }, (_, index) => `limit-${index}`),
+        targetNameservers: ["ns1.edgehost.net", "ns2.edgehost.net"],
+      },
+    });
+    expect(preview.statusCode).toBe(400);
+    expect(preview.json().error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("runs 120 domains in three batches and persists history", async () => {
+    const ids = await mockDomainIds(120);
+    expect(ids).toHaveLength(120);
+    const create = await app.inject({
+      method: "POST",
+      url: "/api/v1/nameservers/batches",
+      headers: { ...authHeaders(), "idempotency-key": "batch-test-001" },
+      payload: {
+        domainIds: ids,
+        targetNameservers: ["ns1.edgehost.net", "ns2.edgehost.net"],
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    const batch = create.json();
+    expect(batch.status).toBe("pending");
+    expect(batch.totalDomains).toBe(120);
+    expect(batch.totalBatches).toBe(3);
+
+    const duplicate = await app.inject({
+      method: "POST",
+      url: "/api/v1/nameservers/batches",
+      headers: { ...authHeaders(), "idempotency-key": "batch-test-001" },
+      payload: {
+        domainIds: ids,
+        targetNameservers: ["ns1.edgehost.net", "ns2.edgehost.net"],
+      },
+    });
+    expect(duplicate.statusCode).toBe(201);
+    expect(duplicate.json().id).toBe(batch.id);
+
+    const conflict = await app.inject({
+      method: "POST",
+      url: "/api/v1/nameservers/batches",
+      headers: { ...authHeaders(), "idempotency-key": "batch-test-002" },
+      payload: {
+        domainIds: ids,
+        targetNameservers: ["ns1.edgehost.net", "ns2.edgehost.net"],
+      },
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json().error.code).toBe("BATCH_RUN_ACTIVE");
+
+    let finalStatus = "";
+    for (let round = 0; round < 10; round += 1) {
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/v1/nameservers/batches/${batch.id}/advance`,
+        headers: authHeaders(),
+      });
+      expect(response.statusCode).toBe(202);
+      const advance = response.json() as {
+        status: string;
+        currentOperationId: string | null;
+      };
+      if (["completed", "partial", "failed", "paused", "stopped"].includes(advance.status)) {
+        finalStatus = advance.status;
+        break;
+      }
+      if (advance.currentOperationId) await waitForOperation(advance.currentOperationId);
+    }
+    expect(finalStatus).toBe("completed");
+
+    const detailResponse = await app.inject({
+      method: "GET",
+      url: `/api/v1/nameservers/batches/${batch.id}`,
+      headers: await loginHeader(),
+    });
+    expect(detailResponse.statusCode).toBe(200);
+    const detail = detailResponse.json();
+    expect(detail.status).toBe("completed");
+    expect(detail.summary.total).toBe(120);
+    expect(detail.summary.succeeded).toBe(120);
+    expect(detail.batches).toHaveLength(3);
+    expect(detail.batches[0].operation.items).toHaveLength(50);
+    expect(detail.batches[2].operation.items).toHaveLength(20);
+
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/nameservers/batches?pageSize=100",
+      headers: await loginHeader(),
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().items.some((item: { id: string }) => item.id === batch.id)).toBe(true);
+  }, 30_000);
+
+  it("stops after the current batch and resumes the remaining batch", async () => {
+    const ids = await mockDomainIds(60);
+    expect(ids).toHaveLength(60);
+    const create = await app.inject({
+      method: "POST",
+      url: "/api/v1/nameservers/batches",
+      headers: { ...authHeaders(), "idempotency-key": "batch-test-stop-001" },
+      payload: {
+        domainIds: ids,
+        targetNameservers: ["ns1.edgehost.net", "ns2.edgehost.net"],
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    const batch = create.json();
+
+    const advance = await app.inject({
+      method: "POST",
+      url: `/api/v1/nameservers/batches/${batch.id}/advance`,
+      headers: authHeaders(),
+    });
+    expect(advance.statusCode).toBe(202);
+    const operationId = advance.json().currentOperationId as string;
+    expect(operationId).toBeTruthy();
+
+    const stop = await app.inject({
+      method: "POST",
+      url: `/api/v1/nameservers/batches/${batch.id}/stop`,
+      headers: authHeaders(),
+    });
+    expect(stop.statusCode).toBe(200);
+    expect(stop.json().stopRequested).toBe(true);
+
+    await waitForOperation(operationId);
+    const finalize = await app.inject({
+      method: "POST",
+      url: `/api/v1/nameservers/batches/${batch.id}/advance`,
+      headers: authHeaders(),
+    });
+    expect(finalize.statusCode).toBe(202);
+    expect(finalize.json().status).toBe("stopped");
+    expect(finalize.json().summary.total).toBe(50);
+
+    const resume = await app.inject({
+      method: "POST",
+      url: `/api/v1/nameservers/batches/${batch.id}/resume`,
+      headers: authHeaders(),
+    });
+    expect(resume.statusCode).toBe(200);
+    expect(resume.json().status).toBe("running");
+
+    const next = await app.inject({
+      method: "POST",
+      url: `/api/v1/nameservers/batches/${batch.id}/advance`,
+      headers: authHeaders(),
+    });
+    expect(next.statusCode).toBe(202);
+    await waitForOperation(next.json().currentOperationId as string);
+
+    const finish = await app.inject({
+      method: "POST",
+      url: `/api/v1/nameservers/batches/${batch.id}/advance`,
+      headers: authHeaders(),
+    });
+    expect(finish.statusCode).toBe(202);
+    expect(finish.json().status).toBe("completed");
+    expect(finish.json().summary.total).toBe(60);
+  }, 30_000);
+
+  it("uses a conservative live write interval", () => {
+    expect(writeIntervalMs("live")).toBe(2000);
+    expect(writeIntervalMs("mock")).toBe(15);
   });
 });
