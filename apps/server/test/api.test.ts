@@ -77,7 +77,7 @@ describe("auth and contracts", () => {
   it("returns health and auth status", async () => {
     const health = await app.inject({ method: "GET", url: "/api/v1/health" });
     expect(health.statusCode).toBe(200);
-    expect(health.json().status).toBe("ok");
+    expect(health.json()).toMatchObject({ service: "domain-dashboard", status: "ok" });
     const status = await app.inject({ method: "GET", url: "/api/v1/auth/status" });
     expect(status.json()).toMatchObject({ authenticated: false, lanAccess: false });
   });

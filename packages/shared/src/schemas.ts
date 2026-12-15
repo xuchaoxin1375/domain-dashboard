@@ -575,6 +575,7 @@ export type ApiError = z.infer<typeof apiErrorSchema>;
 
 export const healthSchema = z.object({
   status: z.literal("ok"),
+  service: z.literal("domain-dashboard"),
   version: z.string(),
   database: z.literal("ok"),
   uptimeSeconds: z.number().nonnegative(),

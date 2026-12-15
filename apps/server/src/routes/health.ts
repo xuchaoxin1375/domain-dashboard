@@ -11,6 +11,7 @@ export function registerHealthRoutes(
     database.sqlite.prepare("SELECT 1").get();
     return healthSchema.parse({
       status: "ok",
+      service: "domain-dashboard",
       version: "0.2.0",
       database: "ok",
       uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),

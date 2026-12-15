@@ -554,7 +554,11 @@ async function smokeTestPayload(stageRoot, runtime, workRoot) {
         });
         if (response.ok) {
           const body = await response.json();
-          if (body?.status === "ok" && body?.database === "ok") {
+          if (
+            body?.service === "domain-dashboard" &&
+            body?.status === "ok" &&
+            body?.database === "ok"
+          ) {
             healthy = true;
             break;
           }

@@ -1276,11 +1276,14 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 ```json
 {
   "status": "ok",
+  "service": "domain-dashboard",
   "version": "0.2.0",
   "database": "ok",
   "uptimeSeconds": 1234
 }
 ```
+
+`service` 固定为 `domain-dashboard`。`pnpm ops` 与 Windows 启动器只有在校验到该标识且 `status`、`database` 均为 `ok` 时，才把该地址视为本服务实例；其他项目占用首选端口时不会被误判为“服务已运行”，而是按端口自动退避启动。
 
 ## 幂等与并发
 

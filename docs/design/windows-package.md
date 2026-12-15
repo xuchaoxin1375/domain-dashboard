@@ -124,7 +124,7 @@ node scripts/package-windows.mjs --runtime system
 首版已实现并在当前 Windows 11 x64 开发环境验证：
 
 - `pnpm test:ops`、`pnpm test:windows`、语法检查与 Biome 检查通过；打包脚本实际生成 bundled（约 46 MB）与 system-node（约 13 MB）两个 zip，并生成 `.sha256`。
-- 打包载荷冒烟测试通过：两个形态都能用对应 Node 启动，健康接口返回 `status: "ok"` 与 `database: "ok"`，首页返回 200，并在临时数据目录创建数据库与 `master.key`。
+- 打包载荷冒烟测试通过：两个形态都能用对应 Node 启动，健康接口返回 `service: "domain-dashboard"`、`status: "ok"` 与 `database: "ok"`，首页返回 200，并在临时数据目录创建数据库与 `master.key`。
 - 解压两个最终 zip（路径包含空格）后通过 `start.cmd`/`stop.cmd` 实测：服务启动、健康接口可用、页面可访问；数据/日志/PID 文件写入 `%LOCALAPPDATA%\domain-dashboard`；重复启动不创建第二个进程且只提示已在运行；停止后 PID 文件清理、健康接口不可达。
 - 端口自动退避已在服务端、`pnpm ops` 与 Windows 启动器验证：首选端口被占用时自动退避到实际端口并打开实际地址，重复启动识别已有实例，运行中拒绝备份，停止后清理记录；详见 [端口自动退避与单实例运行控制](port-auto-fallback.md)。
 - 载荷清单校验会拒绝 `.env`、`data/`、日志、密钥与数据库文件，并校验 `win32-x64` 原生绑定、迁移文件与许可证存在。

@@ -117,7 +117,13 @@ test("findActiveService resolves a fallback port from the runtime record", async
   const server = http.createServer((request, response) => {
     if (request.url === "/api/v1/health") {
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ status: "ok", database: "ok" }));
+      response.end(
+        JSON.stringify({
+          service: "domain-dashboard",
+          status: "ok",
+          database: "ok",
+        }),
+      );
       return;
     }
     response.writeHead(404);
@@ -150,6 +156,36 @@ test("findActiveService resolves a fallback port from the runtime record", async
     assert.ok(active);
     assert.equal(active.config.port, address.port);
     assert.equal(active.health.url, `http://127.0.0.1:${address.port}/api/v1/health`);
+  } finally {
+    await new Promise((resolve) => server.close(() => resolve()));
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("findActiveService ignores foreign services on the preferred port", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-foreign-"));
+  let payload = { status: "ok", database: "ok" };
+  const server = http.createServer((request, response) => {
+    if (request.url === "/api/v1/health") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(payload));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  try {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const config = readRuntimeConfig(temp, {
+      DD_DATA_DIR: "./data",
+      PORT: String(address.port),
+      HOST: "127.0.0.1",
+    });
+    assert.equal(await findActiveService(config, 500), null);
+    payload = { service: "other-project", status: "ok", database: "ok" };
+    assert.equal(await findActiveService(config, 500), null);
   } finally {
     await new Promise((resolve) => server.close(() => resolve()));
     fs.rmSync(temp, { recursive: true, force: true });

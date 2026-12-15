@@ -21,6 +21,7 @@ const DEFAULT_HOST = "127.0.0.1";
 const PORT_AUTO_MAX_ATTEMPTS = 20;
 const RUNTIME_PORT_FILE = "runtime-port.json";
 const INSTANCE_LOCK_FILE = "server.lock";
+const SERVICE_ID = "domain-dashboard";
 
 export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
 
@@ -409,7 +410,13 @@ export async function fetchHealth(config, timeoutMs = 3000) {
   } catch {
     body = null;
   }
-  const ok = Boolean(response.ok && body && body.status === "ok" && body.database === "ok");
+  const ok = Boolean(
+    response.ok &&
+      body &&
+      body.service === SERVICE_ID &&
+      body.status === "ok" &&
+      body.database === "ok",
+  );
   return { ok, status: response.status, body, url };
 }
 
