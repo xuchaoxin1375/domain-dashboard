@@ -16,7 +16,7 @@ import {
   STATUS_LABELS,
   STATUS_ORDER,
 } from "@domain-dashboard/shared";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useAccounts, useDomains, useExportDomains, useStats } from "../api/queries.js";
 import { Dialog } from "../components/Dialog.js";
@@ -37,6 +37,7 @@ import { useMediaQuery } from "../lib/use-media.js";
 
 const PAGE_SIZES = [25, 50, 100];
 const EXPIRY_FILTER_OPTIONS = ["expired", "7d", "14d", "30d"] as const;
+const FILTER_TOAST_KEY = "domains-filter-result";
 const ATTENTION_STATUSES = new Set([
   "expired",
   "expiring",
@@ -164,7 +165,7 @@ export function DomainsPage() {
   const accounts = accountsQuery.data?.items ?? [];
   const prefs = useTablePrefs();
   const isNarrow = useMediaQuery("(max-width: 800px)");
-  const { notify } = useToast();
+  const { notify, dismiss } = useToast();
   const exportMutation = useExportDomains();
 
   const [search, setSearch] = useState(filters.q ?? "");
@@ -402,6 +403,59 @@ export function DomainsPage() {
       filters.attention ||
       filters.bucket !== "normal",
   );
+  const filterSignature = useMemo(
+    () =>
+      JSON.stringify({
+        q: filters.q ?? "",
+        provider: filters.provider ?? "",
+        accountId: filters.accountId ?? "",
+        accountDisplayStatus: filters.accountDisplayStatus ?? "",
+        status: filters.status ?? "",
+        expiry: filters.expiry ?? "",
+        attention: filters.attention ?? "",
+        bucket: filters.bucket,
+      }),
+    [filters],
+  );
+  const lastSeenFilterSignature = useRef(filterSignature);
+  const pendingFilterSignature = useRef<string | null>(null);
+  useEffect(() => {
+    if (lastSeenFilterSignature.current !== filterSignature) {
+      lastSeenFilterSignature.current = filterSignature;
+      pendingFilterSignature.current = filterSignature;
+    }
+    if (pendingFilterSignature.current !== filterSignature) return;
+    if (!hasFilters) {
+      pendingFilterSignature.current = null;
+      dismiss(FILTER_TOAST_KEY);
+      return;
+    }
+    const resultReady =
+      selectedOnly || (query.isSuccess && !query.isFetching && !query.isPlaceholderData);
+    if (!resultReady) return;
+    pendingFilterSignature.current = null;
+    const filteredCount = selectedOnly ? selectedViewItems.length : (query.data?.total ?? 0);
+    if (filteredCount === 0) {
+      notify("info", "筛选出 0 个域名", "当前筛选条件没有匹配的域名。", {
+        key: FILTER_TOAST_KEY,
+      });
+      return;
+    }
+    notify("info", `筛选出 ${filteredCount.toLocaleString("zh-CN")} 个域名`, undefined, {
+      key: FILTER_TOAST_KEY,
+    });
+  }, [
+    filterSignature,
+    hasFilters,
+    selectedOnly,
+    selectedViewItems.length,
+    query.isSuccess,
+    query.isFetching,
+    query.isPlaceholderData,
+    query.data?.total,
+    dismiss,
+    notify,
+  ]);
   const bucketConflictAccount =
     filters.accountDisplayStatus === "auth_failed" && filters.bucket === "normal";
   const bucketConflictStopped =
@@ -430,7 +484,7 @@ export function DomainsPage() {
   };
 
   const tableCard = (
-    <div className="table-card">
+    <div className="table-card domains-table-card">
       <DomainTable
         items={pageItems}
         selected={selected}
@@ -452,7 +506,7 @@ export function DomainsPage() {
         onCopy={copyDomain}
         isNarrow={isNarrow}
       />
-      <div className="table-footer">
+      <div className="table-footer domains-table-footer">
         <span>
           第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}
           {viewTotal.toLocaleString("zh-CN")} 个{selectedOnly ? "已选域名" : "域名"}

@@ -2886,6 +2886,32 @@ body.sidebar-collapsed .bulk-bar {
   padding-bottom: 72px;
 }
 
+@media (min-width: 801px) {
+  .domains-table-card {
+    overflow: clip;
+  }
+
+  .domains-table-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    background: var(--c-surface);
+    box-shadow: 0 -8px 16px -14px rgba(16, 20, 24, 0.3);
+  }
+
+  .page-with-bulk .domains-table-footer {
+    bottom: 82px;
+  }
+
+  body:has(.domains-table-footer) .toast-region {
+    bottom: 66px;
+  }
+
+  body:has(.page-with-bulk .domains-table-footer) .toast-region {
+    bottom: 142px;
+  }
+}
+
 @media (max-width: 768px) {
   .bulk-bar,
   body.sidebar-collapsed .bulk-bar {
