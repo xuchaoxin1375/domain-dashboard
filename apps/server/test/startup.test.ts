@@ -31,9 +31,9 @@ afterEach(() => {
   }
 });
 
-async function startBlocker(): Promise<{ server: net.Server; port: number }> {
+async function startBlocker(host = "127.0.0.1"): Promise<{ server: net.Server; port: number }> {
   const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, host, resolve));
   const address = server.address();
   if (!address || typeof address !== "object") {
     throw new Error("Failed to bind blocker");
@@ -66,6 +66,44 @@ describe("port fallback", () => {
       expect(app.server.listening).toBe(true);
     } finally {
       await app.close();
+      await new Promise<void>((resolve) => blocker.server.close(() => resolve()));
+    }
+  });
+
+  it("skips a port already served by a wildcard listener", async () => {
+    // Windows allows binding 127.0.0.1:PORT while another process listens on
+    // 0.0.0.0:PORT, so listenWithFallback must detect the listener up front.
+    const blocker = await startBlocker("0.0.0.0");
+    const app = Fastify();
+    try {
+      const actual = await listenWithFallback(app, {
+        host: "127.0.0.1",
+        preferredPort: blocker.port,
+        auto: true,
+      });
+      expect(actual).toBeGreaterThan(blocker.port);
+      expect(actual).toBeLessThanOrEqual(Math.min(65535, blocker.port + 19));
+      expect(app.server.listening).toBe(true);
+    } finally {
+      await app.close();
+      await new Promise<void>((resolve) => blocker.server.close(() => resolve()));
+    }
+  });
+
+  it("fails without binding when fallback is disabled and a wildcard listener exists", async () => {
+    const blocker = await startBlocker("0.0.0.0");
+    const app = Fastify();
+    try {
+      await expect(
+        listenWithFallback(app, {
+          host: "127.0.0.1",
+          preferredPort: blocker.port,
+          auto: false,
+        }),
+      ).rejects.toThrow(/无法监听端口/);
+      expect(app.server.listening).toBe(false);
+    } finally {
+      await app.close().catch(() => undefined);
       await new Promise<void>((resolve) => blocker.server.close(() => resolve()));
     }
   });

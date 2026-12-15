@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 
@@ -209,6 +210,40 @@ export async function acquireInstanceLock(dataDir: string): Promise<InstanceLock
   throw new Error(`无法获取实例锁: ${lockPath}`);
 }
 
+function probeHost(host: string): string {
+  const trimmed = host.trim().replace(/^\[|\]$/g, "");
+  if (trimmed === "0.0.0.0") return "127.0.0.1";
+  if (trimmed === "::") return "::1";
+  return trimmed;
+}
+
+// On Windows a wildcard listener (0.0.0.0:PORT) and a loopback listener
+// (127.0.0.1:PORT) can bind the same port; Fastify listen() may succeed while
+// client traffic is still routed to the existing service. Probe the address
+// clients will use before binding so an already-listening port is always
+// treated as occupied, not only when listen() returns EADDRINUSE.
+export function isPortListening(host: string, port: number, timeoutMs = 300): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: probeHost(host), port });
+    let settled = false;
+    const finish = (listening: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(listening);
+    };
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
+function portInUseError(host: string, port: number): NodeJS.ErrnoException {
+  return Object.assign(new Error(`listen EADDRINUSE: address already in use ${host}:${port}`), {
+    code: "EADDRINUSE",
+  });
+}
+
 export interface ListenOptions {
   host: string;
   preferredPort: number;
@@ -227,6 +262,10 @@ export async function listenWithFallback(
   );
   let lastError: unknown;
   for (const port of candidates) {
+    if (await isPortListening(options.host, port)) {
+      lastError = portInUseError(options.host, port);
+      continue;
+    }
     try {
       await app.listen({ host: options.host, port });
       return port;

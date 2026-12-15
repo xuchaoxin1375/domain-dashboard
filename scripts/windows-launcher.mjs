@@ -80,6 +80,24 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function waitForExit(child, timeoutMs) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (exited) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.removeListener("exit", onExit);
+      resolve(exited);
+    };
+    const onExit = () => finish(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    child.once("exit", onExit);
+    if (child.exitCode !== null || child.signalCode !== null) finish(true);
+  });
+}
+
 function assertNodeSupported() {
   if (!isSupportedNodeVersion(process.versions.node)) {
     throw new Error(`需要 Node.js 24.x，当前为 v${process.versions.node}`);
@@ -180,18 +198,26 @@ async function commandStart() {
     if (healthy) break;
   }
   if (!healthy || !actualConfig) {
-    if (child.pid && !exited) {
+    const earlyExit = exited;
+    const earlyExitInfo = exitInfo;
+    if (child.pid && !earlyExit) {
       try {
         child.kill();
       } catch {
         // Ignore races if the child already exited.
       }
+      await waitForExit(child, 5000);
+    }
+    if (child.pid) {
+      // A forcibly terminated child cannot run its own cleanup handlers.
+      clearRuntimeRecordForPid(DATA_DIR, child.pid);
+      clearInstanceLockForPid(DATA_DIR, child.pid);
     }
     fs.rmSync(PID_FILE, { force: true });
     const detail = spawnError
       ? spawnError.message
-      : exited
-        ? `服务提前退出（${exitInfo}）`
+      : earlyExit
+        ? `服务提前退出（${earlyExitInfo}）`
         : "健康检查超时";
     throw new Error(`服务启动失败：${detail}。请查看日志目录: ${LOG_DIR}`);
   }
