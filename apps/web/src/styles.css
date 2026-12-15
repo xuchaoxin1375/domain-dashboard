@@ -2664,9 +2664,12 @@ body.col-resizing {
 
 .expiry-relative {
   display: block;
+  overflow: hidden;
   color: var(--c-text-3);
   font-size: 10.5px;
   font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ns-cell {
@@ -3711,10 +3714,6 @@ dialog.modal[open] {
   font-size: 15px;
   font-weight: 650;
   color: var(--c-text);
-}
-
-.account-table {
-  min-width: 1092px;
 }
 
 .provider-kind {
@@ -5495,11 +5494,6 @@ dialog.modal.modal-import {
 .account-table .col-actions {
   width: 170px;
   min-width: 170px;
-}
-
-.account-table .col-skip {
-  width: 92px;
-  min-width: 92px;
 }
 
 .sync-skip-toggle {

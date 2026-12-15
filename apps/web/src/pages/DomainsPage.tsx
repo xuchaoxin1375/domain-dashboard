@@ -32,7 +32,7 @@ import { useToast } from "../components/ToastProvider.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
-import { useTablePrefs } from "../lib/table-prefs.js";
+import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 
 const PAGE_SIZES = [25, 50, 100];
@@ -977,7 +977,14 @@ export function DomainsPage() {
             </div>
           </div>
         ) : null}
-        {displayOpen ? <DisplayPanel prefs={prefs} onClose={() => setDisplayOpen(false)} /> : null}
+        {displayOpen ? (
+          <DisplayPanel
+            prefs={prefs}
+            columns={TABLE_COLUMNS}
+            optionalColumns={OPTIONAL_COLUMNS}
+            onClose={() => setDisplayOpen(false)}
+          />
+        ) : null}
       </div>
 
       {selectedOnly ? (

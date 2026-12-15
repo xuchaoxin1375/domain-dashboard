@@ -1,21 +1,25 @@
-import { Icon } from "../lib/icons.js";
-import {
-  OPTIONAL_COLUMNS,
-  type OptionalColumnKey,
-  TABLE_COLUMNS,
-  type TablePrefsController,
-} from "../lib/table-prefs.js";
+import { Icon, type IconName } from "../lib/icons.js";
+import type { BaseColumnConfig, TablePrefsController } from "../lib/table-prefs.js";
 
-export function DisplayPanel({
+export function DisplayPanel<C extends BaseColumnConfig<string>, O extends string>({
   prefs,
+  columns,
+  optionalColumns,
+  icon = "globe",
   onClose,
 }: {
-  prefs: TablePrefsController;
+  prefs: TablePrefsController<C, O>;
+  columns: readonly C[];
+  optionalColumns: readonly O[];
+  icon?: IconName;
   onClose: () => void;
 }) {
-  const widthsAreDefault = TABLE_COLUMNS.every(
-    (column) => prefs.prefs.widths[column.key] === column.width,
-  );
+  const widths = prefs.prefs.widths as Record<string, number>;
+  const widthsAreDefault = columns.every((column) => widths[column.key] === column.width);
+  const fixedLabels = columns
+    .filter((column) => column.required)
+    .map((column) => column.label)
+    .join("、");
 
   return (
     <div className="display-panel" role="dialog" aria-label="显示选项">
@@ -26,12 +30,13 @@ export function DisplayPanel({
       <div className="display-list">
         <div className="display-section-label">可见列</div>
         <div className="display-item locked">
-          <Icon name="globe" size={14} />
-          <span>域名、域名状态、账号状态、到期、注册商</span>
+          <Icon name={icon} size={14} />
+          <span>{fixedLabels}</span>
           <span>固定</span>
         </div>
-        {OPTIONAL_COLUMNS.map((key: OptionalColumnKey) => {
-          const column = TABLE_COLUMNS.find((item) => item.key === key)!;
+        {optionalColumns.map((key) => {
+          const column = columns.find((item) => item.key === key);
+          if (!column) return null;
           return (
             <label className="display-item" key={key}>
               <input
@@ -49,7 +54,8 @@ export function DisplayPanel({
       <div className="display-section-label">顺序</div>
       <div className="order-list">
         {prefs.prefs.optionalOrder.map((key, index) => {
-          const column = TABLE_COLUMNS.find((item) => item.key === key)!;
+          const column = columns.find((item) => item.key === key);
+          if (!column) return null;
           return (
             <div className="order-row" key={key}>
               <span className="order-name">{column.label}</span>
@@ -77,7 +83,7 @@ export function DisplayPanel({
           );
         })}
       </div>
-      <p className="field-help">固定列不参与排序；顺序与列宽、显隐分开保存。</p>
+      <p className="field-help">固定列不参与顺序调整；顺序与列宽、显隐分开保存。</p>
 
       <div className="display-divider" />
       <div className="display-section-label">列宽</div>

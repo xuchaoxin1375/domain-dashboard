@@ -1,5 +1,6 @@
 import {
   ACCOUNT_MODES,
+  ACCOUNT_STATUSES,
   type AccountMode,
   type AccountSummary,
   type AccountTestResult,
@@ -22,6 +23,7 @@ import {
 } from "../api/queries.js";
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { Dialog } from "../components/Dialog.js";
+import { DisplayPanel } from "../components/DisplayPanel.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
@@ -30,10 +32,23 @@ import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { useToast } from "../components/ToastProvider.js";
+import { ColumnResizer } from "../components/table/ColumnResizer.js";
+import {
+  FillerBodyCell,
+  FillerHeaderCell,
+  ResizableColgroup,
+} from "../components/table/TableParts.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { completedItemCount, syncItemShortLabel } from "../lib/sync-runs.js";
+import { tableMinWidth } from "../lib/table-geometry.js";
+import {
+  ACCOUNT_OPTIONAL_COLUMNS,
+  ACCOUNT_TABLE_COLUMNS,
+  type AccountColumnKey,
+  useAccountTablePrefs,
+} from "../lib/table-prefs.js";
 
 interface AccountForm {
   provider: AccountSummary["provider"];
@@ -71,8 +86,12 @@ function modeBadge(mode: AccountMode) {
 }
 
 const ACCOUNT_PAGE_SIZES = [10, 20, 50];
+const ACCOUNT_ACTIONS_COLUMN_WIDTH = 170;
 const ACCOUNT_STATUS_VALUES = ["attention", "connected", "error", "unknown"] as const;
 type AccountStatusFilter = (typeof ACCOUNT_STATUS_VALUES)[number];
+type AccountSortOrder = "asc" | "desc";
+const ACCOUNT_DEFAULT_SORT: AccountColumnKey = "provider";
+const ACCOUNT_DEFAULT_ORDER: AccountSortOrder = "asc";
 
 const ACCOUNT_STATUS_LABELS: Record<AccountStatusFilter, string> = {
   attention: "需要处理",
@@ -84,17 +103,25 @@ const ACCOUNT_STATUS_LABELS: Record<AccountStatusFilter, string> = {
 interface AccountFilters {
   q: string;
   status: AccountStatusFilter | "";
+  sort: AccountColumnKey;
+  order: AccountSortOrder;
   page: number;
   pageSize: number;
 }
 
 function readAccountFilters(params: URLSearchParams): AccountFilters {
   const status = params.get("status");
+  const sort = params.get("sort");
+  const order = params.get("order");
   return {
     q: params.get("q") ?? "",
     status: ACCOUNT_STATUS_VALUES.includes(status as AccountStatusFilter)
       ? (status as AccountStatusFilter)
       : "",
+    sort: ACCOUNT_TABLE_COLUMNS.some((column) => column.key === sort)
+      ? (sort as AccountColumnKey)
+      : ACCOUNT_DEFAULT_SORT,
+    order: order === "asc" || order === "desc" ? order : ACCOUNT_DEFAULT_ORDER,
     page: Math.max(1, Number(params.get("page") ?? "1") || 1),
     pageSize: ACCOUNT_PAGE_SIZES.includes(Number(params.get("pageSize")))
       ? Number(params.get("pageSize"))
@@ -117,6 +144,57 @@ function accountMatches(
     .includes(needle);
 }
 
+function accountSkipRank(account: AccountSummary): number {
+  if (account.lastErrorCode === "PROVIDER_AUTH") return 2;
+  if (account.syncPaused) return 1;
+  return 0;
+}
+
+function compareAccountIdentity(a: AccountSummary, b: AccountSummary): number {
+  return (
+    a.label.localeCompare(b.label, "zh-CN", { numeric: true, sensitivity: "base" }) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+function compareAccountField(a: AccountSummary, b: AccountSummary, sort: AccountColumnKey): number {
+  switch (sort) {
+    case "account":
+      return a.label.localeCompare(b.label, "zh-CN", {
+        numeric: true,
+        sensitivity: "base",
+      });
+    case "provider":
+      return a.provider.localeCompare(b.provider);
+    case "mode":
+      return ACCOUNT_MODES.indexOf(a.mode) - ACCOUNT_MODES.indexOf(b.mode);
+    case "status":
+      return ACCOUNT_STATUSES.indexOf(a.status) - ACCOUNT_STATUSES.indexOf(b.status);
+    case "domainCount":
+      return a.domainCount - b.domainCount;
+    case "lastSync": {
+      const aTime = a.lastListSyncAt ? Date.parse(a.lastListSyncAt) : 0;
+      const bTime = b.lastListSyncAt ? Date.parse(b.lastListSyncAt) : 0;
+      return aTime - bTime;
+    }
+    case "skipSync":
+      return accountSkipRank(a) - accountSkipRank(b);
+  }
+}
+
+function sortAccounts(
+  accounts: AccountSummary[],
+  sort: AccountColumnKey,
+  order: AccountSortOrder,
+): AccountSummary[] {
+  const direction = order === "desc" ? -1 : 1;
+  return [...accounts].sort((a, b) => {
+    const primary = compareAccountField(a, b, sort);
+    if (primary !== 0) return primary * direction;
+    return compareAccountIdentity(a, b);
+  });
+}
+
 export function AccountsPage() {
   const accountsQuery = useAccounts();
   const statsQuery = useStats({});
@@ -126,6 +204,8 @@ export function AccountsPage() {
   const { run, starting, start: startSync } = useSyncRunContext();
   const queryClient = useQueryClient();
   const { notify } = useToast();
+  const prefs = useAccountTablePrefs();
+  const [displayOpen, setDisplayOpen] = useState(false);
   const [editing, setEditing] = useState<AccountSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -175,16 +255,26 @@ export function AccountsPage() {
     () => accounts.filter((account) => accountMatches(account, filters.q, filters.status)),
     [accounts, filters.q, filters.status],
   );
-  const total = filteredAccounts.length;
+  const sortedAccounts = useMemo(
+    () => sortAccounts(filteredAccounts, filters.sort, filters.order),
+    [filteredAccounts, filters.sort, filters.order],
+  );
+  const total = sortedAccounts.length;
   const totalPages = Math.max(1, Math.ceil(total / filters.pageSize));
   const page = Math.min(filters.page, totalPages);
   const start = (page - 1) * filters.pageSize;
-  const pageAccounts = filteredAccounts.slice(start, start + filters.pageSize);
+  const pageAccounts = sortedAccounts.slice(start, start + filters.pageSize);
   const hasFilters = Boolean(filters.q || filters.status);
+  const lastAccountColumnKey = prefs.visibleColumns[prefs.visibleColumns.length - 1]?.key;
 
   useEffect(() => {
     if (filters.page > totalPages) updateParams({ page: String(totalPages) });
   }, [filters.page, totalPages, updateParams]);
+
+  useEffect(() => {
+    if (prefs.visibleColumns.some((column) => column.key === filters.sort)) return;
+    updateParams({ sort: undefined, order: undefined, page: "1" });
+  }, [prefs.visibleColumns, filters.sort, updateParams]);
 
   if (accountsQuery.isPending || statsQuery.isPending) {
     return <LoadingScreen label="正在加载账号…" />;
@@ -277,6 +367,12 @@ export function AccountsPage() {
   function clearFilters() {
     setSearch("");
     updateParams({ q: undefined, status: undefined, page: "1" });
+  }
+
+  function sortAccountsBy(key: AccountColumnKey) {
+    const nextOrder: AccountSortOrder =
+      filters.sort === key && filters.order === "asc" ? "desc" : "asc";
+    updateParams({ sort: key, order: nextOrder, page: "1" });
   }
 
   function openCreate() {
@@ -576,6 +672,14 @@ export function AccountsPage() {
               </option>
             ))}
           </select>
+          <button
+            className="btn btn-secondary"
+            type="button"
+            aria-expanded={displayOpen}
+            onClick={() => setDisplayOpen((value) => !value)}
+          >
+            <Icon name="columns" size={15} /> 显示选项
+          </button>
           <div className="toolbar-spacer" />
           <span className="toolbar-count">
             共 {total.toLocaleString("zh-CN")} 个账号
@@ -616,6 +720,15 @@ export function AccountsPage() {
             </button>
           </div>
         ) : null}
+        {displayOpen ? (
+          <DisplayPanel
+            prefs={prefs}
+            columns={ACCOUNT_TABLE_COLUMNS}
+            optionalColumns={ACCOUNT_OPTIONAL_COLUMNS}
+            icon="users"
+            onClose={() => setDisplayOpen(false)}
+          />
+        ) : null}
       </div>
 
       {accounts.length === 0 ? (
@@ -647,28 +760,74 @@ export function AccountsPage() {
         <div className="table-card accounts-table-card">
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
           <section className="table-scroll" tabIndex={0} aria-label="账号列表，可横向滚动">
-            <table className="data-table account-table">
-              <colgroup>
-                <col style={{ width: 200 }} />
-                <col style={{ width: 130 }} />
-                <col style={{ width: 90 }} />
-                <col style={{ width: 120 }} />
-                <col style={{ width: 90 }} />
-                <col style={{ width: 130 }} />
-                <col style={{ width: 92 }} />
-                <col style={{ width: 240 }} />
-              </colgroup>
+            <table
+              className="data-table account-table"
+              style={{
+                minWidth: tableMinWidth(
+                  prefs.visibleColumns,
+                  prefs.prefs.widths,
+                  ACCOUNT_ACTIONS_COLUMN_WIDTH,
+                ),
+              }}
+            >
+              <caption className="sr-only">账号列表</caption>
+              <ResizableColgroup
+                columns={prefs.visibleColumns}
+                widths={prefs.prefs.widths}
+                trailingWidth={ACCOUNT_ACTIONS_COLUMN_WIDTH}
+              />
               <thead>
                 <tr>
-                  <th scope="col">账号</th>
-                  <th scope="col">注册商</th>
-                  <th scope="col">模式</th>
-                  <th scope="col">连接状态</th>
-                  <th scope="col">域名数</th>
-                  <th scope="col">最后同步</th>
-                  <th scope="col" className="col-skip">
-                    跳过全量
-                  </th>
+                  {prefs.visibleColumns.map((column) => {
+                    const active = filters.sort === column.key;
+                    const ariaSort = active
+                      ? filters.order === "asc"
+                        ? "ascending"
+                        : "descending"
+                      : "none";
+                    return (
+                      <th
+                        scope="col"
+                        className="data-col"
+                        aria-sort={ariaSort}
+                        style={{ width: prefs.prefs.widths[column.key] }}
+                        key={column.key}
+                      >
+                        <div className="th-head">
+                          <button
+                            className="th-sort"
+                            type="button"
+                            onClick={() => sortAccountsBy(column.key)}
+                            aria-label={`按${column.label}${
+                              active && filters.order === "asc" ? "降序" : "升序"
+                            }排序`}
+                          >
+                            <span className="th-label" title={column.label}>
+                              {column.label}
+                            </span>
+                            <span className={`sort-icon ${active ? "active" : ""}`}>
+                              <Icon
+                                name={
+                                  active && filters.order === "asc" ? "chevronUp" : "chevronDown"
+                                }
+                                size={13}
+                              />
+                            </span>
+                          </button>
+                        </div>
+                        <ColumnResizer
+                          label={column.label}
+                          width={prefs.prefs.widths[column.key]}
+                          min={column.min}
+                          max={column.max}
+                          defaultWidth={column.width}
+                          onChange={(value) => prefs.setWidth(column.key, value)}
+                          isLast={column.key === lastAccountColumnKey}
+                        />
+                      </th>
+                    );
+                  })}
+                  <FillerHeaderCell />
                   <th scope="col" className="col-actions">
                     <span className="sr-only">操作</span>
                   </th>
@@ -691,89 +850,128 @@ export function AccountsPage() {
                       : "勾选后全量刷新跳过该账号；单账号“同步”仍会强制执行。";
                   return (
                     <tr key={account.id}>
-                      <td>
-                        <div className="account-name">
-                          <span className="avatar" style={{ width: 28, height: 28, fontSize: 10 }}>
-                            {account.label.slice(0, 1)}
-                          </span>
-                          <div className="account-name-copy">
-                            <strong>{account.label}</strong>
-                            <span>{account.id}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <span className="provider-kind">
-                          <ProviderBadge provider={account.provider} />
-                          <span className={`kind-badge ${account.kind}`}>
-                            {account.kind === "live" ? "真实" : "Mock"}
-                          </span>
-                        </span>
-                      </td>
-                      <td>{modeBadge(account.mode)}</td>
-                      <td>
-                        {testing ? (
-                          <span className="testing">
-                            <Icon name="loader" size={14} className="spin" /> 测试中…
-                          </span>
-                        ) : runItem && itemPending ? (
-                          <span className="testing">
-                            {runItem.status === "queued" ? (
-                              <Icon name="clock" size={14} />
-                            ) : (
-                              <Icon name="loader" size={14} className="spin" />
-                            )}
-                            {syncItemShortLabel(runItem)}
-                          </span>
-                        ) : (
-                          <span
-                            className={`connection ${account.status === "connected" ? "ok" : account.status === "error" ? "bad" : "unknown"}`}
-                          >
-                            <span className="status-dot" />
-                            {account.status === "connected"
-                              ? "正常"
-                              : authBlocked
-                                ? "认证失败"
-                                : account.status === "error"
-                                  ? "需要处理"
-                                  : "未检查"}
-                          </span>
-                        )}
-                      </td>
-                      <td className="mono">
-                        <Link
-                          className="domain-count-link"
-                          to={`/domains?accountId=${encodeURIComponent(account.id)}&bucket=all`}
-                          aria-label={`查看 ${account.label} 的全部 ${account.domainCount} 个域名`}
-                        >
-                          {account.domainCount}
-                          <Icon name="chevronRight" size={13} />
-                        </Link>
-                      </td>
-                      <td
-                        className="expiry-cell"
-                        title={`上次同步：${formatDateTime(account.lastListSyncAt)}；上次检查：${formatDateTime(account.lastCheckedAt)}`}
-                      >
-                        {account.lastListSyncAt ? relativeTime(account.lastListSyncAt) : "从未同步"}
-                      </td>
-                      <td className="col-skip">
-                        <label className="sync-skip-toggle" title={skipTitle}>
-                          <input
-                            type="checkbox"
-                            checked={skipChecked}
-                            disabled={togglingSkip || syncBusy}
-                            onChange={(event) =>
-                              void toggleSyncPaused(account, event.target.checked)
-                            }
-                            aria-label={`全量刷新跳过 ${account.label}`}
-                          />
-                          {authBlocked ? (
-                            <span className="sync-skip-flag">认证失败</span>
-                          ) : account.syncPaused ? (
-                            <span className="sync-skip-flag">手动</span>
-                          ) : null}
-                        </label>
-                      </td>
+                      {prefs.visibleColumns.map((column) => {
+                        switch (column.key) {
+                          case "account":
+                            return (
+                              <td key={column.key}>
+                                <div className="account-name">
+                                  <span
+                                    className="avatar"
+                                    style={{ width: 28, height: 28, fontSize: 10 }}
+                                  >
+                                    {account.label.slice(0, 1)}
+                                  </span>
+                                  <div className="account-name-copy">
+                                    <strong title={account.label}>{account.label}</strong>
+                                    <span title={account.id}>{account.id}</span>
+                                  </div>
+                                </div>
+                              </td>
+                            );
+                          case "provider":
+                            return (
+                              <td key={column.key}>
+                                <span className="provider-kind">
+                                  <ProviderBadge provider={account.provider} />
+                                  <span className={`kind-badge ${account.kind}`}>
+                                    {account.kind === "live" ? "真实" : "Mock"}
+                                  </span>
+                                </span>
+                              </td>
+                            );
+                          case "mode":
+                            return <td key={column.key}>{modeBadge(account.mode)}</td>;
+                          case "status":
+                            return (
+                              <td key={column.key}>
+                                {testing ? (
+                                  <span className="testing">
+                                    <Icon name="loader" size={14} className="spin" /> 测试中…
+                                  </span>
+                                ) : runItem && itemPending ? (
+                                  <span className="testing">
+                                    {runItem.status === "queued" ? (
+                                      <Icon name="clock" size={14} />
+                                    ) : (
+                                      <Icon name="loader" size={14} className="spin" />
+                                    )}
+                                    {syncItemShortLabel(runItem)}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={`connection ${account.status === "connected" ? "ok" : account.status === "error" ? "bad" : "unknown"}`}
+                                  >
+                                    <span className="status-dot" />
+                                    {account.status === "connected"
+                                      ? "正常"
+                                      : authBlocked
+                                        ? "认证失败"
+                                        : account.status === "error"
+                                          ? "需要处理"
+                                          : "未检查"}
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          case "domainCount":
+                            return (
+                              <td key={column.key} className="mono">
+                                <Link
+                                  className="domain-count-link"
+                                  to={`/domains?accountId=${encodeURIComponent(account.id)}&bucket=all`}
+                                  aria-label={`查看 ${account.label} 的全部 ${account.domainCount} 个域名`}
+                                >
+                                  {account.domainCount}
+                                  <Icon name="chevronRight" size={13} />
+                                </Link>
+                              </td>
+                            );
+                          case "lastSync":
+                            return (
+                              <td
+                                key={column.key}
+                                className="expiry-cell truncate"
+                                title={`上次同步：${formatDateTime(account.lastListSyncAt)}；上次检查：${formatDateTime(account.lastCheckedAt)}`}
+                              >
+                                {account.lastListSyncAt ? (
+                                  <>
+                                    <span>{relativeTime(account.lastListSyncAt)}</span>
+                                    <span className="expiry-relative">
+                                      {formatDateTime(account.lastListSyncAt)}
+                                    </span>
+                                  </>
+                                ) : (
+                                  "从未同步"
+                                )}
+                              </td>
+                            );
+                          case "skipSync":
+                            return (
+                              <td key={column.key}>
+                                <label className="sync-skip-toggle" title={skipTitle}>
+                                  <input
+                                    type="checkbox"
+                                    checked={skipChecked}
+                                    disabled={togglingSkip || syncBusy}
+                                    onChange={(event) =>
+                                      void toggleSyncPaused(account, event.target.checked)
+                                    }
+                                    aria-label={`全量刷新跳过 ${account.label}`}
+                                  />
+                                  {authBlocked ? (
+                                    <span className="sync-skip-flag">认证失败</span>
+                                  ) : account.syncPaused ? (
+                                    <span className="sync-skip-flag">手动</span>
+                                  ) : null}
+                                </label>
+                              </td>
+                            );
+                          default:
+                            return null;
+                        }
+                      })}
+                      <FillerBodyCell />
                       <td className="col-actions">
                         <span className="account-actions">
                           {account.kind === "live" ? (

@@ -15,14 +15,17 @@ export type ColumnKey =
 
 export type OptionalColumnKey = "account" | "nameservers" | "autoRenew" | "locked" | "privacy";
 
-export interface ColumnConfig {
-  key: ColumnKey;
+export interface BaseColumnConfig<K extends string = string> {
+  key: K;
   label: string;
   width: number;
   min: number;
   max: number;
-  sortKey?: "name" | "status" | "expiresAt" | "provider";
   required?: boolean;
+}
+
+export interface ColumnConfig extends BaseColumnConfig<ColumnKey> {
+  sortKey?: "name" | "status" | "expiresAt" | "provider";
 }
 
 export const TABLE_COLUMNS: ColumnConfig[] = [
@@ -77,59 +80,115 @@ export const OPTIONAL_COLUMNS: OptionalColumnKey[] = [
   "privacy",
 ];
 
-export interface TablePrefs {
-  columns: Record<OptionalColumnKey, boolean>;
-  optionalOrder: OptionalColumnKey[];
-  widths: Record<ColumnKey, number>;
+export type AccountColumnKey =
+  "account" | "provider" | "mode" | "status" | "domainCount" | "lastSync" | "skipSync";
+
+export type AccountOptionalColumnKey = "domainCount" | "lastSync" | "skipSync";
+
+export interface AccountColumnConfig extends BaseColumnConfig<AccountColumnKey> {}
+
+export const ACCOUNT_TABLE_COLUMNS: AccountColumnConfig[] = [
+  { key: "account", label: "账号", width: 200, min: 180, max: 360, required: true },
+  { key: "provider", label: "注册商", width: 130, min: 120, max: 220, required: true },
+  { key: "mode", label: "模式", width: 90, min: 84, max: 140, required: true },
+  { key: "status", label: "连接状态", width: 120, min: 108, max: 180, required: true },
+  { key: "domainCount", label: "域名数", width: 100, min: 96, max: 140 },
+  { key: "lastSync", label: "最后同步", width: 196, min: 112, max: 260 },
+  { key: "skipSync", label: "跳过全量", width: 112, min: 108, max: 140 },
+];
+
+export const ACCOUNT_OPTIONAL_COLUMNS: AccountOptionalColumnKey[] = [
+  "domainCount",
+  "lastSync",
+  "skipSync",
+];
+
+export interface TablePrefsState<K extends string, O extends string> {
+  columns: Record<O, boolean>;
+  optionalOrder: O[];
+  widths: Record<K, number>;
 }
 
-const STORAGE_KEY = "domain-dashboard.table-prefs.v1";
+export type TablePrefs = TablePrefsState<ColumnKey, OptionalColumnKey>;
+export type AccountTablePrefs = TablePrefsState<AccountColumnKey, AccountOptionalColumnKey>;
 
-function defaultPrefs(): TablePrefs {
+export interface TablePrefsController<
+  C extends BaseColumnConfig<string> = ColumnConfig,
+  O extends string = OptionalColumnKey,
+> {
+  prefs: TablePrefsState<C["key"], O>;
+  visibleColumns: C[];
+  setWidth(key: C["key"], value: number): void;
+  setVisible(key: O, visible: boolean): void;
+  moveOptional(key: O, direction: -1 | 1): void;
+  resetWidths(): void;
+  resetOrder(): void;
+  reset(): void;
+}
+
+interface TablePrefsOptions<C extends BaseColumnConfig<string>, O extends string> {
+  storageKey: string;
+  columns: readonly C[];
+  optionalColumns: readonly O[];
+  defaultVisible: Partial<Record<O, boolean>>;
+}
+
+function defaultPrefs<C extends BaseColumnConfig<string>, O extends string>(
+  options: TablePrefsOptions<C, O>,
+): TablePrefsState<C["key"], O> {
+  const columns = {} as Record<O, boolean>;
+  for (const key of options.optionalColumns) {
+    columns[key] = options.defaultVisible[key] ?? true;
+  }
   return {
-    columns: {
-      account: true,
-      nameservers: true,
-      autoRenew: true,
-      locked: true,
-      privacy: false,
-    },
-    optionalOrder: [...OPTIONAL_COLUMNS],
-    widths: defaultColumnWidths(TABLE_COLUMNS),
+    columns,
+    optionalOrder: [...options.optionalColumns],
+    widths: defaultColumnWidths([...options.columns]) as Record<C["key"], number>,
   };
 }
 
-function clampWidth(key: ColumnKey, value: number): number {
-  const column = TABLE_COLUMNS.find((item) => item.key === key);
-  if (!column) return value;
-  return clampColumnWidth(column, value);
+function clampWidth<C extends BaseColumnConfig<string>, O extends string>(
+  options: TablePrefsOptions<C, O>,
+  key: string,
+  value: number,
+): number {
+  const column = options.columns.find((item) => item.key === key);
+  return column ? clampColumnWidth(column, value) : value;
 }
 
-function loadPrefs(): TablePrefs {
-  const fallback = defaultPrefs();
+function loadPrefs<C extends BaseColumnConfig<string>, O extends string>(
+  options: TablePrefsOptions<C, O>,
+): TablePrefsState<C["key"], O> {
+  const fallback = defaultPrefs(options);
   try {
-    const parsed = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) ?? "null",
-    ) as Partial<TablePrefs> | null;
+    const parsed = JSON.parse(localStorage.getItem(options.storageKey) ?? "null") as {
+      columns?: Partial<Record<O, boolean>>;
+      optionalOrder?: unknown[];
+      widths?: Record<string, number>;
+    } | null;
     if (!parsed) return fallback;
     if (parsed.columns) {
-      for (const key of OPTIONAL_COLUMNS) {
-        if (typeof parsed.columns[key] === "boolean") fallback.columns[key] = parsed.columns[key];
+      for (const key of options.optionalColumns) {
+        const visible = parsed.columns[key];
+        if (typeof visible === "boolean") fallback.columns[key] = visible;
       }
     }
     if (Array.isArray(parsed.optionalOrder)) {
-      const valid = parsed.optionalOrder.filter((key): key is OptionalColumnKey =>
-        OPTIONAL_COLUMNS.includes(key as OptionalColumnKey),
+      const valid = parsed.optionalOrder.filter((key): key is O =>
+        options.optionalColumns.includes(key as O),
       );
       fallback.optionalOrder = [
         ...valid,
-        ...OPTIONAL_COLUMNS.filter((key) => !valid.includes(key)),
+        ...options.optionalColumns.filter((key) => !valid.includes(key)),
       ];
     }
     if (parsed.widths) {
-      for (const column of TABLE_COLUMNS) {
+      const widths = fallback.widths as Record<string, number>;
+      for (const column of options.columns) {
         const value = parsed.widths[column.key];
-        if (typeof value === "number") fallback.widths[column.key] = clampWidth(column.key, value);
+        if (typeof value === "number") {
+          widths[column.key] = clampWidth(options, column.key, value);
+        }
       }
     }
     return fallback;
@@ -138,60 +197,92 @@ function loadPrefs(): TablePrefs {
   }
 }
 
-export function useTablePrefs() {
-  const [prefs, setPrefs] = useState<TablePrefs>(loadPrefs);
+function usePrefsController<C extends BaseColumnConfig<string>, O extends string>(
+  options: TablePrefsOptions<C, O>,
+): TablePrefsController<C, O> {
+  const { storageKey, columns, optionalColumns } = options;
+  const [prefs, setPrefs] = useState(() => loadPrefs(options));
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+      localStorage.setItem(storageKey, JSON.stringify(prefs));
     } catch {
       /* ignore storage errors */
     }
-  }, [prefs]);
+  }, [prefs, storageKey]);
 
   const visibleColumns = useMemo(() => {
-    const fixed = TABLE_COLUMNS.filter((column) => column.required);
+    const fixed = columns.filter((column) => column.required);
     const optional = prefs.optionalOrder
-      .map((key) => TABLE_COLUMNS.find((column) => column.key === key))
-      .filter(
-        (column): column is ColumnConfig =>
-          Boolean(column) && prefs.columns[column!.key as OptionalColumnKey],
-      );
+      .map((key) => columns.find((column) => column.key === key))
+      .filter((column): column is C => column !== undefined && prefs.columns[column.key as O]);
     return [...fixed, ...optional];
-  }, [prefs]);
+  }, [prefs, columns]);
 
   return {
     prefs,
     visibleColumns,
-    setWidth(key: ColumnKey, value: number) {
+    setWidth(key: C["key"], value: number) {
       setPrefs((current) => ({
         ...current,
-        widths: { ...current.widths, [key]: clampWidth(key, value) },
+        widths: { ...current.widths, [key]: clampWidth(options, key, value) },
       }));
     },
-    setVisible(key: OptionalColumnKey, visible: boolean) {
+    setVisible(key: O, visible: boolean) {
       setPrefs((current) => ({ ...current, columns: { ...current.columns, [key]: visible } }));
     },
-    moveOptional(key: OptionalColumnKey, direction: -1 | 1) {
+    moveOptional(key: O, direction: -1 | 1) {
       setPrefs((current) => {
         const index = current.optionalOrder.indexOf(key);
         const nextIndex = index + direction;
         if (index < 0 || nextIndex < 0 || nextIndex >= current.optionalOrder.length) return current;
         const next = [...current.optionalOrder];
-        [next[index], next[nextIndex]] = [next[nextIndex]!, next[index]!];
+        const currentKey = next[index];
+        const targetKey = next[nextIndex];
+        if (currentKey === undefined || targetKey === undefined) return current;
+        next[index] = targetKey;
+        next[nextIndex] = currentKey;
         return { ...current, optionalOrder: next };
       });
     },
     resetWidths() {
-      setPrefs((current) => ({ ...current, widths: defaultPrefs().widths }));
+      setPrefs((current) => ({ ...current, widths: defaultPrefs(options).widths }));
     },
     resetOrder() {
-      setPrefs((current) => ({ ...current, optionalOrder: [...OPTIONAL_COLUMNS] }));
+      setPrefs((current) => ({ ...current, optionalOrder: [...optionalColumns] }));
     },
     reset() {
-      setPrefs(defaultPrefs());
+      setPrefs(defaultPrefs(options));
     },
   };
 }
 
-export type TablePrefsController = ReturnType<typeof useTablePrefs>;
+const DOMAIN_PREFS_OPTIONS: TablePrefsOptions<ColumnConfig, OptionalColumnKey> = {
+  storageKey: "domain-dashboard.table-prefs.v1",
+  columns: TABLE_COLUMNS,
+  optionalColumns: OPTIONAL_COLUMNS,
+  defaultVisible: { privacy: false },
+};
+
+const ACCOUNT_PREFS_OPTIONS: TablePrefsOptions<AccountColumnConfig, AccountOptionalColumnKey> = {
+  storageKey: "domain-dashboard.account-table-prefs.v1",
+  columns: ACCOUNT_TABLE_COLUMNS,
+  optionalColumns: ACCOUNT_OPTIONAL_COLUMNS,
+  defaultVisible: {},
+};
+
+export function useTablePrefs(): TablePrefsController {
+  return usePrefsController(DOMAIN_PREFS_OPTIONS);
+}
+
+export function useAccountTablePrefs(): TablePrefsController<
+  AccountColumnConfig,
+  AccountOptionalColumnKey
+> {
+  return usePrefsController(ACCOUNT_PREFS_OPTIONS);
+}
+
+export type AccountTablePrefsController = TablePrefsController<
+  AccountColumnConfig,
+  AccountOptionalColumnKey
+>;
