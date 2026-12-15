@@ -2758,6 +2758,25 @@ body.col-resizing {
   flex-wrap: wrap;
 }
 
+.accounts-table-card {
+  overflow: clip;
+}
+
+.accounts-table-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  background: var(--c-surface);
+  box-shadow: 0 -10px 24px -18px rgba(16, 20, 24, 0.35);
+}
+
+@media (min-width: 641px) {
+  body:has(.accounts-table-footer) .toast-region {
+    bottom: 66px;
+  }
+}
+
 .pagination {
   display: flex;
   align-items: center;

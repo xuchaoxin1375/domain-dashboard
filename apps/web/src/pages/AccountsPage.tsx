@@ -644,7 +644,7 @@ export function AccountsPage() {
           }
         />
       ) : (
-        <div className="table-card">
+        <div className="table-card accounts-table-card">
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
           <section className="table-scroll" tabIndex={0} aria-label="账号列表，可横向滚动">
             <table className="data-table account-table">
@@ -845,7 +845,7 @@ export function AccountsPage() {
               </tbody>
             </table>
           </section>
-          <div className="table-footer">
+          <div className="table-footer accounts-table-footer">
             <span>
               第 {total === 0 ? 0 : start + 1}–{Math.min(start + filters.pageSize, total)} 条，共{" "}
               {total.toLocaleString("zh-CN")} 个账号
