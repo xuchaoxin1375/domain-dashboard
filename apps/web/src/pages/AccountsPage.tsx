@@ -482,7 +482,7 @@ export function AccountsPage() {
               )}
             </button>
             <button className="btn btn-secondary" type="button" onClick={() => setImportOpen(true)}>
-              <Icon name="upload" size={15} /> 从配置文件导入
+              <Icon name="importFile" size={15} /> 从配置文件导入
             </button>
             <button className="btn btn-primary" type="button" onClick={openCreate}>
               <Icon name="plus" size={15} /> 添加账号

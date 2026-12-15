@@ -123,7 +123,6 @@ const config: AppConfig = {
   logger: false,
   authMode: "password",
   lanAccess: false,
-  spaceshipConfigPath: path.join(dir, "spaceship_config.csv"),
   accountsDirectory: path.join(dir, "domain_accounts"),
 };
 
@@ -405,7 +404,10 @@ describe("sync runs", () => {
       payload: { sync: { skipFreshMinutes: 60 } },
     });
     expect(update.statusCode).toBe(200);
-    expect(update.json()).toEqual({ sync: { skipFreshMinutes: 60 } });
+    expect(update.json()).toEqual({
+      sync: { skipFreshMinutes: 60 },
+      accounts: { directory: path.join(dir, "domain_accounts") },
+    });
 
     const beforeSpaceshipRequests = new Map(spaceshipRequestCounts);
     const start = await app.inject({
@@ -457,7 +459,10 @@ describe("sync runs", () => {
       payload: { sync: { skipFreshMinutes: 0 } },
     });
     expect(reset.statusCode).toBe(200);
-    expect(reset.json()).toEqual({ sync: { skipFreshMinutes: 0 } });
+    expect(reset.json()).toEqual({
+      sync: { skipFreshMinutes: 0 },
+      accounts: { directory: path.join(dir, "domain_accounts") },
+    });
   });
 
   it("skips fresh accounts when full refresh threshold is set and forces explicit ids", async () => {

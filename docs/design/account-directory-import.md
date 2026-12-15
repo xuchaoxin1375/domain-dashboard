@@ -7,17 +7,18 @@
 
 把账号凭据从单文件 Spaceship CSV 升级为按注册商分文件的目录导入，并增加一次性拉取全部账号最新数据的入口：
 
-- 默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`。
+- 配置文件目录是账号凭据的唯一真源；默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，不保留单文件或内置账号配置副本。
 - 每个文件可代表一个注册商；也允许用 `provider` 列在一个文件里混合多家。
 - 支持 Spaceship、Hostinger、OpenProvider；按列名映射各自的凭据。
-- 同名 live 账号更新凭据并立即同步，保留账号 ID 和域名关联。
+- 同名 live 账号仅本地更新凭据并标记为未测试，保留账号 ID、已有域名和上次同步时间；导入不测试、不同步，由用户自行在账号页测试连接或同步。
 - 账号页提供“同步全部”，由服务端同步任务批量拉取并显示进度。
 
 ## 非目标
 
 - 不监听目录变化、不自动导入；必须手动打开导入弹窗。
-- 不接受前端传入任意文件路径；只读取配置目录下的文件。
-- 不导出、不回传明文凭据。
+- 不按单文件导入；只读取用户指定配置目录下的 `*.csv` 文件（路径由已认证用户在设置页“账号配置”或导入弹窗中指定并校验为目录）。
+- 不导出、不回传明文凭据；CSV 预览只返回原始列结构，凭据列统一掩码。
+- 导入不调用注册商 API，不测试连接也不同步域名；测试与同步由用户在账号页手动触发。
 - 不自动执行 NS 变更；导入后的账号默认 `read_write`，需要只读时在 CSV 的 `mode` 列写 `read_only`。
 - 不把 CSV 文件提交到仓库。
 
@@ -26,7 +27,8 @@
 | 项目 | 规则 |
 |---|---|
 | 默认目录 | `~/Desktop/deploy_configs/domain_accounts` |
-| 覆盖变量 | `DD_ACCOUNTS_DIR` |
+| 默认覆盖变量 | `DD_ACCOUNTS_DIR` |
+| 用户指定路径 | 设置页“账号配置 → 配置文件目录”与导入弹窗“更改目录”写入同一服务端设置 `accounts.directory`；支持绝对路径、相对仓库根目录路径与 `~` 展开 |
 | 文件类型 | 仅 `*.csv`，UTF-8 或 UTF-8 BOM |
 | 注册商来源 | `provider` 列优先；否则文件名；别名 `hostiginer` / `hosting` 归一为 Hostinger |
 | 文件标识 | 文件名 + SHA-256 前 16 位；导入前校验，文件被改动时拒绝旧行 |
@@ -53,6 +55,13 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
   - `openprovider.csv` 的 `account,password,endpoint` 映射为 OpenProvider 用户名/密码，`endpoint` 归一为 `https://<host>/v1`。
   - `spaceship.csv` 的 `account,api_key,api_secret` 及附加列按 Spaceship 处理。
 
+## CSV 预览
+
+- 设置页“账号配置”和导入弹窗按文件标签打开不同 CSV 的原始内容预览；弹窗表格复用项目 `data-table`、`ResizableColgroup`、`ColumnResizer`、填充列与列宽持久化协议。
+- 动态列宽按实际渲染表头文案（含“（掩码）”后缀）加内边距与把手安全区计算默认值和最小值，旧持久化宽度读取时按下限夹取；表头文字在内容盒内单行省略并保留完整 `title`，不得与列宽把手线重叠。
+- 服务端返回 `preview.columns`、`preview.rows`、`preview.maskedColumns`；`api_key`、`api_secret`、`password`、`pass`、`token`、`credential` 及中文“密码/密钥/令牌”列替换为 `••••••`，空值保持为空。
+- 导入弹窗表头展示 CSV 原始列（凭据列标注“掩码”），另加选择列与操作列（仅“导入”）；不展示解析后的动作/模式/凭据方式列，也不提供测试入口或测试状态列。
+
 ## 标签与同名账号
 
 标签按以下顺序解析：
@@ -66,10 +75,10 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 
 | 情况 | 动作 |
 |---|---|
-| 同名 live 账号、同 provider | `update`：校验新凭据 → 更新密文/mode → 同步域名 |
+| 同名 live 账号、同 provider | `update`：仅本地更新密文/mode，标记未测试并保留已有域名和上次同步时间 |
 | 同名 live 账号、不同 provider | `conflict`：不覆盖 |
 | 同名 Mock 账号 | `conflict`：不覆盖 |
-| 无同名账号 | `create`：创建 live 可写账号并同步 |
+| 无同名账号 | `create`：仅本地创建 live 可写账号，状态为未检查/未同步 |
 | 缺少凭据或 endpoint 非法 | `missing`：不可导入 |
 | 同一批导入中标签重复 | 后出现的行为 `conflict` |
 
@@ -84,7 +93,6 @@ sequenceDiagram
     participant W as 账号页
     participant S as Server
     participant DIR as domain_accounts/*.csv
-    participant API as 注册商 API
     participant DB as SQLite
 
     U->>W: 打开“从配置文件导入”
@@ -92,49 +100,44 @@ sequenceDiagram
     S->>DIR: 读取文件、表头、行
     S->>DB: 读取现有账号标签/注册商/mode
     S-->>W: 文件/行 + create/update/conflict/missing
-    U->>W: 勾选 OpenProvider 行并测试
-    W->>S: POST /import/accounts/test
-    S->>API: 登录/列表校验凭据
-    API-->>S: 21 个域名
-    S-->>W: 连接正常
-    U->>W: 导入所选
+    U->>W: 勾选行并点击“导入”/“导入全部”/“导入所选”
     W->>S: POST /import/accounts/apply
     alt 同名 live 账号
-        S->>API: 校验新凭据
-        S->>DB: 更新 AES-256-GCM 密文、mode、状态
+        S->>DB: 更新 AES-256-GCM 密文、mode；状态置为 unknown，清空上次检查/错误，保留域名和上次同步时间
     else 新建
-        S->>DB: 创建 live 账号
+        S->>DB: 创建状态为 unknown 的 live 账号
     end
-    S->>API: 同步全部域名
-    S->>DB: upsert 域名、删除陈旧记录
-    S-->>W: account + 域名数 + syncError
+    S-->>W: account + action（不测试、不同步）
 ```
 
 ## 同步全部
 
-账号页的“全量刷新/同步”（以及概览页“全量刷新”）已升级为服务端同步任务（`POST /api/v1/sync-runs`，provider lane 独立队列、真实进度与明细、取消、失败重试与离开恢复；全量刷新支持新鲜度阈值、账号级跳过与认证失败自动阻断），实现细节见 [账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)。创建/更新同名账号时的首次同步仍在导入请求内执行，仍复用各账号的适配器与错误处理；它不受全量刷新跳过规则影响。
+账号页的“全量刷新/同步”（以及概览页“全量刷新”）已升级为服务端同步任务（`POST /api/v1/sync-runs`，provider lane 独立队列、真实进度与明细、取消、失败重试与离开恢复；全量刷新支持新鲜度阈值、账号级跳过与认证失败自动阻断），实现细节见 [账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)。导入仅保存本地账号与凭据，不测试连接、不同步域名；新导入或仅更新凭据的账号状态为 `unknown`（未检查），保留已有域名与上次同步时间，由用户在账号页按需点击“测试连接”或“同步”，全量刷新同样由用户手动触发。
 
 ## 安全
 
 - 目录在仓库外，CSV 是明文凭据；提醒用户限制文件权限，不提交到 Git。
-- 导入列表、测试和结果只返回标签、行号、动作、是否有凭据；密码/Token 不进入前端响应。
-- 服务端日志只记录文件、行、账号 ID、动作和同步结果，不记录凭据。
+- 导入列表和结果只返回标签、行号、动作、是否有凭据；密码/Token 不进入前端响应。
+- 服务端日志只记录文件、行、账号 ID 和动作，不记录凭据。
 - 凭据用 AES-256-GCM 保存，依赖 `data/master.key`。
 - OpenProvider endpoint 只允许官方生产/沙箱主机，避免把凭据发往任意地址。
 - 文件哈希绑定列表与导入请求；文件在预览后被修改时返回 `CONFIG_CHANGED`，不导入旧行。
+- 导入列表接口返回 `Cache-Control: no-store`，前端请求使用 `cache: "no-store"`；每次打开弹窗、切回窗口或点击“重新读取”都重新读取磁盘最新内容。遇到 `CONFIG_CHANGED` 时弹窗自动重读最新列表，不保留旧行状态。
 
 ## 验证
 
 - 解析器测试：OpenProvider 用户名/密码、Hostinger 拼写别名 + `api_token`、Spaceship 附加列、创建/更新/冲突/缺少凭据、endpoint 校验、路径穿越、文件变更。
-- 真实目录：3 个文件、15 行，全部识别为更新；OpenProvider 行测试连接成功。
-- 真实导入：OpenProvider 账号从 API Token 切换为用户名/密码，保留账号 ID，同步 21 个域名。
+- 真实目录：按配置目录读取最新 CSV（当前 3 个文件、27 行）。
+- 路径配置：设置页“账号配置”与弹窗“更改目录”共享 `accounts.directory`，保存后重启仍生效；无效路径不覆盖已保存目录。
+- CSV 预览：设置页与导入弹窗按文件标签渲染原始 CSV 列，凭据列显示掩码且响应中不含明文凭据。
+- 导入行为：服务端集成测试验证导入不调用注册商接口（fetch 无调用）、不测试、不同步；新建账号 `status=unknown` 且无同步时间，更新凭据保留账号 ID、已有域名和上次同步时间。导入弹窗仅保留选择与导入操作，无测试入口或测试状态列。
 - 账号同步任务：服务端集成测试与真实入口走查见 [账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)。
 - `pnpm check` 通过。
 
 ## 已知限制
 
 - 单文件单账号且同注册商只有一个 live 账号时，标签会沿用现有账号；多账号场景应在 CSV 增加 `label` 列，避免歧义。
-- 不监听文件变化；编辑 CSV 后需要重新打开导入弹窗。
+- 不监听文件变化，也不会自动导入；编辑 CSV 后切回导入弹窗或点击“重新读取”即可刷新列表。
 - OpenProvider 支持可写与只读模式；导入不会自动执行 NS 变更。
 - 手动编辑账号表单不会提交 OpenProvider `endpoint`；生产环境会回退默认 `https://api.openprovider.eu/v1`。沙箱账号要改凭据时，建议重新导入 CSV，后续再考虑把 endpoint 暴露到表单。
 - CSV 里的明文凭据由用户自行保管；应用只负责读取和加密入库。

@@ -469,40 +469,6 @@ export const accountTestResultSchema = z.object({
 });
 export type AccountTestResult = z.infer<typeof accountTestResultSchema>;
 
-export const spaceshipImportRowSchema = z.object({
-  row: z.number().int().positive(),
-  label: z.string().min(1).max(200),
-  existing: z.boolean(),
-  hasCredentials: z.boolean(),
-});
-export type SpaceshipImportRow = z.infer<typeof spaceshipImportRowSchema>;
-
-export const spaceshipImportListSchema = z.object({
-  path: z.string(),
-  items: z.array(spaceshipImportRowSchema),
-});
-export type SpaceshipImportList = z.infer<typeof spaceshipImportListSchema>;
-
-export const spaceshipImportRowRequestSchema = z.object({
-  row: z.number().int().positive(),
-});
-export type SpaceshipImportRowRequest = z.infer<typeof spaceshipImportRowRequestSchema>;
-
-export const spaceshipImportTestResultSchema = z.object({
-  ok: z.boolean(),
-  total: z.number().int().nonnegative().nullable(),
-  latencyMs: z.number().int().nonnegative(),
-  message: z.string().nullable(),
-});
-export type SpaceshipImportTestResult = z.infer<typeof spaceshipImportTestResultSchema>;
-
-export const spaceshipImportApplyResultSchema = z.object({
-  account: accountSummarySchema,
-  skipped: z.boolean(),
-  syncError: z.string().nullable(),
-});
-export type SpaceshipImportApplyResult = z.infer<typeof spaceshipImportApplyResultSchema>;
-
 export const ACCOUNT_IMPORT_ACTIONS = ["create", "update", "conflict", "missing"] as const;
 export type AccountImportAction = (typeof ACCOUNT_IMPORT_ACTIONS)[number];
 
@@ -528,10 +494,18 @@ export const accountImportRowSchema = z.object({
 });
 export type AccountImportRow = z.infer<typeof accountImportRowSchema>;
 
+export const accountImportPreviewSchema = z.object({
+  columns: z.array(z.string()),
+  rows: z.array(z.array(z.string())),
+  maskedColumns: z.array(z.number().int().nonnegative()),
+});
+export type AccountImportPreview = z.infer<typeof accountImportPreviewSchema>;
+
 export const accountImportFileSchema = z.object({
   name: z.string(),
   provider: z.enum(PROVIDERS).nullable(),
   rows: z.array(accountImportRowSchema),
+  preview: accountImportPreviewSchema,
   error: z.string().nullable(),
 });
 export type AccountImportFile = z.infer<typeof accountImportFileSchema>;
@@ -549,18 +523,14 @@ export const accountImportRowRequestSchema = z.object({
 });
 export type AccountImportRowRequest = z.infer<typeof accountImportRowRequestSchema>;
 
-export const accountImportTestResultSchema = z.object({
-  ok: z.boolean(),
-  total: z.number().int().nonnegative().nullable(),
-  latencyMs: z.number().int().nonnegative(),
-  message: z.string().nullable(),
+export const accountImportDirectoryUpdateSchema = z.object({
+  directory: z.string().trim().min(1).max(4096),
 });
-export type AccountImportTestResult = z.infer<typeof accountImportTestResultSchema>;
+export type AccountImportDirectoryUpdate = z.infer<typeof accountImportDirectoryUpdateSchema>;
 
 export const accountImportApplyResultSchema = z.object({
   account: accountSummarySchema,
   action: z.enum(["created", "updated"]),
-  syncError: z.string().nullable(),
 });
 export type AccountImportApplyResult = z.infer<typeof accountImportApplyResultSchema>;
 

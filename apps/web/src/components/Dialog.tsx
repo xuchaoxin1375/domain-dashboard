@@ -9,6 +9,7 @@ export function Dialog({
   children,
   footer,
   width,
+  className,
   initialFocusRef,
 }: {
   open: boolean;
@@ -18,6 +19,7 @@ export function Dialog({
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  className?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -36,7 +38,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={className ? `modal ${className}` : "modal"}
       aria-labelledby={titleId}
       style={width ? { width: `min(${width}px, calc(100vw - 32px))` } : undefined}
       onClose={onClose}

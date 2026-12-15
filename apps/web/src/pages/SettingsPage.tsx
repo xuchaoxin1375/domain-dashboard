@@ -1,13 +1,20 @@
-import { MAX_SKIP_FRESH_MINUTES, skipFreshMinutesSchema } from "@domain-dashboard/shared";
+import {
+  accountsDirectorySchema,
+  MAX_SKIP_FRESH_MINUTES,
+  type SettingsUpdate,
+  skipFreshMinutesSchema,
+} from "@domain-dashboard/shared";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { useSettings, useUpdateSettings } from "../api/queries.js";
+import { useAccountImportList, useSettings, useUpdateSettings } from "../api/queries.js";
+import { AccountImportFilePreview } from "../components/AccountImportFilePreview.js";
 import { Dialog } from "../components/Dialog.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
 import { Icon } from "../lib/icons.js";
 
 type DraftValidation = { ok: true; value: number } | { ok: false; message: string };
+type SettingsGroup = "sync" | "accounts";
 
 const VALIDATION_MESSAGE = `请输入 0–${MAX_SKIP_FRESH_MINUTES} 的整数分钟。`;
 
@@ -26,17 +33,28 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const inputRef = useRef<HTMLInputElement>(null);
+  const accountsInputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
+  const [activeGroup, setActiveGroup] = useState<SettingsGroup>("sync");
   const [draftValue, setDraftValue] = useState<string | null>(null);
+  const [accountsDraftValue, setAccountsDraftValue] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const importListQuery = useAccountImportList(activeGroup === "accounts");
 
   const savedValue = settingsQuery.data?.sync.skipFreshMinutes;
-  const hasData = savedValue !== undefined;
+  const savedAccountsDirectory = settingsQuery.data?.accounts.directory;
+  const hasData = savedValue !== undefined && savedAccountsDirectory !== undefined;
   const saved = savedValue ?? 0;
+  const savedAccounts = savedAccountsDirectory ?? "";
   const draft = draftValue ?? (hasData ? String(saved) : "");
-  const dirty = hasData && draftValue !== null && draftValue.trim() !== String(saved);
+  const accountsDraft = accountsDraftValue ?? (hasData ? savedAccounts : "");
+  const syncDirty = hasData && draftValue !== null && draftValue.trim() !== String(saved);
+  const accountsDirty =
+    hasData && accountsDraftValue !== null && accountsDraftValue.trim() !== savedAccounts;
+  const dirty = syncDirty || accountsDirty;
   const saving = updateSettings.isPending;
 
   useEffect(() => {
@@ -102,9 +120,17 @@ export function SettingsPage() {
     if (result.value === saved) setDraftValue(null);
   }
 
+  function handleAccountsChange(value: string) {
+    setAccountsDraftValue(value);
+    if (accountsError) setAccountsError(null);
+    if (saveError) setSaveError(null);
+  }
+
   function resetDraft() {
     setDraftValue(null);
+    setAccountsDraftValue(null);
     setFieldError(null);
+    setAccountsError(null);
     setSaveError(null);
   }
 
@@ -115,32 +141,57 @@ export function SettingsPage() {
     if (!result.ok) {
       setFieldError(result.message);
       setSaveError(null);
-      inputRef.current?.focus();
+      setActiveGroup("sync");
+      window.requestAnimationFrame(() => inputRef.current?.focus());
       return;
     }
-    if (result.value === saved) {
+    const update: SettingsUpdate = {};
+    if (result.value !== saved) update.sync = { skipFreshMinutes: result.value };
+    if (accountsDirty) {
+      const directoryResult = accountsDirectorySchema.safeParse(accountsDraft.trim());
+      if (!directoryResult.success) {
+        setAccountsError("请输入有效的配置文件目录路径（1–4096 字符）。");
+        setSaveError(null);
+        setActiveGroup("accounts");
+        window.requestAnimationFrame(() => accountsInputRef.current?.focus());
+        return;
+      }
+      update.accounts = { directory: directoryResult.data };
+    }
+    if (!update.sync && !update.accounts) {
       setDraftValue(null);
+      setAccountsDraftValue(null);
       setFieldError(null);
+      setAccountsError(null);
       return;
     }
     setFieldError(null);
+    setAccountsError(null);
     setSaveError(null);
     try {
-      const next = await updateSettings.mutateAsync({
-        sync: { skipFreshMinutes: result.value },
-      });
+      const next = await updateSettings.mutateAsync(update);
       setDraftValue(null);
-      const minutes = next.sync.skipFreshMinutes;
-      notify(
-        "ok",
-        "设置已保存",
-        minutes > 0
-          ? `全量刷新将跳过最近 ${minutes} 分钟内已同步的账号。`
-          : "全量刷新不再按近期同步时间跳过账号。",
-      );
+      setAccountsDraftValue(null);
+      const messages: string[] = [];
+      if (update.sync) {
+        const minutes = next.sync.skipFreshMinutes;
+        messages.push(
+          minutes > 0
+            ? `全量刷新将跳过最近 ${minutes} 分钟内已同步的账号。`
+            : "全量刷新不再按近期同步时间跳过账号。",
+        );
+      }
+      if (update.accounts) {
+        messages.push(`账号配置文件目录已更新为 ${next.accounts.directory}。`);
+      }
+      notify("ok", "设置已保存", messages.join(" "));
     } catch (error) {
       const message = error instanceof Error ? error.message : "请稍后重试。";
       setSaveError(`保存失败：${message}`);
+      if (update.accounts) {
+        setAccountsError(message);
+        setActiveGroup("accounts");
+      }
       notify("bad", "设置保存失败", message);
     }
   }
@@ -181,140 +232,281 @@ export function SettingsPage() {
           </button>
         </div>
       ) : (
-        <form className="settings-panel" noValidate onSubmit={(event) => void handleSubmit(event)}>
-          <div className="settings-panel-head">
-            <span className="settings-panel-icon" aria-hidden="true">
-              <Icon name="refresh" size={18} />
-            </span>
-            <div>
-              <h2 id="settings-sync-title">同步</h2>
-              <p>控制全量刷新如何跳过近期已同步的账号。</p>
-            </div>
-          </div>
+        <form className="settings-layout" noValidate onSubmit={(event) => void handleSubmit(event)}>
+          <nav className="settings-nav" aria-label="设置分组">
+            <button
+              className="settings-nav-item"
+              type="button"
+              aria-current={activeGroup === "sync" ? "page" : undefined}
+              onClick={() => setActiveGroup("sync")}
+            >
+              <Icon name="refresh" size={17} />
+              <span>
+                <strong>同步</strong>
+                <span>全量刷新跳过阈值</span>
+              </span>
+            </button>
+            <button
+              className="settings-nav-item"
+              type="button"
+              aria-current={activeGroup === "accounts" ? "page" : undefined}
+              onClick={() => setActiveGroup("accounts")}
+            >
+              <Icon name="folder" size={17} />
+              <span>
+                <strong>账号配置</strong>
+                <span>配置文件目录与预览</span>
+              </span>
+            </button>
+          </nav>
 
-          <div className="settings-panel-body">
-            {settingsQuery.isError ? (
-              <div className="alert alert-warning" role="status">
-                <Icon name="alertCircle" size={16} />
+          <section
+            className="settings-panel"
+            aria-labelledby={
+              activeGroup === "sync" ? "settings-sync-title" : "settings-accounts-title"
+            }
+          >
+            {activeGroup === "sync" ? (
+              <div className="settings-panel-head">
+                <span className="settings-panel-icon" aria-hidden="true">
+                  <Icon name="refresh" size={18} />
+                </span>
                 <div>
-                  <strong>设置刷新失败</strong>，当前显示的是上次读取的值。
-                  <button
-                    className="btn-link"
-                    type="button"
-                    style={{ marginLeft: 8 }}
-                    onClick={() => void settingsQuery.refetch()}
-                  >
-                    重试
-                  </button>
+                  <h2 id="settings-sync-title">同步</h2>
+                  <p>控制全量刷新如何跳过近期已同步的账号。</p>
                 </div>
               </div>
-            ) : null}
-
-            <div className="field settings-field">
-              <div className="field-head">
-                <label htmlFor="settings-skip-fresh">
-                  全量刷新跳过阈值
-                  <span className="sr-only">（分钟）</span>
-                </label>
-                {dirty ? (
-                  <span className="settings-saved">
-                    已保存 <strong>{saved}</strong> 分钟
-                  </span>
-                ) : null}
-              </div>
-              <div
-                className={`settings-number-field${fieldError ? " is-invalid" : ""}${saving ? " is-disabled" : ""}`}
-              >
-                <input
-                  ref={inputRef}
-                  id="settings-skip-fresh"
-                  type="number"
-                  min={0}
-                  max={MAX_SKIP_FRESH_MINUTES}
-                  step={5}
-                  inputMode="numeric"
-                  value={draft}
-                  disabled={saving}
-                  aria-invalid={fieldError ? "true" : undefined}
-                  aria-describedby={
-                    fieldError
-                      ? "settings-skip-fresh-help settings-skip-fresh-error"
-                      : "settings-skip-fresh-help"
-                  }
-                  onChange={(event) => handleChange(event.target.value)}
-                  onBlur={handleBlur}
-                />
-                <span className="settings-unit" aria-hidden="true">
-                  分钟
+            ) : (
+              <div className="settings-panel-head">
+                <span className="settings-panel-icon" aria-hidden="true">
+                  <Icon name="folder" size={18} />
                 </span>
+                <div>
+                  <h2 id="settings-accounts-title">账号配置</h2>
+                  <p>设置账号配置文件目录，并按文件预览解析结果。</p>
+                </div>
               </div>
-              {fieldError ? (
-                <p className="field-error" id="settings-skip-fresh-error" role="alert">
-                  {fieldError}
-                </p>
-              ) : null}
-              <div className="settings-help" id="settings-skip-fresh-help">
-                <p>
-                  <strong>0</strong> 表示不跳过。上次成功同步在阈值内的账号，全量刷新时会跳过。
-                </p>
-                <p>仅对全量刷新生效；单账号同步、失败重试始终强制执行。</p>
-                <p>保存后对本实例所有设备生效，并在下一次全量刷新时使用。</p>
-              </div>
-            </div>
-          </div>
+            )}
 
-          <footer className="settings-savebar">
-            <div
-              className={`settings-save-status ${saveError ? "is-error" : dirty ? "is-dirty" : ""}`}
-              role="status"
-            >
-              {saveError ? (
-                <>
-                  <Icon name="alertCircle" size={14} />
-                  <span>{saveError}</span>
-                </>
-              ) : saving ? (
-                <>
-                  <Icon name="loader" size={14} className="spin" />
-                  <span>正在保存设置…</span>
-                </>
-              ) : dirty ? (
-                <>
-                  <Icon name="info" size={14} />
-                  <span>有未保存的更改；保存后在下一次全量刷新时生效。</span>
-                </>
+            <div className="settings-panel-body">
+              {settingsQuery.isError ? (
+                <div className="alert alert-warning" role="status">
+                  <Icon name="alertCircle" size={16} />
+                  <div>
+                    <strong>设置刷新失败</strong>，当前显示的是上次读取的值。
+                    <button
+                      className="btn-link"
+                      type="button"
+                      style={{ marginLeft: 8 }}
+                      onClick={() => void settingsQuery.refetch()}
+                    >
+                      重试
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {activeGroup === "sync" ? (
+                <div className="field settings-field">
+                  <div className="field-head">
+                    <label htmlFor="settings-skip-fresh">
+                      全量刷新跳过阈值
+                      <span className="sr-only">（分钟）</span>
+                    </label>
+                    {syncDirty ? (
+                      <span className="settings-saved">
+                        已保存 <strong>{saved}</strong> 分钟
+                      </span>
+                    ) : null}
+                  </div>
+                  <div
+                    className={`settings-number-field${fieldError ? " is-invalid" : ""}${saving ? " is-disabled" : ""}`}
+                  >
+                    <input
+                      ref={inputRef}
+                      id="settings-skip-fresh"
+                      type="number"
+                      min={0}
+                      max={MAX_SKIP_FRESH_MINUTES}
+                      step={5}
+                      inputMode="numeric"
+                      value={draft}
+                      disabled={saving}
+                      aria-invalid={fieldError ? "true" : undefined}
+                      aria-describedby={
+                        fieldError
+                          ? "settings-skip-fresh-help settings-skip-fresh-error"
+                          : "settings-skip-fresh-help"
+                      }
+                      onChange={(event) => handleChange(event.target.value)}
+                      onBlur={handleBlur}
+                    />
+                    <span className="settings-unit" aria-hidden="true">
+                      分钟
+                    </span>
+                  </div>
+                  {fieldError ? (
+                    <p className="field-error" id="settings-skip-fresh-error" role="alert">
+                      {fieldError}
+                    </p>
+                  ) : null}
+                  <div className="settings-help" id="settings-skip-fresh-help">
+                    <p>
+                      <strong>0</strong> 表示不跳过。上次成功同步在阈值内的账号，全量刷新时会跳过。
+                    </p>
+                    <p>仅对全量刷新生效；单账号同步、失败重试始终强制执行。</p>
+                    <p>保存后对本实例所有设备生效，并在下一次全量刷新时使用。</p>
+                  </div>
+                </div>
               ) : (
                 <>
-                  <Icon name="checkCircle" size={14} />
-                  <span>当前设置已保存。</span>
+                  <div className="field settings-field">
+                    <div className="field-head">
+                      <label htmlFor="settings-accounts-directory">配置文件目录</label>
+                      {accountsDirty ? (
+                        <span className="settings-saved">
+                          已保存 <strong>{savedAccounts}</strong>
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="settings-path-field">
+                      <input
+                        ref={accountsInputRef}
+                        id="settings-accounts-directory"
+                        type="text"
+                        value={accountsDraft}
+                        disabled={saving}
+                        spellCheck={false}
+                        placeholder="例如 C:/Users/.../deploy_configs/domain_accounts 或 ~/Desktop/..."
+                        aria-invalid={accountsError ? "true" : undefined}
+                        aria-describedby={
+                          accountsError
+                            ? "settings-accounts-directory-help settings-accounts-directory-error"
+                            : "settings-accounts-directory-help"
+                        }
+                        onChange={(event) => handleAccountsChange(event.target.value)}
+                      />
+                    </div>
+                    {accountsError ? (
+                      <p
+                        className="field-error"
+                        id="settings-accounts-directory-error"
+                        role="alert"
+                      >
+                        {accountsError}
+                      </p>
+                    ) : null}
+                    <div className="settings-help" id="settings-accounts-directory-help">
+                      <p>账号凭据目录是唯一配置真源；这里的路径用于“从配置文件导入”和下方预览。</p>
+                      <p>
+                        支持绝对路径、相对仓库根目录的路径与 <code>~</code>{" "}
+                        展开；保存前会校验目录存在。
+                      </p>
+                      <p>
+                        未在此保存时回退到环境变量 <code>DD_ACCOUNTS_DIR</code> 或默认目录。
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="settings-preview">
+                    <div className="settings-preview-head">
+                      <div>
+                        <h3>配置文件预览</h3>
+                        <p>按文件查看已保存目录中的 CSV 解析结果；不显示任何凭据。</p>
+                      </div>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        type="button"
+                        disabled={importListQuery.isFetching}
+                        onClick={() => void importListQuery.refetch()}
+                      >
+                        <Icon
+                          name={importListQuery.isFetching ? "loader" : "refresh"}
+                          size={13}
+                          className={importListQuery.isFetching ? "spin" : undefined}
+                        />
+                        刷新
+                      </button>
+                    </div>
+                    {accountsDirty ? (
+                      <p className="field-help">
+                        当前目录修改尚未保存，下面预览的是已保存目录：{savedAccounts}
+                      </p>
+                    ) : null}
+                    {importListQuery.isPending ? (
+                      <div className="import-loading">
+                        <Icon name="loader" size={15} className="spin" /> 正在读取配置文件…
+                      </div>
+                    ) : importListQuery.isError ? (
+                      <div className="inline-error">
+                        <Icon name="alert" size={15} />
+                        <span>
+                          {importListQuery.error instanceof Error
+                            ? importListQuery.error.message
+                            : "无法读取配置目录。"}
+                        </span>
+                      </div>
+                    ) : importListQuery.data ? (
+                      <AccountImportFilePreview data={importListQuery.data} />
+                    ) : null}
+                  </div>
                 </>
               )}
             </div>
-            <div className="settings-save-actions">
-              <button
-                className="btn btn-secondary"
-                type="button"
-                disabled={!dirty || saving}
-                onClick={resetDraft}
+
+            <footer className="settings-savebar">
+              <div
+                className={`settings-save-status ${saveError ? "is-error" : dirty ? "is-dirty" : ""}`}
+                role="status"
               >
-                撤销更改
-              </button>
-              <button
-                className="btn btn-primary"
-                type="submit"
-                disabled={!dirty || saving}
-                aria-busy={saving || undefined}
-              >
-                {saving ? (
+                {saveError ? (
                   <>
-                    <Icon name="loader" size={15} className="spin" /> 保存中…
+                    <Icon name="alertCircle" size={14} />
+                    <span>{saveError}</span>
+                  </>
+                ) : saving ? (
+                  <>
+                    <Icon name="loader" size={14} className="spin" />
+                    <span>正在保存设置…</span>
+                  </>
+                ) : dirty ? (
+                  <>
+                    <Icon name="info" size={14} />
+                    <span>有未保存的更改；保存后对本实例所有设备生效。</span>
                   </>
                 ) : (
-                  "保存设置"
+                  <>
+                    <Icon name="checkCircle" size={14} />
+                    <span>当前设置已保存。</span>
+                  </>
                 )}
-              </button>
-            </div>
-          </footer>
+              </div>
+              <div className="settings-save-actions">
+                <button
+                  className="btn btn-secondary"
+                  type="button"
+                  disabled={!dirty || saving}
+                  onClick={resetDraft}
+                >
+                  撤销更改
+                </button>
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={!dirty || saving}
+                  aria-busy={saving || undefined}
+                >
+                  {saving ? (
+                    <>
+                      <Icon name="loader" size={15} className="spin" /> 保存中…
+                    </>
+                  ) : (
+                    "保存设置"
+                  )}
+                </button>
+              </div>
+            </footer>
+          </section>
         </form>
       )}
 
@@ -322,7 +514,7 @@ export function SettingsPage() {
         open={pendingPath !== null}
         onClose={() => setPendingPath(null)}
         title="放弃未保存的更改？"
-        subtitle="当前阈值草稿尚未保存。"
+        subtitle="当前设置草稿尚未保存。"
         width={420}
         initialFocusRef={continueRef}
         footer={

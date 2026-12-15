@@ -4,12 +4,18 @@ export const DEFAULT_SKIP_FRESH_MINUTES = 0;
 export const MAX_SKIP_FRESH_MINUTES = 1440;
 
 export const skipFreshMinutesSchema = z.number().int().min(0).max(MAX_SKIP_FRESH_MINUTES);
+export const accountsDirectorySchema = z.string().trim().min(1).max(4096);
 
 export const settingsSchema = z
   .object({
     sync: z
       .object({
         skipFreshMinutes: skipFreshMinutesSchema,
+      })
+      .strict(),
+    accounts: z
+      .object({
+        directory: accountsDirectorySchema,
       })
       .strict(),
   })
@@ -24,9 +30,19 @@ export const settingsUpdateSchema = z
       })
       .strict()
       .optional(),
+    accounts: z
+      .object({
+        directory: accountsDirectorySchema.optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
-  .refine((value) => value.sync?.skipFreshMinutes !== undefined, {
-    message: "At least one setting field is required.",
-  });
+  .refine(
+    (value) =>
+      value.sync?.skipFreshMinutes !== undefined || value.accounts?.directory !== undefined,
+    {
+      message: "At least one setting field is required.",
+    },
+  );
 export type SettingsUpdate = z.infer<typeof settingsUpdateSchema>;

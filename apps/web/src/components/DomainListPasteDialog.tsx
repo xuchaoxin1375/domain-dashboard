@@ -302,7 +302,7 @@ export function DomainListPasteDialog({
                   onClick={() => fileInputRef.current?.click()}
                   disabled={matchMutation.isPending}
                 >
-                  <Icon name="upload" size={13} /> 从文件导入
+                  <Icon name="importFile" size={13} /> 从文件导入
                 </button>
               </div>
             </div>

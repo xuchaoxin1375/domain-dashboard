@@ -25,7 +25,7 @@
 | Git | 任意近期版本 | 拉取代码更新 | 仅在 `git pull` 更新时使用，运行服务本身不需要 |
 
 - 首次 `pnpm install` 需要访问 npm registry；真实账号的连接测试、同步与 NS 变更需要访问注册商 API；服务本身不依赖外部数据库、缓存或消息队列。
-- 默认 CSV 凭据目录是 `~/Desktop/deploy_configs/`，在无桌面目录的 Linux 服务器上请用 `DD_ACCOUNTS_DIR` / `DD_SPACESHIP_CONFIG` 覆盖，见[配置](#配置)。
+- 账号凭据的唯一配置真源是 `~/Desktop/deploy_configs/domain_accounts/` 目录，在无桌面目录的 Linux 服务器上请用 `DD_ACCOUNTS_DIR` 覆盖，见[配置](#配置)。
 
 ### 端口与网络
 
@@ -203,8 +203,7 @@ node scripts/package-windows.mjs --runtime system
 | `DD_AUTH_MODE` | `off` | `off` 仅允许回环地址且免密；`password` 启用登录 |
 | `DD_LAN_ACCESS` | 未设置 | 设为 `1` 时绑定 `0.0.0.0`；未显式设置认证模式时自动切到 `password` |
 | `LOG_LEVEL` | `info` | Fastify 日志级别：`trace`、`debug`、`info`、`warn`、`error`、`fatal` |
-| `DD_ACCOUNTS_DIR` | `~/Desktop/deploy_configs/domain_accounts` | 账号导入对话框的默认 CSV 目录 |
-| `DD_SPACESHIP_CONFIG` | `~/Desktop/deploy_configs/spaceship_config.csv` | 旧版 Spaceship 凭据 CSV，兼容用 |
+| `DD_ACCOUNTS_DIR` | `~/Desktop/deploy_configs/domain_accounts` | 账号凭据 CSV 目录默认值；也可在导入弹窗“更改目录”中指定并持久化覆盖 |
 
 ### 组合规则
 

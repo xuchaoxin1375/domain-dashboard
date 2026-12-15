@@ -41,12 +41,7 @@
 
 ### 配置文件导入
 
-账号页提供“从配置文件导入”，默认读取 `~/Desktop/deploy_configs/spaceship_config.csv`，可用 `DD_SPACESHIP_CONFIG` 覆盖。CSV 需要 `account`、`api_key`、`api_secret` 三列。
-
-- 服务端读取文件，只向前端返回行号、账号标签、是否已导入和是否具备凭据；API Key / Secret 不进入响应。
-- 列表加载后逐个检测连接，前端按行更新“检测中 / 可导入 / 连接失败”，不阻塞整个页面。
-- 用户可勾选单个账号、全选可导入账号，或直接“导入全部”。导入按行顺序执行，每行创建可写账号并同步域名；已有同标签 live 账号按跳过处理。
-- 导入失败的行保留在弹窗中，可重试；不会部分覆盖已成功的账号。
+账号凭据统一从配置目录 `~/Desktop/deploy_configs/domain_accounts` 导入（可用 `DD_ACCOUNTS_DIR` 覆盖），不提供单文件或内置配置入口。Spaceship 对应目录中的 `spaceship.csv`（`account`、`api_key`、`api_secret` 列）。目录识别、同名更新与冲突规则见[账号目录导入与批量同步](account-directory-import.md)。
 
 ### 域名唯一性
 

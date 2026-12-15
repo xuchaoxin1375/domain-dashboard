@@ -5,13 +5,14 @@ import {
   type AccountImportAction,
   type AccountImportCredentialKind,
   type AccountImportFile,
+  type AccountImportPreview,
   type AccountImportRow,
   type AccountMode,
   PROVIDER_LABELS,
   type ProviderId,
 } from "@domain-dashboard/shared";
 import type { Credentials } from "../security/credentials.js";
-import { parseCsv } from "./spaceship-config.js";
+import { parseCsv } from "./csv.js";
 
 export interface ExistingImportAccount {
   id: string;
@@ -30,6 +31,7 @@ export interface ParsedImportFile {
   name: string;
   provider: ProviderId | null;
   rows: ParsedImportRow[];
+  preview: AccountImportPreview;
   error: string | null;
 }
 
@@ -260,6 +262,28 @@ function fileHash(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
+function isSensitiveColumn(header: string): boolean {
+  const normalized = normalize(header);
+  if (/(key|secret|password|pass|token|credential)/.test(normalized)) return true;
+  return /(密码|密钥|令牌)/.test(header);
+}
+
+function buildPreview(header: string[], dataRows: string[][]): AccountImportPreview {
+  const columns = header.map((value) => value.trim());
+  const maskedColumns = columns
+    .map((value, index) => (isSensitiveColumn(value) ? index : -1))
+    .filter((index) => index >= 0);
+  const masked = new Set(maskedColumns);
+  const previewRows = dataRows.map((values) =>
+    columns.map((_, index) => {
+      const value = values[index] ?? "";
+      if (masked.has(index)) return value.trim() === "" ? "" : "••••••";
+      return value;
+    }),
+  );
+  return { columns, rows: previewRows, maskedColumns };
+}
+
 function parseFile(
   directory: string,
   name: string,
@@ -271,16 +295,23 @@ function parseFile(
   try {
     text = fs.readFileSync(filePath, "utf8");
   } catch {
-    return { name, provider: null, rows: [], error: "无法读取文件。" };
+    return {
+      name,
+      provider: null,
+      rows: [],
+      preview: { columns: [], rows: [], maskedColumns: [] },
+      error: "无法读取文件。",
+    };
   }
   const hash = fileHash(text);
   const rows = parseCsv(text);
-  if (rows.length < 2) {
-    return { name, provider: null, rows: [], error: "CSV 没有数据行。" };
-  }
   const header = rows[0] ?? [];
-  const columns = buildColumns(header);
   const dataRows = rows.slice(1);
+  const preview = buildPreview(header, dataRows);
+  if (rows.length < 2) {
+    return { name, provider: null, rows: [], preview, error: "CSV 没有数据行。" };
+  }
+  const columns = buildColumns(header);
   const defaultProvider = providerFrom(name.replace(/\.[^.]+$/, ""));
 
   const prepared: Array<{
@@ -298,6 +329,7 @@ function parseFile(
         name,
         provider: null,
         rows: [],
+        preview,
         error:
           "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider，或增加 provider 列。",
       };
@@ -362,7 +394,7 @@ function parseFile(
     });
   }
 
-  return { name, provider, rows: publicRows, error: null };
+  return { name, provider, rows: publicRows, preview, error: null };
 }
 
 export function readImportDirectory(
@@ -423,6 +455,7 @@ export function publicImportFile(file: ParsedImportFile): AccountImportFile {
     name: file.name,
     provider: file.provider,
     error: file.error,
+    preview: file.preview,
     rows: file.rows.map((row) => {
       const { credentials: _credentials, modeExplicit: _modeExplicit, ...publicRow } = row;
       return publicRow;

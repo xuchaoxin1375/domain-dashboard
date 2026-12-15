@@ -113,6 +113,26 @@ describe("account directory import", () => {
     expect(rows.map((row) => row.label)).toEqual(["A", "B"]);
     expect(rows.map((row) => row.action)).toEqual(["update", "update"]);
     expect(rowAt(file).credentials).toEqual({ apiKey: "key-a", apiSecret: "secret-a" });
+    const publicFile = publicImportFile(file);
+    expect(publicFile.preview.columns).toEqual([
+      "account",
+      "api_key",
+      "api_secret",
+      "email",
+      "email_password",
+      "password",
+    ]);
+    expect(publicFile.preview.maskedColumns).toEqual([1, 2, 4, 5]);
+    expect(publicFile.preview.rows[0]).toEqual([
+      "A",
+      "••••••",
+      "••••••",
+      "a@example.com",
+      "••••••",
+      "••••••",
+    ]);
+    expect(JSON.stringify(publicFile)).not.toContain("secret-a");
+    expect(JSON.stringify(publicFile)).not.toContain("key-a");
   });
 
   it("creates multiple accounts when explicit labels are provided and no account exists", () => {
@@ -203,6 +223,22 @@ describe("account directory import", () => {
     expect(() => readImportRow(directory, [], "openprovider.csv", row.fileHash, 1)).toThrow(
       /已变化/,
     );
+  });
+
+  it("re-reads the latest CSV content on every directory read", () => {
+    write("spaceship.csv", "account,api_key,api_secret\nOld,key-old,secret-old\n");
+    const before = firstRow(readImportDirectory(directory, []));
+    expect(before.label).toBe("Old");
+    expect(before.credentials).toEqual({ apiKey: "key-old", apiSecret: "secret-old" });
+
+    write(
+      "spaceship.csv",
+      "account,api_key,api_secret\nNew A,key-a,secret-a\nNew B,key-b,secret-b\n",
+    );
+    const afterFile = fileAt(readImportDirectory(directory, []));
+    expect(afterFile.rows.map((row) => row.label)).toEqual(["New A", "New B"]);
+    expect(rowAt(afterFile, 1).credentials).toEqual({ apiKey: "key-b", apiSecret: "secret-b" });
+    expect(rowAt(afterFile, 0).fileHash).not.toBe(before.fileHash);
   });
 
   it("defaults new accounts to read_write", () => {

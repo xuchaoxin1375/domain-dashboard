@@ -318,7 +318,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **连接测试必须用保存的密文**：`POST /accounts/:id/test` 解密数据库凭据；不要退回空凭据测试，否则真实账号会误报失败。
 - **IPv6 优先导致超时**：部分 Windows 网络会返回不可达 IPv6 地址，Node/undici 默认按系统顺序连接会超时；服务端入口统一设置 `dns.setDefaultResultOrder("ipv4first")`，有 A 记录时优先 IPv4，只有 AAAA 时仍回退 IPv6。
 - **Mock 账号同步**：`POST /accounts/:id/sync` 对 `kind=mock` 返回 `SYNC_NOT_SUPPORTED`，不重新生成域名。
-- **目录导入**：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；按文件名或 `provider` 列识别注册商，支持 Spaceship、Hostinger、OpenProvider。同名 live 账号更新凭据并立即同步，不再跳过；同名 Mock 或不同注册商会标记冲突。旧的 Spaceship 单文件路径和 `DD_SPACESHIP_CONFIG` 保留兼容。
+- **目录导入**：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖默认目录，也可在导入弹窗“更改目录”中由用户指定并持久化覆盖；按文件名或 `provider` 列识别注册商，支持 Spaceship、Hostinger、OpenProvider。账号凭据目录是唯一配置真源，不提供单文件或内置凭据配置入口。导入仅本地保存或更新账号与凭据，不调用注册商接口、不测试、不同步；同名 live 账号更新凭据后标记为未测试并保留已有域名与上次同步时间，后续由用户在账号页手动测试或同步；同名 Mock 或不同注册商会标记冲突。
 
 ## 导入与运维注意事项
 
@@ -327,11 +327,10 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
   - Spaceship：`account`、`api_key`、`api_secret`；`spaceship.csv` 的附加邮箱/电话列忽略。
   - Hostinger：`account` 或 `label`、`api_token`；文件名 `hostiginer.csv` 也可识别；`password` 是登录密码，不使用。
   - OpenProvider：`account`（登录邮箱）、`password`、可选 `endpoint`；`endpoint` 只允许 `api.openprovider.eu` / `api.sandbox.openprovider.nl`，归一为 `https://<host>/v1`。
-  - 同名 live 账号更新凭据并立即同步；OpenProvider 支持可写与只读模式。
-  - 旧版 `~/Desktop/deploy_configs/spaceship_config.csv` 仍可由 `DD_SPACESHIP_CONFIG` 使用，兼容旧导入入口。
+  - 同名 live 账号仅本地更新凭据并标记未测试，保留已有域名与上次同步时间；导入不测试、不同步；OpenProvider 支持可写与只读模式。
+  - 该目录是账号凭据的唯一配置真源，不再保留单文件或内置账号配置副本。
 - **环境变量**
-  - `DD_ACCOUNTS_DIR`：覆盖账号凭据目录，默认 `~/Desktop/deploy_configs/domain_accounts`。
-  - `DD_SPACESHIP_CONFIG`：覆盖旧版 Spaceship CSV 路径。
+  - `DD_ACCOUNTS_DIR`：覆盖账号凭据目录默认值（默认 `~/Desktop/deploy_configs/domain_accounts`）；导入弹窗中保存的目录优先。
   - `SPACESHIP_API_BASE`：测试用，覆盖 Spaceship API 基址。
   - `HOSTINGER_API_BASE`：测试用，覆盖 Hostinger API 基址。
   - `HOSTINGER_DETAIL_DELAY_MS`：测试用，覆盖详情请求间隔，默认 800ms。
@@ -353,7 +352,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **Hostinger 自动续费**：域名 API 不返回；如需该字段，需要评估 billing subscription 接口及其字段语义，不能猜。
 - **Spaceship 续费日期**：API 不返回，界面保持 `—`。
 - **Hostinger 5–6 个 NS**：预览阶段不会提前阻断，只在执行阶段逐项失败；如经常使用，应在预览中按 provider 增加限制风险。
-- **Excel 批量导入**：当前只有 Spaceship CSV 导入；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
+- **Excel 批量导入**：当前只读取账号凭据目录中的 CSV；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
 - **OpenProvider**：NS 写入已实现并通过 fixture 测试，未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；自动续费/锁定/隐私等写操作未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。
 - **Truehost**：未接入；没有全量域名列表端点、无沙箱、自动续费未知、NS 最多 5 个，且 WHMCS 准入条件在两份官方文档中不一致。接入前先解决域名清单来源与 reseller 资格。
 - **西部数码**：仍待接入；需要正式代理资格后才能评估域名管理 API。
@@ -374,7 +373,7 @@ pnpm start
 - 域名页：按账号筛选；Hostinger 自动续费列显示 `—`；pending 域名显示“待验证”且无到期/NS；OpenProvider `REQ/TRANSFER` 显示“转移中”。
 - 域名详情：真实账号显示 NS、锁定、隐私；只读账号的 NS 变更按钮禁用，OpenProvider 可写账号可用。
 - Mock：新增账号时勾选“创建 Mock 演示账号”，保存后导入 60 个演示域名，不访问真实 API。
-- Spaceship 导入：打开“从配置文件导入”，确认路径、逐行检测、已存在跳过和“导入全部”。
+- 账号配置文件导入：打开“从配置文件导入”，确认目录路径与原始 CSV 预览，使用行内“导入”或“导入全部/导入所选”直接导入；弹窗无测试入口与测试状态列，导入仅写本地凭据，不触发注册商请求或同步。
 - 健康接口：`/api/v1/health` 返回 `status: ok`。
 
 ## 参考来源与核验状态

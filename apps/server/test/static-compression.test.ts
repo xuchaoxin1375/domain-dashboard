@@ -24,7 +24,6 @@ const config: AppConfig = {
   logger: false,
   authMode: "off",
   lanAccess: false,
-  spaceshipConfigPath: path.join(directory, "spaceship_config.csv"),
   accountsDirectory: path.join(directory, "domain_accounts"),
 };
 

@@ -12,7 +12,7 @@ import { providerAccounts } from "../db/schema.js";
 import { countDomainsByAccount } from "../domains/query.js";
 import { syncAccountDomains } from "../domains/sync.js";
 import { HttpError } from "../http/errors.js";
-import { createProvider } from "../providers/index.js";
+import { createProvider, providerCapabilities } from "../providers/index.js";
 import type { Credentials } from "../security/credentials.js";
 import { encryptCredentials } from "../security/credentials.js";
 import { getAccountRow, toAccountSummary } from "./repository.js";
@@ -84,6 +84,66 @@ export async function createLiveAccount(
   }
 
   return { account: accountSummary(database, accountId), syncError };
+}
+
+/** 配置文件导入只落库凭据，不测试连接也不拉取域名；由用户在账号页按需测试或同步。 */
+export function createImportedLiveAccount(
+  database: AppDatabase,
+  config: AppConfig,
+  input: LiveAccountInput,
+): AccountSummary {
+  const now = new Date();
+  const accountId = randomUUID();
+  database.db
+    .insert(providerAccounts)
+    .values({
+      id: accountId,
+      providerId: input.provider,
+      kind: "live",
+      label: input.label,
+      mode: input.mode,
+      credentialsCiphertext: encryptCredentials(input.credentials, config.masterKey),
+      capabilitiesJson: JSON.stringify(providerCapabilities(input.provider)),
+      status: "unknown",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+
+  return accountSummary(database, accountId);
+}
+
+/** 更新导入账号的本地凭据与 mode，标记为未测试，保留已有域名和上次同步时间。 */
+export function updateImportedLiveAccountCredentials(
+  database: AppDatabase,
+  config: AppConfig,
+  accountId: string,
+  credentials: Credentials,
+  mode?: AccountMode,
+): AccountSummary {
+  const row = getAccountRow(database, accountId);
+  if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
+  if (row.kind !== "live") {
+    throw new HttpError(400, "INVALID_ACCOUNT", "Only live accounts can update credentials.");
+  }
+
+  const now = new Date();
+  database.db
+    .update(providerAccounts)
+    .set({
+      credentialsCiphertext: encryptCredentials(credentials, config.masterKey),
+      status: "unknown",
+      lastCheckedAt: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      lastErrorAt: null,
+      updatedAt: now,
+      ...(mode ? { mode } : {}),
+    })
+    .where(eq(providerAccounts.id, accountId))
+    .run();
+
+  return accountSummary(database, accountId);
 }
 
 export async function updateLiveAccountCredentials(

@@ -194,7 +194,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerSettingsRoutes(instance, database);
+      registerSettingsRoutes(instance, database, options.config);
     },
     { prefix: "/api/v1/settings" },
   );

@@ -566,13 +566,17 @@ interface StatsSummary {
 {
   "sync": {
     "skipFreshMinutes": 0
+  },
+  "accounts": {
+    "directory": "C:/Users/…/deploy_configs/domain_accounts"
   }
 }
 ```
 
 - `sync.skipFreshMinutes`：全量刷新跳过最近 N 分钟内已成功同步账号的阈值，`0–1440` 的整数，默认 `0`（不跳过）。
-- 未保存过该键时返回默认值 `0`，不写库；已存储值损坏时同样回退 `0`，下次保存会覆盖为合法值。
-- 持久化键为 `sync.skipFreshMinutes`，与 `auth.password_hash` 等内部键隔离。
+- `accounts.directory`：账号凭据配置文件目录，字符串（1–4096 字符）。未保存时返回 `DD_ACCOUNTS_DIR` 或默认目录；保存值优先，相对路径按仓库根目录解析，支持 `~` 展开。
+- 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync` 回退默认值，`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
+- 持久化键为 `sync.skipFreshMinutes` 与 `accounts.directory`，与 `auth.password_hash` 等内部键隔离。
 
 ### `PATCH /settings`
 
@@ -582,13 +586,18 @@ interface StatsSummary {
 {
   "sync": {
     "skipFreshMinutes": 60
+  },
+  "accounts": {
+    "directory": "D:/deploy_configs/domain_accounts"
   }
 }
 ```
 
+- `sync` 与 `accounts` 可同时或单独更新，至少包含一个已定义字段；未传字段保持原值。
 - 成功返回 `200` 与完整设置对象。
-- 非整数、负数、超过 `1440`、字符串数字、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
-- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值。
+- `accounts.directory` 保存前校验必须为已存在的目录，否则返回 `404 CONFIG_NOT_FOUND`（`账号配置目录不存在：…`）且不覆盖已保存目录；合法路径规范化后返回绝对路径。
+- 非整数、负数、超过 `1440`、字符串数字、空目录字符串、超长路径、空分组、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
+- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；不修改已保存的账号或域名数据。
 
 ## 账号同步任务
 
@@ -703,68 +712,13 @@ interface StatsSummary {
 - 任务终态：存在取消条项为 `cancelled`；无取消且所有尝试项失败为 `failed`；部分尝试项失败为 `partial`；其余（含全部跳过）为 `completed`。
 - 单账号失败不影响其他账号；失败条项保存 `error`，账号状态置为 `error` 并记录 `lastErrorCode` / `lastErrorMessage` / `lastErrorAt`；`PROVIDER_AUTH` 会让下次全量刷新默认跳过该账号。
 
-## Spaceship 配置导入
-
-默认读取 `~/Desktop/deploy_configs/spaceship_config.csv`，可用 `DD_SPACESHIP_CONFIG` 覆盖。CSV 需包含 `account`、`api_key`、`api_secret` 列。
-
-### `GET /import/spaceship/accounts`
-
-响应只包含行号、账号标签、是否已导入、是否具备凭据，不包含 API Key / Secret。
-
-```json
-{
-  "path": "C:/Users/…/spaceship_config.csv",
-  "items": [
-    { "row": 1, "label": "个人主账号", "existing": false, "hasCredentials": true }
-  ]
-}
-```
-
-文件不存在返回 `404 CONFIG_NOT_FOUND`；缺少必要列返回 `422 CONFIG_INVALID`。
-
-### `POST /import/spaceship/test`
-
-请求：
-
-```json
-{ "row": 1 }
-```
-
-服务端读取该行凭据并调用 Spaceship 列表接口，返回：
-
-```json
-{ "ok": true, "total": 402, "latencyMs": 2011, "message": "凭据有效，账号下共 402 个域名。" }
-```
-
-缺少凭据返回 `422 CREDENTIALS_REQUIRED`，不访问注册商。
-
-### `POST /import/spaceship/apply`
-
-请求：
-
-```json
-{ "row": 1 }
-```
-
-服务端再次校验凭据，创建 `kind=live`、`mode=read_write` 的账号并同步域名。已有同标签 live 账号时返回 `skipped=true`，不重复创建。
-
-```json
-{
-  "account": { "id": "…", "kind": "live", "domainCount": 402, "…": "…" },
-  "skipped": false,
-  "syncError": null
-}
-```
-
-`syncError` 非空表示账号已创建但首次同步失败，账号状态为 `error`，可调用 `POST /accounts/:id/sync` 重试。
-
 ## 账号目录导入
 
-默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider；列映射见[账号目录导入与批量同步](account-directory-import.md)。
+账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider；列映射见[账号目录导入与批量同步](account-directory-import.md)。导入仅在本地保存或更新账号与凭据，不调用注册商 API、不测试连接、不同步域名。
 
 ### `GET /import/accounts`
 
-响应只包含文件名、注册商、行号、标签、动作、是否有凭据和冲突信息，不包含密码或 Token。
+响应只包含文件名、注册商、解析动作、原始 CSV 预览和冲突信息；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
 
 ```json
 {
@@ -774,6 +728,11 @@ interface StatsSummary {
       "name": "openprovider.csv",
       "provider": "openprovider",
       "error": null,
+      "preview": {
+        "columns": ["label", "account", "password"],
+        "rows": [["OpenProvider", "user@example.com", "••••••"]],
+        "maskedColumns": [2]
+      },
       "rows": [
         {
           "file": "openprovider.csv",
@@ -796,7 +755,17 @@ interface StatsSummary {
 
 目录不存在返回 `404 CONFIG_NOT_FOUND`。
 
-### `POST /import/accounts/test`
+### `PATCH /import/accounts/directory`
+
+用户在设置页“账号配置”或导入弹窗中指定账号配置文件目录，持久化到服务端 `settings` 表键 `accounts.directory`（与 `PATCH /settings` 的 `accounts.directory` 等价，覆盖环境变量默认目录）；相对路径按仓库根目录解析，支持 `~` 展开。请求：
+
+```json
+{ "directory": "D:/deploy_configs/domain_accounts" }
+```
+
+成功返回与 `GET /import/accounts` 相同的最新目录与文件列表；目录不存在或不是目录返回 `404 CONFIG_NOT_FOUND`，且不覆盖已保存目录。
+
+### `POST /import/accounts/apply`
 
 请求：
 
@@ -804,21 +773,24 @@ interface StatsSummary {
 { "file": "openprovider.csv", "fileHash": "a1b2c3d4e5f60718", "row": 1 }
 ```
 
-服务端重新读取文件并校验哈希，然后调用对应注册商接口测试凭据。响应与 Spaceship 导入测试相同：`ok`、`total`、`latencyMs`、`message`。文件已变化返回 `409 CONFIG_CHANGED`；冲突或缺少凭据返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
-
-### `POST /import/accounts/apply`
-
-请求与测试相同。同名 live 账号会校验新凭据、更新密文/mode 并同步域名，返回 `action=updated`；没有同名账号时创建可写 live 账号并同步，返回 `action=created`。未显式指定 mode 时默认 `read_write`。
+服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文/mode，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，保留已有域名和 `lastListSyncAt`，返回 `action=updated`；没有同名账号时创建 live 可写账号，状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。未显式指定 mode 时默认 `read_write`。
 
 ```json
 {
-  "account": { "id": "…", "kind": "live", "domainCount": 21, "…": "…" },
-  "action": "updated",
-  "syncError": null
+  "account": {
+    "id": "…",
+    "kind": "live",
+    "status": "unknown",
+    "lastCheckedAt": null,
+    "lastListSyncAt": null,
+    "domainCount": 0,
+    "…": "…"
+  },
+  "action": "updated"
 }
 ```
 
-同名 Mock 账号、不同注册商或文件变化时拒绝导入，不覆盖现有账号。
+文件已变化返回 `409 CONFIG_CHANGED`；同名 Mock 账号、不同注册商或冲突/缺少凭据返回 `422 IMPORT_ROW_NOT_IMPORTABLE`，不覆盖现有账号。测试连接与域名同步由用户在账号页手动触发（`POST /accounts/:id/test`、`POST /accounts/:id/sync` 或 `POST /sync-runs`）。
 
 ## 域名
 

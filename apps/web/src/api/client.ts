@@ -4,7 +4,6 @@ import type {
   AccountImportApplyResult,
   AccountImportList,
   AccountImportRowRequest,
-  AccountImportTestResult,
   AccountSummary,
   AccountTestResult,
   AccountUpdate,
@@ -29,9 +28,6 @@ import type {
   Operation,
   Settings,
   SettingsUpdate,
-  SpaceshipImportApplyResult,
-  SpaceshipImportList,
-  SpaceshipImportTestResult,
   StatsSummary,
   SyncRun,
   SyncRunResponse,
@@ -174,15 +170,14 @@ export function cancelSyncRun(id: string): Promise<SyncRun> {
 }
 
 export function getAccountImportList(): Promise<AccountImportList> {
-  return apiFetch("/import/accounts");
+  return apiFetch("/import/accounts", { cache: "no-store" });
 }
 
-export function testAccountImportRow(
-  input: AccountImportRowRequest,
-): Promise<AccountImportTestResult> {
-  return apiFetch("/import/accounts/test", {
-    method: "POST",
-    body: JSON.stringify(input),
+export function updateAccountImportDirectory(directory: string): Promise<AccountImportList> {
+  return apiFetch("/import/accounts/directory", {
+    method: "PATCH",
+    body: JSON.stringify({ directory }),
+    cache: "no-store",
   });
 }
 
@@ -192,24 +187,7 @@ export function applyAccountImportRow(
   return apiFetch("/import/accounts/apply", {
     method: "POST",
     body: JSON.stringify(input),
-  });
-}
-
-export function getSpaceshipImportAccounts(): Promise<SpaceshipImportList> {
-  return apiFetch("/import/spaceship/accounts");
-}
-
-export function testSpaceshipImportRow(row: number): Promise<SpaceshipImportTestResult> {
-  return apiFetch("/import/spaceship/test", {
-    method: "POST",
-    body: JSON.stringify({ row }),
-  });
-}
-
-export function applySpaceshipImportRow(row: number): Promise<SpaceshipImportApplyResult> {
-  return apiFetch("/import/spaceship/apply", {
-    method: "POST",
-    body: JSON.stringify({ row }),
+    cache: "no-store",
   });
 }
 

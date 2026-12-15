@@ -208,7 +208,8 @@ export class SyncRunManager {
     const rows = this.resolveAccounts(request.accountIds);
     const applyEligibility = !request.accountIds;
     const skipFreshMinutes = applyEligibility
-      ? (request.skipFreshMinutes ?? readSettings(this.database).sync.skipFreshMinutes)
+      ? (request.skipFreshMinutes ??
+        readSettings(this.database, this.config.accountsDirectory).sync.skipFreshMinutes)
       : 0;
     const nowMs = Date.now();
     const now = new Date(nowMs).toISOString();

@@ -12,7 +12,6 @@ const ENV_KEYS = [
   "DD_DB_PATH",
   "DD_AUTH_MODE",
   "DD_LAN_ACCESS",
-  "DD_SPACESHIP_CONFIG",
   "DD_ACCOUNTS_DIR",
 ] as const;
 
@@ -105,9 +104,8 @@ describe("loadConfig LAN access", () => {
 
   it("resolves relative override paths from the repository root", () => {
     process.env.DD_ACCOUNTS_DIR = "./fixtures/accounts";
-    process.env.DD_SPACESHIP_CONFIG = "./fixtures/spaceship.csv";
     const config = loadConfig();
     expect(config.accountsDirectory).toBe(path.join(repoRoot, "fixtures/accounts"));
-    expect(config.spaceshipConfigPath).toBe(path.join(repoRoot, "fixtures/spaceship.csv"));
+    expect("spaceshipConfigPath" in config).toBe(false);
   });
 });

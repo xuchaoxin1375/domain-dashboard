@@ -159,7 +159,7 @@ sequenceDiagram
 
 - Mock 服务器测试：登录、token 缓存、分页、状态映射、授权码剔除、401 重试、NS 写入请求体、回读、`ns_group` 清空和错误映射；71 个 server 测试通过。
 - 真实账号：2026-12-14 用生产 API Token 创建账号，同步 21 个域名；20 个 `ACT`、1 个 `REQ/TRANSFER`。未执行 NS 写入。
-- 账号目录导入：用 `openprovider.csv` 把该账号从 API Token 切换为用户名/密码，保留账号 ID 和域名关联；测试连接和同步均通过，token 由服务端自动换取。
+- 账号目录导入：用 `openprovider.csv` 可把该账号从 API Token 切换为用户名/密码，保留账号 ID、已有域名和上次同步时间；导入仅在本地更新凭据，测试连接和同步由用户在账号页手动触发。
 - `pnpm check`、`pnpm build` 通过。
 - 实际入口 `http://127.0.0.1:8765/`：账号页显示 OpenProvider 真实、21 个域名；域名页 20 个正常 + 1 个转移中；账号默认可写，但未执行真实 NS 变更；无浏览器控制台错误，服务端日志无错误。
 - 授权码检查：`raw_json` 不含 `auth_code` / `internal_auth_code` / `trade_auth_code`。

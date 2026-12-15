@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -9,6 +9,7 @@ import { closeDatabase, openDatabase } from "../src/db/client.js";
 import { getSetting, setSetting } from "../src/db/settings.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-settings-"));
+const customDirectory = path.join(dir, "custom_accounts");
 const config: AppConfig = {
   host: "127.0.0.1",
   port: 0,
@@ -21,7 +22,6 @@ const config: AppConfig = {
   logger: false,
   authMode: "password",
   lanAccess: false,
-  spaceshipConfigPath: path.join(dir, "spaceship_config.csv"),
   accountsDirectory: path.join(dir, "domain_accounts"),
 };
 
@@ -51,6 +51,8 @@ async function authenticate(target: FastifyInstance): Promise<void> {
 }
 
 beforeAll(async () => {
+  mkdirSync(config.accountsDirectory, { recursive: true });
+  mkdirSync(customDirectory, { recursive: true });
   app = await buildApp({ config, seed: false, staticRoot: null });
   const setup = await app.inject({
     method: "POST",
@@ -89,7 +91,10 @@ describe("settings API", () => {
       headers: readHeaders(),
     });
     expect(initial.statusCode).toBe(200);
-    expect(initial.json()).toEqual({ sync: { skipFreshMinutes: 0 } });
+    expect(initial.json()).toEqual({
+      sync: { skipFreshMinutes: 0 },
+      accounts: { directory: config.accountsDirectory },
+    });
 
     for (const payload of [
       { sync: { skipFreshMinutes: -1 } },
@@ -97,8 +102,13 @@ describe("settings API", () => {
       { sync: { skipFreshMinutes: 1.5 } },
       { sync: { skipFreshMinutes: "60" } },
       { sync: {} },
+      { accounts: {} },
+      { accounts: { directory: "" } },
+      { accounts: { directory: "x".repeat(4097) } },
+      { accounts: { directory: 123 } },
       {},
       { sync: { skipFreshMinutes: 60, extra: true } },
+      { accounts: { directory: customDirectory, extra: true } },
       { sync: { skipFreshMinutes: 60 }, auth: { password_hash: "x" } },
     ]) {
       const invalid = await app.inject({
@@ -115,7 +125,10 @@ describe("settings API", () => {
       url: "/api/v1/settings",
       headers: readHeaders(),
     });
-    expect(unchanged.json()).toEqual({ sync: { skipFreshMinutes: 0 } });
+    expect(unchanged.json()).toEqual({
+      sync: { skipFreshMinutes: 0 },
+      accounts: { directory: config.accountsDirectory },
+    });
 
     const updated = await app.inject({
       method: "PATCH",
@@ -124,18 +137,46 @@ describe("settings API", () => {
       payload: { sync: { skipFreshMinutes: 60 } },
     });
     expect(updated.statusCode).toBe(200);
-    expect(updated.json()).toEqual({ sync: { skipFreshMinutes: 60 } });
+    expect(updated.json()).toEqual({
+      sync: { skipFreshMinutes: 60 },
+      accounts: { directory: config.accountsDirectory },
+    });
+
+    const accountsUpdated = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { accounts: { directory: customDirectory } },
+    });
+    expect(accountsUpdated.statusCode).toBe(200);
+    expect(accountsUpdated.json()).toEqual({
+      sync: { skipFreshMinutes: 60 },
+      accounts: { directory: path.resolve(customDirectory) },
+    });
+
+    const invalidDirectory = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { accounts: { directory: path.join(dir, "missing-accounts") } },
+    });
+    expect(invalidDirectory.statusCode).toBe(404);
+    expect(invalidDirectory.json().error.code).toBe("CONFIG_NOT_FOUND");
 
     const saved = await app.inject({
       method: "GET",
       url: "/api/v1/settings",
       headers: readHeaders(),
     });
-    expect(saved.json()).toEqual({ sync: { skipFreshMinutes: 60 } });
+    expect(saved.json()).toEqual({
+      sync: { skipFreshMinutes: 60 },
+      accounts: { directory: path.resolve(customDirectory) },
+    });
 
     await app.close();
     const database = openDatabase(config.dbPath);
     expect(getSetting(database, "sync.skipFreshMinutes")).toBe("60");
+    expect(getSetting(database, "accounts.directory")).toBe(path.resolve(customDirectory));
     closeDatabase(database);
 
     app = await buildApp({ config, seed: false, staticRoot: null });
@@ -146,13 +187,17 @@ describe("settings API", () => {
       headers: readHeaders(),
     });
     expect(afterRestart.statusCode).toBe(200);
-    expect(afterRestart.json()).toEqual({ sync: { skipFreshMinutes: 60 } });
+    expect(afterRestart.json()).toEqual({
+      sync: { skipFreshMinutes: 60 },
+      accounts: { directory: path.resolve(customDirectory) },
+    });
   });
 
-  it("falls back to default when a stored value is corrupted and overwrites on save", async () => {
+  it("falls back to defaults when stored values are corrupted and overwrites on save", async () => {
     await app.close();
     const database = openDatabase(config.dbPath);
     setSetting(database, "sync.skipFreshMinutes", "not-a-number");
+    setSetting(database, "accounts.directory", "");
     closeDatabase(database);
 
     app = await buildApp({ config, seed: false, staticRoot: null });
@@ -163,15 +208,24 @@ describe("settings API", () => {
       headers: readHeaders(),
     });
     expect(corrupted.statusCode).toBe(200);
-    expect(corrupted.json()).toEqual({ sync: { skipFreshMinutes: 0 } });
+    expect(corrupted.json()).toEqual({
+      sync: { skipFreshMinutes: 0 },
+      accounts: { directory: config.accountsDirectory },
+    });
 
     const repaired = await app.inject({
       method: "PATCH",
       url: "/api/v1/settings",
       headers: writeHeaders(),
-      payload: { sync: { skipFreshMinutes: 30 } },
+      payload: {
+        sync: { skipFreshMinutes: 30 },
+        accounts: { directory: config.accountsDirectory },
+      },
     });
     expect(repaired.statusCode).toBe(200);
-    expect(repaired.json()).toEqual({ sync: { skipFreshMinutes: 30 } });
+    expect(repaired.json()).toEqual({
+      sync: { skipFreshMinutes: 30 },
+      accounts: { directory: config.accountsDirectory },
+    });
   });
 });

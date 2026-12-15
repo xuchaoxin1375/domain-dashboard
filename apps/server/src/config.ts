@@ -18,7 +18,6 @@ export interface AppConfig {
   logger: boolean;
   authMode: AuthMode;
   lanAccess: boolean;
-  spaceshipConfigPath: string;
   accountsDirectory: string;
 }
 
@@ -74,15 +73,6 @@ export function loadConfig(): AppConfig {
   );
   const masterKey = readOrCreateSecret(path.join(dataDir, "master.key"), 32);
   const staticRoot = path.join(repoRoot, "apps/web/dist");
-  const defaultSpaceshipConfig = path.join(
-    os.homedir(),
-    "Desktop",
-    "deploy_configs",
-    "spaceship_config.csv",
-  );
-  const spaceshipConfigPath = resolveFromRoot(
-    process.env.DD_SPACESHIP_CONFIG ?? defaultSpaceshipConfig,
-  );
   const defaultAccountsDirectory = path.join(
     os.homedir(),
     "Desktop",
@@ -128,7 +118,6 @@ export function loadConfig(): AppConfig {
     logger: process.env.NODE_ENV !== "test",
     authMode,
     lanAccess: !isLoopbackHost(host),
-    spaceshipConfigPath,
     accountsDirectory,
   };
 }

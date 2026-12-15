@@ -21,7 +21,6 @@ const config: AppConfig = {
   logger: false,
   authMode: "password",
   lanAccess: false,
-  spaceshipConfigPath: path.join(dir, "spaceship_config.csv"),
   accountsDirectory: path.join(dir, "domain_accounts"),
 };
 
@@ -38,11 +37,6 @@ async function loginHeader(): Promise<Record<string, string>> {
 }
 
 beforeAll(async () => {
-  writeFileSync(
-    config.spaceshipConfigPath,
-    "account,api_key,api_secret\nImport Test,import-key,import-secret\nNo Creds,,\n",
-    "utf8",
-  );
   mkdirSync(config.accountsDirectory, { recursive: true });
   writeFileSync(
     path.join(config.accountsDirectory, "openprovider.csv"),
@@ -437,41 +431,12 @@ describe("account directory import", () => {
       credentialKind: "username-password",
       hasCredentials: true,
     });
-    expect(JSON.stringify(body)).not.toContain("import-user");
     expect(JSON.stringify(body)).not.toContain("import-password");
-  });
-});
-
-describe("Spaceship config import", () => {
-  it("lists rows without returning credentials", async () => {
-    const response = await app.inject({
-      method: "GET",
-      url: "/api/v1/import/spaceship/accounts",
-      headers: await loginHeader(),
+    expect(file.preview).toEqual({
+      columns: ["label", "account", "password"],
+      rows: [["Import OpenProvider", "import-user", "••••••"]],
+      maskedColumns: [2],
     });
-    expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body.path).toContain("spaceship_config.csv");
-    expect(body.items).toHaveLength(2);
-    expect(body.items[0]).toMatchObject({
-      row: 1,
-      label: "Import Test",
-      existing: false,
-      hasCredentials: true,
-    });
-    expect(body.items[1]).toMatchObject({ row: 2, hasCredentials: false });
-    expect(JSON.stringify(body)).not.toContain("import-secret");
-  });
-
-  it("rejects rows without credentials before calling the provider", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/v1/import/spaceship/apply",
-      headers: authHeaders(),
-      payload: { row: 2 },
-    });
-    expect(response.statusCode).toBe(422);
-    expect(response.json().error.code).toBe("CREDENTIALS_REQUIRED");
   });
 });
 

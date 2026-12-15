@@ -15,6 +15,7 @@ import {
   createAccount,
   createNameserverBatch,
   exportDomains,
+  getAccountImportList,
   getAccounts,
   getAuthStatus,
   getCurrentSyncRun,
@@ -131,9 +132,21 @@ export function useUpdateSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: SettingsUpdate) => updateSettings(input),
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       queryClient.setQueryData(["settings"], data);
+      if (variables.accounts?.directory !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: ["account-import-list"] });
+      }
     },
+  });
+}
+
+export function useAccountImportList(enabled = true) {
+  return useQuery({
+    queryKey: ["account-import-list"],
+    queryFn: getAccountImportList,
+    enabled,
+    staleTime: 0,
   });
 }
 
