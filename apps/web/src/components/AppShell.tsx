@@ -31,6 +31,10 @@ const NAV: Array<{
       { label: "账号", icon: "users", path: "/accounts", badge: "accounts" },
     ],
   },
+  {
+    group: "系统",
+    items: [{ label: "设置", icon: "sliders", path: "/settings" }],
+  },
 ];
 
 const ROUTE_CRUMBS: Record<string, Array<{ label: string; to?: string }>> = {
@@ -46,6 +50,7 @@ const ROUTE_CRUMBS: Record<string, Array<{ label: string; to?: string }>> = {
     { label: "名称服务器变更" },
   ],
   "/nameservers/batches": [{ label: "控制台", to: "/" }, { label: "批次历史" }],
+  "/settings": [{ label: "控制台", to: "/" }, { label: "设置" }],
 };
 
 export function AppShell() {

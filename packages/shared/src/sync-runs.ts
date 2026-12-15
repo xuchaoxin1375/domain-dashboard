@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { skipFreshMinutesSchema } from "./settings.js";
 import { PROVIDERS } from "./status.js";
 
 const id = z.string().min(1).max(80);
@@ -123,7 +124,7 @@ export type SyncRunResponse = z.infer<typeof syncRunResponseSchema>;
 export const syncRunCreateRequestSchema = z
   .object({
     accountIds: z.array(id).min(1).max(200).optional(),
-    skipFreshMinutes: z.number().int().min(0).max(1440).default(0),
+    skipFreshMinutes: skipFreshMinutesSchema.optional(),
   })
-  .default({ skipFreshMinutes: 0 });
+  .default({});
 export type SyncRunCreateRequest = z.infer<typeof syncRunCreateRequestSchema>;

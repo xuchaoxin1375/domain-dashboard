@@ -27,6 +27,8 @@ import type {
   NameserverPreview,
   NameserverPreviewRequest,
   Operation,
+  Settings,
+  SettingsUpdate,
   SpaceshipImportApplyResult,
   SpaceshipImportList,
   SpaceshipImportTestResult,
@@ -142,12 +144,23 @@ export function syncAccount(id: string): Promise<AccountSummary> {
   return apiFetch(`/accounts/${encodeURIComponent(id)}/sync`, { method: "POST" });
 }
 
-export function createSyncRun(accountIds?: string[], skipFreshMinutes = 0): Promise<SyncRun> {
+export function getSettings(): Promise<Settings> {
+  return apiFetch("/settings");
+}
+
+export function updateSettings(input: SettingsUpdate): Promise<Settings> {
+  return apiFetch("/settings", {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function createSyncRun(accountIds?: string[], skipFreshMinutes?: number): Promise<SyncRun> {
   return apiFetch("/sync-runs", {
     method: "POST",
     body: JSON.stringify({
       ...(accountIds ? { accountIds } : {}),
-      ...(skipFreshMinutes > 0 ? { skipFreshMinutes } : {}),
+      ...(skipFreshMinutes !== undefined ? { skipFreshMinutes } : {}),
     }),
   });
 }

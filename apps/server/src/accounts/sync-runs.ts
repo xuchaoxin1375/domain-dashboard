@@ -16,6 +16,7 @@ import { syncAccountDomains } from "../domains/sync.js";
 import { HttpError } from "../http/errors.js";
 import type { ProviderSyncProgress } from "../providers/types.js";
 import { isSyncAbortError } from "../providers/types.js";
+import { readSettings } from "../settings/service.js";
 import { type AccountRow, getAccountRow, listAccountRows } from "./repository.js";
 
 const MAX_CONCURRENT_ACCOUNTS = 6;
@@ -206,7 +207,9 @@ export class SyncRunManager {
     }
     const rows = this.resolveAccounts(request.accountIds);
     const applyEligibility = !request.accountIds;
-    const skipFreshMinutes = applyEligibility ? (request.skipFreshMinutes ?? 0) : 0;
+    const skipFreshMinutes = applyEligibility
+      ? (request.skipFreshMinutes ?? readSettings(this.database).sync.skipFreshMinutes)
+      : 0;
     const nowMs = Date.now();
     const now = new Date(nowMs).toISOString();
     const run: RunState = {

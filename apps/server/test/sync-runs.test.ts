@@ -395,6 +395,69 @@ describe("sync runs", () => {
     expect((current.json() as { run: SyncRunBody }).run.status).toBe("completed");
   });
 
+  it("uses the saved full refresh threshold by default and keeps explicit overrides", async () => {
+    const update = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { sync: { skipFreshMinutes: 60 } },
+    });
+    expect(update.statusCode).toBe(200);
+    expect(update.json()).toEqual({ sync: { skipFreshMinutes: 60 } });
+
+    const beforeSpaceshipRequests = new Map(spaceshipRequestCounts);
+    const start = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: {},
+    });
+    expect(start.statusCode).toBe(202);
+    const started = start.json() as SyncRunBody;
+    expect(started.skipFreshMinutes).toBe(60);
+    const skipped = await pollRun(started.id, (run) => run.status !== "running");
+    expect(skipped.status).toBe("completed");
+    expect(skipped.skipFreshMinutes).toBe(60);
+    expect(skipped.summary).toMatchObject({ total: 4, succeeded: 0, skipped: 4 });
+    expect(skipped.items.every((item) => item.skipReason === "fresh")).toBe(true);
+    expect(spaceshipRequestCounts).toEqual(beforeSpaceshipRequests);
+
+    const overrideStart = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { skipFreshMinutes: 0 },
+    });
+    expect(overrideStart.statusCode).toBe(202);
+    const overrideStarted = overrideStart.json() as SyncRunBody;
+    expect(overrideStarted.skipFreshMinutes).toBe(0);
+    const overrideFinished = await pollRun(overrideStarted.id, (run) => run.status !== "running");
+    expect(overrideFinished.status).toBe("completed");
+    expect(overrideFinished.summary).toMatchObject({ total: 4, succeeded: 4, skipped: 0 });
+
+    const forcedStart = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { accountIds: [key1AccountId], skipFreshMinutes: 60 },
+    });
+    expect(forcedStart.statusCode).toBe(202);
+    const forcedStarted = forcedStart.json() as SyncRunBody;
+    expect(forcedStarted.skipFreshMinutes).toBe(0);
+    const forcedFinished = await pollRun(forcedStarted.id, (run) => run.status !== "running");
+    expect(forcedFinished.status).toBe("completed");
+    expect(forcedFinished.items[0]?.status).toBe("succeeded");
+
+    const reset = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { sync: { skipFreshMinutes: 0 } },
+    });
+    expect(reset.statusCode).toBe(200);
+    expect(reset.json()).toEqual({ sync: { skipFreshMinutes: 0 } });
+  });
+
   it("skips fresh accounts when full refresh threshold is set and forces explicit ids", async () => {
     const beforeSpaceshipRequests = new Map(spaceshipRequestCounts);
     const start = await app.inject({

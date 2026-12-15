@@ -87,8 +87,8 @@ flowchart TB
 
 - 手动跳过：账号级持久字段 `provider_accounts.sync_paused`，账号表“跳过全量”复选框直接切换；单账号同步仍可强制执行。
 - 认证阻断：同步失败时保存 `last_error_code` / `last_error_message` / `last_error_at`；`PROVIDER_AUTH` 对应 401/403，下一次全量刷新自动跳过。更新凭据、连接测试成功、成功同步或取消“跳过全量”会清空阻断。
-- 新鲜度阈值：`POST /sync-runs` 的 `skipFreshMinutes`（0–1440，默认 0）以最近一次成功列表同步 `lastListSyncAt` 判断；仅对非 `error` 账号生效，状态为 `error` 的账号即使最近同步过也强制重试。
-- 设置保存在浏览器 `localStorage`，概览与账号页页头共用输入；全量刷新时作为请求参数发送，并在 `SyncRun.skipFreshMinutes` 中回显。
+- 新鲜度阈值：以最近一次成功列表同步 `lastListSyncAt` 判断；仅对非 `error` 账号生效，状态为 `error` 的账号即使最近同步过也强制重试。2026-12-15 起阈值保存在服务端 `settings` 的 `sync.skipFreshMinutes`（0–1440，默认 0），设置页与概览/账号页页头快捷输入共用同一份服务端设置；`PATCH /api/v1/settings` 保存后全设备生效。
+- 全量刷新请求省略 `skipFreshMinutes` 时由服务端读取已保存阈值；显式传 `skipFreshMinutes` 仍覆盖本次任务；显式 `accountIds` 强制为 0。有效阈值在任务启动时捕获并在 `SyncRun.skipFreshMinutes` 中回显；详见 [设置页面与全量刷新跳过阈值设计](settings-page.md)。
 - 账号表“最后同步”显示 `lastListSyncAt` 相对时间，悬停显示精确同步/检查时间；同步面板和账号展开明细保留 `lastListSyncAt` 与跳过原因。
 - 跳过条项保留在结果内；全部跳过时任务仍以 `completed` 结束，面板显示“全部账号已跳过”，对 `paused` 以外的跳过项提供“刷新跳过项”按钮。
 
@@ -96,7 +96,7 @@ flowchart TB
 
 - 概览页主按钮“全量刷新”调用与本页账号同步任务相同的 `start()`（省略 `accountIds` 即全部 live 账号），不再直接调用只重读本地数据的刷新。
 - 运行中按钮显示“刷新中 x/N”并禁用，页面下方复用 `SyncRunPanel` 显示 provider lane、阶段、域名级进度、耗时与取消；顶栏显示全局进度入口。
-- 页头“跳过 N 分钟内已同步”输入框与账号页共用 `localStorage` 设置；0 表示不跳过，单账号与重试强制同步。
+- 页头“跳过 N 分钟内已同步”输入框与账号页、设置页共用服务端设置；0 表示不跳过，单账号与重试强制同步。
 - `SyncRunProvider` 在条项完成与任务终态时失效 `accounts/domains/stats`，概览统计、需要关注列表与“最后同步”自动更新，并保留已完成/部分失败/失败/已取消/全部跳过结果、失败重试与跳过项强制刷新入口。
 
 #### 账号进入域名列表

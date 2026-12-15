@@ -6172,3 +6172,230 @@ dialog.modal[open] {
     flex: 1;
   }
 }
+
+/* ------------------------------------------------------------------ settings */
+
+.settings-panel {
+  max-width: 880px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface);
+  box-shadow: var(--elev-1);
+}
+
+.settings-panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.settings-panel-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: var(--c-primary-soft);
+  color: var(--c-primary-text);
+  flex: none;
+}
+
+.settings-panel-head h2 {
+  font-size: var(--text-lg);
+  font-weight: 650;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+}
+
+.settings-panel-head p {
+  margin-top: 2px;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+}
+
+.settings-panel-body {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+
+.settings-field {
+  gap: 10px;
+  max-width: 640px;
+}
+
+.settings-field .field-head {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.settings-field .field-head > label {
+  color: var(--c-text);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.settings-current {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+  font-size: var(--text-2xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.settings-current strong {
+  color: var(--c-text);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.settings-number-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-number-row input {
+  width: 132px;
+  padding-right: 10px;
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  text-align: right;
+}
+
+.settings-unit {
+  color: var(--c-text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.settings-help {
+  display: grid;
+  gap: 4px;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.settings-help strong {
+  color: var(--c-text-2);
+  font-weight: 600;
+}
+
+.settings-savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding: 12px 24px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--c-border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--c-surface);
+  box-shadow: 0 -10px 24px -18px rgba(16, 20, 24, 0.35);
+}
+
+.settings-save-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 240px;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.settings-save-status svg {
+  margin-top: 2px;
+  flex: none;
+}
+
+.settings-save-status.is-dirty {
+  color: var(--c-text-2);
+}
+
+.settings-save-status.is-dirty svg {
+  color: var(--c-warning);
+}
+
+.settings-save-status.is-error {
+  color: var(--c-danger);
+}
+
+.settings-save-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.settings-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 880px;
+  padding: 48px 24px;
+  color: var(--c-text-2);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.settings-state h2 {
+  color: var(--c-text);
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.settings-state p {
+  max-width: 48ch;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+}
+
+.settings-state .btn {
+  margin-top: 4px;
+}
+
+@media (max-width: 640px) {
+  .settings-panel-head {
+    padding: 16px;
+  }
+
+  .settings-panel-body {
+    padding: 16px;
+  }
+
+  .settings-number-row input {
+    font-size: var(--text-lg);
+  }
+
+  .settings-savebar {
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  }
+
+  .settings-save-actions {
+    width: 100%;
+  }
+
+  .settings-save-actions .btn {
+    flex: 1;
+  }
+}

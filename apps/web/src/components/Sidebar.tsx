@@ -297,6 +297,7 @@ export function Sidebar({
                     className={`nav-item ${active ? "active" : ""}`}
                     type="button"
                     key={item.path}
+                    data-nav-path={item.path}
                     onClick={() => {
                       onCloseMobile();
                       onNavigate(item.path);

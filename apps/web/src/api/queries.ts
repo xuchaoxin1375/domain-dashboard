@@ -6,6 +6,7 @@ import type {
   NameserverApplyRequest,
   NameserverBatchCreateRequest,
   NameserverPreviewRequest,
+  SettingsUpdate,
 } from "@domain-dashboard/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -22,6 +23,7 @@ import {
   getNameserverBatch,
   getNameserverBatches,
   getOperation,
+  getSettings,
   getStats,
   matchDomains,
   type NameserverBatchFilters,
@@ -32,6 +34,7 @@ import {
   syncAccount,
   testAccount,
   updateAccount,
+  updateSettings,
 } from "./client.js";
 
 export function useAuthStatus() {
@@ -112,6 +115,24 @@ export function useSyncAccount() {
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
       void queryClient.invalidateQueries({ queryKey: ["domains"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+}
+
+export function useSettings() {
+  return useQuery({
+    queryKey: ["settings"],
+    queryFn: getSettings,
+    staleTime: 0,
+  });
+}
+
+export function useUpdateSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SettingsUpdate) => updateSettings(input),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["settings"], data);
     },
   });
 }

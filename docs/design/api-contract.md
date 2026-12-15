@@ -542,6 +542,42 @@ interface StatsSummary {
 - 注册商失败或限流返回 `502 SYNC_FAILED`，账号状态置为 `error`。
 - 执行 NS 变更不需要先同步；同步只刷新域名基础字段。
 
+## 应用设置
+
+设置保存在服务端 SQLite `settings` 表，对所有设备和后续任务生效。接口只读写白名单字段，不接受任意 key/value，也不暴露认证密码哈希等内部键；所有 `/api/v1/settings` 请求沿用认证与写请求 CSRF 校验。
+
+### `GET /settings`
+
+返回完整设置对象：
+
+```json
+{
+  "sync": {
+    "skipFreshMinutes": 0
+  }
+}
+```
+
+- `sync.skipFreshMinutes`：全量刷新跳过最近 N 分钟内已成功同步账号的阈值，`0–1440` 的整数，默认 `0`（不跳过）。
+- 未保存过该键时返回默认值 `0`，不写库；已存储值损坏时同样回退 `0`，下次保存会覆盖为合法值。
+- 持久化键为 `sync.skipFreshMinutes`，与 `auth.password_hash` 等内部键隔离。
+
+### `PATCH /settings`
+
+请求体为任意已知分组的部分更新，至少包含一个字段；未传字段保持原值：
+
+```json
+{
+  "sync": {
+    "skipFreshMinutes": 60
+  }
+}
+```
+
+- 成功返回 `200` 与完整设置对象。
+- 非整数、负数、超过 `1440`、字符串数字、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
+- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值。
+
 ## 账号同步任务
 
 账号页“全量刷新/同步”使用服务端进程内单飞任务；概览页“全量刷新”复用同一任务（省略 `accountIds` 即全部 live 账号）。同一时间只允许一个 `running` 任务；任务状态与进度只保存在内存，服务重启后丢弃未完成任务，不提供历史任务页。既有 `POST /accounts/:id/sync` 保持同步语义不变。
@@ -554,8 +590,8 @@ interface StatsSummary {
 { "accountIds": ["a1b2…"], "skipFreshMinutes": 30 }
 ```
 
-- `accountIds` 可省略：省略时同步全部 live 账号；数组 1–200 项，重复 ID 自动去重。显式传 `accountIds` 表示强制刷新，忽略阈值、手动跳过与认证阻断。
-- `skipFreshMinutes`：全量刷新时跳过最近 N 分钟内已成功同步的账号（`0–1440`，默认 `0` 不跳过）。仅省略 `accountIds` 时生效。
+- `accountIds` 可省略：省略时同步全部 live 账号；数组 1–200 项，重复 ID 自动去重。显式传 `accountIds` 表示强制刷新，有效阈值固定为 `0`，忽略阈值、手动跳过与认证阻断。
+- `skipFreshMinutes`：可选的 `0–1440` 整数，仅省略 `accountIds` 时生效。显式传入时覆盖已保存设置；省略时读取 `GET /settings` 的 `sync.skipFreshMinutes`（缺失或非法回退 `0`）。`SyncRun.skipFreshMinutes` 回显本次任务实际使用的有效阈值。
 - 不存在账号返回 `404 NOT_FOUND`；请求 Mock 账号返回 `400 SYNC_NOT_SUPPORTED`；已有运行中任务返回 `409 SYNC_RUN_ACTIVE`，`details.runId` 为当前任务 ID；没有可同步账号返回 `422 NO_SYNCABLE_ACCOUNTS`。
 - 注册商 lane 与并发：Spaceship 最多 3 个账号并发，Hostinger 与 OpenProvider 各最多 1 个；lane 独立排队，整体安全上限 6 个账号并发。Hostinger 详情节流由 provider 保持 800ms/域名；本轮不做 429 自动重试。
 - 全量刷新跳过资格按顺序判断：账号 `syncPaused` → `paused`；`lastErrorCode=PROVIDER_AUTH`（401/403）→ `auth_blocked`；`lastListSyncAt` 在阈值内且账号非 `error` → `fresh`。被跳过的条项不访问注册商，状态为 `skipped` 并保留 `skipReason`。

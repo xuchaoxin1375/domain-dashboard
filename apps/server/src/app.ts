@@ -24,6 +24,7 @@ import { registerHealthRoutes } from "./routes/health.js";
 import { registerImportRoutes } from "./routes/import.js";
 import { registerMetaRoutes } from "./routes/meta.js";
 import { registerNameserverRoutes } from "./routes/nameservers.js";
+import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerStatsRoutes } from "./routes/stats.js";
 import { registerSyncRunRoutes } from "./routes/sync-runs.js";
 import { seedMockData } from "./services/seed.js";
@@ -190,6 +191,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       registerMetaRoutes(instance, database);
     },
     { prefix: "/api/v1/meta" },
+  );
+  await app.register(
+    async (instance) => {
+      registerSettingsRoutes(instance, database);
+    },
+    { prefix: "/api/v1/settings" },
   );
   await app.register(
     async (instance) => {

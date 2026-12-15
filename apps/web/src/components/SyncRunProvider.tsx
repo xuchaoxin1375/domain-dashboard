@@ -17,25 +17,11 @@ import { syncSkipBreakdown } from "../lib/sync-runs.js";
 import { useToast } from "./ToastProvider.js";
 
 const DISMISSED_KEY = "domain-dashboard.sync-run-dismissed";
-const SKIP_FRESH_KEY = "domain-dashboard.sync-skip-fresh-minutes";
-const MAX_SKIP_FRESH_MINUTES = 1440;
-
-function readSkipFreshMinutes(): number {
-  try {
-    const value = Number(localStorage.getItem(SKIP_FRESH_KEY) ?? "0");
-    if (!Number.isFinite(value)) return 0;
-    return Math.min(MAX_SKIP_FRESH_MINUTES, Math.max(0, Math.round(value)));
-  } catch {
-    return 0;
-  }
-}
 
 interface SyncRunContextValue {
   run: SyncRun | null;
   starting: boolean;
   cancelling: boolean;
-  skipFreshMinutes: number;
-  setSkipFreshMinutes: (value: number) => void;
   start: (accountIds?: string[]) => Promise<SyncRun | null>;
   cancel: () => Promise<void>;
   dismiss: () => void;
@@ -112,7 +98,6 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
   const { notify } = useToast();
   const [starting, setStarting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [skipFreshMinutes, setSkipFreshMinutesState] = useState(readSkipFreshMinutes);
   const [dismissedRunId, setDismissedRunId] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem(DISMISSED_KEY);
@@ -166,26 +151,13 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
     previousRef.current = { id: run.id, status: run.status, completed };
   }, [run, invalidateData, notify]);
 
-  const setSkipFreshMinutes = useCallback((value: number) => {
-    const next = Math.min(
-      MAX_SKIP_FRESH_MINUTES,
-      Math.max(0, Math.round(Number.isFinite(value) ? value : 0)),
-    );
-    setSkipFreshMinutesState(next);
-    try {
-      localStorage.setItem(SKIP_FRESH_KEY, String(next));
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
-
   const start = useCallback(
     async (accountIds?: string[]): Promise<SyncRun | null> => {
       if (startingRef.current) return null;
       startingRef.current = true;
       setStarting(true);
       try {
-        const next = await createSyncRun(accountIds, accountIds ? 0 : skipFreshMinutes);
+        const next = await createSyncRun(accountIds);
         queryClient.setQueryData(["sync-run", "current"], { run: next });
         setDismissedRunId(null);
         try {
@@ -205,7 +177,7 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
         setStarting(false);
       }
     },
-    [notify, queryClient, skipFreshMinutes],
+    [notify, queryClient],
   );
 
   const cancel = useCallback(async () => {
@@ -243,24 +215,12 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
       run,
       starting,
       cancelling,
-      skipFreshMinutes,
-      setSkipFreshMinutes,
       start,
       cancel,
       dismiss,
       dismissedRunId,
     }),
-    [
-      run,
-      starting,
-      cancelling,
-      skipFreshMinutes,
-      setSkipFreshMinutes,
-      start,
-      cancel,
-      dismiss,
-      dismissedRunId,
-    ],
+    [run, starting, cancelling, start, cancel, dismiss, dismissedRunId],
   );
 
   return <SyncRunContext.Provider value={value}>{children}</SyncRunContext.Provider>;
