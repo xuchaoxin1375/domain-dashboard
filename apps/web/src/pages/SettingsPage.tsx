@@ -212,12 +212,19 @@ export function SettingsPage() {
 
             <div className="field settings-field">
               <div className="field-head">
-                <label htmlFor="settings-skip-fresh">全量刷新跳过阈值</label>
-                <span className="settings-current">
-                  当前生效 <strong>{saved}</strong> 分钟
-                </span>
+                <label htmlFor="settings-skip-fresh">
+                  全量刷新跳过阈值
+                  <span className="sr-only">（分钟）</span>
+                </label>
+                {dirty ? (
+                  <span className="settings-saved">
+                    已保存 <strong>{saved}</strong> 分钟
+                  </span>
+                ) : null}
               </div>
-              <div className="settings-number-row">
+              <div
+                className={`settings-number-field${fieldError ? " is-invalid" : ""}${saving ? " is-disabled" : ""}`}
+              >
                 <input
                   ref={inputRef}
                   id="settings-skip-fresh"
@@ -237,7 +244,9 @@ export function SettingsPage() {
                   onChange={(event) => handleChange(event.target.value)}
                   onBlur={handleBlur}
                 />
-                <span className="settings-unit">分钟</span>
+                <span className="settings-unit" aria-hidden="true">
+                  分钟
+                </span>
               </div>
               {fieldError ? (
                 <p className="field-error" id="settings-skip-fresh-error" role="alert">

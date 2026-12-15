@@ -6239,45 +6239,81 @@ dialog.modal[open] {
   font-weight: 600;
 }
 
-.settings-current {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  padding: 2px 8px;
-  border: 1px solid var(--c-border);
-  border-radius: 999px;
-  background: var(--c-surface-2);
-  color: var(--c-text-2);
-  font-size: var(--text-2xs);
+.settings-saved {
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
   line-height: 1.6;
   white-space: nowrap;
 }
 
-.settings-current strong {
-  color: var(--c-text);
+.settings-saved strong {
+  color: var(--c-text-2);
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
-.settings-number-row {
-  display: flex;
+.settings-number-field {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 6px;
+  width: fit-content;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface);
 }
 
-.settings-number-row input {
-  width: 132px;
-  padding-right: 10px;
+.settings-number-field:focus-within {
+  border-color: var(--c-primary);
+  box-shadow: 0 0 0 3px var(--c-primary-soft);
+}
+
+.settings-number-field.is-invalid {
+  border-color: var(--c-danger);
+}
+
+.settings-number-field.is-disabled {
+  background: var(--c-surface-2);
+  opacity: 0.72;
+}
+
+.settings-number-field input {
+  width: 4.5ch;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   font-family: var(--font-mono);
   font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
   text-align: right;
+  appearance: textfield;
+  -moz-appearance: textfield;
+  flex: none;
+}
+
+.settings-number-field input::-webkit-outer-spin-button,
+.settings-number-field input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.settings-number-field input:focus {
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .settings-unit {
   color: var(--c-text-2);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 500;
+  line-height: 1;
+  user-select: none;
 }
 
 .settings-help {
@@ -6383,7 +6419,7 @@ dialog.modal[open] {
     padding: 16px;
   }
 
-  .settings-number-row input {
+  .settings-number-field input {
     font-size: var(--text-lg);
   }
 
