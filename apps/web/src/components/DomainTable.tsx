@@ -208,6 +208,7 @@ export function DomainTable({
   prefs,
   sort,
   order,
+  selectAllLabel = "选择当前页可变更域名",
   onSort,
   onOpen,
   onToggleSelect,
@@ -221,9 +222,10 @@ export function DomainTable({
   prefs: TablePrefsController;
   sort: DomainSort;
   order: SortOrder;
+  selectAllLabel?: string;
   onSort: (sort: DomainSort) => void;
   onOpen: (id: string) => void;
-  onToggleSelect: (id: string) => void;
+  onToggleSelect: (domain: DomainSummary) => void;
   onTogglePage: () => void;
   onCopy: (domain: DomainSummary) => void;
   isNarrow: boolean;
@@ -266,7 +268,7 @@ export function DomainTable({
                   aria-label={`选择 ${domain.name}`}
                   checked={selected.has(domain.id)}
                   disabled={domain.accountMode !== "read_write"}
-                  onChange={() => onToggleSelect(domain.id)}
+                  onChange={() => onToggleSelect(domain)}
                   style={{ marginTop: 3 }}
                 />
                 <div className="domain-card-main">
@@ -379,7 +381,7 @@ export function DomainTable({
               <input
                 className="page-check"
                 type="checkbox"
-                aria-label="选择当前页可变更域名"
+                aria-label={selectAllLabel}
                 checked={allSelected}
                 ref={(element) => {
                   if (element) element.indeterminate = someSelected && !allSelected;
@@ -440,7 +442,7 @@ export function DomainTable({
                   aria-label={`选择 ${domain.name}`}
                   checked={selected.has(domain.id)}
                   disabled={domain.accountMode !== "read_write"}
-                  onChange={() => onToggleSelect(domain.id)}
+                  onChange={() => onToggleSelect(domain)}
                 />
               </td>
               {columns.map((column) => (

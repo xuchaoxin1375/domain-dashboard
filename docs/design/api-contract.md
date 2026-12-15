@@ -803,8 +803,8 @@ interface StatsSummary {
 | 参数 | 类型 | 说明 |
 |---|---|---|
 | `scope` | `filtered\|selected` | 默认 `filtered` |
-| `ids` | string | `scope=selected` 时必填，逗号分隔，最多 1,000 个 |
-| 其余 | 同 `GET /domains` | 仅 `filtered` 时生效 |
+| `ids` | string | `scope=selected` 时必填，逗号分隔，最多 1,000 个；大量 ID 请改用 `POST /export/domains.csv`，避免 URL 超过请求头上限 |
+| 其余 | 同 `GET /domains` | 仅 `filtered` 时生效；`scope=selected` 时忽略，避免把已选范围再次收窄 |
 
 响应：
 
@@ -814,6 +814,22 @@ interface StatsSummary {
 - 列：`name,unicode_name,provider,account,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at`
 - 字段按 RFC 4180 转义；NS 用 `;` 连接
 - 空结果也返回表头与 200，不返回 404
+
+### `POST /export/domains.csv`
+
+用于已选域名导出，避免长 ID 列表进入查询字符串（GET 在 500 个 UUID 时会超过 Node 默认请求头上限）。
+
+请求：
+
+```json
+{
+  "ids": ["d1b2…", "d3c4…"]
+}
+```
+
+- `ids` 1–1,000 个；忽略列表搜索与筛选，只按 ID 读取。
+- 响应与 `GET /export/domains.csv?scope=selected` 相同。
+- `ids` 为空返回 `400 VALIDATION_ERROR`。
 
 ## 名称服务器变更
 

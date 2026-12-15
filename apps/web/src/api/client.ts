@@ -298,11 +298,31 @@ export function getOperation(id: string): Promise<Operation> {
 }
 
 export async function exportDomains(
-  filters: Partial<DomainListQuery> & { scope?: "filtered" | "selected"; ids?: string },
+  input: Partial<DomainListQuery> & { scope?: "filtered" | "selected"; ids?: string },
 ): Promise<{ filename: string }> {
-  const response = await fetch(`/api/v1/export/domains.csv?${queryString(filters)}`, {
-    credentials: "same-origin",
-  });
+  const { scope, ids, ...filters } = input;
+  const selectedIds = (ids ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  let response: Response;
+  if (scope === "selected") {
+    if (selectedIds.length === 0) {
+      throw new ApiError("VALIDATION_ERROR", "请先选择要导出的域名。");
+    }
+    const headers = new Headers({ "content-type": "application/json" });
+    if (csrfToken) headers.set("x-csrf-token", csrfToken);
+    response = await fetch("/api/v1/export/domains.csv", {
+      method: "POST",
+      headers,
+      credentials: "same-origin",
+      body: JSON.stringify({ ids: selectedIds }),
+    });
+  } else {
+    response = await fetch(`/api/v1/export/domains.csv?${queryString(filters)}`, {
+      credentials: "same-origin",
+    });
+  }
   if (!response.ok) {
     let payload: { error?: { code?: string; message?: string } } = {};
     try {

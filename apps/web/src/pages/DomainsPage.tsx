@@ -8,6 +8,7 @@ import {
   PROVIDERS,
   type SortOrder,
   STATUS_LABELS,
+  STATUS_ORDER,
 } from "@domain-dashboard/shared";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -29,6 +30,14 @@ import { useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 
 const PAGE_SIZES = [25, 50, 100];
+const ATTENTION_STATUSES = new Set([
+  "expired",
+  "expiring",
+  "suspended",
+  "redemption",
+  "grace",
+  "pending_verification",
+]);
 
 function readFilters(params: URLSearchParams): DomainListQuery {
   return {
@@ -47,6 +56,64 @@ function readFilters(params: URLSearchParams): DomainListQuery {
   };
 }
 
+function matchesClientFilters(domain: DomainSummary, filters: DomainListQuery): boolean {
+  const now = Date.now();
+  if (filters.q) {
+    const query = filters.q.toLowerCase();
+    const name = domain.name.toLowerCase();
+    const unicode = domain.unicodeName?.toLowerCase() ?? "";
+    if (!name.includes(query) && !unicode.includes(query)) return false;
+  }
+  if (filters.provider && domain.provider !== filters.provider) return false;
+  if (filters.accountId && domain.accountId !== filters.accountId) return false;
+  if (filters.status && domain.statusNorm !== filters.status) return false;
+  if (filters.attention && !ATTENTION_STATUSES.has(domain.statusNorm)) return false;
+  if (filters.expiry && filters.expiry !== "all") {
+    const expires = domain.expiresAt ? Date.parse(domain.expiresAt) : null;
+    if (filters.expiry === "expired") {
+      if (domain.statusNorm !== "expired" && !(expires !== null && expires < now)) return false;
+    } else if (filters.expiry === "grace" || filters.expiry === "redemption") {
+      if (domain.statusNorm !== filters.expiry) return false;
+    } else {
+      const days = Number.parseInt(filters.expiry, 10);
+      if (
+        domain.statusNorm !== "expiring" ||
+        expires === null ||
+        expires < now ||
+        expires > now + days * 86_400_000
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function compareDomainSummaries(
+  left: DomainSummary,
+  right: DomainSummary,
+  sort: DomainSort,
+  order: SortOrder,
+): number {
+  const direction = order === "desc" ? -1 : 1;
+  if (sort === "name") return left.name.localeCompare(right.name) * direction;
+
+  let result = 0;
+  if (sort === "expiresAt") {
+    const leftTime = left.expiresAt ? Date.parse(left.expiresAt) : Number.NEGATIVE_INFINITY;
+    const rightTime = right.expiresAt ? Date.parse(right.expiresAt) : Number.NEGATIVE_INFINITY;
+    result = leftTime - rightTime;
+  } else if (sort === "provider") {
+    result = left.provider.localeCompare(right.provider);
+  } else if (sort === "status") {
+    result = (STATUS_ORDER[left.statusNorm] ?? 99) - (STATUS_ORDER[right.statusNorm] ?? 99);
+  } else if (sort === "updatedAt") {
+    result = Date.parse(left.lastSyncedAt) - Date.parse(right.lastSyncedAt);
+  }
+  if (result !== 0) return result * direction;
+  return left.name.localeCompare(right.name);
+}
+
 export function DomainsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -61,6 +128,8 @@ export function DomainsPage() {
 
   const [search, setSearch] = useState(filters.q ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainSummary>>(new Map());
+  const [selectedOnly, setSelectedOnly] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [displayOpen, setDisplayOpen] = useState(false);
@@ -106,6 +175,10 @@ export function DomainsPage() {
     return () => window.clearTimeout(timer);
   }, [search, params, updateParams]);
 
+  useEffect(() => {
+    if (selectedOnly && selected.size === 0) setSelectedOnly(false);
+  }, [selectedOnly, selected.size]);
+
   function setFilter(key: string, value: string) {
     updateParams({ [key]: value, page: "1" });
   }
@@ -137,17 +210,24 @@ export function DomainsPage() {
     navigate(`/nameservers/change${query}`);
   }
 
-  function toggleSelect(id: string) {
+  function toggleSelect(domain: DomainSummary) {
+    if (domain.accountMode !== "read_write") return;
+    const adding = !selected.has(domain.id);
     setSelected((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (adding) next.add(domain.id);
+      else next.delete(domain.id);
+      return next;
+    });
+    setSelectedDetails((current) => {
+      const next = new Map(current);
+      if (adding) next.set(domain.id, domain);
+      else next.delete(domain.id);
       return next;
     });
   }
 
   function togglePage() {
-    const pageItems = query.data?.items ?? [];
     const eligible = pageItems.filter((domain) => domain.accountMode === "read_write");
     const allSelected = eligible.length > 0 && eligible.every((domain) => selected.has(domain.id));
     setSelected((current) => {
@@ -163,6 +243,19 @@ export function DomainsPage() {
       }
       return next;
     });
+    setSelectedDetails((current) => {
+      const next = new Map(current);
+      if (allSelected) {
+        eligible.forEach((domain) => {
+          next.delete(domain.id);
+        });
+      } else {
+        eligible.forEach((domain) => {
+          next.set(domain.id, domain);
+        });
+      }
+      return next;
+    });
   }
 
   function applyPastedDomains(
@@ -174,6 +267,19 @@ export function DomainsPage() {
       for (const domain of domains) next.add(domain.id);
       return next;
     });
+    setSelectedDetails((current) => {
+      const next = replaceExisting ? new Map<string, DomainSummary>() : new Map(current);
+      for (const domain of domains) next.set(domain.id, domain);
+      return next;
+    });
+    setSelectedOnly(true);
+    updateParams({ page: "1" });
+  }
+
+  function clearSelection() {
+    setSelected(new Set());
+    setSelectedDetails(new Map());
+    setSelectedOnly(false);
   }
 
   function copyDomain(domain: DomainSummary) {
@@ -201,12 +307,37 @@ export function DomainsPage() {
     }
   }
 
+  async function exportSelectedNow() {
+    if (selected.size === 0) return;
+    try {
+      await exportMutation.mutateAsync({
+        scope: "selected",
+        ids: [...selected].join(","),
+      });
+      notify("ok", `已导出 ${selected.size} 个已选域名`, "文件名包含来源与运行时间。");
+    } catch (error) {
+      notify("bad", "导出失败", error instanceof Error ? error.message : "请稍后重试。");
+    }
+  }
+
   const items = query.data?.items ?? [];
   const total = query.data?.total ?? 0;
-  const page = filters.page;
   const pageSize = filters.pageSize;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const selectedItems = useMemo(
+    () => [...selectedDetails.values()].filter((domain) => selected.has(domain.id)),
+    [selectedDetails, selected],
+  );
+  const selectedViewItems = useMemo(() => {
+    if (!selectedOnly) return [];
+    return selectedItems
+      .filter((domain) => matchesClientFilters(domain, filters))
+      .sort((left, right) => compareDomainSummaries(left, right, filters.sort, filters.order));
+  }, [selectedOnly, selectedItems, filters]);
+  const viewTotal = selectedOnly ? selectedViewItems.length : total;
+  const totalPages = Math.max(1, Math.ceil(viewTotal / pageSize));
+  const page = Math.min(filters.page, totalPages);
   const start = (page - 1) * pageSize;
+  const pageItems = selectedOnly ? selectedViewItems.slice(start, start + pageSize) : items;
   const hasFilters = Boolean(
     filters.q ||
       filters.provider ||
@@ -219,12 +350,94 @@ export function DomainsPage() {
   const scopedAccount = filters.accountId
     ? accounts.find((account) => account.id === filters.accountId)
     : undefined;
-  const visibleSelectedDomains = items.filter((domain) => selected.has(domain.id));
+  const visibleSelectedDomains = pageItems.filter((domain) => selected.has(domain.id));
   const hiddenSelectedCount = selected.size - visibleSelectedDomains.length;
   const skipped = visibleSelectedDomains.filter(
     (domain) => domain.accountMode !== "read_write",
   ).length;
   const activeDomainId = params.get("domain");
+
+  const tableCard = (
+    <div className="table-card">
+      <DomainTable
+        items={pageItems}
+        selected={selected}
+        activeId={activeDomainId}
+        prefs={prefs}
+        sort={filters.sort}
+        order={filters.order}
+        selectAllLabel={selectedOnly ? "取消选择当前页已选域名" : "选择当前页可变更域名"}
+        onSort={(sort) =>
+          updateParams({
+            sort,
+            order: filters.sort === sort && filters.order === "asc" ? "desc" : "asc",
+            page: "1",
+          })
+        }
+        onOpen={openDrawer}
+        onToggleSelect={toggleSelect}
+        onTogglePage={togglePage}
+        onCopy={copyDomain}
+        isNarrow={isNarrow}
+      />
+      <div className="table-footer">
+        <span>
+          第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}
+          {viewTotal.toLocaleString("zh-CN")} 个{selectedOnly ? "已选域名" : "域名"}
+        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <label className="page-size">
+            每页
+            <select
+              className="select"
+              value={pageSize}
+              onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
+            >
+              {PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
+          <nav className="pagination" aria-label="分页">
+            <button
+              className="page-btn"
+              type="button"
+              aria-label="上一页"
+              disabled={page <= 1}
+              onClick={() => updateParams({ page: String(page - 1) })}
+            >
+              <Icon name="chevronLeft" size={13} />
+            </button>
+            {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
+              const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
+              return candidate <= totalPages ? (
+                <button
+                  className="page-btn"
+                  type="button"
+                  key={candidate}
+                  aria-current={candidate === page ? "page" : undefined}
+                  onClick={() => updateParams({ page: String(candidate) })}
+                >
+                  {candidate}
+                </button>
+              ) : null;
+            })}
+            <button
+              className="page-btn"
+              type="button"
+              aria-label="下一页"
+              disabled={page >= totalPages}
+              onClick={() => updateParams({ page: String(page + 1) })}
+            >
+              <Icon name="chevronRight" size={13} />
+            </button>
+          </nav>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}>
@@ -236,7 +449,14 @@ export function DomainsPage() {
             <button className="btn btn-primary" type="button" onClick={() => startWizard()}>
               <Icon name="network" size={15} /> 变更名称服务器
             </button>
-            <button className="btn btn-secondary" type="button" onClick={() => setExportOpen(true)}>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={() => {
+                setExportScope(selectedOnly && selected.size > 0 ? "selected" : "filtered");
+                setExportOpen(true);
+              }}
+            >
               <Icon name="fileDown" size={15} /> 导出 CSV
             </button>
           </>
@@ -248,7 +468,10 @@ export function DomainsPage() {
               {accountDataLabel(accounts)}
             </span>
             <span>
-              {total.toLocaleString("zh-CN")} 个域名 · {accounts.length} 个账号
+              {selectedOnly
+                ? `${selected.size.toLocaleString("zh-CN")} 个已选域名`
+                : `${total.toLocaleString("zh-CN")} 个域名`}{" "}
+              · {accounts.length} 个账号
             </span>
           </>
         }
@@ -288,8 +511,8 @@ export function DomainsPage() {
                       : "未检查"}
                 </span>
                 <span className="scope-meta">
-                  {scopedAccount.domainCount.toLocaleString("zh-CN")} 个域名 · 最后检查{" "}
-                  {relativeTime(scopedAccount.lastCheckedAt)}
+                  {scopedAccount.domainCount.toLocaleString("zh-CN")} 个域名 · 最后同步{" "}
+                  {relativeTime(scopedAccount.lastListSyncAt)}
                 </span>
               </>
             ) : accountsQuery.isPending ? (
@@ -367,8 +590,13 @@ export function DomainsPage() {
           >
             <Icon name="columns" size={15} /> 显示选项
           </button>
-          <button className="btn btn-secondary" type="button" onClick={() => setPasteOpen(true)}>
-            <Icon name="copy" size={15} /> 通过清单选择
+          <button
+            className="btn btn-secondary"
+            type="button"
+            title="粘贴或导入域名清单，批量勾选匹配域名"
+            onClick={() => setPasteOpen(true)}
+          >
+            <Icon name="check" size={15} /> 按清单勾选
           </button>
           <select
             className="select mobile-sort"
@@ -397,13 +625,20 @@ export function DomainsPage() {
             type="button"
             onClick={togglePage}
           >
-            选择本页可变更
+            {selectedOnly ? "取消本页已选" : "选择本页可变更"}
           </button>
           <div className="toolbar-spacer" />
-          <span className="toolbar-count">共 {total.toLocaleString("zh-CN")} 个域名</span>
+          <span className="toolbar-count">
+            {selectedOnly
+              ? `仅看已选 · ${viewTotal.toLocaleString("zh-CN")} 个`
+              : `共 ${total.toLocaleString("zh-CN")} 个域名`}
+          </span>
         </div>
-        {hasFilters ? (
+        {hasFilters || selectedOnly ? (
           <div className="chips-row">
+            {selectedOnly ? (
+              <Chip label="视图" value="仅看已选" onRemove={() => setSelectedOnly(false)} />
+            ) : null}
             {filters.q ? (
               <Chip
                 label="搜索"
@@ -566,7 +801,45 @@ export function DomainsPage() {
         {displayOpen ? <DisplayPanel prefs={prefs} onClose={() => setDisplayOpen(false)} /> : null}
       </div>
 
-      {query.isPending ? (
+      {selectedOnly ? (
+        viewTotal === 0 ? (
+          <EmptyState
+            icon="search"
+            title="没有匹配的已选域名"
+            description={
+              hasFilters
+                ? "当前搜索或筛选条件没有匹配的已勾选域名。清除筛选，或退出仅看已选查看全部域名。"
+                : "已勾选的域名不在本地缓存中；请重新勾选，或刷新域名列表后重试。"
+            }
+            action={
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+                {hasFilters ? (
+                  <button
+                    className="btn btn-secondary"
+                    type="button"
+                    onClick={() =>
+                      setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
+                        replace: true,
+                      })
+                    }
+                  >
+                    清除筛选
+                  </button>
+                ) : null}
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => setSelectedOnly(false)}
+                >
+                  退出仅看已选
+                </button>
+              </div>
+            }
+          />
+        ) : (
+          tableCard
+        )
+      ) : query.isPending ? (
         <LoadingScreen label="正在加载域名列表…" />
       ) : query.isError ? (
         <div className="error-state">
@@ -622,84 +895,7 @@ export function DomainsPage() {
           }
         />
       ) : (
-        <div className="table-card">
-          <DomainTable
-            items={items}
-            selected={selected}
-            activeId={activeDomainId}
-            prefs={prefs}
-            sort={filters.sort}
-            order={filters.order}
-            onSort={(sort) =>
-              updateParams({
-                sort,
-                order: filters.sort === sort && filters.order === "asc" ? "desc" : "asc",
-                page: "1",
-              })
-            }
-            onOpen={openDrawer}
-            onToggleSelect={toggleSelect}
-            onTogglePage={togglePage}
-            onCopy={copyDomain}
-            isNarrow={isNarrow}
-          />
-          <div className="table-footer">
-            <span>
-              第 {total === 0 ? 0 : start + 1}–{Math.min(start + pageSize, total)} 条，共{" "}
-              {total.toLocaleString("zh-CN")} 个域名
-            </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <label className="page-size">
-                每页
-                <select
-                  className="select"
-                  value={pageSize}
-                  onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
-                >
-                  {PAGE_SIZES.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <nav className="pagination" aria-label="分页">
-                <button
-                  className="page-btn"
-                  type="button"
-                  aria-label="上一页"
-                  disabled={page <= 1}
-                  onClick={() => updateParams({ page: String(page - 1) })}
-                >
-                  <Icon name="chevronLeft" size={13} />
-                </button>
-                {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-                  const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
-                  return candidate <= totalPages ? (
-                    <button
-                      className="page-btn"
-                      type="button"
-                      key={candidate}
-                      aria-current={candidate === page ? "page" : undefined}
-                      onClick={() => updateParams({ page: String(candidate) })}
-                    >
-                      {candidate}
-                    </button>
-                  ) : null;
-                })}
-                <button
-                  className="page-btn"
-                  type="button"
-                  aria-label="下一页"
-                  disabled={page >= totalPages}
-                  onClick={() => updateParams({ page: String(page + 1) })}
-                >
-                  <Icon name="chevronRight" size={13} />
-                </button>
-              </nav>
-            </div>
-          </div>
-        </div>
+        tableCard
       )}
 
       {selected.size > 0 ? (
@@ -717,8 +913,20 @@ export function DomainsPage() {
             <button
               className="btn btn-secondary btn-sm"
               type="button"
-              onClick={() => setSelected(new Set())}
+              aria-pressed={selectedOnly}
+              onClick={() => {
+                if (selectedOnly) {
+                  setSelectedOnly(false);
+                } else {
+                  setSelectedOnly(true);
+                  updateParams({ page: "1" });
+                }
+              }}
             >
+              <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
+              {selectedOnly ? "退出已选视图" : "仅看已选"}
+            </button>
+            <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
               <Icon name="x" size={12} /> 清除选择
             </button>
             <button
@@ -731,12 +939,12 @@ export function DomainsPage() {
             <button
               className="btn btn-ghost btn-sm"
               type="button"
-              onClick={() => {
-                setExportScope("selected");
-                setExportOpen(true);
-              }}
+              title="导出全部已勾选域名，不受当前搜索、筛选或仅看已选视图影响"
+              onClick={() => void exportSelectedNow()}
+              disabled={exportMutation.isPending}
             >
-              <Icon name="fileDown" size={13} /> 导出所选
+              <Icon name="fileDown" size={13} />{" "}
+              {exportMutation.isPending ? "正在导出…" : "导出已选"}
             </button>
           </div>
         </section>
@@ -788,10 +996,11 @@ export function DomainsPage() {
               onChange={() => setExportScope("filtered")}
             />
             <span>
-              <strong>当前筛选结果</strong>
+              <strong>全部域名（当前筛选）</strong>
               <br />
               <span className="subtle">
                 {total.toLocaleString("zh-CN")} 个域名，不受当前页限制。
+                {selectedOnly ? "不受仅看已选视图影响。" : ""}
               </span>
             </span>
           </label>
@@ -807,7 +1016,8 @@ export function DomainsPage() {
               <strong>已选域名</strong>
               <br />
               <span className="subtle">
-                {selected.size} 个域名{selected.size === 0 ? "（先在列表中勾选）" : ""}。
+                {selected.size} 个域名{selected.size === 0 ? "（先在列表中勾选）" : ""}
+                {selected.size > 0 ? "，包含不在当前筛选结果中的已选项。" : "。"}
               </span>
             </span>
           </label>

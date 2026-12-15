@@ -424,9 +424,10 @@ export function NameserverWizardPage() {
                   <button
                     className="btn btn-secondary btn-sm"
                     type="button"
+                    title="粘贴或导入域名清单，批量勾选匹配域名"
                     onClick={() => setPasteOpen(true)}
                   >
-                    <Icon name="copy" size={12} /> 通过清单选择
+                    <Icon name="check" size={12} /> 按清单勾选
                   </button>
                   <button
                     className="btn btn-secondary btn-sm"

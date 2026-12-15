@@ -1,7 +1,17 @@
-import { exportQuerySchema, PROVIDER_AUTO_RENEW_KNOWN } from "@domain-dashboard/shared";
-import type { FastifyInstance } from "fastify";
+import {
+  type DomainSummary,
+  exportQuerySchema,
+  PROVIDER_AUTO_RENEW_KNOWN,
+} from "@domain-dashboard/shared";
+import type { FastifyInstance, FastifyReply } from "fastify";
+import { z } from "zod";
 import type { AppDatabase } from "../db/client.js";
-import { listAllDomains } from "../domains/query.js";
+import { listAllDomains, listDomainsByIds } from "../domains/query.js";
+import { HttpError } from "../http/errors.js";
+
+const exportSelectedRequestSchema = z.object({
+  ids: z.array(z.string().min(1).max(80)).min(1).max(1_000),
+});
 
 function csvCell(value: unknown): string {
   const text = String(value ?? "");
@@ -20,69 +30,93 @@ function stamp(): string {
   )}${pad(date.getMinutes())}`;
 }
 
+function normalizeIds(values: string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+function csvDocument(rows: DomainSummary[]): string {
+  const header = [
+    "name",
+    "unicode_name",
+    "provider",
+    "account",
+    "status",
+    "status_raw",
+    "expires_at",
+    "renewal_at",
+    "auto_renew",
+    "locked",
+    "privacy",
+    "nameservers",
+    "last_synced_at",
+  ];
+  const lines = [header.map(csvCell).join(",")];
+  for (const row of rows) {
+    lines.push(
+      [
+        row.name,
+        row.unicodeName ?? "",
+        row.provider,
+        row.accountLabel,
+        row.statusNorm,
+        row.statusRaw,
+        dateOnly(row.expiresAt),
+        dateOnly(row.renewalAt),
+        PROVIDER_AUTO_RENEW_KNOWN[row.provider as keyof typeof PROVIDER_AUTO_RENEW_KNOWN]
+          ? row.autoRenew
+            ? "true"
+            : "false"
+          : "",
+        row.locked ? "true" : "false",
+        row.privacy ? "true" : "false",
+        row.nameservers.map((ns) => ns.host).join("; "),
+        row.lastSyncedAt,
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return `\uFEFF${lines.join("\n")}\n`;
+}
+
+function sendCsv(reply: FastifyReply, rows: DomainSummary[]): FastifyReply {
+  const filename = `domain-dashboard_domains_${stamp()}.csv`;
+  return reply
+    .header("content-type", "text/csv; charset=utf-8")
+    .header("content-disposition", `attachment; filename="${filename}"`)
+    .send(csvDocument(rows));
+}
+
 export function registerExportRoutes(app: FastifyInstance, database: AppDatabase): void {
   app.get("/domains.csv", async (request, reply) => {
     const query = exportQuerySchema.parse(request.query);
-    let rows = listAllDomains(database, {
-      ...query,
-      page: 1,
-      pageSize: 200,
-    });
+    let rows: DomainSummary[];
     if (query.scope === "selected") {
-      const ids = new Set(
-        (query.ids ?? "")
-          .split(",")
-          .map((id) => id.trim())
-          .filter(Boolean),
-      );
-      rows = rows.filter((row) => ids.has(row.id));
+      const ids = normalizeIds((query.ids ?? "").split(","));
+      if (ids.length === 0) {
+        throw new HttpError(400, "VALIDATION_ERROR", "ids is required when scope=selected.");
+      }
+      // Selected export is defined by the explicit ID list; never intersect it
+      // with the list page's current search or filters.
+      rows = listDomainsByIds(database, ids);
+    } else {
+      rows = listAllDomains(database, {
+        ...query,
+        page: 1,
+        pageSize: 200,
+      });
     }
+    return sendCsv(reply, rows);
+  });
 
-    const header = [
-      "name",
-      "unicode_name",
-      "provider",
-      "account",
-      "status",
-      "status_raw",
-      "expires_at",
-      "renewal_at",
-      "auto_renew",
-      "locked",
-      "privacy",
-      "nameservers",
-      "last_synced_at",
-    ];
-    const lines = [header.map(csvCell).join(",")];
-    for (const row of rows) {
-      lines.push(
-        [
-          row.name,
-          row.unicodeName ?? "",
-          row.provider,
-          row.accountLabel,
-          row.statusNorm,
-          row.statusRaw,
-          dateOnly(row.expiresAt),
-          dateOnly(row.renewalAt),
-          PROVIDER_AUTO_RENEW_KNOWN[row.provider as keyof typeof PROVIDER_AUTO_RENEW_KNOWN]
-            ? row.autoRenew
-              ? "true"
-              : "false"
-            : "",
-          row.locked ? "true" : "false",
-          row.privacy ? "true" : "false",
-          row.nameservers.map((ns) => ns.host).join("; "),
-          row.lastSyncedAt,
-        ]
-          .map(csvCell)
-          .join(","),
-      );
+  // POST keeps large selections (up to 500 IDs) out of the request line; a GET
+  // with that many UUIDs exceeds Node's default header size limit.
+  app.post("/domains.csv", async (request, reply) => {
+    const input = exportSelectedRequestSchema.parse(request.body);
+    const ids = normalizeIds(input.ids);
+    if (ids.length === 0) {
+      throw new HttpError(400, "VALIDATION_ERROR", "ids is required when scope=selected.");
     }
-    const filename = `domain-dashboard_domains_${stamp()}.csv`;
-    reply
-      .header("content-type", "text/csv; charset=utf-8")
-      .header("content-disposition", `attachment; filename="${filename}"`)
-      .send(`\uFEFF${lines.join("\n")}\n`);
+    return sendCsv(reply, listDomainsByIds(database, ids));
   });
 }

@@ -220,6 +220,18 @@ export function listAllDomains(database: AppDatabase, query: DomainListQuery): D
   return rows.map(toSummary);
 }
 
+export function listDomainsByIds(database: AppDatabase, ids: string[]): DomainSummary[] {
+  if (ids.length === 0) return [];
+  const rows = database.db
+    .select(selectDomain)
+    .from(domains)
+    .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id))
+    .where(inArray(domains.id, ids))
+    .orderBy(asc(domains.name))
+    .all() as DomainRow[];
+  return rows.map(toSummary);
+}
+
 export function matchDomains(
   database: AppDatabase,
   values: string[],

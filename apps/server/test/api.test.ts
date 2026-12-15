@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -140,6 +141,81 @@ describe("domains and stats", () => {
     expect(response.headers["content-type"]).toContain("text/csv");
     expect(response.headers["content-disposition"]).toContain("domain-dashboard_domains_");
     expect(response.body.startsWith("\uFEFFname,")).toBe(true);
+  });
+
+  it("streams large filtered CSV exports with compression", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/export/domains.csv",
+      headers: { ...(await loginHeader()), "accept-encoding": "gzip" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-encoding"]).toBe("gzip");
+    const csv = gunzipSync(response.rawPayload).toString("utf8");
+    expect(csv.startsWith("\uFEFFname,")).toBe(true);
+    expect(csv.trimEnd().split("\n").length).toBeGreaterThan(1);
+  });
+
+  it("exports selected domains independently of list filters", async () => {
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?pageSize=1&sort=name&order=asc",
+      headers: await loginHeader(),
+    });
+    const domain = (list.json().items as Array<{ id: string; name: string }>)[0];
+    if (!domain) throw new Error("Seed domain is missing.");
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/export/domains.csv?scope=selected&ids=${encodeURIComponent(domain.id)}&q=__no_such_domain__`,
+      headers: await loginHeader(),
+    });
+    expect(response.statusCode).toBe(200);
+    const lines = response.body
+      .replace(/^\uFEFF/, "")
+      .trimEnd()
+      .split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(domain.name);
+  });
+
+  it("rejects selected export without ids", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/export/domains.csv?scope=selected",
+      headers: await loginHeader(),
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("exports a 500-domain selection through POST", async () => {
+    const ids: string[] = [];
+    for (let page = 1; page <= 3; page += 1) {
+      const list = await app.inject({
+        method: "GET",
+        url: `/api/v1/domains?page=${page}&pageSize=200&sort=name&order=asc`,
+        headers: await loginHeader(),
+      });
+      const items = list.json().items as Array<{ id: string }>;
+      ids.push(...items.map((item) => item.id));
+    }
+    ids.splice(500);
+    expect(ids).toHaveLength(500);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/export/domains.csv",
+      headers: { ...authHeaders(), "accept-encoding": "gzip" },
+      payload: { ids },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-encoding"]).toBe("gzip");
+    const lines = gunzipSync(response.rawPayload)
+      .toString("utf8")
+      .replace(/^\uFEFF/, "")
+      .trimEnd()
+      .split("\n");
+    expect(lines).toHaveLength(501);
   });
 });
 
