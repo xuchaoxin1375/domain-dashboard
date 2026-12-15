@@ -1,0 +1,878 @@
+// scripts/ops.mjs - Cross-platform local deployment and operations CLI for domain-dashboard.
+// Usage: node scripts/ops.mjs --help
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const SCRIPT_DIR = path.dirname(SCRIPT_PATH);
+export const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
+const SERVER_ENTRY = path.join(REPO_ROOT, "apps", "server", "dist", "index.js");
+const LOCKFILE = path.join(REPO_ROOT, "pnpm-lock.yaml");
+const ENV_PATH = path.join(REPO_ROOT, ".env");
+const ENV_EXAMPLE = path.join(REPO_ROOT, ".env.example");
+const NODE_MAJOR = 24;
+const PNPM_MAJOR = 12;
+const DEFAULT_PORT = 8765;
+const DEFAULT_HOST = "127.0.0.1";
+
+export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
+
+用法
+  node scripts/ops.mjs <命令> [选项]
+  pnpm ops <命令> [选项]
+
+命令
+  check       检查 Node.js/pnpm 版本、目录权限、构建状态与端口占用
+  setup       如不存在则从 .env.example 创建 .env，然后安装依赖并构建
+  start       以前台进程启动已构建的服务
+  status      请求健康接口，输出服务状态、数据库状态、版本与运行时长
+  backup      停止服务后备份数据目录（默认 data/）
+  restore     停止服务后从备份恢复数据目录
+  update      停止服务、备份数据、拉取代码、安装依赖并构建
+
+选项
+  -o, --out <目录>         backup 的备份根目录，必须在仓库之外
+  --from <目录>            restore 的备份来源目录
+  --safety-out <目录>      restore 覆盖当前数据前的安全备份根目录；当前数据存在时必填
+  --backup-out <目录>      update 的备份根目录；数据目录存在时必填
+  -h, --help               显示帮助
+
+说明
+  - 脚本自动按自身位置定位仓库根目录，可在任意目录执行；相对选项路径按当前目录解析。
+  - check 只读取配置和状态，不写入文件；.env 不存在时使用默认的回环免密配置。
+  - setup 使用 pnpm install --frozen-lockfile 安装锁定依赖，再执行 pnpm build；不会覆盖已有 .env。
+  - start 要求已执行过 setup 或 pnpm build；使用当前 Node 进程启动服务，按 Ctrl+C 停止。
+  - backup/restore/update 健康检查可达或配置端口被占用时会拒绝执行，请先停止服务。
+  - 备份包含 master.key 与账号凭据，请妥善保管，不要提交到仓库或公开分享。
+  - 退出码：0 成功，1 运行失败，2 用法错误。
+
+示例
+  node scripts/ops.mjs check
+  node scripts/ops.mjs setup
+  node scripts/ops.mjs start
+  node scripts/ops.mjs status
+  node scripts/ops.mjs backup --out /path/to/backup
+  node scripts/ops.mjs restore --from /path/to/backup/domain-dashboard-20261215-103000 --safety-out /path/to/backup
+  node scripts/ops.mjs update --backup-out /path/to/backup
+`;
+
+export class UsageError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
+
+const COMMAND_OPTIONS = {
+  check: {},
+  setup: {},
+  start: {},
+  status: {},
+  backup: {
+    out: { type: "string", short: "o" },
+  },
+  restore: {
+    from: { type: "string" },
+    "safety-out": { type: "string" },
+  },
+  update: {
+    "backup-out": { type: "string" },
+  },
+};
+
+export function parseCliArgs(argv) {
+  if (argv.length === 0) {
+    throw new UsageError("缺少命令");
+  }
+  const first = argv[0];
+  if (first === "--help" || first === "-h" || first === "help") {
+    return { command: null, help: true, options: {} };
+  }
+  if (first.startsWith("-")) {
+    throw new UsageError(`未知选项: ${first}`);
+  }
+  const commandOptions = COMMAND_OPTIONS[first];
+  if (!commandOptions) {
+    throw new UsageError(`未知命令: ${first}`);
+  }
+  try {
+    const { values } = parseArgs({
+      args: argv.slice(1),
+      options: {
+        ...commandOptions,
+        help: { type: "boolean", short: "h" },
+      },
+      allowPositionals: false,
+      strict: true,
+    });
+    if (values.help) {
+      return { command: first, help: true, options: {} };
+    }
+    return { command: first, help: false, options: values };
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+export function parseVersion(text) {
+  if (typeof text !== "string") return null;
+  const match = text
+    .trim()
+    .replace(/^v/i, "")
+    .match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return null;
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
+}
+
+export function isSupportedNodeVersion(text) {
+  return parseVersion(text)?.major === NODE_MAJOR;
+}
+
+export function isSupportedPnpmVersion(text) {
+  return parseVersion(text)?.major === PNPM_MAJOR;
+}
+
+function readBooleanEnv(value) {
+  if (value === undefined || value.trim() === "") return false;
+  const normalized = value.trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(normalized)) return true;
+  if (["0", "false", "no", "off"].includes(normalized)) return false;
+  throw new Error(`DD_LAN_ACCESS 值无效: "${value}"，请使用 1 或 0`);
+}
+
+export function readRuntimeConfig(repoRoot, env = process.env) {
+  const dataDir = path.resolve(repoRoot, env.DD_DATA_DIR ?? "data");
+  const dbPath = env.DD_DB_PATH
+    ? path.resolve(repoRoot, env.DD_DB_PATH)
+    : path.join(dataDir, "domain-dashboard.sqlite");
+  const rawPort = Number(env.PORT ?? String(DEFAULT_PORT));
+  const port = Number.isInteger(rawPort) && rawPort > 0 ? rawPort : DEFAULT_PORT;
+  const lanRequested = readBooleanEnv(env.DD_LAN_ACCESS);
+  const explicitHost = env.HOST?.trim();
+  const host = explicitHost || (lanRequested ? "0.0.0.0" : DEFAULT_HOST);
+  return { dataDir, dbPath, port, host, envPath: path.join(repoRoot, ".env") };
+}
+
+function loadEnv(repoRoot) {
+  const envPath = path.join(repoRoot, ".env");
+  if (!fs.existsSync(envPath)) {
+    return { exists: false, error: null };
+  }
+  if (typeof process.loadEnvFile !== "function") {
+    return { exists: true, error: "当前 Node 不支持 process.loadEnvFile，请使用 Node 24.x" };
+  }
+  try {
+    process.loadEnvFile(envPath);
+    return { exists: true, error: null };
+  } catch (error) {
+    return { exists: true, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function loadEnvOrThrow(repoRoot) {
+  const result = loadEnv(repoRoot);
+  if (result.error) {
+    throw new Error(`无法加载 .env: ${result.error}`);
+  }
+  return result;
+}
+
+export function isInside(childPath, parentPath) {
+  const relative = path.relative(path.resolve(parentPath), path.resolve(childPath));
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+export function backupTimestamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return [
+    date.getFullYear(),
+    pad(date.getMonth() + 1),
+    pad(date.getDate()),
+    "-",
+    pad(date.getHours()),
+    pad(date.getMinutes()),
+    pad(date.getSeconds()),
+  ].join("");
+}
+
+function tightenDataPermissions(dir) {
+  if (process.platform === "win32") return;
+  fs.chmodSync(dir, 0o700);
+  for (const name of ["master.key", "session-secret"]) {
+    const filePath = path.join(dir, name);
+    if (fs.existsSync(filePath)) {
+      fs.chmodSync(filePath, 0o600);
+    }
+  }
+}
+
+export function copyDataDir({ dataDir, outDir, repoRoot, now = new Date() }) {
+  if (!fs.existsSync(dataDir)) {
+    throw new Error(`数据目录不存在: ${dataDir}`);
+  }
+  if (!fs.statSync(dataDir).isDirectory()) {
+    throw new Error(`数据路径不是目录: ${dataDir}`);
+  }
+  const backupRoot = path.resolve(outDir);
+  if (isInside(backupRoot, repoRoot)) {
+    throw new Error("备份目录必须位于仓库之外，避免备份文件和密钥被误提交");
+  }
+  fs.mkdirSync(backupRoot, { recursive: true });
+  const targetDir = path.join(backupRoot, `domain-dashboard-${backupTimestamp(now)}`);
+  if (fs.existsSync(targetDir)) {
+    throw new Error(`备份目标已存在: ${targetDir}`);
+  }
+  try {
+    fs.cpSync(dataDir, targetDir, { recursive: true, preserveTimestamps: true });
+    tightenDataPermissions(targetDir);
+  } catch (error) {
+    fs.rmSync(targetDir, { recursive: true, force: true });
+    throw new Error(`复制数据目录失败: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return targetDir;
+}
+
+export function replaceDataDir(sourceDir, dataDir) {
+  const parent = path.dirname(dataDir);
+  fs.mkdirSync(parent, { recursive: true });
+  const suffix = `${process.pid}-${Date.now()}`;
+  const staged = path.join(parent, `.${path.basename(dataDir)}.restore-${suffix}`);
+  const old = path.join(parent, `.${path.basename(dataDir)}.old-${suffix}`);
+  let movedOld = false;
+  try {
+    fs.cpSync(sourceDir, staged, { recursive: true, preserveTimestamps: true });
+    tightenDataPermissions(staged);
+    if (fs.existsSync(dataDir)) {
+      fs.renameSync(dataDir, old);
+      movedOld = true;
+    }
+    try {
+      fs.renameSync(staged, dataDir);
+    } catch (error) {
+      if (movedOld && fs.existsSync(old) && !fs.existsSync(dataDir)) {
+        fs.renameSync(old, dataDir);
+        movedOld = false;
+      }
+      throw error;
+    }
+    if (movedOld) {
+      fs.rmSync(old, { recursive: true, force: true });
+    }
+  } finally {
+    if (fs.existsSync(staged)) {
+      fs.rmSync(staged, { recursive: true, force: true });
+    }
+  }
+}
+
+function formatUrlHost(host) {
+  const trimmed = host.trim().replace(/^\[|\]$/g, "");
+  if (trimmed === "0.0.0.0") return "127.0.0.1";
+  if (trimmed === "::") return "[::1]";
+  return trimmed.includes(":") ? `[${trimmed}]` : trimmed;
+}
+
+export function localBaseUrl(host, port) {
+  return `http://${formatUrlHost(host)}:${port}`;
+}
+
+export async function fetchHealth(config, timeoutMs = 3000) {
+  const url = `${localBaseUrl(config.host, config.port)}/api/v1/health`;
+  const response = await fetch(url, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = null;
+  }
+  const ok = Boolean(response.ok && body && body.status === "ok" && body.database === "ok");
+  return { ok, status: response.status, body, url };
+}
+
+function isPortConnectable(host, port, timeoutMs = 400) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host, port });
+    let settled = false;
+    const finish = (connected) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(connected);
+    };
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
+export async function checkPortAvailable(host, port) {
+  const probeHost = formatUrlHost(host).replace(/^\[|\]$/g, "");
+  if (await isPortConnectable(probeHost, port)) {
+    return { available: false, code: "EADDRINUSE" };
+  }
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.unref();
+    const bindHost = host.trim().replace(/^\[|\]$/g, "");
+    server.once("error", (error) => {
+      resolve({ available: false, code: error.code ?? error.message });
+    });
+    server.listen({ host: bindHost, port, exclusive: true }, () => {
+      server.close(() => resolve({ available: true, code: null }));
+    });
+  });
+}
+
+function describeError(error) {
+  if (!(error instanceof Error)) return String(error);
+  if (error.name === "TimeoutError" || error.name === "AbortError") return "请求超时";
+  const cause = error.cause;
+  if (cause instanceof Error) {
+    const code = cause.code ? ` (${cause.code})` : "";
+    return `${error.message}: ${cause.message}${code}`;
+  }
+  return error.message;
+}
+
+function pnpmInvocation(args) {
+  if (process.platform === "win32") {
+    // Fixed internal arguments only; no user input is interpolated here.
+    const commandLine = ["pnpm", ...args].join(" ");
+    return {
+      command: process.env.ComSpec || "cmd.exe",
+      args: ["/d", "/s", "/c", commandLine],
+    };
+  }
+  return { command: "pnpm", args };
+}
+
+function runPnpmCapture(args) {
+  const spec = pnpmInvocation(args);
+  const result = spawnSync(spec.command, spec.args, {
+    cwd: REPO_ROOT,
+    env: process.env,
+    encoding: "utf8",
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.error) {
+    return { ok: false, stdout: "", stderr: "", error: result.error.message };
+  }
+  return {
+    ok: result.status === 0,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+    error: result.status === 0 ? null : `退出码 ${result.status ?? "unknown"}`,
+  };
+}
+
+function getPnpmVersion() {
+  const result = runPnpmCapture(["--version"]);
+  if (!result.ok) {
+    return { ok: false, version: null };
+  }
+  return { ok: true, version: result.stdout.trim() };
+}
+
+function runInherited(command, args, { label, env = process.env }) {
+  const result = spawnSync(command, args, {
+    cwd: REPO_ROOT,
+    env,
+    stdio: "inherit",
+    windowsHide: true,
+  });
+  if (result.error) {
+    throw new Error(`${label} 启动失败: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new Error(`${label} 失败，退出码 ${result.status ?? "unknown"}`);
+  }
+}
+
+function runPnpmInherited(args, label) {
+  const spec = pnpmInvocation(args);
+  runInherited(spec.command, spec.args, { label });
+}
+
+function runGitCapture(args) {
+  const result = spawnSync("git", args, {
+    cwd: REPO_ROOT,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    encoding: "utf8",
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.error) {
+    return { ok: false, stdout: "" };
+  }
+  return { ok: result.status === 0, stdout: result.stdout ?? "" };
+}
+
+function assertNodeSupported() {
+  if (!isSupportedNodeVersion(process.versions.node)) {
+    throw new Error(`需要 Node.js ${NODE_MAJOR}.x，当前为 v${process.versions.node}`);
+  }
+}
+
+function requirePnpm() {
+  const result = getPnpmVersion();
+  if (!result.ok) {
+    throw new Error(
+      `缺少可用的 pnpm；需要 pnpm ${PNPM_MAJOR}.x，可执行 npm i -g pnpm@${PNPM_MAJOR}`,
+    );
+  }
+  if (!isSupportedPnpmVersion(result.version)) {
+    throw new Error(`需要 pnpm ${PNPM_MAJOR}.x，当前为 ${result.version || "未知版本"}`);
+  }
+  return result.version;
+}
+
+function requireNonEmpty(value, flag) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new UsageError(`${flag} 需要非空路径`);
+  }
+  return value;
+}
+
+async function assertServiceStopped(config) {
+  let health = null;
+  try {
+    health = await fetchHealth(config, 1500);
+  } catch {
+    health = null;
+  }
+  if (health?.ok) {
+    throw new Error(`检测到服务正在运行（${health.url}），请先停止服务后再执行此操作`);
+  }
+  const portState = await checkPortAvailable(config.host, config.port);
+  if (!portState.available) {
+    throw new Error(
+      `监听地址 ${config.host}:${config.port} 仍被占用（${portState.code ?? "unknown"}），无法确认服务已停止，请先停止相关进程`,
+    );
+  }
+}
+
+function printCheck(level, message) {
+  process.stdout.write(`${level} ${message}\n`);
+}
+
+async function commandCheck() {
+  let failures = 0;
+  const nodeVersion = process.versions.node;
+  if (isSupportedNodeVersion(nodeVersion)) {
+    printCheck("[ok]", `Node.js v${nodeVersion}（要求 ${NODE_MAJOR}.x）`);
+  } else {
+    printCheck("[fail]", `Node.js v${nodeVersion}（要求 ${NODE_MAJOR}.x）`);
+    failures += 1;
+  }
+
+  const pnpmResult = getPnpmVersion();
+  if (!pnpmResult.ok) {
+    printCheck(
+      "[fail]",
+      `pnpm 未安装或不可用（要求 ${PNPM_MAJOR}.x；可执行 npm i -g pnpm@${PNPM_MAJOR}）`,
+    );
+    failures += 1;
+  } else if (!isSupportedPnpmVersion(pnpmResult.version)) {
+    printCheck("[fail]", `pnpm ${pnpmResult.version}（要求 ${PNPM_MAJOR}.x）`);
+    failures += 1;
+  } else {
+    printCheck("[ok]", `pnpm ${pnpmResult.version}（要求 ${PNPM_MAJOR}.x）`);
+  }
+
+  if (fs.existsSync(LOCKFILE)) {
+    printCheck("[ok]", "锁文件 pnpm-lock.yaml 存在");
+  } else {
+    printCheck("[fail]", "锁文件 pnpm-lock.yaml 缺失");
+    failures += 1;
+  }
+
+  let repoWritable = true;
+  try {
+    fs.accessSync(REPO_ROOT, fs.constants.W_OK);
+  } catch {
+    repoWritable = false;
+  }
+  if (repoWritable) {
+    printCheck("[ok]", `仓库根目录可写: ${REPO_ROOT}`);
+  } else {
+    printCheck("[fail]", `仓库根目录不可写: ${REPO_ROOT}`);
+    failures += 1;
+  }
+
+  const envState = loadEnv(REPO_ROOT);
+  if (envState.error) {
+    printCheck("[fail]", `.env 加载失败: ${envState.error}`);
+    failures += 1;
+  } else if (envState.exists) {
+    printCheck("[ok]", ".env 已存在");
+  } else {
+    printCheck("[info]", ".env 不存在（setup 会从 .env.example 创建；默认仅回环免密）");
+  }
+
+  let config;
+  try {
+    config = readRuntimeConfig(REPO_ROOT);
+  } catch (error) {
+    printCheck("[fail]", `运行配置无效: ${error instanceof Error ? error.message : String(error)}`);
+    failures += 1;
+    config = readRuntimeConfig(REPO_ROOT, {});
+  }
+
+  if (fs.existsSync(config.dataDir)) {
+    let dataWritable = true;
+    try {
+      fs.accessSync(config.dataDir, fs.constants.W_OK);
+    } catch {
+      dataWritable = false;
+    }
+    if (dataWritable) {
+      printCheck("[ok]", `数据目录可写: ${config.dataDir}`);
+    } else {
+      printCheck("[fail]", `数据目录不可写: ${config.dataDir}`);
+      failures += 1;
+    }
+  } else {
+    printCheck("[info]", `数据目录尚未创建: ${config.dataDir}（首次启动创建）`);
+  }
+  if (!isInside(config.dbPath, config.dataDir)) {
+    printCheck(
+      "[info]",
+      `DD_DB_PATH 位于数据目录之外: ${config.dbPath}（backup 不会自动备份该文件）`,
+    );
+  }
+
+  if (fs.existsSync(SERVER_ENTRY)) {
+    printCheck("[ok]", "构建产物 apps/server/dist/index.js 存在");
+  } else {
+    printCheck("[info]", "构建产物尚未生成（运行 setup 或 pnpm build）");
+  }
+
+  const portState = await checkPortAvailable(config.host, config.port);
+  if (portState.available) {
+    printCheck("[ok]", `端口 ${config.host}:${config.port} 可用`);
+  } else {
+    let health = null;
+    try {
+      health = await fetchHealth(config, 1500);
+    } catch {
+      health = null;
+    }
+    if (health?.ok) {
+      printCheck("[ok]", `端口 ${config.host}:${config.port} 已有本服务在运行（健康检查正常）`);
+    } else {
+      printCheck(
+        "[fail]",
+        `端口 ${config.host}:${config.port} 已被其他进程占用（${portState.code ?? "unknown"}）`,
+      );
+      failures += 1;
+    }
+  }
+
+  if (failures > 0) {
+    process.stderr.write(`ops: 检查发现 ${failures} 项未通过\n`);
+    return 1;
+  }
+  process.stdout.write("检查通过\n");
+  return 0;
+}
+
+async function commandSetup() {
+  assertNodeSupported();
+  requirePnpm();
+  if (!fs.existsSync(ENV_PATH)) {
+    if (!fs.existsSync(ENV_EXAMPLE)) {
+      throw new Error(".env 不存在且缺少 .env.example，无法创建配置");
+    }
+    fs.copyFileSync(ENV_EXAMPLE, ENV_PATH);
+    process.stderr.write("ops: 已从 .env.example 创建 .env（保留默认配置）\n");
+  } else {
+    process.stderr.write("ops: 保留已有 .env\n");
+  }
+  loadEnvOrThrow(REPO_ROOT);
+  process.stderr.write("ops: 安装依赖（pnpm install --frozen-lockfile）\n");
+  runPnpmInherited(["install", "--frozen-lockfile"], "pnpm install");
+  process.stderr.write("ops: 构建项目（pnpm build）\n");
+  runPnpmInherited(["build"], "pnpm build");
+  process.stdout.write("安装与构建完成。启动服务: node scripts/ops.mjs start\n");
+  return 0;
+}
+
+async function commandStart() {
+  assertNodeSupported();
+  loadEnvOrThrow(REPO_ROOT);
+  const config = readRuntimeConfig(REPO_ROOT);
+  if (!fs.existsSync(SERVER_ENTRY)) {
+    throw new Error(
+      "未找到构建产物 apps/server/dist/index.js，请先执行 node scripts/ops.mjs setup",
+    );
+  }
+  const portState = await checkPortAvailable(config.host, config.port);
+  if (!portState.available) {
+    let health = null;
+    try {
+      health = await fetchHealth(config, 1500);
+    } catch {
+      health = null;
+    }
+    if (health?.ok) {
+      throw new Error(`服务已在运行: ${health.url}`);
+    }
+    throw new Error(
+      `监听地址 ${config.host}:${config.port} 不可用（${portState.code ?? "unknown"}）`,
+    );
+  }
+  const baseUrl = localBaseUrl(config.host, config.port);
+  process.stderr.write(`ops: 启动服务 ${baseUrl}（Ctrl+C 停止）\n`);
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [SERVER_ENTRY], {
+      cwd: REPO_ROOT,
+      env: process.env,
+      stdio: "inherit",
+      windowsHide: true,
+    });
+    let settled = false;
+    const forwardSignal = () => {
+      if (!child.killed) {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // Ignore races when the child already exited.
+        }
+      }
+    };
+    const cleanup = () => {
+      process.removeListener("SIGINT", forwardSignal);
+      process.removeListener("SIGTERM", forwardSignal);
+    };
+    process.once("SIGINT", forwardSignal);
+    process.once("SIGTERM", forwardSignal);
+    child.once("error", (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(`启动服务失败: ${error.message}`));
+    });
+    child.once("exit", (code, signal) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(signal ? 1 : (code ?? 1));
+    });
+  });
+}
+
+async function commandStatus() {
+  loadEnvOrThrow(REPO_ROOT);
+  const config = readRuntimeConfig(REPO_ROOT);
+  let result;
+  try {
+    result = await fetchHealth(config);
+  } catch (error) {
+    throw new Error(`无法连接 ${localBaseUrl(config.host, config.port)}: ${describeError(error)}`);
+  }
+  if (!result.ok) {
+    throw new Error(`健康检查失败: ${result.url} 返回 HTTP ${result.status} 或状态异常`);
+  }
+  const body = result.body ?? {};
+  process.stdout.write(`地址: ${result.url}\n`);
+  process.stdout.write(`状态: ${String(body.status ?? "unknown")}\n`);
+  process.stdout.write(`数据库: ${String(body.database ?? "unknown")}\n`);
+  if (body.version !== undefined) {
+    process.stdout.write(`版本: ${String(body.version)}\n`);
+  }
+  if (typeof body.uptimeSeconds === "number") {
+    process.stdout.write(`运行时长: ${body.uptimeSeconds} 秒\n`);
+  }
+  return 0;
+}
+
+async function commandBackup(options) {
+  const outDir = requireNonEmpty(options.out, "--out");
+  loadEnvOrThrow(REPO_ROOT);
+  const config = readRuntimeConfig(REPO_ROOT);
+  if (!fs.existsSync(config.dataDir)) {
+    throw new Error(`数据目录不存在，无法备份: ${config.dataDir}`);
+  }
+  if (!isInside(config.dbPath, config.dataDir)) {
+    throw new Error(
+      `DD_DB_PATH 位于数据目录之外（${config.dbPath}），backup 不会自动备份该文件；请先调整配置或手动备份`,
+    );
+  }
+  await assertServiceStopped(config);
+  const targetDir = copyDataDir({
+    dataDir: config.dataDir,
+    outDir,
+    repoRoot: REPO_ROOT,
+  });
+  process.stdout.write(`备份完成: ${targetDir}\n`);
+  process.stderr.write(
+    "ops: 备份包含 master.key 与账号凭据，请妥善保管，不要提交到仓库或公开分享\n",
+  );
+  return 0;
+}
+
+async function commandRestore(options) {
+  const fromDir = path.resolve(requireNonEmpty(options.from, "--from"));
+  const safetyOut = options["safety-out"]
+    ? path.resolve(requireNonEmpty(options["safety-out"], "--safety-out"))
+    : null;
+  if (!fs.existsSync(fromDir) || !fs.statSync(fromDir).isDirectory()) {
+    throw new Error(`备份目录不存在: ${fromDir}`);
+  }
+  loadEnvOrThrow(REPO_ROOT);
+  const config = readRuntimeConfig(REPO_ROOT);
+  if (isInside(fromDir, config.dataDir)) {
+    throw new Error("不能从当前数据目录内部恢复");
+  }
+  const backupDbPath = path.join(fromDir, path.basename(config.dbPath));
+  if (!fs.existsSync(backupDbPath)) {
+    throw new Error(`备份缺少数据库文件: ${backupDbPath}`);
+  }
+  if (!fs.existsSync(path.join(fromDir, "master.key"))) {
+    throw new Error(`备份缺少 master.key: ${fromDir}`);
+  }
+  if (safetyOut && isInside(safetyOut, fromDir)) {
+    throw new Error("--safety-out 不能位于备份来源目录内");
+  }
+  const dataExists = fs.existsSync(config.dataDir);
+  if (dataExists && !safetyOut) {
+    throw new UsageError("当前数据目录已存在，restore 需要 --safety-out <目录> 先保存安全备份");
+  }
+  await assertServiceStopped(config);
+  let safetyBackup = null;
+  if (dataExists) {
+    safetyBackup = copyDataDir({
+      dataDir: config.dataDir,
+      outDir: safetyOut,
+      repoRoot: REPO_ROOT,
+    });
+    process.stderr.write(`ops: 已保存当前数据备份: ${safetyBackup}\n`);
+  }
+  try {
+    replaceDataDir(fromDir, config.dataDir);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const hint = safetyBackup ? `（当前数据备份: ${safetyBackup}）` : "";
+    throw new Error(`恢复数据目录失败: ${message}${hint}`);
+  }
+  process.stdout.write(`恢复完成: ${fromDir} -> ${config.dataDir}\n`);
+  if (safetyBackup) {
+    process.stdout.write(`安全备份: ${safetyBackup}\n`);
+  }
+  process.stdout.write("请启动服务并检查健康接口、账号列表与凭据解密。\n");
+  return 0;
+}
+
+async function commandUpdate(options) {
+  assertNodeSupported();
+  requirePnpm();
+  const backupOut = options["backup-out"]
+    ? path.resolve(requireNonEmpty(options["backup-out"], "--backup-out"))
+    : null;
+  loadEnvOrThrow(REPO_ROOT);
+  const config = readRuntimeConfig(REPO_ROOT);
+  const dataExists = fs.existsSync(config.dataDir);
+  if (dataExists && !backupOut) {
+    throw new UsageError("update 需要 --backup-out <目录> 先备份当前数据");
+  }
+  if (dataExists && !isInside(config.dbPath, config.dataDir)) {
+    throw new Error(
+      `DD_DB_PATH 位于数据目录之外（${config.dbPath}），update 不会自动备份该文件；请先手动处理`,
+    );
+  }
+  const gitVersion = runGitCapture(["--version"]);
+  if (!gitVersion.ok) {
+    throw new Error("update 需要 Git，但当前无法执行 git");
+  }
+  const status = runGitCapture(["status", "--porcelain"]);
+  if (!status.ok) {
+    throw new Error("无法读取 Git 工作区状态");
+  }
+  if (status.stdout.trim() !== "") {
+    throw new Error("工作区有未提交改动，update 已中止；请先提交、暂存或清理改动的文件");
+  }
+  await assertServiceStopped(config);
+  let backupPath = null;
+  if (dataExists) {
+    backupPath = copyDataDir({
+      dataDir: config.dataDir,
+      outDir: backupOut,
+      repoRoot: REPO_ROOT,
+    });
+    process.stderr.write(`ops: 已备份当前数据: ${backupPath}\n`);
+  } else {
+    process.stderr.write("ops: 未发现数据目录，跳过数据备份\n");
+  }
+  try {
+    process.stderr.write("ops: 拉取代码（git pull --ff-only）\n");
+    runInherited("git", ["pull", "--ff-only"], {
+      label: "git pull",
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+    process.stderr.write("ops: 安装依赖（pnpm install --frozen-lockfile）\n");
+    runPnpmInherited(["install", "--frozen-lockfile"], "pnpm install");
+    process.stderr.write("ops: 构建项目（pnpm build）\n");
+    runPnpmInherited(["build"], "pnpm build");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const hint = backupPath ? `（数据备份: ${backupPath}）` : "";
+    throw new Error(`更新失败: ${message}${hint}`);
+  }
+  process.stdout.write("更新与构建完成。\n");
+  if (backupPath) {
+    process.stdout.write(`数据备份: ${backupPath}\n`);
+  }
+  process.stdout.write("启动服务: node scripts/ops.mjs start\n");
+  return 0;
+}
+
+export async function main(argv) {
+  const { command, help, options } = parseCliArgs(argv);
+  if (help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  switch (command) {
+    case "check":
+      return commandCheck();
+    case "setup":
+      return commandSetup();
+    case "start":
+      return commandStart();
+    case "status":
+      return commandStatus();
+    case "backup":
+      return commandBackup(options);
+    case "restore":
+      return commandRestore(options);
+    case "update":
+      return commandUpdate(options);
+    default:
+      throw new UsageError(`未知命令: ${command}`);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(SCRIPT_PATH)) {
+  main(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error) => {
+      const usage = error instanceof UsageError;
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`ops: ${message}\n`);
+      if (usage) {
+        process.stderr.write("运行 node scripts/ops.mjs --help 查看用法。\n");
+      }
+      process.exitCode = usage ? 2 : 1;
+    });
+}

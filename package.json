@@ -12,9 +12,11 @@
     "dev": "pnpm --filter @domain-dashboard/shared build && concurrently -k \"pnpm --filter @domain-dashboard/web build:watch\" \"pnpm --filter @domain-dashboard/server dev\"",
     "build": "pnpm -r build",
     "start": "pnpm build && node apps/server/dist/index.js",
+    "ops": "node scripts/ops.mjs",
     "typecheck": "pnpm --filter @domain-dashboard/shared build && pnpm -r typecheck",
     "lint": "biome check .",
-    "test": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/shared test && pnpm --filter @domain-dashboard/server test",
+    "test": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/shared test && pnpm --filter @domain-dashboard/server test && pnpm test:ops",
+    "test:ops": "node --test scripts/ops.test.mjs",
     "check": "pnpm typecheck && pnpm lint && pnpm test"
   },
   "devDependencies": {

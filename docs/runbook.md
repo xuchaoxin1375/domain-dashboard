@@ -105,6 +105,47 @@ curl -s http://127.0.0.1:8765/api/v1/auth/status
 - 页面能打开，浏览器控制台无资源加载错误。
 - 日志出现 `Server listening at http://127.0.0.1:8765`；局域网模式还会打印局域网地址。
 
+## 部署与运维脚本
+
+[scripts/ops.mjs](../scripts/ops.mjs) 是基于 Node 标准库的跨平台本地部署与运维入口，不需要额外安装依赖。脚本可在任意目录执行，脚本自身按位置定位仓库根目录，选项中的相对路径按当前目录解析。完整说明与示例可用 `node scripts/ops.mjs --help` 或 `pnpm ops --help` 查看；当前实际验证仅在 Windows 11 完成，macOS/Linux 尚未实测。
+
+| 命令 | 作用 | 写入行为与前置 |
+| --- | --- | --- |
+| `pnpm ops check` | 检查 Node/pnpm 版本、锁文件、仓库与数据目录权限、`.env`、构建产物、端口占用 | 只读；端口已被本服务占用且健康检查正常时视为通过 |
+| `pnpm ops setup` | 不存在 `.env` 时从 `.env.example` 创建，再执行 `pnpm install --frozen-lockfile`、`pnpm build` | 不覆盖已有 `.env`；要求 Node 24.x 与 pnpm 12.x |
+| `pnpm ops start` | 以前台进程启动已构建的服务，`Ctrl+C` 停止 | 要求已执行 `setup` 或 `pnpm build`；端口被占用或服务已运行则拒绝 |
+| `pnpm ops status` | 请求 `/api/v1/health`，输出状态、数据库、版本与运行时长 | 只读 |
+| `pnpm ops backup --out <目录>` | 停止服务后备份 `DD_DATA_DIR`（默认 `data/`） | 备份目录必须在仓库外；服务运行或端口被占用时拒绝；备份包含 `master.key` 与账号凭据 |
+| `pnpm ops restore --from <备份目录> --safety-out <目录>` | 停止服务后从备份恢复数据目录 | 当前数据目录存在时必须提供 `--safety-out` 先保存安全备份；服务运行或端口被占用时拒绝 |
+| `pnpm ops update --backup-out <目录>` | 停止服务、备份数据、`git pull --ff-only`、安装依赖并构建 | 要求 Git 且工作区无未提交改动；存在数据目录时必须提供 `--backup-out`；失败不自动回滚代码，但保留数据备份 |
+
+首次部署与启动：
+
+```shell
+pnpm ops check
+pnpm ops setup
+pnpm ops start
+```
+
+另开终端验证服务状态：
+
+```shell
+pnpm ops status
+```
+
+停止服务后的备份、恢复与更新示例：
+
+```shell
+pnpm ops backup --out /path/to/backup
+pnpm ops restore --from /path/to/backup/domain-dashboard-20261215-103000 --safety-out /path/to/backup
+pnpm ops update --backup-out /path/to/backup
+```
+
+- 脚本运行本身只使用 Node 24.x 标准库，不新增项目依赖；`check` 会校验 pnpm 12.x，`setup`/`update` 调用 pnpm，`update` 还要求 Git。
+- 命令退出码：`0` 成功，`1` 运行失败，`2` 用法错误；错误与进度输出到 stderr，常规结果输出到 stdout。
+- `setup` 创建的默认 `.env` 仍为仅回环免密；局域网配置需要按下一节修改 `.env` 或环境变量后再启动。
+- `restore` 会校验备份中的数据库文件与 `master.key` 同时存在，并用临时目录完成替换；当前数据的安全备份路径会在结束时列出。
+
 ## 配置
 
 ### `.env` 的加载方式
