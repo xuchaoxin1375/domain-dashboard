@@ -306,6 +306,7 @@ interface StatsSummary {
 ```json
 {
   "authMode": "off",
+  "lanAccess": false,
   "setupRequired": false,
   "setupAllowed": false,
   "authenticated": true,
@@ -314,7 +315,7 @@ interface StatsSummary {
 }
 ```
 
-`password` 模式下未登录时 `user` 为 `null`，不返回 `csrfToken`。`setupRequired` 表示是否仍需首次设置；`setupAllowed` 表示当前请求是否允许完成首次设置。局域网模式下只有回环请求为 `true`。
+`lanAccess` 表示服务是否绑定到非回环地址（局域网模式），与当前请求来自本机还是局域网无关。`password` 模式下未登录时 `user` 为 `null`，不返回 `csrfToken`。`setupRequired` 表示是否仍需首次设置；`setupAllowed` 表示当前请求是否允许完成首次设置。局域网模式下只有回环请求为 `true`。
 
 ### `POST /auth/setup`
 

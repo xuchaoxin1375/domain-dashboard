@@ -79,6 +79,7 @@ function AppShellContent() {
   const activeDomain = useDomain(activeDomainId);
   const hostLabel = window.location.host;
   const passwordMode = auth.data?.authMode !== "off";
+  const lanAccess = Boolean(auth.data?.lanAccess);
   const isWide = useMediaQuery("(min-width: 1025px)");
   const isMobile = useMediaQuery("(max-width: 768px)");
   const [pinned, setPinned] = useState(() => {
@@ -320,6 +321,7 @@ function AppShellContent() {
         isMobile={isMobile}
         mobileOpen={mobileOpen}
         passwordMode={passwordMode}
+        lanAccess={lanAccess}
         onTogglePinned={() => setPinned((value) => !value)}
         onCloseMobile={() => setMobileOpen(false)}
         onNavigate={(path) => navigate(path)}

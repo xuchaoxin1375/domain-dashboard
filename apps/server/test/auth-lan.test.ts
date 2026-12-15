@@ -45,6 +45,7 @@ describe("LAN first-run setup", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
       authMode: "password",
+      lanAccess: true,
       setupRequired: true,
       setupAllowed: false,
       authenticated: false,
@@ -69,7 +70,7 @@ describe("LAN first-run setup", () => {
       url: "/api/v1/auth/status",
       remoteAddress: "127.0.0.1",
     });
-    expect(status.json().setupAllowed).toBe(true);
+    expect(status.json()).toMatchObject({ lanAccess: true, setupAllowed: true });
 
     const empty = await app.inject({
       method: "POST",

@@ -375,6 +375,7 @@ export type NameserverBatchActionResponse = z.infer<typeof nameserverBatchAction
 
 export const authStatusSchema = z.object({
   authMode: z.enum(["off", "password"]),
+  lanAccess: z.boolean(),
   setupRequired: z.boolean(),
   setupAllowed: z.boolean(),
   authenticated: z.boolean(),

@@ -28,6 +28,7 @@ interface SidebarProps {
   isMobile: boolean;
   mobileOpen: boolean;
   passwordMode: boolean;
+  lanAccess: boolean;
   onTogglePinned: () => void;
   onCloseMobile: () => void;
   onNavigate: (path: string) => void;
@@ -51,6 +52,7 @@ export function Sidebar({
   isMobile,
   mobileOpen,
   passwordMode,
+  lanAccess,
   onTogglePinned,
   onCloseMobile,
   onNavigate,
@@ -64,11 +66,10 @@ export function Sidebar({
   const suppressHover = useRef(false);
   const suppressFocus = useRef(false);
   const pressHold = useRef(false);
-  const isLocalHost = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(window.location.hostname);
   const accessLabel = passwordMode
-    ? isLocalHost
-      ? "密码模式 · 仅本机"
-      : "密码模式 · 局域网"
+    ? lanAccess
+      ? "密码模式 · 局域网"
+      : "密码模式 · 仅本机"
     : "免密模式 · 仅监听 127.0.0.1";
   const enterTimer = useRef<number | null>(null);
   const leaveTimer = useRef<number | null>(null);

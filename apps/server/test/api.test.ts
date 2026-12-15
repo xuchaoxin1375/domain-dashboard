@@ -79,7 +79,7 @@ describe("auth and contracts", () => {
     expect(health.statusCode).toBe(200);
     expect(health.json().status).toBe("ok");
     const status = await app.inject({ method: "GET", url: "/api/v1/auth/status" });
-    expect(status.json().authenticated).toBe(false);
+    expect(status.json()).toMatchObject({ authenticated: false, lanAccess: false });
   });
 
   it("rejects writes without CSRF", async () => {
@@ -496,6 +496,7 @@ describe("offline auth mode", () => {
     expect(status.statusCode).toBe(200);
     const body = status.json();
     expect(body.authMode).toBe("off");
+    expect(body.lanAccess).toBe(false);
     expect(body.authenticated).toBe(true);
     expect(body.setupRequired).toBe(false);
     offlineCsrf = body.csrfToken;

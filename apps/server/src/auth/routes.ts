@@ -68,6 +68,7 @@ export function registerAuthRoutes(
     if (authMode === "off") {
       return {
         authMode,
+        lanAccess,
         setupRequired: false,
         setupAllowed: false,
         authenticated: true,
@@ -81,6 +82,7 @@ export function registerAuthRoutes(
     const authenticated = session.authenticated === true && Boolean(session.csrfToken);
     return {
       authMode,
+      lanAccess,
       setupRequired,
       setupAllowed: setupRequired ? canSetInitialPassword(request, lanAccess) : false,
       authenticated,
