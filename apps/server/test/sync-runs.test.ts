@@ -406,6 +406,7 @@ describe("sync runs", () => {
     expect(update.statusCode).toBe(200);
     expect(update.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
+      domains: { ignoreAuthFailedAccounts: true },
       accounts: { directory: path.join(dir, "domain_accounts") },
     });
 
@@ -461,6 +462,7 @@ describe("sync runs", () => {
     expect(reset.statusCode).toBe(200);
     expect(reset.json()).toEqual({
       sync: { skipFreshMinutes: 0 },
+      domains: { ignoreAuthFailedAccounts: true },
       accounts: { directory: path.join(dir, "domain_accounts") },
     });
   });

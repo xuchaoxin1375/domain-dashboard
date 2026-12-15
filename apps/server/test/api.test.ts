@@ -101,12 +101,9 @@ describe("domains and stats", () => {
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.items).toHaveLength(5);
-    expect(
-      body.items.every(
-        (item: { accountBlocked: boolean; stopped: boolean }) =>
-          !item.accountBlocked && !item.stopped,
-      ),
-    ).toBe(true);
+    expect(body.items.every((item: { accountBlocked: boolean }) => !item.accountBlocked)).toBe(
+      true,
+    );
     expect(body.total).toBeLessThanOrEqual(1000);
     expect(body.items[0].accountMode).toBeDefined();
     expect(body.items[0].accountKind).toBe("mock");
@@ -139,10 +136,10 @@ describe("domains and stats", () => {
     });
     expect(stats.statusCode).toBe(200);
     const statsBody = stats.json();
-    expect(statsBody.total).toBe(statsBody.buckets.normal);
+    expect(statsBody.total).toBe(statsBody.buckets.active);
     expect(statsBody.buckets.total).toBe(1000);
     expect(statsBody.buckets.accountBlocked).toBe(0);
-    expect(statsBody.buckets.normal + statsBody.buckets.stopped).toBe(1000);
+    expect(statsBody.buckets.active).toBe(1000);
     expect(statsBody.expiringBuckets).toBeDefined();
     const allStats = await app.inject({
       method: "GET",

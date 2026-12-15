@@ -603,7 +603,7 @@ export function AccountsPage() {
           <strong>{accounts.length}</strong> 个账号
         </div>
         <div className="summary-item">
-          <strong>{buckets.normal.toLocaleString("zh-CN")}</strong> 正常域名
+          <strong>{buckets.active.toLocaleString("zh-CN")}</strong> 活跃账号域名
         </div>
         <div className="summary-item">
           <strong>{buckets.accountBlocked.toLocaleString("zh-CN")}</strong> 账号认证失败

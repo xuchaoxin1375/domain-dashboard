@@ -87,7 +87,7 @@ type NormalizedStatus =
   | "transferring"
   | "unknown";
 
-type DomainBucket = "normal" | "account_blocked" | "stopped";
+type DomainBucket = "active" | "account_blocked" | "stopped";
 
 type DomainBucketFilter = DomainBucket | "all";
 
@@ -124,14 +124,14 @@ type NameserverBatchPauseCode =
 
 `unknown` 永远不并入 `active`。`expiring` 是派生状态，不覆盖注册商原始状态；`statusRaw` 始终保留。
 
-域名分类过滤 `bucket` 由两个正交派生标记 `accountBlocked` 与 `stopped` 计算，不落库；`bucket=all` 只用于查询过滤，表示不按分类收窄：
+域名分类过滤 `bucket` 由派生标记 `accountBlocked`、`stopped` 与设置 `domains.ignoreAuthFailedAccounts` 计算，不落库；省略 `bucket` 时按默认口径解析(忽略开启为 `active`，关闭为 `all`)，显式传值时覆盖默认口径：
 
-- `account_blocked`：所属账号 `status=error` 且 `lastErrorCode=PROVIDER_AUTH` 的全部域名，包含其中 `suspended` 的域名；界面分类称“账号认证失败”。
-- `stopped`：`statusNorm=suspended` 的全部域名，与账号状态无关，可能同时属于账号认证失败域名；界面分类与标准状态文案均称“被停止解析”。
-- `normal`：`accountBlocked=false` 且 `stopped=false`。
-- `all`：不按分类过滤。
+- `active`：所属账号非认证失败(`accountBlocked=false`)的全部域名，不限域名状态(包含 `suspended`、`expired`、`grace`、`redemption` 等)；界面分类称“活跃账号”。
+- `account_blocked`：所属账号 `status=error` 且 `lastErrorCode=PROVIDER_AUTH` 的全部域名，包含其中 `suspended` 的域名；界面分类称“账号认证失败”，始终可显式查询。
+- `stopped`：`statusNorm=suspended` 且在默认口径范围内的域名(忽略开启时仅非认证失败账号；关闭时为全部账号)；界面分类与标准状态文案均称“被停止解析”。
+- `all`：不按分类过滤，始终返回全部本地域名；界面分类称“全部域名”。
 
-账号维度满足 `normal + accountBlocked`（加上不在认证失败账号内的 `stopped`）覆盖全部域名；当前数据中 37 个 `stopped` 全部位于认证失败账号内。
+账号维度满足 `active + accountBlocked = all`；`stopped` 是当前默认口径的子集，不能与前两项直接相加。认证失败账号内的 `suspended` 域名需通过 `account_blocked` 或 `all` 查看(关闭忽略时 `stopped` 也包含)。
 
 界面文案区分：分类 `account_blocked` 称“账号认证失败”；域名状态显示中 `data_stale` 仅用于 `accountBlocked=true && statusNorm=active`，文案为“数据过期”（中性灰），不包含其中 `suspended` 等异常状态；账号状态由 `accountStatus` 与 `accountBlocked` 派生为正常 / 认证失败 / 需要处理 / 未检查。标准状态 `suspended` 文案为“被停止解析”。
 
@@ -262,7 +262,7 @@ interface StatsSummary {
   lockOff: number;
   privacyOff: number;
   buckets: {
-    normal: number;
+    active: number;
     accountBlocked: number;
     stopped: number;
     total: number;
@@ -284,7 +284,7 @@ interface StatsSummary {
 }
 ```
 
-统计接受与域名列表相同的筛选参数，`bucket` 默认 `normal`；`total`、状态计数、到期分布、注册商分布等按筛选与分类过滤后计算，`latestSyncedAt` 为筛选范围内最近一次同步时间。`buckets` 始终按全库口径计算，不随筛选或 `bucket` 变化：`accountBlocked` 包含其中 `stopped` 的域名，`stopped` 与账号状态正交；三个分类计数存在重叠，不能直接相加。
+统计接受与域名列表相同的筛选参数，`bucket` 省略时按设置 `domains.ignoreAuthFailedAccounts` 解析默认口径(开启为 `active`，关闭为 `all`)，显式传值时按该分类过滤；`total`、状态计数、到期分布、注册商/账号/TLD 分布、最近同步时间等按有效口径与筛选条件计算。`buckets` 始终为全库口径，不随筛选或 `bucket` 变化：`active` 为非认证失败账号全部域名、`accountBlocked` 为认证失败账号全部域名、`total` 为全库域名总数；`active + accountBlocked = total`；`stopped` 为当前默认口径内 `suspended` 域名数(忽略开启时仅非认证失败账号，关闭时为全部账号)，是当前口径子集，不能与前两项直接相加。
 
 ## 认证
 
@@ -567,6 +567,9 @@ interface StatsSummary {
   "sync": {
     "skipFreshMinutes": 0
   },
+  "domains": {
+    "ignoreAuthFailedAccounts": true
+  },
   "accounts": {
     "directory": "C:/Users/…/deploy_configs/domain_accounts"
   }
@@ -574,9 +577,10 @@ interface StatsSummary {
 ```
 
 - `sync.skipFreshMinutes`：全量刷新跳过最近 N 分钟内已成功同步账号的阈值，`0–1440` 的整数，默认 `0`（不跳过）。
+- `domains.ignoreAuthFailedAccounts`：是否在默认口径中忽略账号认证失败(`PROVIDER_AUTH`)账号及其全部域名，布尔值，默认 `true`（忽略）。开启时省略 `bucket` 的列表/统计/导出默认使用 `active` 口径；关闭后默认口径为 `all`(全部本地域名)。显式传入 `bucket` 时始终覆盖默认口径。
 - `accounts.directory`：账号凭据配置文件目录，字符串（1–4096 字符）。未保存时返回 `DD_ACCOUNTS_DIR` 或默认目录；保存值优先，相对路径按仓库根目录解析，支持 `~` 展开。
-- 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync` 回退默认值，`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
-- 持久化键为 `sync.skipFreshMinutes` 与 `accounts.directory`，与 `auth.password_hash` 等内部键隔离。
+- 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync`/`domains` 回退默认值，`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
+- 持久化键为 `sync.skipFreshMinutes`、`domains.ignoreAuthFailedAccounts` 与 `accounts.directory`，与 `auth.password_hash` 等内部键隔离。
 
 ### `PATCH /settings`
 
@@ -587,17 +591,20 @@ interface StatsSummary {
   "sync": {
     "skipFreshMinutes": 60
   },
+  "domains": {
+    "ignoreAuthFailedAccounts": false
+  },
   "accounts": {
     "directory": "D:/deploy_configs/domain_accounts"
   }
 }
 ```
 
-- `sync` 与 `accounts` 可同时或单独更新，至少包含一个已定义字段；未传字段保持原值。
+- `sync`、`domains` 与 `accounts` 可同时或单独更新，至少包含一个已定义字段；未传字段保持原值。
 - 成功返回 `200` 与完整设置对象。
 - `accounts.directory` 保存前校验必须为已存在的目录，否则返回 `404 CONFIG_NOT_FOUND`（`账号配置目录不存在：…`）且不覆盖已保存目录；合法路径规范化后返回绝对路径。
-- 非整数、负数、超过 `1440`、字符串数字、空目录字符串、超长路径、空分组、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
-- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；不修改已保存的账号或域名数据。
+- 非整数、负数、超过 `1440`、字符串数字、非布尔值、空目录字符串、超长路径、空分组、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
+- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`domains.ignoreAuthFailedAccounts` 对后续列表、统计、默认导出与 NS 候选查询立即生效；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；不修改已保存的账号或域名数据。
 
 ## 账号同步任务
 
@@ -807,7 +814,7 @@ interface StatsSummary {
 | `status` | NormalizedStatus | — | 标准状态（归一化状态）；界面筛选器按此维度筛选，不按域名状态显示提示或账号状态 |
 | `expiry` | `all\|7d\|14d\|30d\|expired\|grace\|redemption` | — | 到期时间；界面仅提供 `expired/7d/14d/30d`，宽限期与赎回期由 `status` 承担，接口保留 `grace/redemption` 兼容 |
 | `attention` | `true\|1` | — | 只看需要关注的异常/临期状态 |
-| `bucket` | `normal\|account_blocked\|stopped\|all` | `normal` | 域名分类；默认只返回正常分类；`account_blocked`（账号认证失败）含该账号内 `suspended` 域名；`stopped`（被停止解析）为全部 `suspended` 域名；`all` 不按分类过滤；与其他筛选按交集执行 |
+| `bucket` | `active\|account_blocked\|stopped\|all` | 由设置解析：`active`(忽略开启)或 `all`(忽略关闭) | 域名分类；`active`（活跃账号）为非认证失败账号全部域名(含被停止解析等所有状态)；`account_blocked`（账号认证失败）为认证失败账号全部域名(含其中 `suspended`)，始终显式可查；`stopped`（被停止解析）为默认口径内 `suspended` 域名；`all` 为全部本地域名，始终显式可查；与其他筛选按交集执行 |
 | `sort` | `name\|expiresAt\|status\|provider\|updatedAt` | `name` | 排序字段 |
 | `order` | `asc\|desc` | `asc` | 排序方向 |
 | `page` | integer | 1 | 页码 |
@@ -910,7 +917,7 @@ interface StatsSummary {
 - `Content-Disposition: attachment; filename="domain-dashboard_domains_2026-12-13_1130.csv"`
 - UTF-8 BOM 开头，Excel 直接打开不乱码
 - 列：`name,unicode_name,provider,account,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at`
-- `account_blocked` 与 `stopped` 为 `true`/`false`；筛选导出默认 `bucket=normal`；需要导出全部域名时显式传 `bucket=all`；`bucket=account_blocked` 包含其中 `stopped=true` 的域名；`scope=selected` 仅按 ID 导出，不受 `bucket` 影响
+- `account_blocked` 与 `stopped` 为 `true`/`false`；筛选导出省略 `bucket` 时按设置 `domains.ignoreAuthFailedAccounts` 解析默认口径(开启为 `active`，关闭为 `all`)；需要导出全部域名时显式传 `bucket=all`；`bucket=account_blocked` 包含其中 `stopped=true` 的域名；`scope=selected` 仅按 ID 导出，不受 `bucket` 影响
 - 字段按 RFC 4180 转义；NS 用 `;` 连接
 - 空结果也返回表头与 200，不返回 404
 

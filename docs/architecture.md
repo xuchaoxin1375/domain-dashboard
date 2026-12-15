@@ -118,8 +118,8 @@ flowchart LR
 
 统计口径：
 
-- 总数（默认分类 `normal`，排除账号认证失败与被停止解析）、正常、即将到期（30/14/7）、已过期、宽限、赎回、被停止解析、待验证、未知。
-- 分类计数：`normal`（非认证失败账号且非 `suspended`）、`account_blocked`（认证失败账号全部域名，含其中 `suspended`）、`stopped`（全部 `suspended`，与账号状态正交）与 `total`；`stopped` 可能与 `account_blocked` 重叠，不单独提供交集计数。域名分类见[域名分类与默认总数口径](design/domain-buckets.md)。
+- 总数（默认口径由设置 `domains.ignoreAuthFailedAccounts` 解析：开启时为 `active`，只排除账号认证失败账号并计入存活账号下所有域名状态，含被停止解析；关闭时为 `all` 全部本地域名）、正常、即将到期（30/14/7）、已过期、宽限、赎回、被停止解析、待验证、未知。
+- 分类计数：`active`（非认证失败账号全部域名，不限域名状态）、`account_blocked`（认证失败账号全部域名，含其中 `suspended`，始终可显式查看）、`stopped`（当前默认口径内 `suspended` 域名，忽略开启时仅非认证失败账号，关闭时为全部账号）与 `total`（全部本地域名）；`active + accountBlocked = total`，`stopped` 是当前口径子集，不直接相加。域名分类与忽略设置见[域名默认统计口径与忽略认证失败账号设置](design/domain-default-scope.md)。
 - 状态显示：标准状态来自同步时注册商字段归一化；界面将域名状态与账号状态拆分展示——`DomainSummary` 增量返回 `accountStatus`，账号状态列为正常/认证失败/需要处理/未检查；所属账号认证失败（`accountBlocked = true`）且标准状态为 `active` 时，域名状态列改显中性灰「数据过期」；判断依据与显示规则见[域名状态判定与显示规则](design/domain-status.md)。
 - 自动续费关闭数、转移锁关闭数、隐私未开启数。
 - 按注册商、账号、TLD 的分布。

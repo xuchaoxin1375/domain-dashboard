@@ -6704,6 +6704,37 @@ dialog.modal.modal-import {
   box-shadow: var(--elev-1);
 }
 
+.settings-check-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.settings-check-control input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--c-primary);
+  cursor: pointer;
+}
+
+.settings-check-control input[disabled] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.settings-check-control label {
+  color: var(--c-text-2);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.settings-check-control input[disabled] + label {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
 .settings-panel-head {
   display: flex;
   align-items: flex-start;

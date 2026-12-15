@@ -1,4 +1,5 @@
 import {
+  type DomainBucketFilter,
   type DomainDetail,
   type DomainListQuery,
   type DomainSummary,
@@ -24,6 +25,7 @@ import {
 } from "drizzle-orm";
 import type { AppDatabase } from "../db/client.js";
 import { domains, operationItems, operations, providerAccounts } from "../db/schema.js";
+import { readIgnoreAuthFailedAccounts } from "../settings/service.js";
 
 const DAY = 86_400_000;
 
@@ -65,7 +67,14 @@ function accountBlockedSql(): SQL {
   return sql`(${providerAccounts.status} = 'error' AND COALESCE(${providerAccounts.lastErrorCode}, '') = 'PROVIDER_AUTH')`;
 }
 
-function domainWhere(query: DomainListQuery): SQL | undefined {
+function effectiveBucket(
+  query: DomainListQuery,
+  ignoreAuthFailedAccounts: boolean,
+): DomainBucketFilter {
+  return query.bucket ?? (ignoreAuthFailedAccounts ? "active" : "all");
+}
+
+function domainWhere(query: DomainListQuery, ignoreAuthFailedAccounts: boolean): SQL | undefined {
   const conditions: SQL[] = [];
   const now = new Date();
 
@@ -94,12 +103,14 @@ function domainWhere(query: DomainListQuery): SQL | undefined {
       ]),
     );
   }
-  if (query.bucket === "stopped") {
+  const bucket = effectiveBucket(query, ignoreAuthFailedAccounts);
+  if (bucket === "stopped") {
     conditions.push(eq(domains.statusNorm, "suspended"));
-  } else if (query.bucket === "account_blocked") {
+    if (ignoreAuthFailedAccounts) conditions.push(sql`NOT ${accountBlockedSql()}`);
+  } else if (bucket === "account_blocked") {
     conditions.push(accountBlockedSql());
-  } else if (query.bucket === "normal") {
-    conditions.push(sql`${domains.statusNorm} <> 'suspended' AND NOT ${accountBlockedSql()}`);
+  } else if (bucket === "active") {
+    conditions.push(sql`NOT ${accountBlockedSql()}`);
   }
 
   if (query.expiry) {
@@ -217,7 +228,8 @@ function toSummary(row: DomainRow): DomainSummary {
 }
 
 export function listDomains(database: AppDatabase, query: DomainListQuery) {
-  const where = domainWhere(query);
+  const ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database);
+  const where = domainWhere(query, ignoreAuthFailedAccounts);
   const base = database.db
     .select(selectDomain)
     .from(domains)
@@ -238,7 +250,8 @@ export function listDomains(database: AppDatabase, query: DomainListQuery) {
 }
 
 export function listAllDomains(database: AppDatabase, query: DomainListQuery): DomainSummary[] {
-  const where = domainWhere(query);
+  const ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database);
+  const where = domainWhere(query, ignoreAuthFailedAccounts);
   const base = database.db
     .select(selectDomain)
     .from(domains)
@@ -350,7 +363,10 @@ export function countDomainsByAccount(database: AppDatabase): Map<string, number
   return new Map(rows.map((row) => [row.accountId, row.value]));
 }
 
-export function countDomainBuckets(database: AppDatabase): StatsSummary["buckets"] {
+export function countDomainBuckets(
+  database: AppDatabase,
+  ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database),
+): StatsSummary["buckets"] {
   const rows = database.db
     .select({
       statusNorm: domains.statusNorm,
@@ -360,19 +376,20 @@ export function countDomainBuckets(database: AppDatabase): StatsSummary["buckets
     .from(domains)
     .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id))
     .all();
-  const buckets = { normal: 0, accountBlocked: 0, stopped: 0, total: rows.length };
+  const buckets = { active: 0, accountBlocked: 0, stopped: 0, total: rows.length };
   for (const row of rows) {
     const accountBlocked = row.accountStatus === "error" && row.lastErrorCode === "PROVIDER_AUTH";
     const stopped = row.statusNorm === "suspended";
     if (accountBlocked) buckets.accountBlocked += 1;
-    if (stopped) buckets.stopped += 1;
-    if (!accountBlocked && !stopped) buckets.normal += 1;
+    else buckets.active += 1;
+    if (stopped && (!ignoreAuthFailedAccounts || !accountBlocked)) buckets.stopped += 1;
   }
   return buckets;
 }
 
 export function getStats(database: AppDatabase, query: DomainListQuery): StatsSummary {
-  const where = domainWhere(query);
+  const ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database);
+  const where = domainWhere(query, ignoreAuthFailedAccounts);
   const base = database.db
     .select({
       provider: domains.providerId,
@@ -460,7 +477,7 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
     autoRenewOff,
     lockOff,
     privacyOff,
-    buckets: countDomainBuckets(database),
+    buckets: countDomainBuckets(database, ignoreAuthFailedAccounts),
     byProvider: [...providerCounts.entries()].map(([provider, value]) => ({
       provider: provider as StatsSummary["byProvider"][number]["provider"],
       count: value,

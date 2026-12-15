@@ -1,4 +1,5 @@
 import {
+  DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
   DOMAIN_ACCOUNT_STATUS_LABELS,
   DOMAIN_BUCKET_FILTERS,
@@ -18,7 +19,13 @@ import {
 } from "@domain-dashboard/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { useAccounts, useDomains, useExportDomains, useStats } from "../api/queries.js";
+import {
+  useAccounts,
+  useDomains,
+  useExportDomains,
+  useSettings,
+  useStats,
+} from "../api/queries.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { DomainDrawer } from "../components/DomainDrawer.js";
@@ -47,11 +54,11 @@ const ATTENTION_STATUSES = new Set([
   "pending_verification",
 ]);
 
-function readBucket(params: URLSearchParams): DomainBucketFilter {
+function readBucket(params: URLSearchParams): DomainBucketFilter | undefined {
   const value = params.get("bucket");
   return DOMAIN_BUCKET_FILTERS.includes(value as DomainBucketFilter)
     ? (value as DomainBucketFilter)
-    : "normal";
+    : undefined;
 }
 
 function expiryLabel(value: string): string {
@@ -87,7 +94,11 @@ function readFilters(params: URLSearchParams): DomainListQuery {
   };
 }
 
-function matchesClientFilters(domain: DomainSummary, filters: DomainListQuery): boolean {
+function matchesClientFilters(
+  domain: DomainSummary,
+  filters: DomainListQuery,
+  ignoreAuthFailedAccounts: boolean,
+): boolean {
   const now = Date.now();
   if (filters.q) {
     const query = filters.q.toLowerCase();
@@ -104,9 +115,13 @@ function matchesClientFilters(domain: DomainSummary, filters: DomainListQuery): 
   ) {
     return false;
   }
-  if (filters.bucket === "normal" && (domain.accountBlocked || domain.stopped)) return false;
-  if (filters.bucket === "account_blocked" && !domain.accountBlocked) return false;
-  if (filters.bucket === "stopped" && !domain.stopped) return false;
+  const bucket = filters.bucket ?? (ignoreAuthFailedAccounts ? "active" : "all");
+  if (bucket === "active" && domain.accountBlocked) return false;
+  if (bucket === "account_blocked" && !domain.accountBlocked) return false;
+  if (bucket === "stopped") {
+    if (!domain.stopped) return false;
+    if (ignoreAuthFailedAccounts && domain.accountBlocked) return false;
+  }
   if (filters.status && domain.statusNorm !== filters.status) return false;
   if (filters.attention && !ATTENTION_STATUSES.has(domain.statusNorm)) return false;
   if (filters.expiry && filters.expiry !== "all") {
@@ -167,6 +182,11 @@ export function DomainsPage() {
   const isNarrow = useMediaQuery("(max-width: 800px)");
   const { notify, dismiss } = useToast();
   const exportMutation = useExportDomains();
+  const settingsQuery = useSettings();
+  const ignoreAuthFailedAccounts =
+    settingsQuery.data?.domains.ignoreAuthFailedAccounts ?? DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
+  const defaultBucket: DomainBucketFilter = ignoreAuthFailedAccounts ? "active" : "all";
+  const effectiveBucket: DomainBucketFilter = filters.bucket ?? defaultBucket;
 
   const [search, setSearch] = useState(filters.q ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -385,9 +405,9 @@ export function DomainsPage() {
   const selectedViewItems = useMemo(() => {
     if (!selectedOnly) return [];
     return selectedItems
-      .filter((domain) => matchesClientFilters(domain, filters))
+      .filter((domain) => matchesClientFilters(domain, filters, ignoreAuthFailedAccounts))
       .sort((left, right) => compareDomainSummaries(left, right, filters.sort, filters.order));
-  }, [selectedOnly, selectedItems, filters]);
+  }, [selectedOnly, selectedItems, filters, ignoreAuthFailedAccounts]);
   const viewTotal = selectedOnly ? selectedViewItems.length : total;
   const totalPages = Math.max(1, Math.ceil(viewTotal / pageSize));
   const page = Math.min(filters.page, totalPages);
@@ -401,7 +421,7 @@ export function DomainsPage() {
       filters.status ||
       filters.expiry ||
       filters.attention ||
-      filters.bucket !== "normal",
+      (filters.bucket !== undefined && filters.bucket !== defaultBucket),
   );
   const filterSignature = useMemo(
     () =>
@@ -413,9 +433,9 @@ export function DomainsPage() {
         status: filters.status ?? "",
         expiry: filters.expiry ?? "",
         attention: filters.attention ?? "",
-        bucket: filters.bucket,
+        bucket: effectiveBucket,
       }),
-    [filters],
+    [filters, effectiveBucket],
   );
   const lastSeenFilterSignature = useRef(filterSignature);
   const pendingFilterSignature = useRef<string | null>(null);
@@ -456,15 +476,11 @@ export function DomainsPage() {
     dismiss,
     notify,
   ]);
+  const bucketExcludesAuthFailed =
+    effectiveBucket === "active" || (effectiveBucket === "stopped" && ignoreAuthFailedAccounts);
   const bucketConflictAccount =
-    filters.accountDisplayStatus === "auth_failed" && filters.bucket === "normal";
-  const bucketConflictStopped =
-    !bucketConflictAccount && filters.status === "suspended" && filters.bucket === "normal";
-  const suggestedBucket = bucketConflictAccount
-    ? "account_blocked"
-    : bucketConflictStopped
-      ? "stopped"
-      : null;
+    filters.accountDisplayStatus === "auth_failed" && bucketExcludesAuthFailed;
+  const suggestedBucket = bucketConflictAccount ? "account_blocked" : null;
   const accountScoped = Boolean(filters.accountId);
   const scopedAccount = filters.accountId
     ? accounts.find((account) => account.id === filters.accountId)
@@ -480,7 +496,8 @@ export function DomainsPage() {
     if (!bucketCounts) return undefined;
     if (value === "all") return bucketCounts.total;
     if (value === "account_blocked") return bucketCounts.accountBlocked;
-    return bucketCounts[value];
+    if (value === "active") return bucketCounts.active;
+    return bucketCounts.stopped;
   };
 
   const tableCard = (
@@ -677,13 +694,14 @@ export function DomainsPage() {
               className="select"
               aria-label="域名分类"
               title="切换域名分类"
-              value={filters.bucket}
-              onChange={(event) =>
+              value={effectiveBucket}
+              onChange={(event) => {
+                const next = event.target.value as DomainBucketFilter;
                 updateParams({
-                  bucket: event.target.value === "normal" ? undefined : event.target.value,
+                  bucket: next === defaultBucket ? undefined : next,
                   page: "1",
-                })
-              }
+                });
+              }}
             >
               {DOMAIN_BUCKET_FILTERS.map((value) => {
                 const count = bucketCount(value);
@@ -846,7 +864,7 @@ export function DomainsPage() {
                 onRemove={() => updateParams({ attention: undefined, page: "1" })}
               />
             ) : null}
-            {filters.bucket !== "normal" ? (
+            {filters.bucket && filters.bucket !== defaultBucket ? (
               <Chip
                 label="分类"
                 value={DOMAIN_BUCKET_LABELS[filters.bucket]}
@@ -1052,20 +1070,18 @@ export function DomainsPage() {
             !filters.status &&
             !filters.expiry &&
             !filters.attention &&
-            filters.bucket === "normal"
+            filters.bucket === undefined
               ? "该账号下还没有域名；可到账号页同步该账号，或清除账号筛选查看全部域名。"
               : accountScoped &&
                   scopedAccount &&
-                  filters.bucket === "normal" &&
+                  effectiveBucket === "active" &&
                   scopedAccount.domainCount > 0
-                ? "该账号的域名不在“正常”分类；切换分类为“账号认证失败”或“全部域名”查看。"
+                ? "该账号的域名不在“活跃账号”默认口径；切换分类为“账号认证失败”或“全部域名”查看。"
                 : bucketConflictAccount
-                  ? "当前分类为“正常”，账号状态为“认证失败”的域名归在“账号认证失败”分类；请切换分类查看。"
-                  : bucketConflictStopped
-                    ? "当前分类为“正常”，标准状态为“被停止解析”的域名归在“被停止解析”分类；请切换分类查看。"
-                    : hasFilters
-                      ? "当前筛选条件没有结果。若按被停止解析、赎回期或宽限期等标准状态，或按账号状态筛选，目标域名可能位于“被停止解析”“账号认证失败”或“全部域名”分类，可切换分类查看。"
-                      : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
+                  ? "当前分类不包含账号认证失败的域名；账号状态为“认证失败”的域名归在“账号认证失败”分类，请切换分类查看。"
+                  : hasFilters
+                    ? "当前筛选条件没有结果。若按被停止解析、赎回期或宽限期等标准状态，或按账号状态筛选，目标域名可能位于“账号认证失败”或“全部域名”分类，可切换分类查看。"
+                    : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
           }
           action={
             hasFilters ? (
@@ -1080,11 +1096,7 @@ export function DomainsPage() {
                       })
                 }
               >
-                {bucketConflictAccount
-                  ? "查看账号认证失败"
-                  : bucketConflictStopped
-                    ? "查看被停止解析"
-                    : "清除筛选"}
+                {bucketConflictAccount ? "查看账号认证失败" : "清除筛选"}
               </button>
             ) : (
               <button
@@ -1203,7 +1215,7 @@ export function DomainsPage() {
               <br />
               <span className="subtle">
                 {total.toLocaleString("zh-CN")} 个域名，当前分类：
-                {DOMAIN_BUCKET_LABELS[filters.bucket]}
+                {DOMAIN_BUCKET_LABELS[effectiveBucket]}
                 ，不受当前页限制。{selectedOnly ? "不受仅看已选视图影响。" : ""}
               </span>
             </span>
@@ -1228,13 +1240,15 @@ export function DomainsPage() {
           <div className="callout">
             导出内容包含分类、状态、到期、账号、注册商、NS、自动续费、锁定与隐私字段。凭据与原始密钥不会出现在
             CSV 中。
-            {filters.bucket === "normal"
-              ? " 当前仅导出正常分类；需要包含全部域名，请先把分类切换为“全部域名”。"
-              : filters.bucket === "all"
-                ? ""
-                : filters.bucket === "account_blocked"
+            {effectiveBucket === "active"
+              ? " 当前仅导出活跃账号分类（不含账号认证失败账号）；需要包含全部域名，请先把分类切换为“全部域名”。"
+              : effectiveBucket === "all"
+                ? ignoreAuthFailedAccounts
+                  ? " 当前导出全部域名，包含已忽略的账号认证失败账号。"
+                  : ""
+                : effectiveBucket === "account_blocked"
                   ? " 当前导出“账号认证失败”的全部域名，包含其中被停止解析的域名。"
-                  : ` 当前导出范围限于“${DOMAIN_BUCKET_LABELS[filters.bucket]}”分类。`}
+                  : ` 当前导出范围限于“${DOMAIN_BUCKET_LABELS[effectiveBucket]}”分类。`}
           </div>
         </div>
       </Dialog>

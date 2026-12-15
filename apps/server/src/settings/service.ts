@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import {
+  DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
   DEFAULT_SKIP_FRESH_MINUTES,
   MAX_SKIP_FRESH_MINUTES,
   type Settings,
@@ -13,6 +14,7 @@ import { getSetting, setSetting } from "../db/settings.js";
 
 const SETTING_KEYS = {
   syncSkipFreshMinutes: "sync.skipFreshMinutes",
+  domainsIgnoreAuthFailedAccounts: "domains.ignoreAuthFailedAccounts",
   accountsDirectory: "accounts.directory",
 } as const;
 
@@ -45,10 +47,20 @@ function readSkipFreshMinutes(database: AppDatabase): number {
   return value;
 }
 
+export function readIgnoreAuthFailedAccounts(database: AppDatabase): boolean {
+  const raw = getSetting(database, SETTING_KEYS.domainsIgnoreAuthFailedAccounts);
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  return DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
+}
+
 export function readSettings(database: AppDatabase, defaultAccountsDirectory: string): Settings {
   return settingsSchema.parse({
     sync: {
       skipFreshMinutes: readSkipFreshMinutes(database),
+    },
+    domains: {
+      ignoreAuthFailedAccounts: readIgnoreAuthFailedAccounts(database),
     },
     accounts: {
       directory: readAccountsDirectory(database, defaultAccountsDirectory),
@@ -65,6 +77,14 @@ export function updateSettings(
     const skipFreshMinutes = update.sync?.skipFreshMinutes;
     if (skipFreshMinutes !== undefined) {
       setSetting(database, SETTING_KEYS.syncSkipFreshMinutes, String(skipFreshMinutes));
+    }
+    const ignoreAuthFailedAccounts = update.domains?.ignoreAuthFailedAccounts;
+    if (ignoreAuthFailedAccounts !== undefined) {
+      setSetting(
+        database,
+        SETTING_KEYS.domainsIgnoreAuthFailedAccounts,
+        String(ignoreAuthFailedAccounts),
+      );
     }
     const accountsDirectory = update.accounts?.directory;
     if (accountsDirectory !== undefined) {

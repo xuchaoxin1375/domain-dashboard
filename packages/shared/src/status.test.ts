@@ -20,6 +20,7 @@ describe("shared status contract", () => {
     }
     expect(STATUS_LABELS.suspended).toBe("被停止解析");
     expect(DOMAIN_DISPLAY_STATUS_LABELS[DATA_STALE_STATUS]).toBe("数据过期");
+    expect(DOMAIN_BUCKET_LABELS.active).toBe("活跃账号");
     expect(DOMAIN_BUCKET_LABELS.account_blocked).toBe("账号认证失败");
   });
 

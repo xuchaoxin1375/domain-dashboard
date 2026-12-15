@@ -9,6 +9,7 @@ import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.
 import { runMigrations } from "../src/db/migrations.js";
 import { domains, providerAccounts } from "../src/db/schema.js";
 import { countDomainBuckets, getStats, listAllDomains, listDomains } from "../src/domains/query.js";
+import { updateSettings } from "../src/settings/service.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-buckets-"));
 let database: AppDatabase;
@@ -140,25 +141,27 @@ afterAll(() => {
 });
 
 describe("domain buckets", () => {
-  it("classifies stopped domains without excluding them from blocked accounts", () => {
+  it("classifies active accounts, blocked accounts and stopped domains scoped to the default scope", () => {
     expect(countDomainBuckets(database)).toEqual({
-      normal: 3,
+      active: 4,
       accountBlocked: 4,
-      stopped: 2,
+      stopped: 1,
       total: 8,
     });
   });
 
-  it("defaults list queries to normal and supports bucket filters", () => {
-    const normal = listDomains(database, query({ pageSize: 200 }));
-    expect(normal.total).toBe(3);
-    expect(normal.items.map((item) => item.name).sort()).toEqual([
+  it("defaults list queries to active accounts including all domain statuses and supports bucket filters", () => {
+    const active = listDomains(database, query({ pageSize: 200 }));
+    expect(active.total).toBe(4);
+    expect(active.items.map((item) => item.name).sort()).toEqual([
       "active.com",
       "error-active.com",
+      "normal-suspended.com",
       "pending.com",
     ]);
-    expect(normal.items.every((item) => !item.accountBlocked && !item.stopped)).toBe(true);
-    expect(normal.items.find((item) => item.name === "active.com")?.accountStatus).toBe(
+    expect(active.items.every((item) => !item.accountBlocked)).toBe(true);
+    expect(active.items.some((item) => item.stopped)).toBe(true);
+    expect(active.items.find((item) => item.name === "active.com")?.accountStatus).toBe(
       "connected",
     );
 
@@ -177,10 +180,7 @@ describe("domain buckets", () => {
     ]);
 
     const stopped = listDomains(database, query({ bucket: "stopped", pageSize: 200 }));
-    expect(stopped.items.map((item) => item.name).sort()).toEqual([
-      "blocked-suspended.com",
-      "normal-suspended.com",
-    ]);
+    expect(stopped.items.map((item) => item.name)).toEqual(["normal-suspended.com"]);
     expect(stopped.items.every((item) => item.stopped)).toBe(true);
 
     const all = listDomains(database, query({ bucket: "all", pageSize: 200 }));
@@ -190,14 +190,14 @@ describe("domain buckets", () => {
       accountBlocked: false,
     });
 
-    const conflict = listDomains(database, query({ status: "suspended", pageSize: 200 }));
-    expect(conflict.total).toBe(0);
+    const activeSuspended = listDomains(database, query({ status: "suspended", pageSize: 200 }));
+    expect(activeSuspended.items.map((item) => item.name)).toEqual(["normal-suspended.com"]);
 
     const suspended = listDomains(
       database,
       query({ bucket: "stopped", status: "suspended", pageSize: 200 }),
     );
-    expect(suspended.total).toBe(2);
+    expect(suspended.total).toBe(1);
 
     const blockedSuspended = listDomains(
       database,
@@ -246,13 +246,14 @@ describe("domain buckets", () => {
 
   it("reports global bucket counts alongside scoped stats", () => {
     const stats = statsSummarySchema.parse(getStats(database, query()));
-    expect(stats.total).toBe(3);
+    expect(stats.total).toBe(4);
     expect(stats.active).toBe(2);
     expect(stats.pendingVerification).toBe(1);
+    expect(stats.suspended).toBe(1);
     expect(stats.buckets).toEqual({
-      normal: 3,
+      active: 4,
       accountBlocked: 4,
-      stopped: 2,
+      stopped: 1,
       total: 8,
     });
 
@@ -261,27 +262,69 @@ describe("domain buckets", () => {
     );
     expect(filtered.total).toBe(0);
     expect(filtered.buckets).toEqual({
-      normal: 3,
+      active: 4,
       accountBlocked: 4,
-      stopped: 2,
+      stopped: 1,
       total: 8,
     });
   });
 
   it("exports rows for the selected bucket", () => {
-    expect(listAllDomains(database, query({ pageSize: 200 }))).toHaveLength(3);
-    expect(listAllDomains(database, query({ bucket: "stopped", pageSize: 200 }))).toHaveLength(2);
+    expect(listAllDomains(database, query({ pageSize: 200 }))).toHaveLength(4);
+    expect(listAllDomains(database, query({ bucket: "stopped", pageSize: 200 }))).toHaveLength(1);
     expect(listAllDomains(database, query({ bucket: "all", pageSize: 200 }))).toHaveLength(8);
   });
 
-  it("moves domains back to normal after account auth is repaired", () => {
+  it("includes accounts and stopped domains in the default scope when ignoring is disabled", () => {
+    updateSettings(
+      database,
+      { domains: { ignoreAuthFailedAccounts: false } },
+      path.join(dir, "domain_accounts"),
+    );
+    try {
+      const defaults = listDomains(database, query({ pageSize: 200 }));
+      expect(defaults.total).toBe(8);
+      expect(defaults.items.some((item) => item.accountBlocked)).toBe(true);
+
+      const stopped = listDomains(database, query({ bucket: "stopped", pageSize: 200 }));
+      expect(stopped.total).toBe(2);
+      expect(stopped.items.map((item) => item.name).sort()).toEqual([
+        "blocked-suspended.com",
+        "normal-suspended.com",
+      ]);
+
+      const active = listDomains(database, query({ bucket: "active", pageSize: 200 }));
+      expect(active.total).toBe(4);
+      expect(active.items.every((item) => !item.accountBlocked)).toBe(true);
+
+      const stats = statsSummarySchema.parse(getStats(database, query()));
+      expect(stats.total).toBe(8);
+      expect(stats.active).toBe(3);
+      expect(stats.suspended).toBe(2);
+      expect(stats.buckets).toEqual({
+        active: 4,
+        accountBlocked: 4,
+        stopped: 2,
+        total: 8,
+      });
+      expect(listAllDomains(database, query({ pageSize: 200 }))).toHaveLength(8);
+    } finally {
+      updateSettings(
+        database,
+        { domains: { ignoreAuthFailedAccounts: true } },
+        path.join(dir, "domain_accounts"),
+      );
+    }
+  });
+
+  it("moves domains back to the default scope after account auth is repaired", () => {
     database.db
       .update(providerAccounts)
       .set({ status: "connected", lastErrorCode: null })
       .where(eq(providerAccounts.id, "a-blocked"))
       .run();
     expect(countDomainBuckets(database)).toEqual({
-      normal: 6,
+      active: 8,
       accountBlocked: 0,
       stopped: 2,
       total: 8,
@@ -293,9 +336,9 @@ describe("domain buckets", () => {
       .where(eq(providerAccounts.id, "a-blocked"))
       .run();
     expect(countDomainBuckets(database)).toEqual({
-      normal: 3,
+      active: 4,
       accountBlocked: 4,
-      stopped: 2,
+      stopped: 1,
       total: 8,
     });
   });

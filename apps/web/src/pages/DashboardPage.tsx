@@ -1,6 +1,6 @@
-import type { DomainSummary } from "@domain-dashboard/shared";
+import { DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS, type DomainSummary } from "@domain-dashboard/shared";
 import { useNavigate } from "react-router";
-import { useAccounts, useDomains, useStats } from "../api/queries.js";
+import { useAccounts, useDomains, useSettings, useStats } from "../api/queries.js";
 import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
@@ -38,10 +38,12 @@ export function DashboardPage() {
   const activeRun = isSyncRunActive(run) ? run : null;
   const statsQuery = useStats({});
   const accountsQuery = useAccounts();
+  const settingsQuery = useSettings();
+  const ignoreAuthFailedAccounts =
+    settingsQuery.data?.domains.ignoreAuthFailedAccounts ?? DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
   const attentionQuery = useDomains({
     q: "",
     attention: "true",
-    bucket: "all",
     sort: "expiresAt",
     order: "asc",
     page: 1,
@@ -212,9 +214,22 @@ export function DashboardPage() {
 
       <div className="overview-stack">
         <section className="stat-band" aria-label="域名分类">
-          <button className="stat-cell" type="button" onClick={() => navigate("/domains")}>
-            <span className="stat-label">正常域名</span>
-            <span className="stat-value">{domainBuckets.normal.toLocaleString("zh-CN")}</span>
+          <button
+            className="stat-cell"
+            type="button"
+            onClick={() => navigate("/domains?bucket=active")}
+          >
+            <span className="stat-label">活跃账号域名</span>
+            <span className="stat-value">{domainBuckets.active.toLocaleString("zh-CN")}</span>
+            <Icon name="chevronRight" size={14} className="stat-go" />
+          </button>
+          <button
+            className="stat-cell"
+            type="button"
+            onClick={() => navigate("/domains?bucket=stopped")}
+          >
+            <span className="stat-label">被停止解析</span>
+            <span className="stat-value">{domainBuckets.stopped.toLocaleString("zh-CN")}</span>
             <Icon name="chevronRight" size={14} className="stat-go" />
           </button>
           <button
@@ -226,15 +241,6 @@ export function DashboardPage() {
             <span className="stat-value">
               {domainBuckets.accountBlocked.toLocaleString("zh-CN")}
             </span>
-            <Icon name="chevronRight" size={14} className="stat-go" />
-          </button>
-          <button
-            className="stat-cell"
-            type="button"
-            onClick={() => navigate("/domains?bucket=stopped")}
-          >
-            <span className="stat-label">被停止解析</span>
-            <span className="stat-value">{domainBuckets.stopped.toLocaleString("zh-CN")}</span>
             <Icon name="chevronRight" size={14} className="stat-go" />
           </button>
           <button
@@ -257,7 +263,7 @@ export function DashboardPage() {
             <button
               className="btn-link"
               type="button"
-              onClick={() => navigate("/domains?attention=1&bucket=all")}
+              onClick={() => navigate("/domains?attention=1")}
             >
               查看全部
             </button>
@@ -287,9 +293,7 @@ export function DashboardPage() {
                   className="attention-row"
                   type="button"
                   key={domain.id}
-                  onClick={() =>
-                    navigate(`/domains?bucket=all&domain=${encodeURIComponent(domain.id)}`)
-                  }
+                  onClick={() => navigate(`/domains?domain=${encodeURIComponent(domain.id)}`)}
                 >
                   <span className="attention-domain">{domain.name}</span>
                   <span className="attention-status">
@@ -419,7 +423,11 @@ export function DashboardPage() {
             <div className="card-header">
               <div>
                 <h2 className="card-title">到期分布</h2>
-                <p className="card-subtitle">按到期时间分组，仅统计当前正常分类；未知不并入正常</p>
+                <p className="card-subtitle">
+                  {ignoreAuthFailedAccounts
+                    ? "按到期时间分组，仅统计活跃账号域名（已忽略账号认证失败账号）；未知不并入正常"
+                    : "按到期时间分组，统计全部本地域名；未知不并入正常"}
+                </p>
               </div>
               <button
                 className="btn-link"
@@ -462,7 +470,11 @@ export function DashboardPage() {
             <div className="card-header">
               <div>
                 <h2 className="card-title">注册商分布</h2>
-                <p className="card-subtitle">按正常分类域名统计，不含账号认证失败与被停止解析</p>
+                <p className="card-subtitle">
+                  {ignoreAuthFailedAccounts
+                    ? "按活跃账号域名统计，不含账号认证失败账号"
+                    : "按全部本地域名统计"}
+                </p>
               </div>
             </div>
             <div className="card-body provider-list">

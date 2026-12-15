@@ -93,6 +93,7 @@ describe("settings API", () => {
     expect(initial.statusCode).toBe(200);
     expect(initial.json()).toEqual({
       sync: { skipFreshMinutes: 0 },
+      domains: { ignoreAuthFailedAccounts: true },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -102,12 +103,16 @@ describe("settings API", () => {
       { sync: { skipFreshMinutes: 1.5 } },
       { sync: { skipFreshMinutes: "60" } },
       { sync: {} },
+      { domains: {} },
+      { domains: { ignoreAuthFailedAccounts: "true" } },
+      { domains: { ignoreAuthFailedAccounts: 1 } },
       { accounts: {} },
       { accounts: { directory: "" } },
       { accounts: { directory: "x".repeat(4097) } },
       { accounts: { directory: 123 } },
       {},
       { sync: { skipFreshMinutes: 60, extra: true } },
+      { domains: { ignoreAuthFailedAccounts: true, extra: true } },
       { accounts: { directory: customDirectory, extra: true } },
       { sync: { skipFreshMinutes: 60 }, auth: { password_hash: "x" } },
     ]) {
@@ -127,6 +132,7 @@ describe("settings API", () => {
     });
     expect(unchanged.json()).toEqual({
       sync: { skipFreshMinutes: 0 },
+      domains: { ignoreAuthFailedAccounts: true },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -139,6 +145,20 @@ describe("settings API", () => {
     expect(updated.statusCode).toBe(200);
     expect(updated.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
+      domains: { ignoreAuthFailedAccounts: true },
+      accounts: { directory: config.accountsDirectory },
+    });
+
+    const domainScopeUpdated = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { domains: { ignoreAuthFailedAccounts: false } },
+    });
+    expect(domainScopeUpdated.statusCode).toBe(200);
+    expect(domainScopeUpdated.json()).toEqual({
+      sync: { skipFreshMinutes: 60 },
+      domains: { ignoreAuthFailedAccounts: false },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -151,6 +171,7 @@ describe("settings API", () => {
     expect(accountsUpdated.statusCode).toBe(200);
     expect(accountsUpdated.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
+      domains: { ignoreAuthFailedAccounts: false },
       accounts: { directory: path.resolve(customDirectory) },
     });
 
@@ -170,12 +191,14 @@ describe("settings API", () => {
     });
     expect(saved.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
+      domains: { ignoreAuthFailedAccounts: false },
       accounts: { directory: path.resolve(customDirectory) },
     });
 
     await app.close();
     const database = openDatabase(config.dbPath);
     expect(getSetting(database, "sync.skipFreshMinutes")).toBe("60");
+    expect(getSetting(database, "domains.ignoreAuthFailedAccounts")).toBe("false");
     expect(getSetting(database, "accounts.directory")).toBe(path.resolve(customDirectory));
     closeDatabase(database);
 
@@ -189,6 +212,7 @@ describe("settings API", () => {
     expect(afterRestart.statusCode).toBe(200);
     expect(afterRestart.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
+      domains: { ignoreAuthFailedAccounts: false },
       accounts: { directory: path.resolve(customDirectory) },
     });
   });
@@ -197,6 +221,7 @@ describe("settings API", () => {
     await app.close();
     const database = openDatabase(config.dbPath);
     setSetting(database, "sync.skipFreshMinutes", "not-a-number");
+    setSetting(database, "domains.ignoreAuthFailedAccounts", "not-a-boolean");
     setSetting(database, "accounts.directory", "");
     closeDatabase(database);
 
@@ -210,6 +235,7 @@ describe("settings API", () => {
     expect(corrupted.statusCode).toBe(200);
     expect(corrupted.json()).toEqual({
       sync: { skipFreshMinutes: 0 },
+      domains: { ignoreAuthFailedAccounts: true },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -219,12 +245,14 @@ describe("settings API", () => {
       headers: writeHeaders(),
       payload: {
         sync: { skipFreshMinutes: 30 },
+        domains: { ignoreAuthFailedAccounts: false },
         accounts: { directory: config.accountsDirectory },
       },
     });
     expect(repaired.statusCode).toBe(200);
     expect(repaired.json()).toEqual({
       sync: { skipFreshMinutes: 30 },
+      domains: { ignoreAuthFailedAccounts: false },
       accounts: { directory: config.accountsDirectory },
     });
   });

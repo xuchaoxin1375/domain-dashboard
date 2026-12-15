@@ -134,6 +134,10 @@ export function useUpdateSettings() {
     mutationFn: (input: SettingsUpdate) => updateSettings(input),
     onSuccess: (data, variables) => {
       queryClient.setQueryData(["settings"], data);
+      if (variables.domains?.ignoreAuthFailedAccounts !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: ["domains"] });
+        void queryClient.invalidateQueries({ queryKey: ["stats"] });
+      }
       if (variables.accounts?.directory !== undefined) {
         void queryClient.invalidateQueries({ queryKey: ["account-import-list"] });
       }

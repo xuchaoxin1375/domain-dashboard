@@ -115,7 +115,7 @@ export const domainListQuerySchema = z.object({
   status: z.enum(NORMALIZED_STATUSES).optional(),
   expiry: z.enum(EXPIRY_WINDOWS).optional(),
   attention: z.enum(["true", "1"]).optional(),
-  bucket: z.enum(DOMAIN_BUCKET_FILTERS).default("normal"),
+  bucket: z.enum(DOMAIN_BUCKET_FILTERS).optional(),
   sort: z.enum(DOMAIN_SORTS).default("name"),
   order: z.enum(SORT_ORDERS).default("asc"),
   page: z.coerce.number().int().min(1).default(1),
@@ -160,7 +160,7 @@ export const statsSummarySchema = z.object({
   lockOff: z.number().int().nonnegative(),
   privacyOff: z.number().int().nonnegative(),
   buckets: z.object({
-    normal: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
     accountBlocked: z.number().int().nonnegative(),
     stopped: z.number().int().nonnegative(),
     total: z.number().int().nonnegative(),

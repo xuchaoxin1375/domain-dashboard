@@ -7,31 +7,40 @@ describe("shared settings contract", () => {
     expect(
       settingsSchema.parse({
         sync: { skipFreshMinutes: 0 },
+        domains: { ignoreAuthFailedAccounts: true },
         accounts: { directory: "/data/accounts" },
       }),
     ).toEqual({
       sync: { skipFreshMinutes: 0 },
+      domains: { ignoreAuthFailedAccounts: true },
       accounts: { directory: "/data/accounts" },
     });
     expect(
       settingsSchema.parse({
         sync: { skipFreshMinutes: 1440 },
+        domains: { ignoreAuthFailedAccounts: false },
         accounts: { directory: "~/deploy_configs/domain_accounts" },
       }),
     ).toEqual({
       sync: { skipFreshMinutes: 1440 },
+      domains: { ignoreAuthFailedAccounts: false },
       accounts: { directory: "~/deploy_configs/domain_accounts" },
     });
     expect(settingsUpdateSchema.parse({ sync: { skipFreshMinutes: 60 } })).toEqual({
       sync: { skipFreshMinutes: 60 },
     });
+    expect(settingsUpdateSchema.parse({ domains: { ignoreAuthFailedAccounts: false } })).toEqual({
+      domains: { ignoreAuthFailedAccounts: false },
+    });
     expect(
       settingsUpdateSchema.parse({
         sync: { skipFreshMinutes: 60 },
+        domains: { ignoreAuthFailedAccounts: true },
         accounts: { directory: "/data/accounts" },
       }),
     ).toEqual({
       sync: { skipFreshMinutes: 60 },
+      domains: { ignoreAuthFailedAccounts: true },
       accounts: { directory: "/data/accounts" },
     });
     for (const payload of [
@@ -40,12 +49,16 @@ describe("shared settings contract", () => {
       { sync: { skipFreshMinutes: 1.5 } },
       { sync: { skipFreshMinutes: "60" } },
       { sync: {} },
+      { domains: {} },
+      { domains: { ignoreAuthFailedAccounts: "true" } },
+      { domains: { ignoreAuthFailedAccounts: 1 } },
       { accounts: {} },
       { accounts: { directory: "" } },
       { accounts: { directory: "x".repeat(4097) } },
       { accounts: { directory: 123 } },
       {},
       { sync: { skipFreshMinutes: 60, unknown: true } },
+      { domains: { ignoreAuthFailedAccounts: true, unknown: true } },
       { accounts: { directory: "/data/accounts", unknown: true } },
       { sync: { skipFreshMinutes: 60 }, unknown: {} },
     ]) {

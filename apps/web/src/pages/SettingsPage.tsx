@@ -1,5 +1,6 @@
 import {
   accountsDirectorySchema,
+  DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
   MAX_SKIP_FRESH_MINUTES,
   type SettingsUpdate,
   skipFreshMinutesSchema,
@@ -14,7 +15,7 @@ import { useToast } from "../components/ToastProvider.js";
 import { Icon } from "../lib/icons.js";
 
 type DraftValidation = { ok: true; value: number } | { ok: false; message: string };
-type SettingsGroup = "sync" | "accounts";
+type SettingsGroup = "sync" | "domains" | "accounts";
 
 const VALIDATION_MESSAGE = `请输入 0–${MAX_SKIP_FRESH_MINUTES} 的整数分钟。`;
 
@@ -37,6 +38,7 @@ export function SettingsPage() {
   const continueRef = useRef<HTMLButtonElement>(null);
   const [activeGroup, setActiveGroup] = useState<SettingsGroup>("sync");
   const [draftValue, setDraftValue] = useState<string | null>(null);
+  const [domainsDraftValue, setDomainsDraftValue] = useState<boolean | null>(null);
   const [accountsDraftValue, setAccountsDraftValue] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
@@ -45,16 +47,23 @@ export function SettingsPage() {
   const importListQuery = useAccountImportList(activeGroup === "accounts");
 
   const savedValue = settingsQuery.data?.sync.skipFreshMinutes;
+  const savedDomainsValue = settingsQuery.data?.domains.ignoreAuthFailedAccounts;
   const savedAccountsDirectory = settingsQuery.data?.accounts.directory;
-  const hasData = savedValue !== undefined && savedAccountsDirectory !== undefined;
+  const hasData =
+    savedValue !== undefined &&
+    savedDomainsValue !== undefined &&
+    savedAccountsDirectory !== undefined;
   const saved = savedValue ?? 0;
+  const savedDomains = savedDomainsValue ?? DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
   const savedAccounts = savedAccountsDirectory ?? "";
   const draft = draftValue ?? (hasData ? String(saved) : "");
+  const domainsDraft = domainsDraftValue ?? savedDomains;
   const accountsDraft = accountsDraftValue ?? (hasData ? savedAccounts : "");
   const syncDirty = hasData && draftValue !== null && draftValue.trim() !== String(saved);
+  const domainsDirty = hasData && domainsDraftValue !== null && domainsDraftValue !== savedDomains;
   const accountsDirty =
     hasData && accountsDraftValue !== null && accountsDraftValue.trim() !== savedAccounts;
-  const dirty = syncDirty || accountsDirty;
+  const dirty = syncDirty || domainsDirty || accountsDirty;
   const saving = updateSettings.isPending;
 
   useEffect(() => {
@@ -120,6 +129,11 @@ export function SettingsPage() {
     if (result.value === saved) setDraftValue(null);
   }
 
+  function handleDomainsChange(checked: boolean) {
+    setDomainsDraftValue(checked === savedDomains ? null : checked);
+    if (saveError) setSaveError(null);
+  }
+
   function handleAccountsChange(value: string) {
     setAccountsDraftValue(value);
     if (accountsError) setAccountsError(null);
@@ -128,6 +142,7 @@ export function SettingsPage() {
 
   function resetDraft() {
     setDraftValue(null);
+    setDomainsDraftValue(null);
     setAccountsDraftValue(null);
     setFieldError(null);
     setAccountsError(null);
@@ -147,6 +162,9 @@ export function SettingsPage() {
     }
     const update: SettingsUpdate = {};
     if (result.value !== saved) update.sync = { skipFreshMinutes: result.value };
+    if (domainsDraftValue !== null && domainsDraftValue !== savedDomains) {
+      update.domains = { ignoreAuthFailedAccounts: domainsDraftValue };
+    }
     if (accountsDirty) {
       const directoryResult = accountsDirectorySchema.safeParse(accountsDraft.trim());
       if (!directoryResult.success) {
@@ -158,8 +176,9 @@ export function SettingsPage() {
       }
       update.accounts = { directory: directoryResult.data };
     }
-    if (!update.sync && !update.accounts) {
+    if (!update.sync && !update.domains && !update.accounts) {
       setDraftValue(null);
+      setDomainsDraftValue(null);
       setAccountsDraftValue(null);
       setFieldError(null);
       setAccountsError(null);
@@ -171,6 +190,7 @@ export function SettingsPage() {
     try {
       const next = await updateSettings.mutateAsync(update);
       setDraftValue(null);
+      setDomainsDraftValue(null);
       setAccountsDraftValue(null);
       const messages: string[] = [];
       if (update.sync) {
@@ -179,6 +199,13 @@ export function SettingsPage() {
           minutes > 0
             ? `全量刷新将跳过最近 ${minutes} 分钟内已同步的账号。`
             : "全量刷新不再按近期同步时间跳过账号。",
+        );
+      }
+      if (update.domains) {
+        messages.push(
+          next.domains.ignoreAuthFailedAccounts
+            ? "默认统计已忽略账号认证失败账号，只计入活跃账号下的域名。"
+            : "默认统计已重新纳入账号认证失败账号。",
         );
       }
       if (update.accounts) {
@@ -249,6 +276,18 @@ export function SettingsPage() {
             <button
               className="settings-nav-item"
               type="button"
+              aria-current={activeGroup === "domains" ? "page" : undefined}
+              onClick={() => setActiveGroup("domains")}
+            >
+              <Icon name="globe" size={17} />
+              <span>
+                <strong>域名统计</strong>
+                <span>默认统计范围</span>
+              </span>
+            </button>
+            <button
+              className="settings-nav-item"
+              type="button"
               aria-current={activeGroup === "accounts" ? "page" : undefined}
               onClick={() => setActiveGroup("accounts")}
             >
@@ -263,7 +302,11 @@ export function SettingsPage() {
           <section
             className="settings-panel"
             aria-labelledby={
-              activeGroup === "sync" ? "settings-sync-title" : "settings-accounts-title"
+              activeGroup === "sync"
+                ? "settings-sync-title"
+                : activeGroup === "domains"
+                  ? "settings-domains-title"
+                  : "settings-accounts-title"
             }
           >
             {activeGroup === "sync" ? (
@@ -274,6 +317,16 @@ export function SettingsPage() {
                 <div>
                   <h2 id="settings-sync-title">同步</h2>
                   <p>控制全量刷新如何跳过近期已同步的账号。</p>
+                </div>
+              </div>
+            ) : activeGroup === "domains" ? (
+              <div className="settings-panel-head">
+                <span className="settings-panel-icon" aria-hidden="true">
+                  <Icon name="globe" size={18} />
+                </span>
+                <div>
+                  <h2 id="settings-domains-title">域名统计</h2>
+                  <p>控制默认统计范围与忽略规则。</p>
                 </div>
               </div>
             ) : (
@@ -356,6 +409,39 @@ export function SettingsPage() {
                     </p>
                     <p>仅对全量刷新生效；单账号同步、失败重试始终强制执行。</p>
                     <p>保存后对本实例所有设备生效，并在下一次全量刷新时使用。</p>
+                  </div>
+                </div>
+              ) : activeGroup === "domains" ? (
+                <div className="field settings-field">
+                  <div className="field-head">
+                    <label htmlFor="settings-ignore-auth-failed">忽略认证失败账号</label>
+                    {domainsDirty ? (
+                      <span className="settings-saved">
+                        已保存 <strong>{savedDomains ? "开启" : "关闭"}</strong>
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="settings-check-control">
+                    <input
+                      id="settings-ignore-auth-failed"
+                      type="checkbox"
+                      checked={domainsDraft}
+                      disabled={saving}
+                      aria-describedby="settings-ignore-auth-failed-help"
+                      onChange={(event) => handleDomainsChange(event.target.checked)}
+                    />
+                    <label htmlFor="settings-ignore-auth-failed">
+                      {domainsDraft ? "已开启" : "已关闭"}
+                    </label>
+                  </div>
+                  <div className="settings-help" id="settings-ignore-auth-failed-help">
+                    <p>
+                      开启（默认）：概览默认统计、侧栏域名数、域名默认列表与计数、账号页摘要、默认导出和名称服务器候选都不计入账号认证失败账号及其全部域名（含被停止解析等状态）。
+                    </p>
+                    <p>这些域名仍可在域名分类中选择“账号认证失败”或“全部域名”查看、筛选与导出。</p>
+                    <p>
+                      关闭后，默认口径改为全部本地域名，重新纳入这些账号；不会删除数据，也不改变同步。
+                    </p>
                   </div>
                 </div>
               ) : (
