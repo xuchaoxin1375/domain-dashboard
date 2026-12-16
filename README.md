@@ -122,6 +122,7 @@ pnpm start
 ### 文档
 
 - [启动、配置与数据运维](docs/runbook.md)
+- [Spec 开发规范与模板](docs/specs/README.md)
 - [Windows 普通用户分发包设计](docs/design/windows-package.md)
 - [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)
 - [端口自动退避与单实例运行控制](docs/design/port-auto-fallback.md)

@@ -33,5 +33,6 @@
 ## 设计、文档与变更约定
 
 - 新功能模块或跨数据/接口边界改动先写设计说明（含 Mermaid 机制图），确认后再实现；功能设计文档归入 `docs/design/`，并在 `README.md` 文档索引登记。
+- 新功能模块、跨数据/接口/权限边界的改动，动手前先按 [Spec 开发规范](docs/specs/README.md) 写 spec（目标与非目标、编号 AC、正确结果依据、任务与 RTM），经人确认后再实现；小修与纯文案可裁剪并注明理由。Spec 与设计说明可互相链接或合并为一份，存量设计文档不批量迁移。
 - 代码、测试与文档保持一致；表格相关改动同步检查 `DESIGN.md`、`docs/design/frontend-table-design.md`、`apps/web/src/components/table/README.md` 是否需要更新。
 - 界面或交互改动以用户验收为完成条件，验收前不提交；用户验收通过后再按仓库既有提交与同步规范收口。
