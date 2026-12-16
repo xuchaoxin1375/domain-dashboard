@@ -402,7 +402,7 @@ interface StatsSummary {
 
 ```json
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "mockMode": true,
   "maxNameserverBatch": 50,
   "maxNameserverSelection": 500,
@@ -1543,7 +1543,7 @@ interface WhoisJob {
 {
   "status": "ok",
   "service": "domain-dashboard",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "database": "ok",
   "uptimeSeconds": 1234
 }

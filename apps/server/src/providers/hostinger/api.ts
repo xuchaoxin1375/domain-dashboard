@@ -99,7 +99,7 @@ export async function hostingerRequest<T>(
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${credentials.apiKey}`);
   headers.set("Accept", "application/json");
-  headers.set("User-Agent", "domain-dashboard/0.2.0");
+  headers.set("User-Agent", "domain-dashboard/0.2.1");
   if (init.body && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }

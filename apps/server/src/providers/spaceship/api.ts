@@ -75,7 +75,7 @@ export async function spaceshipRequest<T>(
   headers.set("X-Api-Key", credentials.apiKey);
   headers.set("X-Api-Secret", credentials.apiSecret);
   headers.set("Accept", "application/json");
-  headers.set("User-Agent", "domain-dashboard/0.2.0");
+  headers.set("User-Agent", "domain-dashboard/0.2.1");
   if (init.body && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }

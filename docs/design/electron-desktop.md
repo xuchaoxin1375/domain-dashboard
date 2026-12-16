@@ -241,6 +241,13 @@ flowchart LR
   - 桌面与开始菜单快捷方式仍各 1 个且路径不变；`app.asar` 内版本、exe `ProductVersion`/`FileVersion` 从 `0.2.0` 变为 `0.2.1`。
   - `data/domain-dashboard.sqlite`、`data/master.key`、`data/session-secret` 与 `.env` 的 SHA-256 在升级前后及 0.2.1 启动后均一致，健康接口与首页正常；`%LOCALAPPDATA%\domain-dashboard-updater\installer.exe` 被覆盖为 0.2.1 安装器副本而非累加。
   - 静默卸载 0.2.1 后安装目录、快捷方式与卸载登记清理，profile 数据目录保留。完整测试日志仅存本机临时目录，不进入仓库。
+- 2026-12-16 发布包 0.2.1：`pnpm check`、`pnpm build` 与完整 `pnpm package:electron` 通过，生成 `dist/windows/domain-dashboard-0.2.1-win-x64-setup.exe`（`126.9 MB`，SHA-256 `20656ede668cf25f6137ed3a9e8cd3ddb975f6a7a7a1f3add10f92aab4a82f26`）与同名 `.sha256`；使用该最终安装器再次执行 `0.2.0` 到 `0.2.1` 覆盖升级验证通过，结果同上（单一卸载登记、快捷方式复用、数据哈希不变、健康与首页正常、卸载清理且保留 profile）。
+- 覆盖升级验证方法（可复现；在无同名安装与 profile 的 Windows 当前用户环境执行，或先备份并恢复相关目录、注册表项与 updater 缓存）：
+  1. 备份已有 `%LOCALAPPDATA%\domain-dashboard-updater`，确认 `%LOCALAPPDATA%\Programs\domain-dashboard`、`%LOCALAPPDATA%\domain-dashboard`、HKCU 卸载登记与快捷方式均不存在。
+  2. 静默安装旧版安装器（`/S`）；记录卸载登记 key/版本、快捷方式路径、`app.asar` 内版本、exe `ProductVersion`/`FileVersion` 与 updater 缓存哈希；用当前用户 profile 启动应用，记录 `data/domain-dashboard.sqlite`、`data/master.key`、`data/session-secret` 与 `.env` 的 SHA-256，然后正常关闭窗口。
+  3. 关闭状态下静默安装新版安装器（`/S`）；确认卸载登记仍为 1 条且 key 与安装目录不变、`DisplayName`/`DisplayVersion` 更新，快捷方式路径不变，版本文件更新，数据哈希不变，`%LOCALAPPDATA%\domain-dashboard-updater\installer.exe` 哈希等于新安装器且不产生第二个文件。
+  4. 启动新版确认健康接口、首页与数据可用后退出；运行卸载器 `/currentuser /S`，轮询确认安装目录、快捷方式与卸载登记清理且 profile 保留，再清理临时 profile 并恢复原 updater 缓存。
+- 覆盖升级验证常见坑：卸载注册表项可能没有 `InstallLocation`，真实安装目录在 `HKCU\Software\<GUID>\InstallLocation`；同一 Node 进程读取被替换的 `app.asar` 前需调用 `@electron/asar` 的 `uncacheFilesystem`（或另起进程），否则会按旧偏移读出脏数据；NSIS 静默卸载异步完成，需轮询安装目录与注册表；调用窗口 `CloseMainWindow` 前等待主窗口句柄出现；不要在有现有安装或用户数据的默认 profile 上直接执行破坏性验证。
 - 未执行/待验收：用户人工验收（从安装器安装后通过开始菜单快捷方式走查，不是自动化静默安装）；原生对话框的人工交互验证（同数据目录已有外部服务的提示与浏览器打开/退出、窗口关闭时的忙碌任务确认；外部服务检测辅助函数已有单元测试）；干净环境下的普通非管理员 Windows 账户与无 Node/pnpm 机器验收；Electron 46/Node 26；Electron 下 profile `.env` 局域网/密码配置走查；端口退避导致端口变化时桥返回新地址并跳转的实测（E2E 使用固定端口）；代码签名与自动更新不在首版范围。
 
 验收继续以以下用户结果为准（未完成项待用户验收补记）：

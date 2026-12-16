@@ -157,7 +157,7 @@ async function login(credentials: Credentials, signal?: AbortSignal): Promise<To
       headers: {
         accept: "application/json",
         "content-type": "application/json",
-        "user-agent": "domain-dashboard/0.2.0",
+        "user-agent": "domain-dashboard/0.2.1",
       },
       body: JSON.stringify({ username: credentials.apiKey, password: credentials.apiSecret }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -209,7 +209,7 @@ export async function openProviderRequest<T>(
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
   headers.set("Accept", "application/json");
-  headers.set("User-Agent", "domain-dashboard/0.2.0");
+  headers.set("User-Agent", "domain-dashboard/0.2.1");
   if (init.body && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }

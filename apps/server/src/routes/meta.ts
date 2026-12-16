@@ -15,7 +15,7 @@ import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { providerCapabilities } from "../providers/index.js";
 
-export const APP_VERSION = "0.2.0";
+export const APP_VERSION = "0.2.1";
 
 export function registerMetaRoutes(
   app: FastifyInstance,

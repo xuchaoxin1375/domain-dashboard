@@ -12,7 +12,7 @@ export function registerHealthRoutes(
     return healthSchema.parse({
       status: "ok",
       service: "domain-dashboard",
-      version: "0.2.0",
+      version: "0.2.1",
       database: "ok",
       uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
     });
