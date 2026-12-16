@@ -280,9 +280,11 @@ describe("domains and stats", () => {
     const entries = readZipEntries(response.rawPayload);
     const sheet = entries.get("xl/worksheets/sheet1.xml")?.toString("utf8") ?? "";
     expect(sheet.match(/<row r="/g) ?? []).toHaveLength(csvRows.length);
-    expect(sheet).toContain(`<autoFilter ref="A1:O${csvRows.length}"/>`);
+    expect(sheet).toContain(`<autoFilter ref="A1:Z${csvRows.length}"/>`);
     expect(sheet).toContain("account_blocked");
     expect(sheet).toContain("last_synced_at");
+    expect(sheet).toContain("suspension_reasons");
+    expect(sheet).toContain("exported_at");
     expect(sheet).toContain('t="b"');
     expect(sheet).toMatch(/<c r="I2" s="2">/);
   });
@@ -322,7 +324,7 @@ describe("domains and stats", () => {
     const entries = readZipEntries(response.rawPayload);
     const sheet = entries.get("xl/worksheets/sheet1.xml")?.toString("utf8") ?? "";
     expect(sheet.match(/<row r="/g) ?? []).toHaveLength(1);
-    expect(sheet).toContain('<autoFilter ref="A1:O1"/>');
+    expect(sheet).toContain('<autoFilter ref="A1:Z1"/>');
   });
 
   it("exports selected domains as XLSX through POST independently of filters", async () => {

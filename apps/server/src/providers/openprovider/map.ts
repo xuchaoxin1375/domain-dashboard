@@ -92,6 +92,7 @@ export function mapOpenProviderDomain(
     nameservers,
     flags: {
       type: item.type ?? null,
+      creationDate: typeof item.creation_date === "string" ? item.creation_date : null,
       autoRenewRaw,
       canRenew: Boolean(item.can_renew),
       registryExpirationDate: isoOrNull(item.registry_expiration_date),

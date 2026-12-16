@@ -345,12 +345,13 @@ flowchart TD
 ### 域名导出（XLSX / CSV）
 
 - 入口：域名页头“导出 XLSX”Split Button 打开范围弹层（主按钮默认 XLSX；箭头菜单选择 XLSX 或 CSV 后进入同一弹层并预选对应格式）。批量条“导出已选 XLSX”Split Button 主按钮直接下载已选 XLSX，箭头菜单向上展开可直接导出已选 CSV，不再二次确认。
-- 弹层说明范围与格式：范围保留全部域名（当前筛选，N）或已选域名（N）；格式默认 XLSX（Excel 原生日期/布尔单元格、表头加粗、冻结首行、自动筛选与列宽），可选 CSV（UTF-8 BOM，与既有 CSV 导出一致）。
+- 弹层说明范围与格式：范围保留全部域名（当前筛选，N）或已选域名（N）；格式默认 XLSX（Excel 原生日期/布尔/数值单元格、表头加粗、冻结首行、自动筛选与列宽），可选 CSV（UTF-8 BOM，与既有 CSV 导出一致）。
+- 导出列固定为 26 列：前 15 列保持兼容，追加停用原因、EPP 状态、验证状态、注册日期、是否溢价、隐私级别、NS 提供商与到期/问题派生字段；不支持的注册商字段留空，详见 [SPEC-0003](../specs/0003-domain-export-detail-fields.md)。
 - 提交后按钮进入“生成中/导出中”并禁用入口防重入；失败保留弹层与选择并提示错误；成功后触发下载并 toast 显示数量、格式与文件名。
 - 文件名：`domain-dashboard_domains_YYYY-MM-DD_HHmm.xlsx` 或 `.csv`，由服务端 `Content-Disposition` 与前端回退名保持一致。
 - 导出范围不以前页冒充全量；导出已选时发送明确的 ID 列表，服务端只按 ID 读取，不再叠加当前搜索或筛选。
 - 已选导出使用 POST 提交 ID 数组，避免 500 个 UUID 拼进 GET 查询串后超过请求头上限。
-- 接口与列口径见 [SPEC-0002](../specs/0002-domain-export-formats.md) 与 [API 契约](api-contract.md)。
+- 接口与列口径见 [SPEC-0002](../specs/0002-domain-export-formats.md)、[SPEC-0003](../specs/0003-domain-export-detail-fields.md) 与 [API 契约](api-contract.md)。
 
 ## 状态矩阵
 

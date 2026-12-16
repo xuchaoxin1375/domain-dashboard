@@ -1,6 +1,6 @@
 import { deflateRawSync } from "node:zlib";
 
-export type XlsxColumnType = "text" | "boolean" | "date";
+export type XlsxColumnType = "text" | "boolean" | "date" | "number";
 
 export type XlsxColumn = {
   header: string;

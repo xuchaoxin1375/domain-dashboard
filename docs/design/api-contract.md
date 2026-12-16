@@ -986,9 +986,10 @@ interface StatsSummary {
 - `200`，`Content-Type: text/csv; charset=utf-8`
 - `Content-Disposition: attachment; filename="domain-dashboard_domains_2026-12-13_1130.csv"`
 - UTF-8 BOM 开头，Excel 直接打开不乱码
-- 列：`name,unicode_name,provider,account,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at`
-- `account_blocked` 与 `stopped` 为 `true`/`false`；筛选导出省略 `bucket` 时按设置 `domains.ignoreAuthFailedAccounts` 解析默认口径(开启为 `active`，关闭为 `all`)；需要导出全部域名时显式传 `bucket=all`；`bucket=account_blocked` 包含其中 `stopped=true` 的域名；`scope=selected` 仅按 ID 导出，不受 `bucket` 影响
-- 字段按 RFC 4180 转义；NS 用 `;` 连接
+- 列（共 26 列，前 15 列顺序与值口径保持兼容，后 11 列追加）：`name,unicode_name,provider,account,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at,suspension_reasons,epp_statuses,verification_status,registration_date,is_premium,privacy_level,ns_provider,is_expired,days_until_expiry,problems,exported_at`
+- `account_blocked`、`stopped`、`locked`、`privacy`、`is_expired` 为 `true`/`false`；`is_premium` 仅注册商支持时输出 `true`/`false`，否则留空；筛选导出省略 `bucket` 时按设置 `domains.ignoreAuthFailedAccounts` 解析默认口径(开启为 `active`，关闭为 `all`)；需要导出全部域名时显式传 `bucket=all`；`bucket=account_blocked` 包含其中 `stopped=true` 的域名；`scope=selected` 仅按 ID 导出，不受 `bucket` 影响
+- `registration_date` 为 `yyyy-mm-dd`，空值留空；`days_until_expiry` 为整数或留空；`suspension_reasons`、`epp_statuses`、`ns_provider` 去重保序用 `;` 连接；`problems` 按 `suspended`、`expired` 顺序用 `;` 连接，无则留空；`exported_at` 为同一次导出共用的 ISO 8601 UTC 完整时间；字段来源、可用性矩阵与派生规则见 [SPEC-0003](../specs/0003-domain-export-detail-fields.md)
+- 字段按 RFC 4180 转义；既有 `nameservers` 仍用 `; ` 连接
 - 空结果也返回表头与 200，不返回 404
 
 ### `POST /export/domains.csv`
@@ -1015,10 +1016,10 @@ interface StatsSummary {
 
 - `200`，`Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
 - `Content-Disposition: attachment; filename="domain-dashboard_domains_2026-12-13_1130.xlsx"`
-- 工作簿包含单个工作表 `domains`，列头与 CSV 相同：`name,unicode_name,provider,account,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at`
-- `account_blocked`、`stopped`、`locked`、`privacy` 为布尔单元格；`auto_renew` 在注册商支持该字段时为布尔，否则留空；`expires_at`、`renewal_at` 为日期单元格（`yyyy-mm-dd`），空值留空；`nameservers` 用 `; ` 连接；`last_synced_at` 保留完整 ISO 时间文本
-- 文本单元格使用内联字符串而非公式；表头加粗并浅灰填充，冻结首行，启用覆盖完整数据区域的自动筛选，按内容设置列宽
-- 空结果返回只含表头的 `200` 工作簿，不返回 404
+- 工作簿包含单个工作表 `domains`，列头与 CSV 相同的 26 列（前 15 列不变，后 11 列追加）：`name,unicode_name,provider,account,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at,suspension_reasons,epp_statuses,verification_status,registration_date,is_premium,privacy_level,ns_provider,is_expired,days_until_expiry,problems,exported_at`
+- `account_blocked`、`stopped`、`locked`、`privacy`、`is_expired` 为布尔单元格；`auto_renew` 在注册商支持该字段时为布尔，否则留空；`is_premium` 在支持注册商有值时布尔，否则为空单元格；`expires_at`、`renewal_at`、`registration_date` 为日期单元格（`yyyy-mm-dd`），空值留空；`days_until_expiry` 为数值单元格，空值留空；`nameservers` 用 `; ` 连接，`suspension_reasons`、`epp_statuses`、`ns_provider` 用 `;` 连接；`last_synced_at` 与 `exported_at` 保留完整 ISO 时间文本
+- 文本单元格使用内联字符串而非公式；表头加粗并浅灰填充，冻结首行，启用覆盖完整数据区域（到 `Z` 列）的自动筛选，按内容设置列宽；字段来源与派生口径见 [SPEC-0003](../specs/0003-domain-export-detail-fields.md)
+- 空结果返回只含 26 列表头的 `200` 工作簿（`autoFilter` 为 `A1:Z1`），不返回 404
 - `scope=selected` 缺少 `ids` 返回 `400 VALIDATION_ERROR`
 
 ### `POST /export/domains.xlsx`

@@ -82,6 +82,7 @@ describe("Hostinger domain mapping", () => {
       { host: "ns3.example.com", provider: "hostinger" },
     ]);
     expect(mapped.flags.autoRenewKnown).toBe(false);
+    expect(mapped.flags.registeredAt).toBe("2020-01-01T00:00:00Z");
     expect(mapped.flags.detailMissing).toBe(false);
     expect(mapped.detailSyncedAt).toBe(now.toISOString());
   });
@@ -97,6 +98,7 @@ describe("Hostinger domain mapping", () => {
     expect(mapped.nameservers).toEqual([]);
     expect(mapped.detailSyncedAt).toBeNull();
     expect(mapped.syncError).toBe("detail unavailable");
+    expect(mapped.flags.registeredAt).toBeNull();
     expect(mapped.flags.detailMissing).toBe(true);
   });
 });

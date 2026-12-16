@@ -89,6 +89,12 @@ describe("OpenProvider domain mapping", () => {
     expect(mapped.nameservers).toEqual([{ host: "ns1.example.com" }, { host: "ns2.example.com" }]);
     expect(mapped.flags.autoRenewRaw).toBe("off");
     expect(mapped.flags.providerId).toBe(30789983);
+    expect(mapped.flags.creationDate).toBeNull();
+  });
+
+  it("keeps creation date in flags for export", () => {
+    const mapped = mapOpenProviderDomain(item({ creation_date: "2020-01-01 00:00:00" }), now);
+    expect(mapped.flags.creationDate).toBe("2020-01-01 00:00:00");
   });
 
   it("maps autorenew on and default", () => {

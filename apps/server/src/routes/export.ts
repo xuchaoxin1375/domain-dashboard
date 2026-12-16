@@ -1,8 +1,12 @@
-import { type DomainSummary, exportQuerySchema } from "@domain-dashboard/shared";
+import { exportQuerySchema } from "@domain-dashboard/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import type { AppDatabase } from "../db/client.js";
-import { listAllDomains, listDomainsByIds } from "../domains/query.js";
+import {
+  type DomainExportRecord,
+  listAllDomainsForExport,
+  listDomainsByIdsForExport,
+} from "../domains/query.js";
 import {
   type DomainExportFormat,
   domainExportFilename,
@@ -21,7 +25,7 @@ function normalizeIds(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
-function rowsForQuery(database: AppDatabase, rawQuery: unknown): DomainSummary[] {
+function rowsForQuery(database: AppDatabase, rawQuery: unknown): DomainExportRecord[] {
   const query = exportQuerySchema.parse(rawQuery);
   if (query.scope === "selected") {
     const ids = normalizeIds((query.ids ?? "").split(","));
@@ -30,40 +34,42 @@ function rowsForQuery(database: AppDatabase, rawQuery: unknown): DomainSummary[]
     }
     // Selected export is defined by the explicit ID list; never intersect it
     // with the list page's current search or filters.
-    return listDomainsByIds(database, ids);
+    return listDomainsByIdsForExport(database, ids);
   }
-  return listAllDomains(database, {
+  return listAllDomainsForExport(database, {
     ...query,
     page: 1,
     pageSize: 200,
   });
 }
 
-function rowsForSelection(database: AppDatabase, rawBody: unknown): DomainSummary[] {
+function rowsForSelection(database: AppDatabase, rawBody: unknown): DomainExportRecord[] {
   const input = exportSelectedRequestSchema.parse(rawBody);
   const ids = normalizeIds(input.ids);
   if (ids.length === 0) {
     throw new HttpError(400, "VALIDATION_ERROR", "ids is required when scope=selected.");
   }
-  return listDomainsByIds(database, ids);
+  return listDomainsByIdsForExport(database, ids);
 }
 
 function sendExport(
   reply: FastifyReply,
   format: DomainExportFormat,
-  rows: DomainSummary[],
+  rows: DomainExportRecord[],
 ): FastifyReply {
-  const filename = domainExportFilename(format);
+  const exportedAt = new Date();
+  const filename = domainExportFilename(format, exportedAt);
+  const options = { exportedAt };
   if (format === "xlsx") {
     return reply
       .header("content-type", XLSX_CONTENT_TYPE)
       .header("content-disposition", `attachment; filename="${filename}"`)
-      .send(renderDomainExportXlsx(rows));
+      .send(renderDomainExportXlsx(rows, options));
   }
   return reply
     .header("content-type", "text/csv; charset=utf-8")
     .header("content-disposition", `attachment; filename="${filename}"`)
-    .send(renderDomainExportCsv(rows));
+    .send(renderDomainExportCsv(rows, options));
 }
 
 export function registerExportRoutes(app: FastifyInstance, database: AppDatabase): void {

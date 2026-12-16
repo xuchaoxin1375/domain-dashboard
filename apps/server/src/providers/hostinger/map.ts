@@ -76,6 +76,7 @@ export function mapHostingerDomain(
       type: item.type,
       verification: item.verification,
       folders: item.folders,
+      registeredAt: detail?.registered_at ?? null,
       message: detail?.message ?? null,
       isLockable: detail?.is_lockable ?? null,
       isPrivacyProtectionAllowed: detail?.is_privacy_protection_allowed ?? null,

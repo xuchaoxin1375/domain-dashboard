@@ -187,7 +187,7 @@
 - 使用领域词：域名、注册商、账号、名称服务器、只读、可写、回读、部分成功。
 - Mock 相关必须明示：“Mock 数据”“Mock 账号创建后立即导入演示域名”“本轮不访问真实注册商”。
 - 时间显示本地时区，相对时间只作辅助；精确值可在详情查看。
-- 导出文件名：域名导出默认 XLSX 为 `domain-dashboard_domains_YYYY-MM-DD_HHmm.xlsx`，可选 CSV 为 `domain-dashboard_domains_YYYY-MM-DD_HHmm.csv`；WHOIS 批量结果：`domain-dashboard_whois_YYYY-MM-DD_HHmm.csv`。
+- 导出文件名：域名导出默认 XLSX 为 `domain-dashboard_domains_YYYY-MM-DD_HHmm.xlsx`，可选 CSV 为 `domain-dashboard_domains_YYYY-MM-DD_HHmm.csv`；两份格式固定 26 列，前 15 列保持兼容，追加状态细项、关键属性与 `exported_at` 等派生列（不支持的注册商留空）；WHOIS 批量结果：`domain-dashboard_whois_YYYY-MM-DD_HHmm.csv`。
 
 ## 动效
 

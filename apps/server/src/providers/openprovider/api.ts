@@ -25,6 +25,7 @@ export interface OpenProviderDomainItem {
   status: string;
   type: string;
   autorenew: string;
+  creation_date?: string | null;
   expiration_date: string | null;
   renewal_date: string | null;
   registry_expiration_date?: string | null;

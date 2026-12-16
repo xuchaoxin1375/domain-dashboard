@@ -198,6 +198,12 @@ type DomainRow = {
   syncError: string | null;
 };
 
+export interface DomainExportRecord {
+  domain: DomainSummary;
+  flags: Record<string, unknown>;
+  raw: Record<string, unknown>;
+}
+
 function toSummary(row: DomainRow): DomainSummary {
   return {
     id: row.id,
@@ -270,6 +276,47 @@ export function listDomainsByIds(database: AppDatabase, ids: string[]): DomainSu
     .orderBy(asc(domains.name))
     .all() as DomainRow[];
   return rows.map(toSummary);
+}
+
+type DomainExportRow = DomainRow & { flagsJson: string; rawJson: string };
+
+function toExportRecord(row: DomainExportRow): DomainExportRecord {
+  return {
+    domain: toSummary(row),
+    flags: parseRecord(row.flagsJson),
+    raw: parseRecord(row.rawJson),
+  };
+}
+
+export function listAllDomainsForExport(
+  database: AppDatabase,
+  query: DomainListQuery,
+): DomainExportRecord[] {
+  const ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database);
+  const where = domainWhere(query, ignoreAuthFailedAccounts);
+  const base = database.db
+    .select({ ...selectDomain, flagsJson: domains.flagsJson, rawJson: domains.rawJson })
+    .from(domains)
+    .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id));
+  const rows = (where ? base.where(where) : base)
+    .orderBy(...orderBy(query))
+    .all() as DomainExportRow[];
+  return rows.map(toExportRecord);
+}
+
+export function listDomainsByIdsForExport(
+  database: AppDatabase,
+  ids: string[],
+): DomainExportRecord[] {
+  if (ids.length === 0) return [];
+  const rows = database.db
+    .select({ ...selectDomain, flagsJson: domains.flagsJson, rawJson: domains.rawJson })
+    .from(domains)
+    .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id))
+    .where(inArray(domains.id, ids))
+    .orderBy(asc(domains.name))
+    .all() as DomainExportRow[];
+  return rows.map(toExportRecord);
 }
 
 export function matchDomains(
