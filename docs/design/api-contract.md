@@ -636,6 +636,33 @@ interface StatsSummary {
 - 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync`/`domains` 回退默认值，`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
 - 持久化键为 `sync.skipFreshMinutes`、`domains.ignoreAuthFailedAccounts` 与 `accounts.directory`，与 `auth.password_hash` 等内部键隔离。
 
+### `POST /settings/accounts-directory/validate`
+
+实时校验账号配置文件目录，不写入设置。请求：
+
+```json
+{ "directory": "~/Desktop/deploy_configs/domain_accounts" }
+```
+
+目录无效时也返回 `200`，通过 `valid` 与 `status` 区分；响应：
+
+```json
+{
+  "valid": true,
+  "status": "ok",
+  "input": "~/Desktop/deploy_configs/domain_accounts",
+  "directory": "C:/Users/…/Desktop/deploy_configs/domain_accounts",
+  "message": "目录可用",
+  "csvFileCount": 3
+}
+```
+
+- `directory` 为 1–4096 字符字符串，沿用保存时的规范化规则(绝对路径、相对仓库根目录路径与 `~` 展开)；响应中的 `directory` 始终是规范化后的绝对路径。
+- `status` 取值：`ok`、`not_found`、`not_directory`、`unreadable`；`valid` 仅在 `ok` 时为 `true`。
+- `message` 为中文结果说明(如 `目录不存在：…`、`路径不是目录：…`、`无法读取目录（权限不足或不可访问）：…`)；`csvFileCount` 为当前目录直属 `*.csv` 文件数量(不区分大小写)，仅在 `ok` 时为数字，否则为 `null`。
+- 请求体格式错误(空路径、超过 4096 字符、非字符串、多余字段等)返回 `400 VALIDATION_ERROR`；未认证返回 `401`，缺少 CSRF 返回 `403`；响应使用 `Cache-Control: no-store`。
+- 不提供目录列表接口。Electron 桌面端通过受信任的 `dd:selectDirectory` IPC 调用系统文件夹对话框(`dialog.showOpenDialog`，`properties: ["openDirectory"]`)取得真实路径并回填草稿；浏览器端不提供选择按钮，保留手动输入与实时校验；两种方式都不自动保存，且选择/输入后仍调用本接口校验。
+
 ### `PATCH /settings`
 
 请求体为任意已知分组的部分更新，至少包含一个字段；未传字段保持原值：
@@ -656,7 +683,7 @@ interface StatsSummary {
 
 - `sync`、`domains` 与 `accounts` 可同时或单独更新，至少包含一个已定义字段；未传字段保持原值。
 - 成功返回 `200` 与完整设置对象。
-- `accounts.directory` 保存前校验必须为已存在的目录，否则返回 `404 CONFIG_NOT_FOUND`（`账号配置目录不存在：…`）且不覆盖已保存目录；合法路径规范化后返回绝对路径。
+- `accounts.directory` 保存前校验必须为存在且可读取的目录，否则返回 `404 CONFIG_NOT_FOUND`（`账号配置目录不存在：…`、`账号配置路径不是目录：…` 或 `账号配置目录无法读取（权限不足或不可访问）：…`）且不覆盖已保存目录；合法路径规范化后返回绝对路径。
 - 非整数、负数、超过 `1440`、字符串数字、非布尔值、空目录字符串、超长路径、空分组、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
 - 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`domains.ignoreAuthFailedAccounts` 对后续列表、统计、默认导出与 NS 候选查询立即生效；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；不修改已保存的账号或域名数据。
 
@@ -839,7 +866,7 @@ interface StatsSummary {
 { "directory": "D:/deploy_configs/domain_accounts" }
 ```
 
-成功返回与 `GET /import/accounts` 相同的最新目录、文件与待移除账号；目录不存在或不是目录返回 `404 CONFIG_NOT_FOUND`，且不覆盖已保存目录。
+成功返回与 `GET /import/accounts` 相同的最新目录、文件与待移除账号；目录不存在、不是目录或无法读取返回 `404 CONFIG_NOT_FOUND`，且不覆盖已保存目录。保存前校验与 `POST /settings/accounts-directory/validate` 共用同一检查规则。
 
 ### `POST /import/accounts/apply`
 

@@ -1,6 +1,7 @@
 import type {
   AccountConnectionTest,
   AccountCreate,
+  AccountDirectoryValidation,
   AccountImportApplyResult,
   AccountImportList,
   AccountImportRowRequest,
@@ -183,6 +184,14 @@ export function updateSettings(input: SettingsUpdate): Promise<Settings> {
   return apiFetch("/settings", {
     method: "PATCH",
     body: JSON.stringify(input),
+  });
+}
+
+export function validateAccountDirectory(directory: string): Promise<AccountDirectoryValidation> {
+  return apiFetch("/settings/accounts-directory/validate", {
+    method: "POST",
+    body: JSON.stringify({ directory }),
+    cache: "no-store",
   });
 }
 

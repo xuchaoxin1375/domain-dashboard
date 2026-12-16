@@ -1,10 +1,14 @@
-import fs from "node:fs";
-import { type Settings, settingsUpdateSchema } from "@domain-dashboard/shared";
+import {
+  accountDirectoryValidationRequestSchema,
+  type Settings,
+  settingsUpdateSchema,
+} from "@domain-dashboard/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { HttpError } from "../http/errors.js";
-import { normalizeAccountsDirectory, readSettings, updateSettings } from "../settings/service.js";
+import { checkAccountsDirectory, requireReadableAccountsDirectory } from "../settings/directory.js";
+import { readSettings, updateSettings } from "../settings/service.js";
 
 export function registerSettingsRoutes(
   app: FastifyInstance,
@@ -13,22 +17,21 @@ export function registerSettingsRoutes(
 ): void {
   app.get("/", async (): Promise<Settings> => readSettings(database, config.accountsDirectory));
 
+  app.post("/accounts-directory/validate", async (request) => {
+    const parsed = accountDirectoryValidationRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new HttpError(400, "VALIDATION_ERROR", "Invalid directory.", parsed.error.issues);
+    }
+    return checkAccountsDirectory(parsed.data.directory);
+  });
+
   app.patch("/", async (request): Promise<Settings> => {
     const parsed = settingsUpdateSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new HttpError(400, "VALIDATION_ERROR", "Invalid settings.", parsed.error.issues);
     }
     if (parsed.data.accounts?.directory !== undefined) {
-      const directory = normalizeAccountsDirectory(parsed.data.accounts.directory);
-      let valid = false;
-      try {
-        valid = fs.statSync(directory).isDirectory();
-      } catch {
-        valid = false;
-      }
-      if (!valid) {
-        throw new HttpError(404, "CONFIG_NOT_FOUND", `账号配置目录不存在：${directory}`);
-      }
+      requireReadableAccountsDirectory(parsed.data.accounts.directory);
     }
     return updateSettings(database, parsed.data, config.accountsDirectory);
   });

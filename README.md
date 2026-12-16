@@ -136,6 +136,7 @@ pnpm start
 - [Hostinger 真实接入](docs/design/hostinger-live.md)
 - [OpenProvider 真实接入](docs/design/openprovider-live.md)
 - [账号目录导入与批量同步](docs/design/account-directory-import.md)
+- [账号配置文件目录选择与实时校验（SPEC-0004）](docs/specs/0004-account-directory-picker.md)
 - [账号配置同步与移除账号设计](docs/design/account-config-sync.md)
 - [前端表格设计与开发规范](docs/design/frontend-table-design.md)
 - [表格列顺序调整（表头拖动与显示选项）](docs/design/column-order-drag.md)

@@ -3,6 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { IpcMainInvokeEvent } from "electron";
 import { app, BrowserWindow, dialog, ipcMain, shell, utilityProcess } from "electron";
+import { createSelectDirectoryHandler } from "./directory-dialog.js";
 import { appendLogFile, createDesktopLogger } from "./logger.js";
 import { buildServiceEnvironment, resolveProfilePaths } from "./profile.js";
 import { describeBusyWork } from "./protocol.js";
@@ -313,6 +314,17 @@ function registerIpcHandlers(): void {
     if (!isTrustedSender(event)) throw new Error("不受信任的桌面桥调用来源。");
     return handleRetryStart();
   });
+  const selectDirectory = createSelectDirectoryHandler({
+    isTrustedSender: (event) => isTrustedSender(event as IpcMainInvokeEvent),
+    getWindow: () => mainWindow,
+    showOpenDialog: (window, options) =>
+      window && !window.isDestroyed()
+        ? dialog.showOpenDialog(window, options)
+        : dialog.showOpenDialog(options),
+  });
+  ipcMain.handle("dd:selectDirectory", (event: IpcMainInvokeEvent, options?: unknown) =>
+    selectDirectory(event, options),
+  );
 }
 
 async function loadOpsHelpers(): Promise<OpsRuntimeHelpers> {

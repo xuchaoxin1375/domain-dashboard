@@ -52,3 +52,4 @@
 | [SPEC-0001](../design/mock-data-policy.md) | Mock 数据默认关闭与清理策略 | Implemented | 2026-12-16 | [设计说明（兼任 spec）](../design/mock-data-policy.md)、[electron-desktop](../design/electron-desktop.md) |
 | [SPEC-0002](0002-domain-export-formats.md) | 域名导出改为默认 XLSX 并保留 CSV 选项 | Implemented | 2026-12-16 | [设计说明（兼任 spec）](0002-domain-export-formats.md) |
 | [SPEC-0003](0003-domain-export-detail-fields.md) | 域名导出补充状态细项、关键属性与派生列 | Implemented | 2026-12-16 | [设计说明（兼任 spec）](0003-domain-export-detail-fields.md) |
+| [SPEC-0004](0004-account-directory-picker.md) | 账号配置文件目录选择与实时校验 | Implemented | 2026-12-16 | [设计说明](../design/account-directory-picker.md) |

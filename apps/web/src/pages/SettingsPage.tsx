@@ -1,5 +1,4 @@
 import {
-  accountsDirectorySchema,
   DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
   MAX_SKIP_FRESH_MINUTES,
   type SettingsUpdate,
@@ -10,9 +9,16 @@ import { useLocation, useNavigate } from "react-router";
 import { useAccountImportList, useSettings, useUpdateSettings } from "../api/queries.js";
 import { AccountImportFilePreview } from "../components/AccountImportFilePreview.js";
 import { Dialog } from "../components/Dialog.js";
+import { DirectoryValidationFeedback } from "../components/DirectoryValidationFeedback.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
+import { hasDesktopDirectoryPicker, pickDesktopDirectory } from "../lib/desktop-directory.js";
 import { Icon } from "../lib/icons.js";
+import {
+  type DirectoryValidationOutcome,
+  isDirectoryValidationInvalid,
+  useAccountDirectoryValidation,
+} from "../lib/use-account-directory-validation.js";
 
 type DraftValidation = { ok: true; value: number } | { ok: false; message: string };
 type SettingsGroup = "sync" | "domains" | "accounts";
@@ -44,7 +50,11 @@ export function SettingsPage() {
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const [openingPicker, setOpeningPicker] = useState(false);
+  const [checkingBeforeSave, setCheckingBeforeSave] = useState(false);
+  const directoryValidation = useAccountDirectoryValidation();
   const importListQuery = useAccountImportList(activeGroup === "accounts");
+  const nativePickerAvailable = hasDesktopDirectoryPicker();
 
   const savedValue = settingsQuery.data?.sync.skipFreshMinutes;
   const savedDomainsValue = settingsQuery.data?.domains.ignoreAuthFailedAccounts;
@@ -64,7 +74,10 @@ export function SettingsPage() {
   const accountsDirty =
     hasData && accountsDraftValue !== null && accountsDraftValue.trim() !== savedAccounts;
   const dirty = syncDirty || domainsDirty || accountsDirty;
-  const saving = updateSettings.isPending;
+  const updateSaving = updateSettings.isPending;
+  const saving = updateSaving || checkingBeforeSave;
+  const accountsFeedbackInvalid =
+    Boolean(accountsError) || isDirectoryValidationInvalid(directoryValidation.state);
 
   useEffect(() => {
     if (!dirty) return;
@@ -138,6 +151,38 @@ export function SettingsPage() {
     setAccountsDraftValue(value);
     if (accountsError) setAccountsError(null);
     if (saveError) setSaveError(null);
+    directoryValidation.scheduleValidation(value);
+  }
+
+  function handleAccountsBlur() {
+    if (saving) return;
+    if (accountsError) setAccountsError(null);
+    void directoryValidation.validateNow(accountsDraft);
+  }
+
+  async function pickNativeDirectory() {
+    if (saving || openingPicker) return;
+    setAccountsError(null);
+    if (saveError) setSaveError(null);
+    setOpeningPicker(true);
+    try {
+      const startPath =
+        directoryValidation.state.phase === "valid" &&
+        directoryValidation.state.value === accountsDraft
+          ? directoryValidation.state.result.directory
+          : savedAccounts;
+      const picked = await pickDesktopDirectory(startPath || undefined);
+      if (!picked) return;
+      setAccountsDraftValue(picked);
+      setAccountsError(null);
+      if (saveError) setSaveError(null);
+      void directoryValidation.validateNow(picked);
+      window.setTimeout(() => accountsInputRef.current?.focus(), 0);
+    } catch {
+      setAccountsError("无法打开系统目录选择窗口，请手动输入路径。");
+    } finally {
+      setOpeningPicker(false);
+    }
   }
 
   function resetDraft() {
@@ -147,11 +192,13 @@ export function SettingsPage() {
     setFieldError(null);
     setAccountsError(null);
     setSaveError(null);
+    setOpeningPicker(false);
+    directoryValidation.reset();
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!hasData || saving) return;
+    if (!hasData || saving || openingPicker) return;
     const result = validateDraft(draft);
     if (!result.ok) {
       setFieldError(result.message);
@@ -160,21 +207,29 @@ export function SettingsPage() {
       window.requestAnimationFrame(() => inputRef.current?.focus());
       return;
     }
+    setFieldError(null);
+    setSaveError(null);
+    setAccountsError(null);
     const update: SettingsUpdate = {};
     if (result.value !== saved) update.sync = { skipFreshMinutes: result.value };
     if (domainsDraftValue !== null && domainsDraftValue !== savedDomains) {
       update.domains = { ignoreAuthFailedAccounts: domainsDraftValue };
     }
     if (accountsDirty) {
-      const directoryResult = accountsDirectorySchema.safeParse(accountsDraft.trim());
-      if (!directoryResult.success) {
-        setAccountsError("请输入有效的配置文件目录路径（1–4096 字符）。");
-        setSaveError(null);
+      setCheckingBeforeSave(true);
+      let outcome: DirectoryValidationOutcome;
+      try {
+        outcome = await directoryValidation.validateNow(accountsDraft);
+      } finally {
+        setCheckingBeforeSave(false);
+      }
+      if (!outcome.valid) {
+        if (outcome.stale && outcome.message) setAccountsError(outcome.message);
         setActiveGroup("accounts");
-        window.requestAnimationFrame(() => accountsInputRef.current?.focus());
+        window.setTimeout(() => accountsInputRef.current?.focus(), 0);
         return;
       }
-      update.accounts = { directory: directoryResult.data };
+      update.accounts = { directory: accountsDraft.trim() };
     }
     if (!update.sync && !update.domains && !update.accounts) {
       setDraftValue(null);
@@ -182,16 +237,16 @@ export function SettingsPage() {
       setAccountsDraftValue(null);
       setFieldError(null);
       setAccountsError(null);
+      directoryValidation.reset();
       return;
     }
-    setFieldError(null);
-    setAccountsError(null);
-    setSaveError(null);
     try {
       const next = await updateSettings.mutateAsync(update);
       setDraftValue(null);
       setDomainsDraftValue(null);
       setAccountsDraftValue(null);
+      directoryValidation.reset();
+      setAccountsError(null);
       const messages: string[] = [];
       if (update.sync) {
         const minutes = next.sync.skipFreshMinutes;
@@ -464,30 +519,47 @@ export function SettingsPage() {
                         disabled={saving}
                         spellCheck={false}
                         placeholder="例如 C:/Users/.../deploy_configs/domain_accounts 或 ~/Desktop/..."
-                        aria-invalid={accountsError ? "true" : undefined}
-                        aria-describedby={
-                          accountsError
-                            ? "settings-accounts-directory-help settings-accounts-directory-error"
-                            : "settings-accounts-directory-help"
-                        }
+                        aria-invalid={accountsFeedbackInvalid ? "true" : undefined}
+                        aria-describedby="settings-accounts-directory-feedback settings-accounts-directory-help"
                         onChange={(event) => handleAccountsChange(event.target.value)}
+                        onBlur={handleAccountsBlur}
                       />
+                      {nativePickerAvailable ? (
+                        <button
+                          className="btn btn-secondary"
+                          type="button"
+                          disabled={saving || openingPicker}
+                          onClick={() => void pickNativeDirectory()}
+                        >
+                          <Icon
+                            name={openingPicker ? "loader" : "folder"}
+                            size={14}
+                            className={openingPicker ? "spin" : undefined}
+                          />
+                          {openingPicker ? "正在打开…" : "选择目录"}
+                        </button>
+                      ) : null}
                     </div>
-                    {accountsError ? (
-                      <p
-                        className="field-error"
-                        id="settings-accounts-directory-error"
-                        role="alert"
-                      >
-                        {accountsError}
-                      </p>
-                    ) : null}
+                    <DirectoryValidationFeedback
+                      id="settings-accounts-directory-feedback"
+                      state={directoryValidation.state}
+                      serverError={accountsError}
+                      onRetry={() => {
+                        setAccountsError(null);
+                        void directoryValidation.validateNow(accountsDraft);
+                      }}
+                    />
                     <div className="settings-help" id="settings-accounts-directory-help">
                       <p>账号凭据目录是唯一配置真源；这里的路径用于“同步账号配置”和下方预览。</p>
                       <p>
-                        支持绝对路径、相对仓库根目录的路径与 <code>~</code>{" "}
-                        展开；保存前会校验目录存在。
+                        支持绝对路径、相对仓库根目录的路径与 <code>~</code> 展开。
                       </p>
+                      <p>
+                        {nativePickerAvailable
+                          ? "可点击“选择目录”调起系统文件夹选择窗口并回填路径；选择后仍需保存。"
+                          : "当前通过浏览器访问，浏览器不会向网页提供本机目录的完整路径，请手动输入路径；在 Electron 桌面端可使用“选择目录”调起系统窗口。"}
+                      </p>
+                      <p>输入或失焦后会实时校验目录是否存在且可读取；无效路径不能保存。</p>
                       <p>
                         未在此保存时回退到环境变量 <code>DD_ACCOUNTS_DIR</code> 或默认目录。
                       </p>
@@ -550,7 +622,12 @@ export function SettingsPage() {
                     <Icon name="alertCircle" size={14} />
                     <span>{saveError}</span>
                   </>
-                ) : saving ? (
+                ) : checkingBeforeSave ? (
+                  <>
+                    <Icon name="loader" size={14} className="spin" />
+                    <span>正在校验配置文件目录…</span>
+                  </>
+                ) : updateSaving ? (
                   <>
                     <Icon name="loader" size={14} className="spin" />
                     <span>正在保存设置…</span>

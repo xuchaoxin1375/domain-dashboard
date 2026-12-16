@@ -16,6 +16,7 @@ export interface DesktopBridge {
   quitApp(options?: DesktopLifecycleOptions): Promise<DesktopLifecycleResult>;
   stopService?(): Promise<void>;
   restartService?(options?: DesktopLifecycleOptions): Promise<DesktopLifecycleResult>;
+  selectDirectory?(options?: { defaultPath?: string }): Promise<string | null>;
 }
 
 export interface ResolvedLifecycleCapabilities {
@@ -43,7 +44,8 @@ function getDesktopBridge(): DesktopBridge | null {
     bridge.host !== "electron" ||
     typeof bridge.quitApp !== "function" ||
     (bridge.stopService !== undefined && typeof bridge.stopService !== "function") ||
-    (bridge.restartService !== undefined && typeof bridge.restartService !== "function")
+    (bridge.restartService !== undefined && typeof bridge.restartService !== "function") ||
+    (bridge.selectDirectory !== undefined && typeof bridge.selectDirectory !== "function")
   ) {
     return null;
   }

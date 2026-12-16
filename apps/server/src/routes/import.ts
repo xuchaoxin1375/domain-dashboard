@@ -23,11 +23,8 @@ import {
   readImportDirectory,
   readImportRow,
 } from "../import/account-directory.js";
-import {
-  normalizeAccountsDirectory,
-  readAccountsDirectory,
-  updateSettings,
-} from "../settings/service.js";
+import { requireReadableAccountsDirectory } from "../settings/directory.js";
+import { readAccountsDirectory, updateSettings } from "../settings/service.js";
 
 function existingImportAccounts(database: AppDatabase): ExistingImportAccount[] {
   return listAccountRows(database).map((row) => ({
@@ -110,7 +107,7 @@ export function registerImportRoutes(
       );
     }
     try {
-      const directory = normalizeAccountsDirectory(parsed.data.directory);
+      const directory = requireReadableAccountsDirectory(parsed.data.directory);
       const result = buildImportList(database, directory);
       updateSettings(database, { accounts: { directory } }, config.accountsDirectory);
       request.log.info({ directory }, "Account config directory updated");

@@ -18,11 +18,16 @@ import {
   updateAccountImportDirectory,
 } from "../api/client.js";
 import { csvColumns } from "../lib/csv-columns.js";
+import { hasDesktopDirectoryPicker, pickDesktopDirectory } from "../lib/desktop-directory.js";
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { accountImportActionLabel } from "../lib/import-labels.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import { REMOVED_ACCOUNT_COLUMNS } from "../lib/table-prefs.js";
+import {
+  isDirectoryValidationInvalid,
+  useAccountDirectoryValidation,
+} from "../lib/use-account-directory-validation.js";
 import { useColumnWidths } from "../lib/use-column-widths.js";
 import {
   AccountRemoveSummary,
@@ -31,6 +36,7 @@ import {
 } from "./AccountRemoveDialog.js";
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
 import { Dialog } from "./Dialog.js";
+import { DirectoryValidationFeedback } from "./DirectoryValidationFeedback.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { useToast } from "./ToastProvider.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
@@ -463,61 +469,70 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
   const [editingDirectory, setEditingDirectory] = useState(false);
   const [directoryDraft, setDirectoryDraft] = useState("");
   const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [openingPicker, setOpeningPicker] = useState(false);
   const [importProgress, setImportProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState<string | null>(null);
+  const directoryValidation = useAccountDirectoryValidation();
+  const directoryInputRef = useRef<HTMLInputElement>(null);
   const runRef = useRef(0);
+  const nativePickerAvailable = hasDesktopDirectoryPicker();
 
-  const loadLatest = useCallback(async (keepState: boolean) => {
-    const runId = ++runRef.current;
-    if (keepState) {
-      setReloading(true);
-      setError(null);
-    } else {
-      setLoading(true);
-      setError(null);
-      setData(null);
-      setActiveFile("");
-      setQuery("");
-      setSelected(new Set());
-      setStates({});
-      setSelectedRemoved(new Set());
-      setRemovalErrors({});
-      setRemoveDialogTargets([]);
-      setRemoveBusy(false);
-      setImportProgress({ done: 0, total: 0 });
-      setImporting(false);
-      setReloading(false);
-      setSavingDirectory(false);
-      setEditingDirectory(false);
-      setDirectoryDraft("");
-      setDirectoryError(null);
-    }
-
-    try {
-      const result = await getAccountImportList();
-      if (runRef.current !== runId) return;
+  const loadLatest = useCallback(
+    async (keepState: boolean) => {
+      const runId = ++runRef.current;
       if (keepState) {
-        const validKeys = new Set(result.files.flatMap((file) => file.rows.map(rowKey)));
-        setSelected((current) => new Set([...current].filter((key) => validKeys.has(key))));
-        setStates((current) =>
-          Object.fromEntries(Object.entries(current).filter(([key]) => validKeys.has(key))),
-        );
-        const removedIds = new Set(result.removedAccounts.map((item) => item.accountId));
-        setSelectedRemoved((current) => new Set([...current].filter((id) => removedIds.has(id))));
-        setRemovalErrors((current) =>
-          Object.fromEntries(Object.entries(current).filter(([id]) => removedIds.has(id))),
-        );
+        setReloading(true);
+        setError(null);
+      } else {
+        setLoading(true);
+        setError(null);
+        setData(null);
+        setActiveFile("");
+        setQuery("");
+        setSelected(new Set());
+        setStates({});
+        setSelectedRemoved(new Set());
+        setRemovalErrors({});
+        setRemoveDialogTargets([]);
+        setRemoveBusy(false);
+        setImportProgress({ done: 0, total: 0 });
+        setImporting(false);
+        setReloading(false);
+        setSavingDirectory(false);
+        setEditingDirectory(false);
+        setDirectoryDraft("");
+        setDirectoryError(null);
+        setOpeningPicker(false);
+        directoryValidation.reset();
       }
-      setData(result);
-      setLoading(false);
-      setReloading(false);
-    } catch (caught) {
-      if (runRef.current !== runId) return;
-      setError(errorMessage(caught));
-      setLoading(false);
-      setReloading(false);
-    }
-  }, []);
+
+      try {
+        const result = await getAccountImportList();
+        if (runRef.current !== runId) return;
+        if (keepState) {
+          const validKeys = new Set(result.files.flatMap((file) => file.rows.map(rowKey)));
+          setSelected((current) => new Set([...current].filter((key) => validKeys.has(key))));
+          setStates((current) =>
+            Object.fromEntries(Object.entries(current).filter(([key]) => validKeys.has(key))),
+          );
+          const removedIds = new Set(result.removedAccounts.map((item) => item.accountId));
+          setSelectedRemoved((current) => new Set([...current].filter((id) => removedIds.has(id))));
+          setRemovalErrors((current) =>
+            Object.fromEntries(Object.entries(current).filter(([id]) => removedIds.has(id))),
+          );
+        }
+        setData(result);
+        setLoading(false);
+        setReloading(false);
+      } catch (caught) {
+        if (runRef.current !== runId) return;
+        setError(errorMessage(caught));
+        setLoading(false);
+        setReloading(false);
+      }
+    },
+    [directoryValidation.reset],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -528,7 +543,13 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
   }, [open, loadLatest]);
 
   const busy =
-    loading || reloading || importing || savingDirectory || editingDirectory || removeBusy;
+    loading ||
+    reloading ||
+    importing ||
+    savingDirectory ||
+    editingDirectory ||
+    openingPicker ||
+    removeBusy;
 
   useEffect(() => {
     if (!open) return;
@@ -774,20 +795,66 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
   function startEditDirectory() {
     setDirectoryDraft(data?.directory ?? "");
     setDirectoryError(null);
+    directoryValidation.reset();
     setEditingDirectory(true);
   }
 
-  async function saveDirectory() {
-    const value = directoryDraft.trim();
-    if (!value) {
-      setDirectoryError("请输入目录路径。");
-      return;
+  function cancelDirectoryEditing() {
+    setEditingDirectory(false);
+    setDirectoryError(null);
+    setOpeningPicker(false);
+    directoryValidation.reset();
+  }
+
+  function handleDirectoryDraftChange(value: string) {
+    setDirectoryDraft(value);
+    if (directoryError) setDirectoryError(null);
+    directoryValidation.scheduleValidation(value);
+  }
+
+  function handleDirectoryDraftBlur() {
+    if (savingDirectory || openingPicker) return;
+    if (directoryError) setDirectoryError(null);
+    void directoryValidation.validateNow(directoryDraft);
+  }
+
+  async function pickNativeDirectory() {
+    if (savingDirectory || openingPicker) return;
+    setDirectoryError(null);
+    setOpeningPicker(true);
+    try {
+      const startPath =
+        directoryValidation.state.phase === "valid" &&
+        directoryValidation.state.value === directoryDraft
+          ? directoryValidation.state.result.directory
+          : data?.directory;
+      const picked = await pickDesktopDirectory(startPath ?? undefined);
+      if (!picked) return;
+      setDirectoryDraft(picked);
+      setDirectoryError(null);
+      void directoryValidation.validateNow(picked);
+      window.setTimeout(() => directoryInputRef.current?.focus(), 0);
+    } catch {
+      setDirectoryError("无法打开系统目录选择窗口，请手动输入路径。");
+    } finally {
+      setOpeningPicker(false);
     }
+  }
+
+  async function saveDirectory() {
+    if (savingDirectory || openingPicker) return;
     const runId = ++runRef.current;
     setSavingDirectory(true);
     setDirectoryError(null);
     try {
-      const result = await updateAccountImportDirectory(value);
+      const outcome = await directoryValidation.validateNow(directoryDraft);
+      if (runRef.current !== runId) return;
+      if (!outcome.valid) {
+        if (outcome.stale && outcome.message) setDirectoryError(outcome.message);
+        window.setTimeout(() => directoryInputRef.current?.focus(), 0);
+        return;
+      }
+      const result = await updateAccountImportDirectory(directoryDraft.trim());
       if (runRef.current !== runId) return;
       setData(result);
       setActiveFile("");
@@ -800,7 +867,9 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
       setRemoveDialogTargets([]);
       setImportProgress({ done: 0, total: 0 });
       setError(null);
+      directoryValidation.reset();
       setEditingDirectory(false);
+      setOpeningPicker(false);
       notify("ok", "配置目录已更新", result.directory);
     } catch (caught) {
       if (runRef.current !== runId) return;
@@ -1050,27 +1119,50 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                 <label className="field import-path-field">
                   <span className="sr-only">账号配置文件目录</span>
                   <input
+                    ref={directoryInputRef}
                     value={directoryDraft}
                     placeholder="例如 C:/Users/.../domain_accounts 或 ~/Desktop/.../domain_accounts"
-                    disabled={savingDirectory}
-                    onChange={(event) => setDirectoryDraft(event.target.value)}
+                    disabled={savingDirectory || openingPicker}
+                    aria-invalid={
+                      directoryError !== null ||
+                      isDirectoryValidationInvalid(directoryValidation.state)
+                        ? "true"
+                        : undefined
+                    }
+                    aria-describedby="import-accounts-directory-feedback"
+                    onChange={(event) => handleDirectoryDraftChange(event.target.value)}
+                    onBlur={handleDirectoryDraftBlur}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") {
                         event.preventDefault();
                         void saveDirectory();
                       }
                       if (event.key === "Escape") {
-                        setEditingDirectory(false);
-                        setDirectoryError(null);
+                        cancelDirectoryEditing();
                       }
                     }}
                   />
                 </label>
                 <div className="import-path-actions">
+                  {nativePickerAvailable ? (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      disabled={savingDirectory || openingPicker}
+                      onClick={() => void pickNativeDirectory()}
+                    >
+                      <Icon
+                        name={openingPicker ? "loader" : "folder"}
+                        size={13}
+                        className={openingPicker ? "spin" : undefined}
+                      />
+                      {openingPicker ? "正在打开…" : "选择目录"}
+                    </button>
+                  ) : null}
                   <button
                     className="btn btn-primary btn-sm"
                     type="button"
-                    disabled={savingDirectory || !directoryDraft.trim()}
+                    disabled={savingDirectory || openingPicker || !directoryDraft.trim()}
                     onClick={() => void saveDirectory()}
                   >
                     {savingDirectory ? "保存中…" : "保存并读取"}
@@ -1078,11 +1170,8 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                   <button
                     className="btn btn-ghost btn-sm"
                     type="button"
-                    disabled={savingDirectory}
-                    onClick={() => {
-                      setEditingDirectory(false);
-                      setDirectoryError(null);
-                    }}
+                    disabled={savingDirectory || openingPicker}
+                    onClick={() => cancelDirectoryEditing()}
                   >
                     取消
                   </button>
@@ -1119,11 +1208,24 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
               </>
             )}
           </div>
-          {directoryError ? (
-            <div className="inline-error">
-              <Icon name="alert" size={15} />
-              <span>{directoryError}</span>
-            </div>
+          {editingDirectory ? (
+            <>
+              <DirectoryValidationFeedback
+                id="import-accounts-directory-feedback"
+                state={directoryValidation.state}
+                serverError={directoryError}
+                onRetry={() => {
+                  setDirectoryError(null);
+                  void directoryValidation.validateNow(directoryDraft);
+                }}
+              />
+              {!nativePickerAvailable ? (
+                <p className="field-help">
+                  浏览器不会向网页提供本机目录的完整路径，请手动输入；Electron
+                  桌面端可使用“选择目录”。
+                </p>
+              ) : null}
+            </>
           ) : null}
 
           {error ? (

@@ -4405,8 +4405,18 @@ dialog.modal.modal-import {
 
 /* ------------------------------------------------------------------ settings account config */
 
+.settings-path-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .settings-path-field input {
-  width: 100%;
+  flex: 1 1 320px;
+  width: auto;
+  min-width: 0;
   height: 36px;
   padding: 0 10px;
   border: 1px solid var(--c-border-strong);
@@ -4425,6 +4435,61 @@ dialog.modal.modal-import {
 
 .settings-path-field input[aria-invalid="true"] {
   border-color: var(--c-danger);
+}
+
+.settings-path-field .btn {
+  flex: none;
+}
+
+.directory-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.directory-feedback > svg {
+  margin-top: 2px;
+  flex: none;
+}
+
+.directory-feedback.is-valid {
+  color: var(--c-success);
+}
+
+.directory-feedback.is-invalid,
+.directory-feedback.is-error {
+  color: var(--c-danger);
+}
+
+.directory-feedback-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.directory-feedback-meta {
+  color: var(--c-text-3);
+}
+
+.directory-feedback-meta code {
+  color: var(--c-text-2);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.directory-feedback .btn-link {
+  flex: none;
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 640px) {
+  .settings-path-field .btn {
+    width: 100%;
+  }
 }
 
 .settings-preview {
