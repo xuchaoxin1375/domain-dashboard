@@ -27,7 +27,7 @@
 
 ### 系统形态
 
-本地单进程：Fastify 同时提供 API 与构建后的 React 单页应用 (SPA, Single Page Application)，数据落在本地 SQLite。默认浏览器只访问 `127.0.0.1:8765`，不经过反向代理；可选局域网模式通过 `0.0.0.0` 绑定，仅用于可信局域网。
+本地单进程：Fastify 同时提供 API 与构建后的 React 单页应用 (SPA, Single Page Application)，数据落在本地 SQLite。默认浏览器只访问 `127.0.0.1:8765`，不经过反向代理；可选局域网模式通过 `0.0.0.0` 绑定，仅用于可信局域网。Windows 还可通过 `apps/desktop` 的 Electron 桌面壳提供独立窗口，由主进程通过 `utilityProcess`（Electron 内置 Node）启动同一服务并加载页面，共用 profile 数据目录与前端构建产物；纯 Web、便携包与源码部署保持独立，见 [Electron Windows 桌面应用设计](design/electron-desktop.md)。
 
 ```mermaid
 flowchart LR
@@ -47,6 +47,7 @@ flowchart LR
 |---|---|
 | `apps/server` | Fastify 启动、路由、认证、领域服务、注册商适配器、数据库迁移、后台任务 |
 | `apps/web` | React 管理面板、表格、表单、NS 变更向导、任务与审计页面 |
+| `apps/desktop` | Electron Windows 桌面壳：主进程、preload 桥、`utilityProcess` 服务监管、错误页与本地生命周期 IPC |
 | `packages/shared` | Zod 契约、状态枚举、错误码、注册商能力矩阵、前后端共用类型 |
 | `docs` | 调研报告、ADR、架构、[Runbook](runbook.md) 与验收记录 |
 | `data` | 运行时 SQLite、主密钥、日志与备份；不进入版本库 |

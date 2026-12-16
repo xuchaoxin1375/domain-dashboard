@@ -3,6 +3,7 @@ import {
   type AuthSession,
   type AuthStatus,
   loginRequestSchema,
+  type RuntimeCapabilities,
   setupRequestSchema,
 } from "@domain-dashboard/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -10,6 +11,7 @@ import type { AuthMode } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { getSetting, setSetting } from "../db/settings.js";
 import { HttpError } from "../http/errors.js";
+import { isLoopbackAddress } from "../network/local.js";
 import { hashPassword, passwordProblem, verifyPassword } from "./password.js";
 
 interface SessionWithCsrf {
@@ -21,10 +23,6 @@ export const LOCAL_USER = { id: "local", label: "本地管理员" };
 
 export function sessionData(request: FastifyRequest): SessionWithCsrf {
   return request.session as unknown as SessionWithCsrf;
-}
-
-function isLoopbackAddress(ip: string): boolean {
-  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
 }
 
 function canSetInitialPassword(request: FastifyRequest, lanAccess: boolean): boolean {
@@ -63,6 +61,7 @@ export function registerAuthRoutes(
   database: AppDatabase,
   authMode: AuthMode,
   lanAccess: boolean,
+  runtime: RuntimeCapabilities,
 ): void {
   app.get("/status", async (request): Promise<AuthStatus> => {
     if (authMode === "off") {
@@ -74,6 +73,7 @@ export function registerAuthRoutes(
         authenticated: true,
         user: LOCAL_USER,
         csrfToken: await ensureOfflineSession(request),
+        runtime,
       };
     }
 
@@ -88,6 +88,7 @@ export function registerAuthRoutes(
       authenticated,
       user: authenticated ? LOCAL_USER : null,
       ...(authenticated && session.csrfToken ? { csrfToken: session.csrfToken } : {}),
+      runtime,
     };
   });
 

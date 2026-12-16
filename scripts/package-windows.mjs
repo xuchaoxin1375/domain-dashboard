@@ -439,6 +439,31 @@ function walkFiles(dir, relativePrefix = "") {
   return results;
 }
 
+export function assertNoForbiddenPayloadFiles(rootPath) {
+  const forbiddenNames = new Set([".env", "master.key", "session-secret"]);
+  const forbiddenSuffixes = [
+    ".sqlite",
+    ".sqlite-wal",
+    ".sqlite-shm",
+    ".sqlite-journal",
+    ".sqlite3",
+    ".sqlite3-wal",
+    ".sqlite3-shm",
+    ".log",
+  ];
+  for (const relativePath of walkFiles(rootPath)) {
+    const name = path.basename(relativePath);
+    if (forbiddenNames.has(name) || forbiddenSuffixes.some((suffix) => name.endsWith(suffix))) {
+      throw new Error(`载荷包含禁止文件: ${relativePath}`);
+    }
+  }
+  for (const forbiddenDir of [".env", "data", "logs"]) {
+    if (fs.existsSync(path.join(rootPath, forbiddenDir))) {
+      throw new Error(`载荷根目录包含禁止目录或文件: ${forbiddenDir}`);
+    }
+  }
+}
+
 export function validatePayload(stageRoot, runtime = "bundled") {
   const required = [
     "apps/server/dist/index.js",
@@ -466,28 +491,7 @@ export function validatePayload(stageRoot, runtime = "bundled") {
   if (!fs.readdirSync(drizzleDir).some((name) => name.endsWith(".sql"))) {
     throw new Error("载荷缺少数据库迁移文件");
   }
-  const forbiddenNames = new Set([".env", "master.key", "session-secret"]);
-  const forbiddenSuffixes = [
-    ".sqlite",
-    ".sqlite-wal",
-    ".sqlite-shm",
-    ".sqlite-journal",
-    ".sqlite3",
-    ".sqlite3-wal",
-    ".sqlite3-shm",
-    ".log",
-  ];
-  for (const relativePath of walkFiles(stageRoot)) {
-    const name = path.basename(relativePath);
-    if (forbiddenNames.has(name) || forbiddenSuffixes.some((suffix) => name.endsWith(suffix))) {
-      throw new Error(`载荷包含禁止文件: ${relativePath}`);
-    }
-  }
-  for (const forbiddenDir of [".env", "data", "logs"]) {
-    if (fs.existsSync(path.join(stageRoot, forbiddenDir))) {
-      throw new Error(`载荷根目录包含禁止目录或文件: ${forbiddenDir}`);
-    }
-  }
+  assertNoForbiddenPayloadFiles(stageRoot);
 }
 
 function getFreePort() {

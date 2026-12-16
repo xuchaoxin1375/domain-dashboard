@@ -5138,6 +5138,44 @@ dialog.modal.modal-import {
   margin-top: 12px;
 }
 
+.lifecycle-card {
+  width: min(460px, 100%);
+}
+
+.lifecycle-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 12px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+}
+
+.lifecycle-status-icon.is-busy {
+  border-color: var(--c-info-border);
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
+}
+
+.lifecycle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.lifecycle-actions .btn {
+  flex: 1 1 auto;
+}
+
+.lifecycle-dialog-body .alert div > div {
+  margin-top: 4px;
+}
+
 /* ------------------------------------------------------------------ toast */
 
 .toast-region {
@@ -5357,6 +5395,18 @@ dialog.modal.modal-import {
   margin-top: 2px;
   font-size: 10.5px;
   color: var(--c-text-3);
+}
+
+.user-menu-section {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--c-border);
+}
+
+.user-menu-section-label {
+  padding: 4px 8px 2px;
+  color: var(--c-text-3);
+  font-size: 10.5px;
 }
 
 .table-actions {

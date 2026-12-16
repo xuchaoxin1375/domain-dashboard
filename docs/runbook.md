@@ -84,6 +84,7 @@ lsof -nP -iTCP:8765 -sTCP:LISTEN
 
 - 确认是该项目的旧实例后停止：PowerShell 用 `Stop-Process -Id <PID>`，bash/zsh 用 `kill <PID>`。
 - 不要同时运行多个实例：同一数据目录使用 `server.lock` 单实例锁，第二个进程会被拒绝；确需并行时使用不同的 `DD_DATA_DIR` 与端口。
+- 本地封装可通过宿主注入 `DD_APP_SHELL` 与 `DD_LIFECYCLE_CONTROL`（或 Electron preload 桥）在顶栏管理员菜单显示停止/重启/退出入口；普通浏览器与局域网实例默认隐藏。服务端生命周期接口仅接受回环请求并通过认证、CSRF、Host 校验，详见 [应用运行形态与生命周期控制](design/app-lifecycle.md)。
 
 ### 验证启动
 
@@ -158,7 +159,7 @@ pnpm ops update --backup-out /path/to/backup
 - `setup` 创建的默认 `.env` 仍为仅回环免密；局域网配置可使用 `--lan`/`--host`/`--port` 命令行选项，或按下一节修改 `.env` / 环境变量后再启动。
 - `restore` 会校验备份中的数据库文件与 `master.key` 同时存在，并用临时目录完成替换；当前数据的安全备份路径会在结束时列出。
 - 端口自动退避与单实例锁的完整规则见 [端口自动退避与单实例运行控制](design/port-auto-fallback.md)。
-- 面向普通用户的 Windows 便携包见下一节；Inno Setup 安装包（`setup.exe`）仍作为后续步骤，设计见 [Windows 普通用户分发包设计](design/windows-package.md)。
+- 面向普通用户的 Windows 便携包见下一节；Windows 便携包的 Inno Setup 安装包（`setup.exe`）仍作为后续步骤，设计见 [Windows 普通用户分发包设计](design/windows-package.md)；独立桌面窗口应用见 [Electron Windows 桌面应用](#electron-windows-桌面应用)。
 
 ## Windows 便携包
 
@@ -192,11 +193,32 @@ node scripts/package-windows.mjs --runtime system
 - 首版不包含 `setup.exe` 安装器、开机自启、系统服务与托盘常驻；Inno Setup 安装包需要先准备 Inno Setup 6，作为后续步骤。
 - 当前验证范围：已在 Windows 11 x64 上生成并验证两种便携包、启动/停止脚本、重复启动、端口自动退避与临时数据目录；尚未在无 Node/pnpm/Git 的干净 Windows 虚拟机或普通用户账户完成最终验收，macOS/Linux 未处理。
 
+## Electron Windows 桌面应用
+
+面向希望以独立桌面窗口使用控制台的 Windows 10/11 x64 用户：单个 NSIS 每用户安装器，无需管理员权限，不需要预装 Node.js、pnpm、Git、Python 或 Docker；设计与验收范围见 [Electron Windows 桌面应用设计](design/electron-desktop.md)。原有纯 Web、源码部署与 Windows 便携包保持不变。
+
+构建端要求 Windows x64、Node.js 24.x、pnpm 12.x 与可用网络（首次安装 Electron 运行时与 electron-builder 工具链需要下载；国内网络可使用镜像变量）。先安装依赖并确保 Electron 运行时已下载，再生成安装器：
+
+```shell
+pnpm install
+pnpm package:electron
+```
+
+- 产物输出到 `dist/windows/domain-dashboard-<version>-win-x64-setup.exe` 与同名 `.sha256`；可用 `--out <目录>` 更改输出位置，`--skip-build` 复用已有构建产物，`--keep-work` 保留临时工作目录；`node scripts/package-electron.mjs --help` 查看说明。
+- 首次安装 Electron 运行时若网络较慢，可在当前终端临时设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 与 `ELECTRON_CUSTOM_DIR="{{ version }}"` 后执行 `pnpm install`；如果二进制仍未下载，执行 `node apps/desktop/node_modules/electron/install.js`。electron-builder 工具链下载失败时可在当前终端设置 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/` 后重试；不要把镜像地址写入项目配置。
+- 打包脚本执行 `pnpm install --frozen-lockfile`、`pnpm build`、服务端 `pnpm deploy --prod`、Electron 载荷校验、服务端载荷冒烟、electron-builder NSIS 打包与解包应用冒烟（启动服务与页面、单实例、关闭清理；冒烟期间会短暂显示桌面窗口）；任何一步失败都不写出或覆盖最终安装器。
+- 安装器每用户安装，不需要管理员权限，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，创建开始菜单与桌面快捷方式及卸载器。卸载删除应用文件、快捷方式与卸载器，默认保留 `%LOCALAPPDATA%\domain-dashboard`（数据、日志与 `.env`）；彻底清理需手动删除该目录。
+- 桌面应用与便携包共用 `%LOCALAPPDATA%\domain-dashboard`：`data/`（SQLite、`master.key`、`session-secret`、运行时记录/锁）、`logs/`（`desktop.log`、`server.out.log`、`server.err.log`）、可选 `.env` 与 `electron/`（Electron/Chromium 缓存，可删除重建，不进入备份）。已有源码或便携包数据无需转换；升级前建议关闭应用并备份整个 `data/`。
+- 桌面应用读取 `%LOCALAPPDATA%\domain-dashboard\.env`（与 Windows 便携包相同，已存在的进程环境变量优先），但强制 `DD_DATA_DIR=%LOCALAPPDATA%\domain-dashboard\data`、`DD_APP_SHELL=electron`、`DD_LIFECYCLE_CONTROL=off`，其余配置（`HOST`、`PORT`、`DD_PORT_AUTO`、`DD_AUTH_MODE`、`DD_LAN_ACCESS` 等）按现有规则生效；桌面壳不提供停止服务入口，顶栏管理员菜单显示“退出应用”“重启服务”，存在运行中任务时列出任务计数并二次确认。
+- 启动后使用 Electron 内置 Node（Electron 45.7.0 为 Node 24.23.0）运行服务端；默认仍为 `127.0.0.1:8765`，被占用时自动退避并加载实际端口。服务启动失败、健康检查超时或运行中异常退出时显示内置错误页（原因、日志目录、“重新启动”“退出应用”），不自动循环重启；点击关闭窗口会先优雅停止服务，存在运行中任务时弹出原生确认。
+- 单实例：重复启动桌面应用只聚焦已有窗口；如果同一数据目录的运行时记录表明已有本地服务运行（例如便携包或源码实例），弹出提示并允许在默认浏览器打开或退出，不接管或并行启动第二个服务。
+- 升级或回退：先关闭桌面应用（避免 Windows 文件占用），再运行新版或旧版安装器覆盖应用文件；应用目录与 profile 数据分离，数据库迁移不自动回滚，回退前保留升级前数据备份。首版不签名，Windows SmartScreen 可能提示；不包含自动更新、托盘常驻、开机自启与 macOS/Linux 分发包。Electron 46/Node 26 需在后续升级前另行冒烟验证。
+
 ## 配置
 
 ### `.env` 的加载方式
 
-- 仓库根目录的 `.env` 会被 `pnpm dev` 和 `pnpm start` 自动加载；示例见 [.env.example](../.env.example)。
+- 仓库根目录的 `.env` 会被 `pnpm dev` 和 `pnpm start` 自动加载；示例见 [.env.example](../.env.example)。Windows 便携包与 Electron 桌面应用读取 `%LOCALAPPDATA%\domain-dashboard\.env`，Electron 同时强制覆盖 `DD_DATA_DIR`、`DD_APP_SHELL=electron` 与 `DD_LIFECYCLE_CONTROL=off`。
 - 已存在的进程环境变量优先于 `.env`；修改 `.env` 后需要重启服务。
 - 服务入口或 `pnpm ops start` 可传 `--lan`、`--host`、`--port` 临时覆盖本轮配置，优先级为命令行 > 进程环境变量 > `.env`；命令行选项不写入 `.env`，详见 [局域网访问设计](design/lan-access.md)。
 - `.env` 已被 `.gitignore` 排除，不会进入版本库。
@@ -213,6 +235,8 @@ node scripts/package-windows.mjs --runtime system
 | `DD_DB_PATH` | `<DD_DATA_DIR>/domain-dashboard.sqlite` | 单独指定数据库文件时使用 |
 | `DD_AUTH_MODE` | `off` | `off` 仅允许回环地址且免密；`password` 启用登录 |
 | `DD_LAN_ACCESS` | 未设置 | 设为 `1` 时绑定 `0.0.0.0`；未显式设置认证模式时自动切到 `password` |
+| `DD_APP_SHELL` | `browser` | 运行形态标识：`browser`、`webui` 或 `electron`；通常由本地启动器或 Electron 主进程注入 |
+| `DD_LIFECYCLE_CONTROL` | `off` | `off` 隐藏生命周期动作；`local` 允许本机停止服务；`managed` 允许本机停止与重启，需宿主 supervisor 消费退出码 `75` |
 | `LOG_LEVEL` | `info` | Fastify 日志级别：`trace`、`debug`、`info`、`warn`、`error`、`fatal` |
 | `DD_ACCOUNTS_DIR` | `~/Desktop/deploy_configs/domain_accounts` | 账号凭据 CSV 目录默认值；也可在导入弹窗“更改目录”中指定并持久化覆盖 |
 
@@ -224,7 +248,9 @@ node scripts/package-windows.mjs --runtime system
 - `DD_LAN_ACCESS=1` + 显式 `DD_AUTH_MODE=off`：启动失败；不要只改 LAN 开关而保留旧的 `off` 配置。
 - `--lan` 覆盖环境变量与 `.env` 中的 `HOST` 和 `DD_AUTH_MODE=off`，绑定 `0.0.0.0` 并强制 `password` 模式；`--lan` 与回环 `--host` 组合、非法 `--port`、未知选项、缺少参数或多余位置参数以用法错误输出到 stderr 并退出 `2`，`--help` 退出 `0`。
 - `--host` 指向非回环地址时同样强制 `password` 与局域网模式，覆盖环境变量或 `.env` 中的 `DD_AUTH_MODE=off`；`--host` 指向回环地址时覆盖环境中的非回环 `HOST`，认证模式按回环规则决定。
-- 环境变量显式设置 `DD_LAN_ACCESS=1` 且命令行传回环 `--host`：启动失败。
+- 环境变量显式设置 `DD_LAN_ACCESS=1` 且命令行传回环 `--host`：启动失败；命令行产生的局域网/非回环地址同样不能与 `DD_LIFECYCLE_CONTROL` 非 `off` 组合。
+- `DD_LIFECYCLE_CONTROL` 非 `off` + `DD_LAN_ACCESS=1` 或非回环 `HOST`：启动失败；生命周期控制只支持回环地址。
+- `DD_LIFECYCLE_CONTROL=managed` 需要宿主 supervisor 在服务退出码为 `75` 时重新拉起；没有 supervisor 的普通浏览器使用默认 `off` 或仅使用 `local`。
 - 固定 `HOST=<局域网 IP>` 或 `--host <局域网 IP>` 只适用于**已经设置密码**的实例；首次设密请看下一节。
 - `DD_PORT_AUTO=0` + `PORT` 被占用：启动失败，不尝试后续端口；非法的 `DD_PORT_AUTO` 值导致启动失败。
 

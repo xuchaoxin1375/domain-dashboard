@@ -373,6 +373,43 @@ export type NameserverBatchListResponse = z.infer<typeof nameserverBatchListResp
 export const nameserverBatchActionResponseSchema = nameserverBatchCoreSchema;
 export type NameserverBatchActionResponse = z.infer<typeof nameserverBatchActionResponseSchema>;
 
+export const APP_SHELLS = ["browser", "webui", "electron"] as const;
+export const LIFECYCLE_CONTROLS = ["off", "local", "managed"] as const;
+export const LIFECYCLE_ACTIONS = ["stop", "restart"] as const;
+
+export const runtimeCapabilitiesSchema = z.object({
+  host: z.enum(APP_SHELLS),
+  actions: z.object({
+    stopService: z.boolean(),
+    restartService: z.boolean(),
+  }),
+});
+export type RuntimeCapabilities = z.infer<typeof runtimeCapabilitiesSchema>;
+
+export const lifecycleActionSchema = z.enum(LIFECYCLE_ACTIONS);
+export type LifecycleAction = z.infer<typeof lifecycleActionSchema>;
+
+export const lifecycleRequestSchema = z
+  .object({
+    action: lifecycleActionSchema,
+    force: z.boolean().optional(),
+  })
+  .strict();
+export type LifecycleRequest = z.infer<typeof lifecycleRequestSchema>;
+
+export const lifecycleAcceptedSchema = z.object({
+  accepted: z.literal(true),
+  action: lifecycleActionSchema,
+});
+export type LifecycleAccepted = z.infer<typeof lifecycleAcceptedSchema>;
+
+export const lifecycleBusyDetailsSchema = z.object({
+  activeSyncRun: z.boolean(),
+  activeBatches: z.number().int().nonnegative(),
+  runningOperations: z.number().int().nonnegative(),
+});
+export type LifecycleBusyDetails = z.infer<typeof lifecycleBusyDetailsSchema>;
+
 export const authStatusSchema = z.object({
   authMode: z.enum(["off", "password"]),
   lanAccess: z.boolean(),
@@ -381,6 +418,7 @@ export const authStatusSchema = z.object({
   authenticated: z.boolean(),
   user: z.object({ id: z.string(), label: z.string() }).nullable(),
   csrfToken: z.string().optional(),
+  runtime: runtimeCapabilitiesSchema,
 });
 export type AuthStatus = z.infer<typeof authStatusSchema>;
 

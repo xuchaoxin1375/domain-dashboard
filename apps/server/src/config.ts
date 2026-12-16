@@ -5,12 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type AuthMode = "off" | "password";
-
-export interface CliOverrides {
-  lan?: boolean;
-  host?: string;
-  port?: number;
-}
+export type AppShell = "browser" | "webui" | "electron";
+export type LifecycleControl = "off" | "local" | "managed";
 
 export interface AppConfig {
   host: string;
@@ -24,7 +20,15 @@ export interface AppConfig {
   logger: boolean;
   authMode: AuthMode;
   lanAccess: boolean;
+  appShell: AppShell;
+  lifecycleControl: LifecycleControl;
   accountsDirectory: string;
+}
+
+export interface CliOverrides {
+  lan?: boolean;
+  host?: string;
+  port?: number;
 }
 
 // Resolve bundled assets and default runtime data from the repository root,
@@ -47,6 +51,18 @@ function readAuthMode(): AuthMode {
   if (value === "password" || value === "on") return "password";
   if (value === "off" || value === "disabled" || value === "none") return "off";
   throw new Error(`Invalid DD_AUTH_MODE "${value}". Use "off" or "password".`);
+}
+
+function readAppShell(): AppShell {
+  const value = (process.env.DD_APP_SHELL ?? "browser").trim().toLowerCase();
+  if (value === "browser" || value === "webui" || value === "electron") return value;
+  throw new Error(`Invalid DD_APP_SHELL "${value}". Use "browser", "webui" or "electron".`);
+}
+
+function readLifecycleControl(): LifecycleControl {
+  const value = (process.env.DD_LIFECYCLE_CONTROL ?? "off").trim().toLowerCase();
+  if (value === "off" || value === "local" || value === "managed") return value;
+  throw new Error(`Invalid DD_LIFECYCLE_CONTROL "${value}". Use "off", "local" or "managed".`);
 }
 
 function readBoolean(name: string, defaultValue: boolean): boolean {
@@ -145,6 +161,13 @@ export function loadConfig(cli: CliOverrides = {}): AppConfig {
       );
     }
   }
+  const appShell = readAppShell();
+  const lifecycleControl = readLifecycleControl();
+  if (lifecycleControl !== "off" && !isLoopbackHost(host)) {
+    throw new Error(
+      `DD_LIFECYCLE_CONTROL=${lifecycleControl} only supports a loopback HOST, got "${host}". Remove DD_LAN_ACCESS/--lan/--host or use HOST=127.0.0.1.`,
+    );
+  }
 
   return {
     host,
@@ -158,6 +181,8 @@ export function loadConfig(cli: CliOverrides = {}): AppConfig {
     logger: process.env.NODE_ENV !== "test",
     authMode,
     lanAccess: !isLoopbackHost(host),
+    appShell,
+    lifecycleControl,
     accountsDirectory,
   };
 }

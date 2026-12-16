@@ -6,8 +6,15 @@ import { useAccounts, useAuthStatus, useDomain, useStats } from "../api/queries.
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon, type IconName } from "../lib/icons.js";
+import type { LifecycleMenuAction } from "../lib/lifecycle.js";
 import { completedItemCount, isSyncRunActive } from "../lib/sync-runs.js";
 import { useMediaQuery } from "../lib/use-media.js";
+import {
+  type AppLifecycleController,
+  AppLifecycleDialog,
+  AppLifecycleScreen,
+  useAppLifecycle,
+} from "./AppLifecycle.js";
 import { LoadingScreen } from "./LoadingScreen.js";
 import { Sidebar, type SidebarNavGroup } from "./Sidebar.js";
 import { SyncRunProvider, useSyncRunContext } from "./SyncRunProvider.js";
@@ -56,14 +63,33 @@ const ROUTE_CRUMBS: Record<string, Array<{ label: string; to?: string }>> = {
 };
 
 export function AppShell() {
+  const auth = useAuthStatus();
+  const queryClient = useQueryClient();
+  const lifecycle = useAppLifecycle(auth.data?.runtime, queryClient);
+  if (lifecycle.screen) {
+    return (
+      <AppLifecycleScreen
+        screen={lifecycle.screen}
+        onReload={lifecycle.reloadPage}
+        onDismiss={lifecycle.dismissScreen}
+      />
+    );
+  }
   return (
-    <SyncRunProvider>
-      <AppShellContent />
-    </SyncRunProvider>
+    <>
+      <SyncRunProvider>
+        <AppShellContent lifecycle={lifecycle} />
+      </SyncRunProvider>
+      <AppLifecycleDialog
+        dialog={lifecycle.dialog}
+        onClose={lifecycle.closeDialog}
+        onConfirm={lifecycle.confirmAction}
+      />
+    </>
   );
 }
 
-function AppShellContent() {
+function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -95,6 +121,17 @@ function AppShellContent() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState("");
   const globalSearchRef = useRef<HTMLInputElement>(null);
+  const userMenuRef = useRef<HTMLDetailsElement>(null);
+  const userMenuSummaryRef = useRef<HTMLElement>(null);
+  const dialogOpenRef = useRef(lifecycle.dialog !== null);
+  const lifecycleActions = lifecycle.capabilities.actions;
+  const hasLifecycleActions =
+    lifecycleActions.quitApp || lifecycleActions.stopService || lifecycleActions.restartService;
+
+  function chooseLifecycleAction(action: LifecycleMenuAction) {
+    if (userMenuRef.current) userMenuRef.current.open = false;
+    lifecycle.requestAction(action);
+  }
 
   useEffect(() => {
     document.body.classList.toggle("mobile-nav-open", mobileOpen);
@@ -104,6 +141,16 @@ function AppShellContent() {
   useEffect(() => {
     localStorage.setItem("domain-dashboard.sidebar-pinned", String(pinned));
   }, [pinned]);
+
+  useEffect(() => {
+    const isOpen = lifecycle.dialog !== null;
+    if (dialogOpenRef.current && !isOpen) {
+      const timer = window.setTimeout(() => userMenuSummaryRef.current?.focus(), 0);
+      dialogOpenRef.current = isOpen;
+      return () => window.clearTimeout(timer);
+    }
+    dialogOpenRef.current = isOpen;
+  }, [lifecycle.dialog]);
 
   useEffect(() => {
     document.body.classList.toggle("sidebar-collapsed", sidebarCollapsed);
@@ -284,8 +331,13 @@ function AppShellContent() {
               <Icon name="clock" size={14} /> 最后同步{" "}
               {relativeTime(stats.data?.latestSyncedAt ?? null)}
             </span>
-            <details className="topbar-user">
-              <summary className="icon-btn" aria-label="本地管理员菜单" title="本地管理员">
+            <details className="topbar-user" ref={userMenuRef}>
+              <summary
+                ref={userMenuSummaryRef}
+                className="icon-btn"
+                aria-label="本地管理员菜单"
+                title="本地管理员"
+              >
                 <span className="avatar">LA</span>
               </summary>
               <div className="row-menu-panel">
@@ -303,6 +355,26 @@ function AppShellContent() {
                     <span>无需登录，仅监听 127.0.0.1</span>
                   </div>
                 )}
+                {hasLifecycleActions ? (
+                  <div className="user-menu-section">
+                    <div className="user-menu-section-label">应用控制</div>
+                    {lifecycleActions.restartService ? (
+                      <button type="button" onClick={() => chooseLifecycleAction("restart")}>
+                        <Icon name="rotate" size={15} /> 重启服务
+                      </button>
+                    ) : null}
+                    {lifecycleActions.stopService ? (
+                      <button type="button" onClick={() => chooseLifecycleAction("stop")}>
+                        <Icon name="square" size={15} /> 停止服务
+                      </button>
+                    ) : null}
+                    {lifecycleActions.quitApp ? (
+                      <button type="button" onClick={() => chooseLifecycleAction("quit")}>
+                        <Icon name="power" size={15} /> 退出应用
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             </details>
           </div>

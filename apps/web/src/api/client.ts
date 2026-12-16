@@ -15,6 +15,8 @@ import type {
   DomainMatchRequest,
   DomainMatchResponse,
   DomainWhoisLookupRequest,
+  LifecycleAccepted,
+  LifecycleAction,
   NameserverApplyRequest,
   NameserverBatchAdvance,
   NameserverBatchCore,
@@ -121,6 +123,16 @@ export async function login(password: string): Promise<AuthSession> {
 export async function logout(): Promise<void> {
   await apiFetch<void>("/auth/logout", { method: "POST" });
   setCsrfToken("");
+}
+
+export function requestLifecycle(
+  action: LifecycleAction,
+  options: { force?: boolean } = {},
+): Promise<LifecycleAccepted> {
+  return apiFetch("/system/lifecycle", {
+    method: "POST",
+    body: JSON.stringify({ action, ...(options.force ? { force: true } : {}) }),
+  });
 }
 
 export function getAccounts(): Promise<{ items: AccountSummary[] }> {

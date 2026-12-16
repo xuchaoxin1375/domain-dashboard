@@ -14,15 +14,18 @@
     "start": "pnpm build && node apps/server/dist/index.js",
     "ops": "node scripts/ops.mjs",
     "package:windows": "node scripts/package-windows.mjs",
+    "package:electron": "node scripts/package-electron.mjs",
     "typecheck": "pnpm --filter @domain-dashboard/shared build && pnpm -r typecheck",
     "lint": "biome check .",
-    "test": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/shared test && pnpm --filter @domain-dashboard/server test && pnpm test:ops && pnpm test:windows",
+    "test": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/shared test && pnpm --filter @domain-dashboard/server test && pnpm --filter @domain-dashboard/desktop test && pnpm --filter @domain-dashboard/web test && pnpm test:ops && pnpm test:windows && pnpm test:electron",
     "test:ops": "node --test scripts/ops.test.mjs",
     "test:windows": "node --test scripts/package-windows.test.mjs",
+    "test:electron": "node --test scripts/package-electron.test.mjs",
     "check": "pnpm typecheck && pnpm lint && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
-    "concurrently": "10.1.0"
+    "concurrently": "10.1.0",
+    "electron-builder": "26.18.0"
   }
 }

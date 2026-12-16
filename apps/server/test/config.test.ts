@@ -13,6 +13,8 @@ const ENV_KEYS = [
   "DD_AUTH_MODE",
   "DD_LAN_ACCESS",
   "DD_ACCOUNTS_DIR",
+  "DD_APP_SHELL",
+  "DD_LIFECYCLE_CONTROL",
 ] as const;
 
 let directory: string;
@@ -109,6 +111,53 @@ describe("loadConfig LAN access", () => {
     expect("spaceshipConfigPath" in config).toBe(false);
   });
 
+  it("defaults app shell and lifecycle control to browser/off", () => {
+    const config = loadConfig();
+    expect(config.appShell).toBe("browser");
+    expect(config.lifecycleControl).toBe("off");
+  });
+
+  it("reads app shell and lifecycle control values", () => {
+    process.env.DD_APP_SHELL = "webui";
+    process.env.DD_LIFECYCLE_CONTROL = "local";
+    const local = loadConfig();
+    expect(local.appShell).toBe("webui");
+    expect(local.lifecycleControl).toBe("local");
+
+    process.env.DD_LIFECYCLE_CONTROL = "managed";
+    expect(loadConfig().lifecycleControl).toBe("managed");
+  });
+
+  it("rejects invalid app shell or lifecycle control values", () => {
+    process.env.DD_APP_SHELL = "unknown";
+    expect(() => loadConfig()).toThrow(/DD_APP_SHELL/);
+    delete process.env.DD_APP_SHELL;
+
+    process.env.DD_LIFECYCLE_CONTROL = "always";
+    expect(() => loadConfig()).toThrow(/DD_LIFECYCLE_CONTROL/);
+  });
+
+  it("rejects lifecycle control on LAN or non-loopback hosts", () => {
+    process.env.DD_LIFECYCLE_CONTROL = "local";
+    process.env.DD_LAN_ACCESS = "1";
+    expect(() => loadConfig()).toThrow(/DD_LIFECYCLE_CONTROL=local/);
+
+    delete process.env.DD_LAN_ACCESS;
+    process.env.HOST = "192.168.1.20";
+    process.env.DD_AUTH_MODE = "password";
+    expect(() => loadConfig()).toThrow(/DD_LIFECYCLE_CONTROL=local/);
+  });
+
+  it("allows lifecycle control in loopback passwordless mode", () => {
+    process.env.DD_APP_SHELL = "webui";
+    process.env.DD_LIFECYCLE_CONTROL = "managed";
+    const config = loadConfig();
+    expect(config.authMode).toBe("off");
+    expect(config.host).toBe("127.0.0.1");
+    expect(config.lanAccess).toBe(false);
+    expect(config.lifecycleControl).toBe("managed");
+  });
+
   it("lets --lan override env host and auth settings for this run", () => {
     process.env.HOST = "127.0.0.1";
     process.env.DD_AUTH_MODE = "off";
@@ -155,5 +204,13 @@ describe("loadConfig LAN access", () => {
     expect(() => loadConfig({ host: "127.0.0.1" })).toThrow(/loopback --host/);
     expect(() => loadConfig({ port: 70000 })).toThrow(/--port/);
     expect(() => loadConfig({ port: 12.5 })).toThrow(/--port/);
+  });
+
+  it("keeps lifecycle control restricted to loopback with CLI overrides", () => {
+    process.env.DD_LIFECYCLE_CONTROL = "local";
+    expect(() => loadConfig({ lan: true })).toThrow(/DD_LIFECYCLE_CONTROL=local/);
+    delete process.env.DD_LIFECYCLE_CONTROL;
+    process.env.DD_LIFECYCLE_CONTROL = "managed";
+    expect(() => loadConfig({ host: "192.168.1.30" })).toThrow(/DD_LIFECYCLE_CONTROL=managed/);
   });
 });

@@ -15,7 +15,7 @@ pnpm start
 
 打开 <http://127.0.0.1:8765/>。默认 `DD_AUTH_MODE=off`，只监听回环地址，打开即进入，不需要创建密码；需要密码登录时在 `.env` 或环境变量中设置 `DD_AUTH_MODE=password`。开发模式使用 `pnpm dev`（前端 watch + 服务端 watch，页面同样在 `8765`），完整检查使用 `pnpm check`；按 `Ctrl+C` 停止。
 
-跨平台部署与运维（预检、安装构建、启动、备份恢复、更新）可用 `pnpm ops --help`，说明见 [部署与运维脚本](docs/runbook.md#部署与运维脚本)。Windows 普通用户便携包可用 `pnpm package:windows` 生成（内置 Node 运行时）；目标机器已有 Node 24.x 时用 `node scripts/package-windows.mjs --runtime system` 生成精简版，说明与验收范围见 [Windows 普通用户分发包设计](docs/design/windows-package.md)。
+跨平台部署与运维（预检、安装构建、启动、备份恢复、更新）可用 `pnpm ops --help`，说明见 [部署与运维脚本](docs/runbook.md#部署与运维脚本)。Windows 普通用户便携包可用 `pnpm package:windows` 生成（内置 Node 运行时）；目标机器已有 Node 24.x 时用 `node scripts/package-windows.mjs --runtime system` 生成精简版，说明与验收范围见 [Windows 普通用户分发包设计](docs/design/windows-package.md)。Windows 独立桌面窗口应用可用 `pnpm package:electron` 生成 NSIS 每用户安装器（单个 `setup.exe`，共用 `%LOCALAPPDATA%\domain-dashboard` 数据与配置；首次需先执行 `node apps/desktop/node_modules/electron/install.js` 下载 Electron 运行时，镜像变量见 runbook），说明见 [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)。
 
 默认端口 `8765` 被占用时会自动尝试后续端口（最多 20 个），实际端口记录在 `data/runtime-port.json` 并通过日志与 `pnpm ops status` 显示；设置 `DD_PORT_AUTO=0` 可禁用自动退避。详见 [端口自动退避与单实例运行控制](docs/design/port-auto-fallback.md)。
 
@@ -81,6 +81,8 @@ pnpm start
 - 表格：精确列宽（拖动/键盘/双击重置/持久化）、填充列吸收剩余宽度、拖动只改被拖列、常驻短分隔线、列显隐与可选列顺序。
 - 账号域名下钻：账号表“域名数”列链接到 `/domains?accountId=<id>`；域名页保留账号作用域条、可回退面包屑与服务端分页筛选，可返回账号列表或查看全部域名。
 - 外壳：展开 248/图标轨 56，本地实例与实例地址显示在顶栏状态区，悬停/聚焦 peek 只覆盖内容不推挤；底部固定/收起按钮与 `[` 快捷键，Esc 收起；收起态仅在分组之间显示分隔线（第一组不画线）。
+- 应用生命周期：宿主可通过 `DD_APP_SHELL`、`DD_LIFECYCLE_CONTROL` 或 Electron preload 桥 `window.ddDesktop` 注入能力；顶栏本地管理员菜单按能力显示退出应用、停止服务与重启服务，默认普通浏览器与局域网全部隐藏。停止/重启接口仅限回环地址，沿用认证、CSRF 与回环 `Host` 校验；存在运行中任务时二次确认 `force`；重启由宿主 supervisor 消费退出码 `75`，服务进程不自重启；详见 [应用运行形态与生命周期控制](docs/design/app-lifecycle.md)。
+- Electron Windows 桌面应用：独立桌面窗口通过 `utilityProcess` 使用 Electron 内置 Node（45.7.0 内置 Node 24.23.0）运行同一 Fastify 服务，复用现有前端、SQLite 与 `%LOCALAPPDATA%\domain-dashboard\{data,logs,.env}`；`pnpm package:electron` 生成单个 NSIS 每用户安装器 `domain-dashboard-<version>-win-x64-setup.exe`（无需管理员，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，开始菜单/桌面快捷方式与卸载器，卸载保留数据）。顶栏管理员菜单显示“退出应用”“重启服务”（首版不暴露“停止服务”），运行中任务展示计数并二次确认，重启返回实际地址后自动刷新；关闭窗口走优雅停止，启动失败或服务异常退出显示本地错误页并可重新启动或退出；前端/主进程提供单实例锁与同数据目录已有外部服务提示，图标复用现有品牌标记；详见 [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)。
 - 账号：新增/编辑、默认可写（可切回只读）、连接测试、Spaceship/Hostinger/OpenProvider 真实同步、Mock 演示账号、目录批量导入（默认 `~/Desktop/deploy_configs/domain_accounts`，按文件名或 `provider` 列识别注册商；导入仅本地保存或更新账号与凭据，不测试、不同步，测试与同步由用户在账号页手动触发）。
 - 批量刷新：概览页“全量刷新”与账号页“全量刷新/同步”共用服务端同步任务；按注册商分独立队列（Spaceship 3、Hostinger 1、OpenProvider 1 并发），面板按注册商分组显示阶段、分页/详情进度、当前域名、耗时、取消、失败重试与最近结果，账号可展开查看统计和事件；顶栏显示进度，离开页面或刷新后可恢复；概览数据随完成项自动刷新。
 - 跳过与阈值：新增“系统 → 设置”页面（`/settings`），左侧分组导航包含“同步”与“域名统计”两组：“同步”提供“全量刷新跳过最近 N 分钟内已同步的账号（0–1440 分钟）”，“域名统计”提供默认开启的“忽略认证失败账号”开关；设置保存在服务端 SQLite，对所有设备生效；概览与账号页页头快捷输入与设置页共用同一份同步阈值，不再使用 `localStorage`。仅全量刷新生效；账号表“跳过全量”可持久标记账号，401/403 认证失败会在下次全量刷新自动跳过；跳过项保留在结果中并显示原因与上次同步时间，单账号同步/重试始终强制执行。账号表“最后同步”显示相对时间与精确时间 tooltip。修改域名统计开关后概览、侧栏、域名页与账号页查询自动刷新。
@@ -104,23 +106,26 @@ pnpm start
 - WHOIS/RDAP 查询不提供历史任务中心、跨重启恢复、暂停/取消、执着模式、DNS 解析或 HTTP 探测，也不返回完整注册人/管理/技术联系人对象（仅注册商公开联系方式与滥用邮箱）；服务重启后内存缓存与当前/最近一次任务清空。查询需要访问 IANA RDAP Bootstrap、各注册局 RDAP HTTPS 服务或 43 端口 WHOIS；无外网或注册局不可达时对应项显示失败或超时，不影响本地域名数据。
 - 西部数码与 Truehost 在账号页显示为待接入，需要代理/Reseller 资格。
 - Mock 账号不访问真实注册商；真实账号的同步与 NS 变更只作用于对应注册商。
+- Electron 桌面应用首版仅面向 Windows x64，不包含代码签名、自动更新、托盘常驻、开机自启与 macOS/Linux 分发包；Electron 46/Node 26 尚未验证；实际安装器在干净环境与普通用户账户中的安装/升级/卸载验收待完成。Windows 便携包启动器尚未注入生命周期环境变量或提供 supervisor；普通浏览器与局域网默认不显示生命周期入口。
 
 ### 工程
 
-- 全 TypeScript pnpm workspace：`apps/server`、`apps/web`、`packages/shared`。
-- Fastify + SQLite/Drizzle + React/Vite/Tailwind；Zod 契约在 `packages/shared`。
+- 全 TypeScript pnpm workspace：`apps/server`、`apps/web`、`apps/desktop`、`packages/shared`。
+- Fastify + SQLite/Drizzle + React/Vite/Tailwind；Zod 契约在 `packages/shared`；Electron 桌面壳使用 Electron 45.7.0（`apps/desktop`，TypeScript 编译为 CJS），由 `scripts/package-electron.mjs` 与 electron-builder 26.18 生成 NSIS 安装器。
 - 服务默认只监听 `127.0.0.1:8765`；可选 `DD_LAN_ACCESS=1` 或启动选项 `--lan`/`--host`/`--port` 开启或覆盖局域网访问，未显式设置 `DD_AUTH_MODE` 时自动切换为密码认证。运行时数据、会话密钥与主密钥均在 `data/`，不进入版本库。
 - 真实注册商凭据依赖 `data/master.key` 加密；丢失该文件后旧凭据无法解密，需要重新录入。备份数据库时同时备份 `master.key`；完整步骤见 [启动、配置与数据运维](docs/runbook.md)。
 - 账号凭据目录默认 `~/Desktop/deploy_configs/domain_accounts`，可用 `DD_ACCOUNTS_DIR` 覆盖；CSV 含明文凭据，不应提交到仓库。
 - 表格设计实验：`/design/table-lab`，对比 Cloudflare Kumo 与自研组件，以及基础/查找/操作/工作台四档；正式页当前继续使用自研精确列宽组件，Kumo 首轮迁移暂缓，恢复条件见 ADR-0003。
-- 验证：`pnpm check` 覆盖类型检查、Biome、shared/server 测试；生产构建后从实际入口走查。
+- 验证：`pnpm check` 覆盖类型检查、Biome、shared/server/desktop/web 测试与脚本测试；`pnpm build` 后从实际入口走查；Electron 安装器由 `pnpm package:electron` 构建并执行载荷校验、解包服务冒烟与解包应用冒烟（健康、单实例、关闭清理）。
 - 前端构建：路由页面按需加载，共享包声明 `sideEffects: false` 防止服务端 Zod schema 被 barrel 带入浏览器；`vite build` 后由 `apps/web/scripts/check-budget.mjs` 校验首屏入口预算，静态资源启用 gzip；见 [前端构建与加载预算](docs/architecture.md#前端构建与加载预算)。
 
 ### 文档
 
 - [启动、配置与数据运维](docs/runbook.md)
 - [Windows 普通用户分发包设计](docs/design/windows-package.md)
+- [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)
 - [端口自动退避与单实例运行控制](docs/design/port-auto-fallback.md)
+- [应用运行形态与生命周期控制](docs/design/app-lifecycle.md)
 - [重设计规格](docs/design/console-redesign.md)
 - [Spaceship 真实接入](docs/design/spaceship-live.md)
 - [Hostinger 真实接入](docs/design/hostinger-live.md)

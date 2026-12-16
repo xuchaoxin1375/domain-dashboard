@@ -2,7 +2,7 @@
 
 - 状态：Accepted（2026-12-15 首版便携包已实现并通过当前机器验证；`setup.exe` 与干净环境验收待后续）
 - 日期：2026-12-15
-- 关联：[启动、配置与数据运维](../runbook.md)、[部署与运维脚本](../../scripts/ops.mjs)、[Windows 打包脚本](../../scripts/package-windows.mjs)、[Windows 启动器](../../scripts/windows-launcher.mjs)、[ADR-0001：全 TypeScript 本地域名管理面板技术栈](../adr/0001-tech-stack.md)
+- 关联：[启动、配置与数据运维](../runbook.md)、[部署与运维脚本](../../scripts/ops.mjs)、[Windows 打包脚本](../../scripts/package-windows.mjs)、[Windows 启动器](../../scripts/windows-launcher.mjs)、[Electron Windows 桌面应用设计](electron-desktop.md)、[ADR-0001：全 TypeScript 本地域名管理面板技术栈](../adr/0001-tech-stack.md)
 
 ### 目标与非目标
 
@@ -118,6 +118,7 @@ node scripts/package-windows.mjs --runtime system
 - **只提供便携 zip**：可作为第一批验收产物，但没有开始菜单、卸载器与统一启动入口，普通用户仍不够顺手。
 - **Node 单文件可执行（SEA/pkg 等）**：减少文件数量，但 `better-sqlite3` 原生模块、静态资源与迁移目录处理复杂，首版不采用。
 - **安装到 Program Files 并注册 Windows 服务**：需要管理员权限与额外权限处理，也增加服务治理与数据目录权限问题，首版不采用。
+- **并行提供 Windows 独立桌面窗口应用（Electron）**：使用单个 NSIS 每用户安装器并共用 `%LOCALAPPDATA%\domain-dashboard` profile 数据，详见 [Electron Windows 桌面应用设计](electron-desktop.md)；它是新增形态，不替换本文件的便携包与启动器路径。
 
 ### 验证与验收
 

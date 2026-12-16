@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 32 32">
+  <title>Domain Dashboard</title>
+  <rect width="32" height="32" rx="8" fill="#f6821f" />
+  <path d="M9 9h7.5a7 7 0 0 1 0 14H9V9Zm4 3.5v7h3.2a3.5 3.5 0 0 0 0-7H13Z" fill="#ffffff" />
+</svg>

@@ -123,6 +123,8 @@ const config: AppConfig = {
   logger: false,
   authMode: "password",
   lanAccess: false,
+  appShell: "browser",
+  lifecycleControl: "off",
   accountsDirectory: path.join(dir, "domain_accounts"),
 };
 

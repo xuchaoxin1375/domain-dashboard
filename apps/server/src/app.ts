@@ -22,6 +22,12 @@ import { registerDomainRoutes } from "./routes/domains.js";
 import { registerExportRoutes } from "./routes/export.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerImportRoutes } from "./routes/import.js";
+import {
+  countActiveWork,
+  type LifecycleHooks,
+  registerLifecycleRoutes,
+  runtimeCapabilities,
+} from "./routes/lifecycle.js";
 import { registerMetaRoutes } from "./routes/meta.js";
 import { registerNameserverRoutes } from "./routes/nameservers.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
@@ -45,6 +51,7 @@ export interface BuildAppOptions {
   database?: AppDatabase;
   seed?: boolean;
   staticRoot?: string | null;
+  lifecycle?: LifecycleHooks;
   whoisService?: WhoisService;
 }
 
@@ -154,13 +161,32 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return sendError(reply, 500, "INTERNAL", "Unexpected server error.");
   });
 
+  const syncRuns = new SyncRunManager(database, options.config, {
+    onError: (error, runId) => app.log.error({ err: error, runId }, "Sync run failed unexpectedly"),
+  });
   const whoisService = options.whoisService ?? new WhoisService();
   const whoisJobs = new WhoisJobManager(whoisService);
+  if (options.lifecycle) {
+    options.lifecycle.getBusyDetails = () => countActiveWork(database, syncRuns);
+  }
+  const runtime = runtimeCapabilities(options.config, Boolean(options.lifecycle));
   await app.register(
     async (instance) => {
-      registerAuthRoutes(instance, database, options.config.authMode, options.config.lanAccess);
+      registerAuthRoutes(
+        instance,
+        database,
+        options.config.authMode,
+        options.config.lanAccess,
+        runtime,
+      );
     },
     { prefix: "/api/v1/auth" },
+  );
+  await app.register(
+    async (instance) => {
+      registerLifecycleRoutes(instance, database, options.config, syncRuns, options.lifecycle);
+    },
+    { prefix: "/api/v1/system" },
   );
   await app.register(
     async (instance) => {
@@ -210,9 +236,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
     { prefix: "/api/v1/health" },
   );
-  const syncRuns = new SyncRunManager(database, options.config, {
-    onError: (error, runId) => app.log.error({ err: error, runId }, "Sync run failed unexpectedly"),
-  });
   await app.register(
     async (instance) => {
       registerSyncRunRoutes(instance, syncRuns);

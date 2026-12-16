@@ -1,10 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { LifecycleAction, LifecycleBusyDetails } from "@domain-dashboard/shared";
 import { buildApp } from "./app.js";
 import { CliUsageError, parseServerArgs, SERVER_HELP } from "./cli.js";
 import { loadConfig, repoRoot } from "./config.js";
+import { installParentPortShutdownHandler, type ParentPortLike } from "./lifecycle-ipc.js";
 import "./network/dns.js";
 import { lanUrls } from "./network/lan.js";
+import type { LifecycleHooks } from "./routes/lifecycle.js";
 import {
   acquireInstanceLock,
   clearRuntimePortRecord,
@@ -12,6 +15,9 @@ import {
   removeRuntimePortRecord,
   writeRuntimePortRecord,
 } from "./startup.js";
+
+const SHUTDOWN_TIMEOUT_MS = 5000;
+const RESTART_EXIT_CODE = 75;
 
 let cli: ReturnType<typeof parseServerArgs>;
 try {
@@ -56,8 +62,47 @@ const cleanup = () => {
 process.once("exit", cleanup);
 
 let app: Awaited<ReturnType<typeof buildApp>> | null = null;
+let shutdownStarted = false;
+
+function requestShutdown(action: LifecycleAction = "stop"): void {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  const exitCode = action === "restart" ? RESTART_EXIT_CODE : 0;
+  const runningApp = app;
+  const finish = (code: number) => {
+    cleanup();
+    process.exit(code);
+  };
+  const timeout = setTimeout(() => {
+    console.error(`Service shutdown timed out after ${SHUTDOWN_TIMEOUT_MS}ms; forcing exit.`);
+    finish(exitCode);
+  }, SHUTDOWN_TIMEOUT_MS);
+  if (!runningApp) {
+    clearTimeout(timeout);
+    finish(exitCode);
+    return;
+  }
+  void runningApp
+    .close()
+    .then(() => {
+      clearTimeout(timeout);
+      finish(exitCode);
+    })
+    .catch((error: unknown) => {
+      runningApp.log.error(error);
+      clearTimeout(timeout);
+      finish(action === "restart" ? RESTART_EXIT_CODE : 1);
+    });
+}
+
 try {
-  app = await buildApp({ config });
+  const lifecycleHooks: LifecycleHooks = { onShutdown: requestShutdown };
+  const fallbackBusyDetails = (): LifecycleBusyDetails => ({
+    activeSyncRun: false,
+    activeBatches: 0,
+    runningOperations: 0,
+  });
+  app = await buildApp({ config, lifecycle: lifecycleHooks });
 
   if (config.authMode === "off") {
     app.log.warn(
@@ -105,20 +150,29 @@ try {
     );
   }
 
-  const runningApp = app;
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => {
-      void runningApp
-        .close()
-        .then(() => {
-          cleanup();
-          process.exit(0);
-        })
-        .catch((error: unknown) => {
-          runningApp.log.error(error);
-          cleanup();
-          process.exit(1);
-        });
+    process.on(signal, () => requestShutdown("stop"));
+  }
+  if (typeof process.send === "function") {
+    process.on("message", (message: unknown) => {
+      if (typeof message !== "object" || message === null) return;
+      const record = message as { type?: unknown; action?: unknown };
+      if (record.type !== "shutdown") return;
+      requestShutdown(record.action === "restart" ? "restart" : "stop");
+    });
+  }
+  const parentPort = (process as unknown as { parentPort?: ParentPortLike }).parentPort;
+  if (parentPort) {
+    installParentPortShutdownHandler(parentPort, {
+      shutdown: (action) => requestShutdown(action),
+      isShuttingDown: () => shutdownStarted,
+      getBusyDetails: () => lifecycleHooks.getBusyDetails?.() ?? fallbackBusyDetails(),
+      onForcedShutdown: (action, details) => {
+        app?.log.warn(
+          { action, details },
+          "Lifecycle shutdown forced with active work over utilityProcess IPC",
+        );
+      },
     });
   }
 } catch (error) {
