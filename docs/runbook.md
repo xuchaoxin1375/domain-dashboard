@@ -206,6 +206,7 @@ pnpm package:electron
 
 - 产物输出到 `dist/windows/domain-dashboard-<version>-win-x64-setup.exe` 与同名 `.sha256`；可用 `--out <目录>` 更改输出位置，`--skip-build` 复用已有构建产物，`--keep-work` 保留临时工作目录；`node scripts/package-electron.mjs --help` 查看说明。
 - 首次安装 Electron 运行时若网络较慢，可在当前终端临时设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 与 `ELECTRON_CUSTOM_DIR="{{ version }}"` 后执行 `pnpm install`；如果二进制仍未下载，执行 `node apps/desktop/node_modules/electron/install.js`。electron-builder 工具链下载失败时可在当前终端设置 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/` 后重试；不要把镜像地址写入项目配置。
+- 若 `pnpm install` 报 `ERR_PNPM_IGNORED_BUILDS`（升级 Electron/electron-builder 工具链后可能出现），只在 `pnpm-workspace.yaml` 的 `allowBuilds` 放行实际需要的安装脚本，再执行 `pnpm install` 并确认 `apps/desktop/node_modules/electron/dist/electron.exe` 存在；不要关闭全局构建脚本保护。
 - 打包脚本执行 `pnpm install --frozen-lockfile`、`pnpm build`、服务端 `pnpm deploy --prod`、Electron 载荷校验、服务端载荷冒烟、electron-builder NSIS 打包与解包应用冒烟（启动服务与页面、单实例、关闭清理；冒烟期间会短暂显示桌面窗口）；任何一步失败都不写出或覆盖最终安装器。
 - 安装器每用户安装，不需要管理员权限，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，创建开始菜单与桌面快捷方式及卸载器。卸载删除应用文件、快捷方式与卸载器，默认保留 `%LOCALAPPDATA%\domain-dashboard`（数据、日志与 `.env`）；彻底清理需手动删除该目录。
 - 桌面应用与便携包共用 `%LOCALAPPDATA%\domain-dashboard`：`data/`（SQLite、`master.key`、`session-secret`、运行时记录/锁）、`logs/`（`desktop.log`、`server.out.log`、`server.err.log`）、可选 `.env` 与 `electron/`（Electron/Chromium 缓存，可删除重建，不进入备份）。已有源码或便携包数据无需转换；升级前建议关闭应用并备份整个 `data/`。

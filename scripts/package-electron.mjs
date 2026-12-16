@@ -108,6 +108,8 @@ export function builderConfig({ stageRoot, outputDir, electronDist }) {
       buildResources: path.join(stageRoot, "build"),
     },
     files: ["package.json", "dist/**/*"],
+    // electron-builder 复制 extraResources 时默认排除 node_modules；
+    // 服务端载荷的依赖必须单独映射到 server/node_modules，不能合并回 server 条目。
     extraResources: [
       {
         from: path.join(stageRoot, "server"),
@@ -593,6 +595,8 @@ async function runAppSmoke(unpackedDir, workRoot) {
   delete env.DD_DB_PATH;
   delete env.DD_LAN_ACCESS;
 
+  // Windows 上关闭窗口的冒烟依赖 CloseMainWindow() 命中可见主窗口；
+  // windowsHide: true 会让窗口没有可命中的句柄，导致退出验证卡住。
   const appProcess = spawn(exePath, [], {
     cwd: unpackedDir,
     env,
