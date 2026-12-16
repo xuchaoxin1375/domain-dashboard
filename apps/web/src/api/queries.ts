@@ -24,6 +24,7 @@ import {
   getCurrentWhoisJob,
   getDomain,
   getDomains,
+  getMeta,
   getNameserverBatch,
   getNameserverBatches,
   getOperation,
@@ -51,6 +52,14 @@ export function useAuthStatus() {
     queryKey: ["auth"],
     queryFn: getAuthStatus,
     retry: false,
+    staleTime: 30_000,
+  });
+}
+
+export function useMeta() {
+  return useQuery({
+    queryKey: ["meta"],
+    queryFn: getMeta,
     staleTime: 30_000,
   });
 }

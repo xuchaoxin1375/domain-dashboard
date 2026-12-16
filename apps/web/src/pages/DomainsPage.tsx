@@ -1108,7 +1108,7 @@ export function DomainsPage() {
                   ? "当前分类不包含账号认证失败的域名；账号状态为“认证失败”的域名归在“账号认证失败”分类，请切换分类查看。"
                   : hasFilters
                     ? "当前筛选条件没有结果。若按被停止解析、赎回期或宽限期等标准状态，或按账号状态筛选，目标域名可能位于“账号认证失败”或“全部域名”分类，可切换分类查看。"
-                    : "先添加一个账号；Spaceship 会同步真实域名，Mock 注册商会导入演示域名。"
+                    : "先添加一个账号；Spaceship、Hostinger 和 OpenProvider 会同步真实域名。"
           }
           action={
             hasFilters ? (

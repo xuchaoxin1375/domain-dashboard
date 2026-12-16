@@ -15,6 +15,7 @@ const ENV_KEYS = [
   "DD_ACCOUNTS_DIR",
   "DD_APP_SHELL",
   "DD_LIFECYCLE_CONTROL",
+  "DD_ENABLE_MOCK",
 ] as const;
 
 let directory: string;
@@ -115,6 +116,18 @@ describe("loadConfig LAN access", () => {
     const config = loadConfig();
     expect(config.appShell).toBe("browser");
     expect(config.lifecycleControl).toBe("off");
+    expect(config.mockEnabled).toBe(false);
+  });
+
+  it("enables mock mode only with explicit DD_ENABLE_MOCK and never in Electron", () => {
+    process.env.DD_ENABLE_MOCK = "1";
+    expect(loadConfig().mockEnabled).toBe(true);
+
+    process.env.DD_APP_SHELL = "electron";
+    expect(loadConfig().mockEnabled).toBe(false);
+
+    process.env.DD_ENABLE_MOCK = "maybe";
+    expect(() => loadConfig()).toThrow(/DD_ENABLE_MOCK/);
   });
 
   it("reads app shell and lifecycle control values", () => {

@@ -120,6 +120,7 @@ curl -s http://127.0.0.1:8765/api/v1/auth/status
 | `pnpm ops status` | 读取运行时记录并请求 `/api/v1/health`，输出实际地址、状态、数据库、版本与运行时长 | 只读 |
 | `pnpm ops backup --out <目录>` | 停止服务后备份 `DD_DATA_DIR`（默认 `data/`） | 备份目录必须在仓库外；服务运行或实例仍在启动时拒绝；备份包含 `master.key` 与账号凭据 |
 | `pnpm ops restore --from <备份目录> --safety-out <目录>` | 停止服务后从备份恢复数据目录 | 当前数据目录存在时必须提供 `--safety-out` 先保存安全备份；服务运行或实例仍在启动时拒绝 |
+| `pnpm ops cleanup-mock` | 预览数据目录中的 Mock 账号及其域名数量 | 只读，不修改数据库；`--apply --backup-out <目录>` 会先要求服务停止并在仓库外完整备份数据目录，再在事务中删除 `kind=mock` 账号及其域名，真实账号不受影响 |
 | `pnpm ops update --backup-out <目录>` | 停止服务、备份数据、`git pull --ff-only`、安装依赖并构建 | 要求 Git 且工作区无未提交改动；存在数据目录时必须提供 `--backup-out`；失败不自动回滚代码，但保留数据备份 |
 
 首次部署与启动：
@@ -151,8 +152,19 @@ pnpm ops status
 ```shell
 pnpm ops backup --out /path/to/backup
 pnpm ops restore --from /path/to/backup/domain-dashboard-20261215-103000 --safety-out /path/to/backup
+pnpm ops cleanup-mock
+pnpm ops cleanup-mock --apply --backup-out /path/to/backup
 pnpm ops update --backup-out /path/to/backup
 ```
+
+清理 Electron/便携包数据目录中的 Mock 数据时，先停止对应应用或服务，再把 `DD_DATA_DIR` 指向 profile 数据目录后执行预览与确认清理（路径按当前平台替换）：
+
+```shell
+DD_DATA_DIR=/path/to/profile/data pnpm ops cleanup-mock
+DD_DATA_DIR=/path/to/profile/data pnpm ops cleanup-mock --apply --backup-out /path/to/backup
+```
+
+PowerShell 使用 `$env:DD_DATA_DIR = "C:/Users/<用户>/AppData/Local/domain-dashboard/data"` 后再执行同名 `pnpm ops` 命令。
 
 - 脚本运行本身只使用 Node 24.x 标准库，不新增项目依赖；`check` 会校验 pnpm 12.x，`setup`/`update` 调用 pnpm，`update` 还要求 Git。
 - 命令退出码：`0` 成功，`1` 运行失败，`2` 用法错误；错误与进度输出到 stderr，常规结果输出到 stdout。
@@ -207,7 +219,7 @@ pnpm package:electron
 - 产物输出到 `dist/windows/domain-dashboard-<version>-win-x64-setup.exe` 与同名 `.sha256`；可用 `--out <目录>` 更改输出位置，`--skip-build` 复用已有构建产物，`--keep-work` 保留临时工作目录；`node scripts/package-electron.mjs --help` 查看说明。
 - 首次安装 Electron 运行时若网络较慢，可在当前终端临时设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 与 `ELECTRON_CUSTOM_DIR="{{ version }}"` 后执行 `pnpm install`；如果二进制仍未下载，执行 `node apps/desktop/node_modules/electron/install.js`。electron-builder 工具链下载失败时可在当前终端设置 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/` 后重试；不要把镜像地址写入项目配置。
 - 若 `pnpm install` 报 `ERR_PNPM_IGNORED_BUILDS`（升级 Electron/electron-builder 工具链后可能出现），只在 `pnpm-workspace.yaml` 的 `allowBuilds` 放行实际需要的安装脚本，再执行 `pnpm install` 并确认 `apps/desktop/node_modules/electron/dist/electron.exe` 存在；不要关闭全局构建脚本保护。
-- 打包脚本执行 `pnpm install --frozen-lockfile`、`pnpm build`、服务端 `pnpm deploy --prod`、Electron 载荷校验、服务端载荷冒烟、electron-builder NSIS 打包与解包应用冒烟（启动服务与页面、单实例、关闭清理；冒烟期间会短暂显示桌面窗口）；任何一步失败都不写出或覆盖最终安装器。
+- 打包脚本执行 `pnpm install --frozen-lockfile`、`pnpm build`、服务端 `pnpm deploy --prod`、Electron 载荷校验、服务端载荷冒烟、electron-builder NSIS 打包与解包应用冒烟（启动服务与页面、全新数据目录无 Mock 种子、单实例、关闭清理；冒烟期间会短暂显示桌面窗口）；任何一步失败都不写出或覆盖最终安装器。
 - 安装器每用户安装，不需要管理员权限，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，创建开始菜单与桌面快捷方式及卸载器。卸载删除应用文件、快捷方式与卸载器，默认保留 `%LOCALAPPDATA%\domain-dashboard`（数据、日志与 `.env`）；彻底清理需手动删除该目录。
 - 桌面应用与便携包共用 `%LOCALAPPDATA%\domain-dashboard`：`data/`（SQLite、`master.key`、`session-secret`、运行时记录/锁）、`logs/`（`desktop.log`、`server.out.log`、`server.err.log`）、可选 `.env` 与 `electron/`（Electron/Chromium 缓存，可删除重建，不进入备份）。已有源码或便携包数据无需转换；升级前建议关闭应用并备份整个 `data/`。
 - 桌面应用读取 `%LOCALAPPDATA%\domain-dashboard\.env`（与 Windows 便携包相同，已存在的进程环境变量优先），但强制 `DD_DATA_DIR=%LOCALAPPDATA%\domain-dashboard\data`、`DD_APP_SHELL=electron`、`DD_LIFECYCLE_CONTROL=off`，其余配置（`HOST`、`PORT`、`DD_PORT_AUTO`、`DD_AUTH_MODE`、`DD_LAN_ACCESS` 等）按现有规则生效；桌面壳不提供停止服务入口，顶栏管理员菜单显示“退出应用”“重启服务”，存在运行中任务时列出任务计数并二次确认。
@@ -238,6 +250,7 @@ pnpm package:electron
 | `DD_LAN_ACCESS` | 未设置 | 设为 `1` 时绑定 `0.0.0.0`；未显式设置认证模式时自动切到 `password` |
 | `DD_APP_SHELL` | `browser` | 运行形态标识：`browser`、`webui` 或 `electron`；通常由本地启动器或 Electron 主进程注入 |
 | `DD_LIFECYCLE_CONTROL` | `off` | `off` 隐藏生命周期动作；`local` 允许本机停止服务；`managed` 允许本机停止与重启，需宿主 supervisor 消费退出码 `75` |
+| `DD_ENABLE_MOCK` | 关闭 | 仅本地开发或网页演示可显式设为 `1` 以创建/测试 Mock 演示账号；默认关闭且 Electron 强制忽略该开关，正式启动不会自动写入 Mock 种子数据 |
 | `LOG_LEVEL` | `info` | Fastify 日志级别：`trace`、`debug`、`info`、`warn`、`error`、`fatal` |
 | `DD_ACCOUNTS_DIR` | `~/Desktop/deploy_configs/domain_accounts` | 账号凭据 CSV 目录默认值；也可在导入弹窗“更改目录”中指定并持久化覆盖 |
 
@@ -254,6 +267,7 @@ pnpm package:electron
 - `DD_LIFECYCLE_CONTROL=managed` 需要宿主 supervisor 在服务退出码为 `75` 时重新拉起；没有 supervisor 的普通浏览器使用默认 `off` 或仅使用 `local`。
 - 固定 `HOST=<局域网 IP>` 或 `--host <局域网 IP>` 只适用于**已经设置密码**的实例；首次设密请看下一节。
 - `DD_PORT_AUTO=0` + `PORT` 被占用：启动失败，不尝试后续端口；非法的 `DD_PORT_AUTO` 值导致启动失败。
+- `DD_ENABLE_MOCK=1`：仅在非 Electron 形态开启 Mock 演示账号开关与 Mock 连接测试；不写入种子数据，已有 Mock 数据需用 `pnpm ops cleanup-mock` 清理。Electron 下该变量被忽略，Mock 创建/测试接口返回 `403 MOCK_DISABLED`。
 
 ## 局域网访问
 

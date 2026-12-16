@@ -38,6 +38,7 @@ async function openTestApp(
     lanAccess: false,
     appShell: options.shell ?? "webui",
     lifecycleControl: options.control ?? "local",
+    mockEnabled: false,
     accountsDirectory: path.join(directory, "domain_accounts"),
   };
   const database = openDatabase(config.dbPath);

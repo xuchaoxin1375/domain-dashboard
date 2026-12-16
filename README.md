@@ -70,7 +70,7 @@ pnpm start
 ### 已实现
 
 - 默认免密本地访问；可选密码模式（scrypt 哈希、HttpOnly 会话 Cookie、登录限流）与局域网访问（`DD_LAN_ACCESS=1`，或本次启动的 `--lan`/`--host`/`--port` 命令行覆盖，优先级命令行 > 环境变量 > `.env`；未显式设置认证模式时自动切换密码，首次设密限本机）。两种模式都保留 CSRF 校验。
-- Mock 账号能力保留；新增账号时可勾选“创建 Mock 演示账号”，不访问真实注册商并导入 60 个演示域名。当前数据库已删除种子 Mock 账号与 1,000 条演示域名（2026-12-14）。凭据 AES-256-GCM 加密保存，前端不可见。
+- Mock 数据默认关闭：正式启动不再自动写入种子 Mock 账号或演示域名；Electron 强制关闭 Mock，服务端拒绝创建或测试 Mock 账号。本地开发/网页形态仅在显式设置 `DD_ENABLE_MOCK=1` 时可在账号页勾选“创建 Mock 演示账号”，不访问真实注册商并导入 60 个演示域名；已有 Mock 数据可用 `pnpm ops cleanup-mock` 预览并备份后清理。凭据 AES-256-GCM 加密保存，前端不可见。
 - Spaceship 真实接入：API Key/Secret 连接测试、分页同步全部域名、账号级手动同步、状态/到期/NS/锁定/隐私映射。
 - Hostinger 真实接入：单个 API Token、域名列表 + 活跃域名详情同步、状态/到期/NS/锁定/隐私映射；NS 写入最多 4 个。
 - OpenProvider 真实接入：用户名/密码或 API Token 两种凭据；用户名/密码自动换 48 小时 token 并在进程内缓存；同步全部域名、状态/到期/自动续费/NS/锁定/隐私；NS 变更通过 `PUT /v1/domains/{id}` 写入 `name_servers`，写入后回读；授权码不入库、不展示。
@@ -83,7 +83,7 @@ pnpm start
 - 外壳：展开 248/图标轨 56，本地实例与实例地址显示在顶栏状态区，悬停/聚焦 peek 只覆盖内容不推挤；底部固定/收起按钮与 `[` 快捷键，Esc 收起；收起态仅在分组之间显示分隔线（第一组不画线）。
 - 应用生命周期：宿主可通过 `DD_APP_SHELL`、`DD_LIFECYCLE_CONTROL` 或 Electron preload 桥 `window.ddDesktop` 注入能力；顶栏本地管理员菜单按能力显示退出应用、停止服务与重启服务，默认普通浏览器与局域网全部隐藏。停止/重启接口仅限回环地址，沿用认证、CSRF 与回环 `Host` 校验；存在运行中任务时二次确认 `force`；重启由宿主 supervisor 消费退出码 `75`，服务进程不自重启；详见 [应用运行形态与生命周期控制](docs/design/app-lifecycle.md)。
 - Electron Windows 桌面应用：独立桌面窗口通过 `utilityProcess` 使用 Electron 内置 Node（45.7.0 内置 Node 24.23.0）运行同一 Fastify 服务，复用现有前端、SQLite 与 `%LOCALAPPDATA%\domain-dashboard\{data,logs,.env}`；`pnpm package:electron` 生成单个 NSIS 每用户安装器 `domain-dashboard-<version>-win-x64-setup.exe`（无需管理员，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，开始菜单/桌面快捷方式与卸载器，卸载保留数据）。顶栏管理员菜单显示“退出应用”“重启服务”（首版不暴露“停止服务”），运行中任务展示计数并二次确认，重启返回实际地址后自动刷新；关闭窗口走优雅停止，启动失败或服务异常退出显示本地错误页并可重新启动或退出；前端/主进程提供单实例锁与同数据目录已有外部服务提示，图标复用现有品牌标记；详见 [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)。
-- 账号：新增/编辑、移除账号（确认本地域名缓存删除影响；配置来源账号可同时删除对应 CSV 行）、默认可写（可切回只读）、连接测试、Spaceship/Hostinger/OpenProvider 真实同步、Mock 演示账号、同步账号配置（默认 `~/Desktop/deploy_configs/domain_accounts`，按文件名或 `provider` 列识别注册商；导入仅本地保存或更新账号与凭据，不测试、不同步，测试与同步由用户在账号页手动触发；CSV 中已不存在的配置来源 live 账号在待移除账号标签页列出并确认后移除本地缓存）。
+- 账号：新增/编辑、移除账号（确认本地域名缓存删除影响；配置来源账号可同时删除对应 CSV 行）、默认可写（可切回只读）、连接测试、Spaceship/Hostinger/OpenProvider 真实同步、Mock 演示账号（默认关闭，需显式开启）、同步账号配置（默认 `~/Desktop/deploy_configs/domain_accounts`，按文件名或 `provider` 列识别注册商；导入仅本地保存或更新账号与凭据，不测试、不同步，测试与同步由用户在账号页手动触发；CSV 中已不存在的配置来源 live 账号在待移除账号标签页列出并确认后移除本地缓存）。
 - 批量刷新：概览页“全量刷新”与账号页“全量刷新/同步”共用服务端同步任务；按注册商分独立队列（Spaceship 3、Hostinger 1、OpenProvider 1 并发），面板按注册商分组显示阶段、分页/详情进度、当前域名、耗时、取消、失败重试与最近结果，账号可展开查看统计和事件；顶栏显示进度，离开页面或刷新后可恢复；概览数据随完成项自动刷新。
 - 跳过与阈值：新增“系统 → 设置”页面（`/settings`），左侧分组导航包含“同步”与“域名统计”两组：“同步”提供“全量刷新跳过最近 N 分钟内已同步的账号（0–1440 分钟）”，“域名统计”提供默认开启的“忽略认证失败账号”开关；设置保存在服务端 SQLite，对所有设备生效；概览与账号页页头快捷输入与设置页共用同一份同步阈值，不再使用 `localStorage`。仅全量刷新生效；账号表“跳过全量”可持久标记账号，401/403 认证失败会在下次全量刷新自动跳过；跳过项保留在结果中并显示原因与上次同步时间，单账号同步/重试始终强制执行。账号表“最后同步”显示相对时间与精确时间 tooltip。修改域名统计开关后概览、侧栏、域名页与账号页查询自动刷新。
 - 账号域名：账号表“域名数”列带箭头直链到 `/domains?accountId=<id>`；域名页显示账号作用域条与可回退面包屑，并修复单独按账号筛选时筛选 chip 与清除入口不显示的问题。
@@ -125,6 +125,7 @@ pnpm start
 - [Spec 开发规范与模板](docs/specs/README.md)
 - [Windows 普通用户分发包设计](docs/design/windows-package.md)
 - [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)
+- [Mock 数据默认关闭与清理策略（SPEC-0001）](docs/design/mock-data-policy.md)
 - [端口自动退避与单实例运行控制](docs/design/port-auto-fallback.md)
 - [应用运行形态与生命周期控制](docs/design/app-lifecycle.md)
 - [本地 WebUI 运维体验与命令行控制](docs/design/local-ops-experience.md)

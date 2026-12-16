@@ -298,8 +298,8 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 
 ## Mock 能力与未接入平台
 
-- OpenProvider 已接真实同步，同时保留 Mock 能力：新增账号时勾选“创建 Mock 演示账号”会导入 60 个演示域名；Mock 账号的连接测试不访问网络，NS 变更只更新本地 SQLite。
-- Mock 账号使用 `kind=mock`，即使 `provider=spaceship/hostinger` 也必须走 MockProvider；当前数据库没有种子 Mock 账号。
+- OpenProvider 已接真实同步，同时保留 Mock 能力：显式设置 `DD_ENABLE_MOCK=1` 后，新增账号时可勾选“创建 Mock 演示账号”并导入 60 个演示域名；Mock 账号的连接测试不访问网络，NS 变更只更新本地 SQLite。默认配置、正式启动与 Electron 桌面应用不开启 Mock，也不会自动写入种子 Mock 账号或演示域名；Mock 关闭时 API 返回 `MOCK_DISABLED`。
+- Mock 账号使用 `kind=mock`，即使 `provider=spaceship/hostinger` 也必须走 MockProvider；当前数据库没有种子 Mock 账号。已有 Mock 数据可用 `pnpm ops cleanup-mock` 预览，再用 `--apply --backup-out <仓库外目录>` 备份后清理。
 - Truehost 在 `PROVIDER_AVAILABILITY` 中不可用，账号页显示待接入；它的 Reseller API 文档已核对，但没有真实账号、没有沙箱，也没有全量域名列表端点。
 - 西部数码仍不可用；需要正式代理资格后才能评估域名管理 API。
 - Mock 数据适合界面和流程验收，不适合判断真实注册商状态、到期或 NS。

@@ -40,6 +40,16 @@ function testResult(
   });
 }
 
+function assertMockEnabled(config: AppConfig): void {
+  if (!config.mockEnabled) {
+    throw new HttpError(
+      403,
+      "MOCK_DISABLED",
+      "Mock 账号仅在本地开发环境显式设置 DD_ENABLE_MOCK=1 时可用；Electron 桌面应用不支持 Mock 账号。",
+    );
+  }
+}
+
 function credentialMessage(provider: ProviderId): string {
   const kind = PROVIDER_CREDENTIAL_KIND[provider];
   if (kind === "token") return `${PROVIDER_LABELS[provider]} 需要 API Token。`;
@@ -88,6 +98,7 @@ export function registerAccountRoutes(
         `${PROVIDER_LABELS[data.provider]} 还没有真实 API 适配器。`,
       );
     }
+    if (kind === "mock") assertMockEnabled(config);
 
     if (kind === "live") {
       if (!hasRequiredCredentials(data.provider, data.credentials)) {
@@ -210,6 +221,7 @@ export function registerAccountRoutes(
     if (kind === "live" && !hasRequiredCredentials(parsed.data.provider, parsed.data.credentials)) {
       return testResult(false, 0, credentialMessage(parsed.data.provider));
     }
+    if (kind === "mock") assertMockEnabled(config);
 
     const adapter = createProvider(parsed.data.provider, kind);
     const started = Date.now();

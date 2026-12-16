@@ -19,6 +19,7 @@ import type {
   DomainWhoisLookupRequest,
   LifecycleAccepted,
   LifecycleAction,
+  Meta,
   NameserverApplyRequest,
   NameserverBatchAdvance,
   NameserverBatchCore,
@@ -135,6 +136,10 @@ export function requestLifecycle(
     method: "POST",
     body: JSON.stringify({ action, ...(options.force ? { force: true } : {}) }),
   });
+}
+
+export function getMeta(): Promise<Meta> {
+  return apiFetch("/meta");
 }
 
 export function getAccounts(): Promise<{ items: AccountSummary[] }> {

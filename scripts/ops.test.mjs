@@ -6,17 +6,20 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   backupTimestamp,
   checkPortAvailable,
   copyDataDir,
+  deleteMockData,
   findActiveService,
   isInside,
   isLoopbackHost,
   isSupportedNodeVersion,
   isSupportedPnpmVersion,
+  listMockAccounts,
   localBaseUrl,
   parseCliArgs,
   parseStartOptions,
@@ -75,6 +78,10 @@ test("parseCliArgs parses commands, options and help", () => {
   assert.equal(start.options.lan, true);
   assert.equal(start.options.host, "192.168.1.30");
   assert.equal(start.options.port, "9000");
+  const cleanup = parseCliArgs(["cleanup-mock", "--apply", "--backup-out", "/tmp/backup"]);
+  assert.equal(cleanup.command, "cleanup-mock");
+  assert.equal(cleanup.options.apply, true);
+  assert.equal(cleanup.options["backup-out"], "/tmp/backup");
 });
 
 test("parseCliArgs rejects invalid usage before running commands", () => {
@@ -405,6 +412,148 @@ test("CLI backup and restore operate on a temporary repository", async () => {
   }
 });
 
+function createMockFixtureDb(dbPath) {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      CREATE TABLE provider_accounts (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        origin TEXT NOT NULL,
+        label TEXT NOT NULL,
+        mode TEXT NOT NULL
+      );
+      CREATE TABLE domains (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        name TEXT NOT NULL
+      );
+      INSERT INTO provider_accounts (id, provider, kind, origin, label, mode)
+      VALUES
+        ('live-1', 'spaceship', 'live', 'config', '真实账号', 'read_write'),
+        ('mock-1', 'openprovider', 'mock', 'manual', '演示账号', 'read_only');
+      INSERT INTO domains (id, account_id, name)
+      VALUES
+        ('d-live', 'live-1', 'real.example'),
+        ('d-mock-1', 'mock-1', 'demo-one.example'),
+        ('d-mock-2', 'mock-1', 'demo-two.example');
+    `);
+  } finally {
+    db.close();
+  }
+}
+
+test("mock cleanup helpers list and delete only mock accounts and domains", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-mock-"));
+  const dbPath = path.join(temp, "test.sqlite");
+  try {
+    createMockFixtureDb(dbPath);
+    const accounts = listMockAccounts(dbPath);
+    assert.equal(accounts.length, 1);
+    assert.deepEqual(
+      accounts.map((account) => ({
+        id: account.id,
+        label: account.label,
+        domainCount: account.domainCount,
+      })),
+      [{ id: "mock-1", label: "演示账号", domainCount: 2 }],
+    );
+
+    const result = deleteMockData(dbPath);
+    assert.deepEqual(result, { accountCount: 1, domainCount: 2 });
+    assert.equal(listMockAccounts(dbPath).length, 0);
+
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      assert.equal(
+        Number(db.prepare("SELECT COUNT(*) AS count FROM provider_accounts").get().count),
+        1,
+      );
+      assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM domains").get().count), 1);
+    } finally {
+      db.close();
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("CLI cleanup-mock previews by default and requires backup before applying", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-cleanup-cli-"));
+  const port = await getFreePortForTest();
+  try {
+    const repoRoot = path.join(temp, "repo");
+    const scriptsDir = path.join(repoRoot, "scripts");
+    const dataDir = path.join(repoRoot, "data");
+    const backupRoot = path.join(temp, "backups");
+    fs.mkdirSync(scriptsDir, { recursive: true });
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.copyFileSync(
+      fileURLToPath(new URL("./ops.mjs", import.meta.url)),
+      path.join(scriptsDir, "ops.mjs"),
+    );
+    const dbPath = path.join(dataDir, "domain-dashboard.sqlite");
+    createMockFixtureDb(dbPath);
+    const env = { ...process.env, PORT: String(port), HOST: "127.0.0.1", DD_PORT_AUTO: "0" };
+    delete env.DD_DATA_DIR;
+    delete env.DD_DB_PATH;
+    delete env.DD_LAN_ACCESS;
+    const script = path.join(scriptsDir, "ops.mjs");
+
+    const preview = spawnSync(process.execPath, [script, "cleanup-mock"], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.match(preview.stdout, /发现 1 个 Mock 账号，共 2 个域名/);
+    assert.match(preview.stdout, /预览完成，数据库未修改/);
+    assert.equal(listMockAccounts(dbPath).length, 1);
+
+    const missingBackup = spawnSync(process.execPath, [script, "cleanup-mock", "--apply"], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(missingBackup.status, 2);
+    assert.match(missingBackup.stderr, /--backup-out/);
+    assert.equal(listMockAccounts(dbPath).length, 1);
+
+    const applied = spawnSync(
+      process.execPath,
+      [script, "cleanup-mock", "--apply", "--backup-out", backupRoot],
+      { encoding: "utf8", env },
+    );
+    assert.equal(applied.status, 0, applied.stderr);
+    assert.match(applied.stdout, /清理完成: 删除 1 个 Mock 账号与 2 个 Mock 域名/);
+    assert.equal(listMockAccounts(dbPath).length, 0);
+    const backupDirs = fs
+      .readdirSync(backupRoot)
+      .filter((name) => name.startsWith("domain-dashboard-"));
+    assert.equal(backupDirs.length, 1);
+    assert.equal(
+      fs.existsSync(path.join(backupRoot, backupDirs[0], "domain-dashboard.sqlite")),
+      true,
+    );
+    assert.equal(
+      listMockAccounts(path.join(backupRoot, backupDirs[0], "domain-dashboard.sqlite")).length,
+      1,
+    );
+
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      assert.equal(
+        Number(db.prepare("SELECT COUNT(*) AS count FROM provider_accounts").get().count),
+        1,
+      );
+      assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM domains").get().count), 1);
+    } finally {
+      db.close();
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test("CLI help and usage errors use the documented exit codes", () => {
   const script = fileURLToPath(new URL("./ops.mjs", import.meta.url));
   const help = spawnSync(process.execPath, [script, "--help"], { encoding: "utf8" });
@@ -440,4 +589,6 @@ test("ops help documents start CLI options", () => {
   assert.match(help.stdout, /--lan/);
   assert.match(help.stdout, /--host/);
   assert.match(help.stdout, /--port/);
+  assert.match(help.stdout, /cleanup-mock/);
+  assert.match(help.stdout, /--backup-out/);
 });

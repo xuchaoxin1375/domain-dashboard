@@ -11,16 +11,21 @@ import {
   UNAVAILABLE_CAPABILITIES,
 } from "@domain-dashboard/shared";
 import type { FastifyInstance } from "fastify";
+import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { providerCapabilities } from "../providers/index.js";
 
 export const APP_VERSION = "0.2.0";
 
-export function registerMetaRoutes(app: FastifyInstance, _database: AppDatabase): void {
+export function registerMetaRoutes(
+  app: FastifyInstance,
+  _database: AppDatabase,
+  config: AppConfig,
+): void {
   app.get("/", async (): Promise<Meta> => {
     return metaSchema.parse({
       version: APP_VERSION,
-      mockMode: true,
+      mockMode: config.mockEnabled,
       maxNameserverBatch: MAX_NAMESERVER_BATCH,
       maxNameserverSelection: MAX_NAMESERVER_SELECTION,
       providers: PROVIDERS.map((id) => ({

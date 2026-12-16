@@ -5,6 +5,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { isSupportedNodeVersion, isSupportedPnpmVersion } from "./ops.mjs";
@@ -461,6 +462,37 @@ function waitForExit(child, timeoutMs) {
   });
 }
 
+export function assertFreshDataHasNoMock(dbPath) {
+  if (!fs.existsSync(dbPath)) {
+    throw new Error(`数据库不存在: ${dbPath}`);
+  }
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const accountCount = Number(
+      db.prepare("SELECT COUNT(*) AS count FROM provider_accounts").get().count,
+    );
+    const mockAccountCount = Number(
+      db.prepare("SELECT COUNT(*) AS count FROM provider_accounts WHERE kind = 'mock'").get().count,
+    );
+    const domainCount = Number(db.prepare("SELECT COUNT(*) AS count FROM domains").get().count);
+    const seedMarker = db
+      .prepare("SELECT value FROM settings WHERE key = 'mock.seed_version'")
+      .get();
+    if (accountCount !== 0 || mockAccountCount !== 0 || domainCount !== 0 || seedMarker) {
+      throw new Error(
+        `全新数据目录不应自动产生 Mock 或种子数据（账号 ${accountCount}，Mock 账号 ${mockAccountCount}，域名 ${domainCount}，种子标记 ${seedMarker ? "存在" : "无"}）`,
+      );
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("全新数据目录不应")) throw error;
+    throw new Error(
+      `检查全新数据目录 Mock 数据失败: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  } finally {
+    db.close();
+  }
+}
+
 async function fetchHealth(port, timeoutMs = 1500) {
   const response = await fetch(`http://127.0.0.1:${port}/api/v1/health`, {
     headers: { accept: "application/json" },
@@ -554,7 +586,8 @@ async function runServerPayloadSmoke(stageRoot, workRoot) {
     ) {
       throw new Error("服务端载荷启动后未创建预期的数据库或 master.key");
     }
-    process.stderr.write("package-electron: 服务端载荷冒烟测试通过\n");
+    assertFreshDataHasNoMock(path.join(dataDir, "domain-dashboard.sqlite"));
+    process.stderr.write("package-electron: 服务端载荷冒烟测试通过（全新数据目录无 Mock 种子）\n");
   } finally {
     if (exitedCode === null) {
       child.kill();
@@ -673,6 +706,7 @@ async function runAppSmoke(unpackedDir, workRoot) {
         throw new Error(`解包应用启动后缺少文件: ${relativePath}`);
       }
     }
+    assertFreshDataHasNoMock(path.join(profileRoot, "data", "domain-dashboard.sqlite"));
 
     const second = spawn(exePath, [], {
       cwd: unpackedDir,
@@ -733,7 +767,9 @@ async function runAppSmoke(unpackedDir, workRoot) {
     if (serviceAlive) {
       throw new Error(`桌面应用退出后服务子进程仍在运行（PID ${servicePid}）`);
     }
-    process.stderr.write("package-electron: 解包应用冒烟测试通过（健康、单实例与关闭清理）\n");
+    process.stderr.write(
+      "package-electron: 解包应用冒烟测试通过（健康、无 Mock 种子、单实例与关闭清理）\n",
+    );
   } finally {
     if (!appExited) {
       appProcess.kill();

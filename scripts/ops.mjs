@@ -4,6 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -36,13 +37,15 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   status      请求健康接口，输出服务状态、数据库状态、版本与运行时长
   backup      停止服务后备份数据目录（默认 data/）
   restore     停止服务后从备份恢复数据目录
+  cleanup-mock 预览或删除 Mock 账号与演示域名（默认只预览）
   update      停止服务、备份数据、拉取代码、安装依赖并构建
 
 选项
   -o, --out <目录>         backup 的备份根目录，必须在仓库之外
   --from <目录>            restore 的备份来源目录
   --safety-out <目录>      restore 覆盖当前数据前的安全备份根目录；当前数据存在时必填
-  --backup-out <目录>      update 的备份根目录；数据目录存在时必填
+  --backup-out <目录>      update 或 cleanup-mock --apply 的备份根目录；update 在数据目录存在时必填
+  --apply                  cleanup-mock：实际删除 Mock 账号与域名（需要同时提供 --backup-out）
   --lan                    start：以局域网模式启动（绑定 0.0.0.0 + password 认证）
   --host <地址>            start：覆盖本次监听地址；非回环地址强制 password 认证
   --port <端口>            start：覆盖本次首选端口（1-65535 的整数）
@@ -56,6 +59,8 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   - start 的命令行选项只影响本次启动，不改写 .env；优先级：命令行 > 环境变量 > .env。
   - 默认启用端口自动退避（PORT 起最多 20 个端口）；DD_PORT_AUTO=0 可禁用，服务实际端口记录在数据的 runtime-port.json。
   - backup/restore/update 检测到本服务实例在运行（含退避端口或实例锁）时会拒绝执行，请先停止服务。
+  - cleanup-mock 默认只读预览；--apply 要求服务已停止并提供仓库之外的备份目录，先备份再删除 kind=mock 的账号及其域名，真实账号不受影响。
+  - 可用 DD_DATA_DIR 指向 Electron/便携包的 profile 数据目录（如 %LOCALAPPDATA%/domain-dashboard/data），再配合 DB 相关命令使用。
   - 备份包含 master.key 与账号凭据，请妥善保管，不要提交到仓库或公开分享。
   - 退出码：0 成功，1 运行失败，2 用法错误。
 
@@ -68,6 +73,8 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   node scripts/ops.mjs status
   node scripts/ops.mjs backup --out /path/to/backup
   node scripts/ops.mjs restore --from /path/to/backup/domain-dashboard-20261215-103000 --safety-out /path/to/backup
+  node scripts/ops.mjs cleanup-mock
+  node scripts/ops.mjs cleanup-mock --apply --backup-out /path/to/backup
   node scripts/ops.mjs update --backup-out /path/to/backup
 `;
 
@@ -93,6 +100,10 @@ const COMMAND_OPTIONS = {
   restore: {
     from: { type: "string" },
     "safety-out": { type: "string" },
+  },
+  "cleanup-mock": {
+    apply: { type: "boolean" },
+    "backup-out": { type: "string" },
   },
   update: {
     "backup-out": { type: "string" },
@@ -429,6 +440,80 @@ export function copyDataDir({ dataDir, outDir, repoRoot, now = new Date() }) {
     throw new Error(`复制数据目录失败: ${error instanceof Error ? error.message : String(error)}`);
   }
   return targetDir;
+}
+
+function openSqliteDatabase(dbPath, options = {}) {
+  if (!fs.existsSync(dbPath)) {
+    throw new Error(`数据库不存在: ${dbPath}`);
+  }
+  try {
+    return new DatabaseSync(dbPath, options);
+  } catch (error) {
+    throw new Error(
+      `无法打开数据库 ${dbPath}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+export function listMockAccounts(dbPath) {
+  const db = openSqliteDatabase(dbPath, { readOnly: true });
+  try {
+    return db
+      .prepare(
+        `SELECT a.id, a.provider, a.label, a.origin, a.mode, COUNT(d.id) AS domain_count
+         FROM provider_accounts a
+         LEFT JOIN domains d ON d.account_id = a.id
+         WHERE a.kind = 'mock'
+         GROUP BY a.id
+         ORDER BY a.label, a.id`,
+      )
+      .all()
+      .map((row) => ({
+        id: String(row.id),
+        provider: String(row.provider),
+        label: String(row.label),
+        origin: String(row.origin),
+        mode: String(row.mode),
+        domainCount: Number(row.domain_count),
+      }));
+  } catch (error) {
+    throw new Error(
+      `读取 Mock 数据失败: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  } finally {
+    db.close();
+  }
+}
+
+export function deleteMockData(dbPath) {
+  const db = openSqliteDatabase(dbPath);
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const domainResult = db
+        .prepare(
+          "DELETE FROM domains WHERE account_id IN (SELECT id FROM provider_accounts WHERE kind = 'mock')",
+        )
+        .run();
+      const accountResult = db.prepare("DELETE FROM provider_accounts WHERE kind = 'mock'").run();
+      db.exec("COMMIT");
+      return {
+        accountCount: Number(accountResult.changes),
+        domainCount: Number(domainResult.changes),
+      };
+    } catch (error) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // Ignore rollback failures; the original error is more useful.
+      }
+      throw new Error(
+        `删除 Mock 数据失败: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  } finally {
+    db.close();
+  }
 }
 
 export function replaceDataDir(sourceDir, dataDir) {
@@ -983,6 +1068,56 @@ async function commandRestore(options) {
   return 0;
 }
 
+async function commandCleanupMock(options = {}) {
+  const apply = options.apply === true;
+  const backupOut = apply
+    ? path.resolve(requireNonEmpty(options["backup-out"], "--backup-out"))
+    : null;
+  loadEnvOrThrow(REPO_ROOT);
+  const config = readRuntimeConfig(REPO_ROOT);
+  if (!fs.existsSync(config.dbPath)) {
+    throw new Error(`数据库不存在: ${config.dbPath}`);
+  }
+  if (!isInside(config.dbPath, config.dataDir)) {
+    throw new Error(
+      `DD_DB_PATH 位于数据目录之外（${config.dbPath}），cleanup-mock 无法通过数据目录备份保护该数据库`,
+    );
+  }
+  const accounts = listMockAccounts(config.dbPath);
+  const totalDomains = accounts.reduce((sum, account) => sum + account.domainCount, 0);
+  if (accounts.length === 0) {
+    process.stdout.write(`未发现 Mock 账号（数据库: ${config.dbPath}）\n`);
+    return 0;
+  }
+  process.stdout.write(
+    `发现 ${accounts.length} 个 Mock 账号，共 ${totalDomains} 个域名（数据库: ${config.dbPath}）：\n`,
+  );
+  for (const account of accounts) {
+    process.stdout.write(
+      `  - ${account.label} | ${account.provider} | ${account.mode} | ${account.origin} | 域名 ${account.domainCount} | ${account.id}\n`,
+    );
+  }
+  if (!apply) {
+    process.stdout.write(
+      "预览完成，数据库未修改。确认删除请运行：node scripts/ops.mjs cleanup-mock --apply --backup-out <仓库外目录>\n",
+    );
+    return 0;
+  }
+  await assertServiceStopped(config);
+  const targetDir = copyDataDir({
+    dataDir: config.dataDir,
+    outDir: backupOut,
+    repoRoot: REPO_ROOT,
+  });
+  process.stderr.write(`ops: 已备份当前数据: ${targetDir}\n`);
+  const result = deleteMockData(config.dbPath);
+  process.stdout.write(
+    `清理完成: 删除 ${result.accountCount} 个 Mock 账号与 ${result.domainCount} 个 Mock 域名\n`,
+  );
+  process.stdout.write(`数据备份: ${targetDir}\n`);
+  return 0;
+}
+
 async function commandUpdate(options) {
   assertNodeSupported();
   requirePnpm();
@@ -1065,6 +1200,8 @@ export async function main(argv) {
       return commandBackup(options);
     case "restore":
       return commandRestore(options);
+    case "cleanup-mock":
+      return commandCleanupMock(options);
     case "update":
       return commandUpdate(options);
     default:

@@ -17,6 +17,7 @@ import { ApiError, testConnection } from "../api/client.js";
 import {
   useAccounts,
   useCreateAccount,
+  useMeta,
   useRemoveAccount,
   useStats,
   useTestAccount,
@@ -200,6 +201,7 @@ function sortAccounts(
 
 export function AccountsPage() {
   const accountsQuery = useAccounts();
+  const metaQuery = useMeta();
   const statsQuery = useStats({});
   const createAccount = useCreateAccount();
   const updateAccount = useUpdateAccount();
@@ -286,7 +288,7 @@ export function AccountsPage() {
     updateParams({ sort: undefined, order: undefined, page: "1" });
   }, [prefs.visibleColumns, filters.sort, updateParams]);
 
-  if (accountsQuery.isPending || statsQuery.isPending) {
+  if (accountsQuery.isPending || metaQuery.isPending || statsQuery.isPending) {
     return <LoadingScreen label="正在加载账号…" />;
   }
   if (accountsQuery.isError || statsQuery.isError) {
@@ -314,6 +316,7 @@ export function AccountsPage() {
     (account) => account.syncPaused || account.lastErrorCode === "PROVIDER_AUTH",
   ).length;
   const buckets = statsQuery.data.buckets;
+  const mockEnabled = metaQuery.data?.mockMode === true;
   const open = createOpen || editing !== null;
   const editingMode = editing !== null;
   const providerLive = PROVIDER_INTEGRATIONS[form.provider] === "live" && form.kind === "live";
@@ -788,8 +791,9 @@ export function AccountsPage() {
           </span>
           <h3>还没有账号</h3>
           <p>
-            添加一个 Spaceship、Hostinger 或 OpenProvider 账号后会同步真实域名；选择 Mock
-            注册商会导入演示域名。
+            {mockEnabled
+              ? "添加一个 Spaceship、Hostinger 或 OpenProvider 账号后会同步真实域名；Mock 模式已开启，也可创建演示账号。"
+              : "添加一个 Spaceship、Hostinger 或 OpenProvider 账号后会同步真实域名。"}
           </p>
           <button className="btn btn-primary" type="button" onClick={openCreate}>
             <Icon name="plus" size={15} /> 添加账号
@@ -1278,7 +1282,7 @@ export function AccountsPage() {
               {errors.label ? <span className="field-error">{errors.label}</span> : null}
             </div>
           </div>
-          {!editingMode ? (
+          {!editingMode && mockEnabled ? (
             <label className="check-row">
               <input
                 type="checkbox"

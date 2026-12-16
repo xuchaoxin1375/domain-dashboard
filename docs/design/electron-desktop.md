@@ -154,6 +154,7 @@ sequenceDiagram
 
 - 数据目录与便携包完全共用，无需首次迁移；升级前仍按 [runbook](../runbook.md) 建议先停止应用并备份整个 `data/`。
 - NSIS 安装器每用户安装，不需要管理员权限；提供中文开始菜单与桌面快捷方式、卸载器。卸载删除应用文件、快捷方式与卸载器，默认保留 `%LOCALAPPDATA%\domain-dashboard` 并提示数据路径；删除数据必须用户手动操作。
+- Mock 数据默认关闭：Electron 强制禁用 Mock 创建与测试，首次启动不会自动写入种子 Mock 账号或演示域名；详见 [Mock 数据默认关闭与清理策略](mock-data-policy.md)。已有混合数据可停服后用 `DD_DATA_DIR=<profile>/data pnpm ops cleanup-mock` 预览，再以 `--apply --backup-out <仓库外目录>` 备份清理。
 - 升级或回退时先关闭运行中的 Electron 应用（避免 Windows 文件占用），再运行新/旧版安装器覆盖应用文件；数据库迁移不自动回滚，回退前保留升级前备份。
 
 #### 打包与安装器
@@ -175,7 +176,7 @@ flowchart LR
 - 桌面壳应用代码进入 ASAR；服务端载荷放到 `resources\server` 普通目录，保持现有目录布局：`apps/server/dist`、`apps/server/drizzle`、`apps/server/package.json`、`apps/web/dist`、`node_modules`、`scripts/ops.mjs`（供主进程只读辅助复用或打包内等价模块）、`LICENSE`。这样复用服务端现有 `staticRoot`/迁移路径解析，原生模块与迁移 SQL 不依赖 ASAR 内加载。主进程按 `app.isPackaged` 在开发仓库根与 `process.resourcesPath/server` 之间解析服务端入口。
 - 依赖收集沿用 `pnpm deploy --config.node-linker=hoisted --filter @domain-dashboard/server --prod --frozen-lockfile`；`better-sqlite3` 只保留 `prebuilds/win32-x64.node` 并移除编译源码与其他平台预编译产物；不放入 Node 运行时 `node.exe`、便携包启动器或 `start.cmd`。
 - 载荷校验复用现有 `validatePayload` 规则并适配 Electron 目录：必须包含服务端入口、SQL 迁移、前端 `index.html`、`@domain-dashboard/shared` 构建产物、`better-sqlite3` 的 `win32-x64.node`、主进程/preload 产物与 `LICENSE`；拒绝 `.env`、`data/`、日志、`master.key`、`session-secret`、任何 `.sqlite*` 与 `.log` 文件。
-- 冒烟测试在写出最终产物前运行：先校验载荷结构并用 Electron 内置 Node 启动服务端载荷（健康接口、首页、临时数据目录生成数据库与 `master.key`），再由 electron-builder 生成安装器并对其解包应用在临时 `LOCALAPPDATA`/随机端口下启动，验证健康接口、首页、临时数据、单实例与窗口关闭后的锁/进程清理；服务端校验、服务端冒烟或解包应用冒烟失败时只保留工作目录（`--keep-work` 可保留供排查），不写出或覆盖最终安装器。
+- 冒烟测试在写出最终产物前运行：先校验载荷结构并用 Electron 内置 Node 启动服务端载荷（健康接口、首页、临时数据目录生成数据库与 `master.key`，并断言全新数据目录没有 Mock 账号、Mock 域名与种子标记），再由 electron-builder 生成安装器并对其解包应用在临时 `LOCALAPPDATA`/随机端口下启动，验证健康接口、首页、临时数据与无 Mock 种子、单实例与窗口关闭后的锁/进程清理；服务端校验、服务端冒烟或解包应用冒烟失败时只保留工作目录（`--keep-work` 可保留供排查），不写出或覆盖最终安装器。
 - electron-builder 配置：账号/应用标识固定且升级期间不改；Windows 目标仅 `nsis`（每用户、无管理员、安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`、中文开始菜单与桌面快捷方式、卸载器保留 profile）；窗口与安装包图标复用现有品牌标记（`apps/desktop/static/icon.ico`）；产物名 `domain-dashboard-<version>-win-x64-setup.exe` 与 `.sha256`；首版不签名，外部分发前需补 Windows 代码签名；不配置自动更新。
 - Electron 运行时与 NSIS 工具链首次下载使用已核验镜像或本地缓存（不把本机镜像地址写入项目配置）；镜像变量已写入 runbook，下载或校验失败立即停止。
 - Electron 版本升级策略：每次 Electron 大版本升级（大版本约每 8 周，支持最新 3 个稳定大版本）先跑打包冒烟与关键链路验收；Electron 45 使用内置 Node 24.23.0，后续 Electron 46 计划内置 Node 26，届时以相同冒烟结果确认 `better-sqlite3` N-API 预编译产物与现有服务端在 Node 26 下可用后再升级，不提前放宽构建脚本对 Node 24 的校验。
@@ -232,6 +233,7 @@ flowchart LR
 - 错误页验证：占用固定端口启动应用后显示内置错误页（原因、日志目录、“重新启动”“退出应用”）；释放端口并点击“重新启动”后恢复主界面且健康接口正常；关闭窗口后进程退出码 `0`、运行记录与锁清理。
 - 安装器验证：静默安装退出码 `0`，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，创建开始菜单与桌面快捷方式、卸载器与当前用户卸载注册项；直接从安装目录启动应用（临时 profile 与随机端口）健康接口通过并生成 SQLite、`master.key`、`session-secret` 与日志；静默卸载退出码 `0`，应用目录、快捷方式与卸载注册项清理，未创建或触碰 `%LOCALAPPDATA%\domain-dashboard` 数据目录。
 - 体积基线（实测）：Electron 45.7.0 win-x64 裸运行时解压 `357.6 MB`（73 个文件），压缩包约 `151.2 MB`（`158.5 MB` 十进制）；现有 `system-node` 便携包 zip `13 MB`、应用载荷解压 `40.7 MB`；现有 `bundled` 便携包 zip `46.1 MB`、解压 `130.1 MB`（其中内置 `node.exe` `89.2 MB`）。最终 NSIS 安装器 `126.9 MB`。
+- 2026-12-16 Mock 策略追加验证：`pnpm check` 与 `pnpm build` 通过；`pnpm package:electron -- --skip-build --out <临时目录>` 通过，服务端载荷冒烟与解包应用冒烟均确认全新数据目录无 Mock 账号、Mock 域名与 `mock.seed_version` 标记；实际入口 `http://127.0.0.1:8765/accounts` 的添加账号弹窗不显示“创建 Mock 演示账号”。详见 [Mock 数据默认关闭与清理策略](mock-data-policy.md)。
 - 未执行/待验收：用户人工验收（从安装器安装后通过开始菜单快捷方式走查，不是自动化静默安装）；原生对话框的人工交互验证（同数据目录已有外部服务的提示与浏览器打开/退出、窗口关闭时的忙碌任务确认；外部服务检测辅助函数已有单元测试）；干净环境下的普通非管理员 Windows 账户与无 Node/pnpm 机器验收；Electron 46/Node 26；Electron 下 profile `.env` 局域网/密码配置走查；端口退避导致端口变化时桥返回新地址并跳转的实测（E2E 使用固定端口）；代码签名与自动更新不在首版范围。
 
 验收继续以以下用户结果为准（未完成项待用户验收补记）：

@@ -60,6 +60,9 @@ function pathnameOf(url: string): string {
 }
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
+  if (options.seed === true && !options.config.mockEnabled) {
+    throw new Error("Mock 模式未开启，不能写入 Mock 种子数据。");
+  }
   let database: AppDatabase;
   if (options.database) {
     database = options.database;
@@ -69,7 +72,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
 
   runMigrations(database);
-  if (options.seed !== false) seedMockData(database, options.config.masterKey);
+  if (options.seed === true) seedMockData(database, options.config.masterKey);
   recoverInterruptedOperations(database);
   recoverInterruptedBatchRuns(database);
 
@@ -220,7 +223,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerMetaRoutes(instance, database);
+      registerMetaRoutes(instance, database, options.config);
     },
     { prefix: "/api/v1/meta" },
   );

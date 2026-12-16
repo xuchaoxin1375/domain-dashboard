@@ -4,11 +4,13 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   appPackageJson,
   artifactFileName,
+  assertFreshDataHasNoMock,
   builderConfig,
   ELECTRON_VERSION,
   parsePackageArgs,
@@ -115,6 +117,36 @@ test("validateElectronPayload requires app/server files and rejects forbidden co
     fs.rmSync(path.join(temp, "server", "node.exe"));
     fs.mkdirSync(path.join(temp, "server", "data"));
     assert.throws(() => validateElectronPayload(temp), /禁止目录/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("assertFreshDataHasNoMock rejects mock accounts or seed markers in fresh data", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-electron-mock-test-"));
+  const dbPath = path.join(temp, "fresh.sqlite");
+  try {
+    const db = new DatabaseSync(dbPath);
+    try {
+      db.exec(`
+        CREATE TABLE provider_accounts (id TEXT PRIMARY KEY, kind TEXT NOT NULL);
+        CREATE TABLE domains (id TEXT PRIMARY KEY, account_id TEXT NOT NULL);
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      `);
+    } finally {
+      db.close();
+    }
+    assertFreshDataHasNoMock(dbPath);
+
+    const seeded = new DatabaseSync(dbPath);
+    try {
+      seeded.exec(
+        "INSERT INTO provider_accounts (id, kind) VALUES ('mock-1', 'mock'); INSERT INTO settings (key, value) VALUES ('mock.seed_version', '2');",
+      );
+    } finally {
+      seeded.close();
+    }
+    assert.throws(() => assertFreshDataHasNoMock(dbPath), /全新数据目录不应自动产生/);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

@@ -22,6 +22,7 @@ export interface AppConfig {
   lanAccess: boolean;
   appShell: AppShell;
   lifecycleControl: LifecycleControl;
+  mockEnabled: boolean;
   accountsDirectory: string;
 }
 
@@ -163,6 +164,8 @@ export function loadConfig(cli: CliOverrides = {}): AppConfig {
   }
   const appShell = readAppShell();
   const lifecycleControl = readLifecycleControl();
+  const mockRequested = readBoolean("DD_ENABLE_MOCK", false);
+  const mockEnabled = mockRequested && appShell !== "electron";
   if (lifecycleControl !== "off" && !isLoopbackHost(host)) {
     throw new Error(
       `DD_LIFECYCLE_CONTROL=${lifecycleControl} only supports a loopback HOST, got "${host}". Remove DD_LAN_ACCESS/--lan/--host or use HOST=127.0.0.1.`,
@@ -183,6 +186,7 @@ export function loadConfig(cli: CliOverrides = {}): AppConfig {
     lanAccess: !isLoopbackHost(host),
     appShell,
     lifecycleControl,
+    mockEnabled,
     accountsDirectory,
   };
 }

@@ -22,6 +22,7 @@ const config: AppConfig = {
   lanAccess: false,
   appShell: "browser",
   lifecycleControl: "off",
+  mockEnabled: false,
   accountsDirectory: path.join(directory, "domain_accounts"),
 };
 
