@@ -15,6 +15,7 @@ import {
   createAccount,
   createNameserverBatch,
   createWhoisJob,
+  type DomainExportFormat,
   exportDomains,
   exportWhoisJobCsv,
   getAccountImportList,
@@ -323,7 +324,11 @@ export function useOperation(id: string | null) {
 export function useExportDomains() {
   return useMutation({
     mutationFn: (
-      filters: Partial<DomainListQuery> & { scope?: "filtered" | "selected"; ids?: string },
+      filters: Partial<DomainListQuery> & {
+        scope?: "filtered" | "selected";
+        ids?: string;
+        format?: DomainExportFormat;
+      },
     ) => exportDomains(filters),
   });
 }

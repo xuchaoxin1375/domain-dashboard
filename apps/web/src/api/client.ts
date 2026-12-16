@@ -326,10 +326,16 @@ export function getOperation(id: string): Promise<Operation> {
   return apiFetch(`/operations/${encodeURIComponent(id)}`);
 }
 
+export type DomainExportFormat = "xlsx" | "csv";
+
 export async function exportDomains(
-  input: Partial<DomainListQuery> & { scope?: "filtered" | "selected"; ids?: string },
+  input: Partial<DomainListQuery> & {
+    scope?: "filtered" | "selected";
+    ids?: string;
+    format?: DomainExportFormat;
+  },
 ): Promise<{ filename: string }> {
-  const { scope, ids, ...filters } = input;
+  const { scope, ids, format = "xlsx", ...filters } = input;
   const selectedIds = (ids ?? "")
     .split(",")
     .map((id) => id.trim())
@@ -341,14 +347,14 @@ export async function exportDomains(
     }
     const headers = new Headers({ "content-type": "application/json" });
     if (csrfToken) headers.set("x-csrf-token", csrfToken);
-    response = await fetch("/api/v1/export/domains.csv", {
+    response = await fetch(`/api/v1/export/domains.${format}`, {
       method: "POST",
       headers,
       credentials: "same-origin",
       body: JSON.stringify({ ids: selectedIds }),
     });
   } else {
-    response = await fetch(`/api/v1/export/domains.csv?${queryString(filters)}`, {
+    response = await fetch(`/api/v1/export/domains.${format}?${queryString(filters)}`, {
       credentials: "same-origin",
     });
   }
@@ -366,7 +372,7 @@ export async function exportDomains(
   }
   const disposition = response.headers.get("content-disposition") ?? "";
   const match = /filename="([^"]+)"/.exec(disposition);
-  const filename = match?.[1] ?? `domain-dashboard_domains_${Date.now()}.csv`;
+  const filename = match?.[1] ?? `domain-dashboard_domains_${Date.now()}.${format}`;
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

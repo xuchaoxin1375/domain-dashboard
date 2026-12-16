@@ -19,6 +19,7 @@ import {
 } from "@domain-dashboard/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import type { DomainExportFormat } from "../api/client.js";
 import {
   useAccounts,
   useDomains,
@@ -35,6 +36,7 @@ import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
+import { SplitButton } from "../components/SplitButton.js";
 import { useToast } from "../components/ToastProvider.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
@@ -43,6 +45,10 @@ import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-pre
 import { useMediaQuery } from "../lib/use-media.js";
 
 const PAGE_SIZES = [25, 50, 100];
+const EXPORT_FORMAT_LABELS: Record<DomainExportFormat, string> = {
+  xlsx: "XLSX",
+  csv: "CSV",
+};
 const EXPIRY_FILTER_OPTIONS = ["expired", "7d", "14d", "30d"] as const;
 const FILTER_TOAST_KEY = "domains-filter-result";
 const ATTENTION_STATUSES = new Set([
@@ -197,6 +203,7 @@ export function DomainsPage() {
   const [displayOpen, setDisplayOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<"filtered" | "selected">("filtered");
+  const [exportFormat, setExportFormat] = useState<DomainExportFormat>("xlsx");
   const [draft, setDraft] = useState({
     provider: filters.provider ?? "",
     accountId: filters.accountId ?? "",
@@ -386,32 +393,44 @@ export function DomainsPage() {
       .catch(() => notify("bad", "复制失败", "请手动选择文本复制。"));
   }
 
+  function openExportDialog(format: DomainExportFormat) {
+    setExportFormat(format);
+    setExportScope(selectedOnly && selected.size > 0 ? "selected" : "filtered");
+    setExportOpen(true);
+  }
+
   async function doExport() {
     try {
-      await exportMutation.mutateAsync({
+      const result = await exportMutation.mutateAsync({
         ...filters,
+        format: exportFormat,
         scope: exportScope,
         ids: exportScope === "selected" ? [...selected].join(",") : undefined,
       });
       setExportOpen(false);
       notify(
         "ok",
-        `已导出 ${exportScope === "selected" ? selected.size : (query.data?.total ?? 0)} 个域名`,
-        "文件名包含来源与运行时间。",
+        `已导出 ${exportScope === "selected" ? selected.size : (query.data?.total ?? 0)} 个域名（${EXPORT_FORMAT_LABELS[exportFormat]}）`,
+        result.filename,
       );
     } catch (error) {
       notify("bad", "导出失败", error instanceof Error ? error.message : "请稍后重试。");
     }
   }
 
-  async function exportSelectedNow() {
+  async function exportSelectedNow(format: DomainExportFormat = "xlsx") {
     if (selected.size === 0) return;
     try {
-      await exportMutation.mutateAsync({
+      const result = await exportMutation.mutateAsync({
+        format,
         scope: "selected",
         ids: [...selected].join(","),
       });
-      notify("ok", `已导出 ${selected.size} 个已选域名`, "文件名包含来源与运行时间。");
+      notify(
+        "ok",
+        `已导出 ${selected.size} 个已选域名（${EXPORT_FORMAT_LABELS[format]}）`,
+        result.filename,
+      );
     } catch (error) {
       notify("bad", "导出失败", error instanceof Error ? error.message : "请稍后重试。");
     }
@@ -614,16 +633,28 @@ export function DomainsPage() {
             <button className="btn btn-primary" type="button" onClick={() => startWizard()}>
               <Icon name="network" size={15} /> 变更名称服务器
             </button>
-            <button
-              className="btn btn-secondary"
-              type="button"
-              onClick={() => {
-                setExportScope(selectedOnly && selected.size > 0 ? "selected" : "filtered");
-                setExportOpen(true);
-              }}
-            >
-              <Icon name="fileDown" size={15} /> 导出 CSV
-            </button>
+            <SplitButton
+              label="导出 XLSX"
+              icon="fileDown"
+              menuLabel="选择导出格式"
+              disabled={exportMutation.isPending}
+              onPrimary={() => openExportDialog("xlsx")}
+              items={[
+                {
+                  id: "export-xlsx",
+                  label: "导出 XLSX",
+                  description: "Excel 工作簿（默认）",
+                  badge: "默认",
+                  onSelect: () => openExportDialog("xlsx"),
+                },
+                {
+                  id: "export-csv",
+                  label: "导出 CSV",
+                  description: "UTF-8 BOM，兼容表格工具",
+                  onSelect: () => openExportDialog("csv"),
+                },
+              ]}
+            />
           </>
         }
         meta={
@@ -1185,16 +1216,31 @@ export function DomainsPage() {
             >
               <Icon name="network" size={13} /> 变更名称服务器
             </button>
-            <button
-              className="btn btn-ghost btn-sm"
-              type="button"
-              title="导出全部已勾选域名，不受当前搜索、筛选或仅看已选视图影响"
-              onClick={() => void exportSelectedNow()}
+            <SplitButton
+              buttonClassName="btn-secondary btn-sm"
+              menuPlacement="top"
+              label={exportMutation.isPending ? "正在导出…" : "导出已选 XLSX"}
+              icon="fileDown"
+              menuLabel="选择导出已选格式"
+              primaryTitle="导出全部已勾选域名，不受当前搜索、筛选或仅看已选视图影响"
               disabled={exportMutation.isPending}
-            >
-              <Icon name="fileDown" size={13} />{" "}
-              {exportMutation.isPending ? "正在导出…" : "导出已选"}
-            </button>
+              onPrimary={() => void exportSelectedNow("xlsx")}
+              items={[
+                {
+                  id: "export-selected-xlsx",
+                  label: "导出已选 XLSX",
+                  description: "Excel 工作簿（默认）",
+                  badge: "默认",
+                  onSelect: () => void exportSelectedNow("xlsx"),
+                },
+                {
+                  id: "export-selected-csv",
+                  label: "导出已选 CSV",
+                  description: "UTF-8 BOM，兼容表格工具",
+                  onSelect: () => void exportSelectedNow("csv"),
+                },
+              ]}
+            />
           </div>
         </section>
       ) : null}
@@ -1211,8 +1257,8 @@ export function DomainsPage() {
       <Dialog
         open={exportOpen}
         onClose={() => setExportOpen(false)}
-        title="导出域名 CSV"
-        subtitle="UTF-8 BOM，Excel 可直接打开；文件名带来源与运行时间。"
+        title="导出域名"
+        subtitle="默认导出 XLSX（Excel 工作簿），可选 CSV（UTF-8 BOM）；文件名带来源与运行时间。"
         width={480}
         footer={
           <>
@@ -1229,7 +1275,7 @@ export function DomainsPage() {
                 "正在生成…"
               ) : (
                 <>
-                  <Icon name="fileDown" size={14} /> 导出 CSV
+                  <Icon name="fileDown" size={14} /> 导出 {EXPORT_FORMAT_LABELS[exportFormat]}
                 </>
               )}
             </button>
@@ -1271,9 +1317,39 @@ export function DomainsPage() {
               </span>
             </span>
           </label>
+          <div className="field">
+            <span className="field-label">导出格式</span>
+            <fieldset className="segmented">
+              <legend className="sr-only">导出格式</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="export-format"
+                  value="xlsx"
+                  checked={exportFormat === "xlsx"}
+                  onChange={() => setExportFormat("xlsx")}
+                />
+                XLSX
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="export-format"
+                  value="csv"
+                  checked={exportFormat === "csv"}
+                  onChange={() => setExportFormat("csv")}
+                />
+                CSV
+              </label>
+            </fieldset>
+            <span className="field-help">
+              {exportFormat === "xlsx"
+                ? "Excel 工作簿：日期与布尔为原生单元格，表头加粗并冻结首行、启用自动筛选。"
+                : "CSV：UTF-8 BOM，Excel 可直接打开；与既有 CSV 导出保持一致。"}
+            </span>
+          </div>
           <div className="callout">
-            导出内容包含分类、状态、到期、账号、注册商、NS、自动续费、锁定与隐私字段。凭据与原始密钥不会出现在
-            CSV 中。
+            导出内容包含分类、状态、到期、账号、注册商、NS、自动续费、锁定与隐私字段。凭据与原始密钥不会出现在导出文件中。
             {effectiveBucket === "active"
               ? " 当前仅导出活跃账号分类（不含账号认证失败账号）；需要包含全部域名，请先把分类切换为“全部域名”。"
               : effectiveBucket === "all"

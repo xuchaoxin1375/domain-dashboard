@@ -9,7 +9,7 @@
 ## 总则
 
 - 基础路径：`/api/v1`
-- 传输：JSON UTF-8；CSV 导出使用 `text/csv; charset=utf-8`
+- 传输：JSON UTF-8；CSV 导出使用 `text/csv; charset=utf-8`；XLSX 导出使用 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
 - 时间：ISO 8601 UTC 字符串，例如 `2026-12-13T08:30:00.000Z`；展示时转本地时区
 - ID：UUID 字符串；域名 ID 与注册商侧 ID 不混用
 - 布尔：JSON `true/false`；数据库内用 0/1
@@ -1006,6 +1006,24 @@ interface StatsSummary {
 - `ids` 1–1,000 个；忽略列表搜索与筛选，只按 ID 读取。
 - 响应与 `GET /export/domains.csv?scope=selected` 相同。
 - `ids` 为空返回 `400 VALIDATION_ERROR`。
+
+### `GET /export/domains.xlsx`
+
+查询参数与 `GET /export/domains.csv` 相同：`scope`、`ids` 与其余列表筛选参数按同一规则解析；`scope=filtered` 省略 `bucket` 时仍按 `domains.ignoreAuthFailedAccounts` 设置解析默认口径，`scope=selected` 仅按 ID 导出。
+
+响应：
+
+- `200`，`Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+- `Content-Disposition: attachment; filename="domain-dashboard_domains_2026-12-13_1130.xlsx"`
+- 工作簿包含单个工作表 `domains`，列头与 CSV 相同：`name,unicode_name,provider,account,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at`
+- `account_blocked`、`stopped`、`locked`、`privacy` 为布尔单元格；`auto_renew` 在注册商支持该字段时为布尔，否则留空；`expires_at`、`renewal_at` 为日期单元格（`yyyy-mm-dd`），空值留空；`nameservers` 用 `; ` 连接；`last_synced_at` 保留完整 ISO 时间文本
+- 文本单元格使用内联字符串而非公式；表头加粗并浅灰填充，冻结首行，启用覆盖完整数据区域的自动筛选，按内容设置列宽
+- 空结果返回只含表头的 `200` 工作簿，不返回 404
+- `scope=selected` 缺少 `ids` 返回 `400 VALIDATION_ERROR`
+
+### `POST /export/domains.xlsx`
+
+用于已选域名导出 XLSX，请求体、`ids` 数量限制（1–1,000）、CSRF 与错误规则与 `POST /export/domains.csv` 相同；响应与 `GET /export/domains.xlsx?scope=selected` 相同。
 
 ## 名称服务器变更
 

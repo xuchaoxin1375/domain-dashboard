@@ -14,7 +14,7 @@
 - 在一个本地 Web 面板中查看五家注册商的域名资产、状态、到期时间与 NS 配置。
 - 支持按注册商、账号、标准状态、到期时间、TLD 筛选与统计。
 - 支持 NS 查看、批量预览、确认执行、回读校验、审计与恢复。
-- 支持上千域名的服务端分页、后台同步与 CSV 导出。
+- 支持上千域名的服务端分页、后台同步与 CSV/XLSX 导出。
 - 默认开放写权限；账号可切回只读作为安全阀；写操作仍有预览、确认、逐域名结果与审计记录。
 
 非目标：
@@ -324,7 +324,10 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 | `GET /api/v1/operations` | 操作审计列表 |
 | `GET /api/v1/operations/:id` | 操作详情与逐域名结果 |
 | `POST /api/v1/operations/:id/rollback` | 用 before 状态创建回滚操作 |
-| `GET /api/v1/export/domains.csv` | 按筛选条件流式导出 CSV |
+| `GET /api/v1/export/domains.csv` | 按筛选条件导出 BOM CSV |
+| `POST /api/v1/export/domains.csv` | 按显式域名 ID 导出 CSV |
+| `GET /api/v1/export/domains.xlsx` | 按筛选条件导出 XLSX 工作簿 |
+| `POST /api/v1/export/domains.xlsx` | 按显式域名 ID 导出 XLSX 工作簿 |
 | `GET /api/v1/health` | 进程、数据库、调度器与版本健康检查 |
 
 筛选与排序字段白名单由 `packages/shared` 定义；服务端不直接拼接用户输入到 SQL。
@@ -335,7 +338,7 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 |---|---|---|
 | 首次设置 / 登录 | 建立本地访问凭据 | 设置密码、登录、错误与限流提示 |
 | 仪表盘 | 快速判断组合健康度 | 总数、正常、即将到期、异常、未知、按注册商/TLD 分布、最后同步时间 |
-| 域名 | 查找、筛选、批量操作 | 服务端分页表格、筛选条、批量选择、列宽、CSV 导出、详情抽屉、WHOIS 工具页入口 |
+| 域名 | 查找、筛选、批量操作 | 服务端分页表格、筛选条、批量选择、列宽、域名导出（默认 XLSX，可选 CSV）、详情抽屉、WHOIS 工具页入口 |
 | 域名详情 | 判断单个域名风险 | 状态原始值、到期/续费、NS、锁、隐私、同步错误、注册局 WHOIS/RDAP 数据（可跳转工具页）、最近操作 |
 | WHOIS 查询 | 单域名深查与批量查询注册局数据 | 批量粘贴与进度、状态筛选、结果表显示选项与详情抽屉、失败/超时重试、CSV 导出、单域名完整公开字段/EPP 状态说明/名称服务器与 IP/DNSSEC DS/查询尝试路径/原始响应 |
 | NS 变更向导 | 安全地批量改 NS | 选择域名、输入目标 NS、diff、风险提示、确认、进度、逐条结果 |

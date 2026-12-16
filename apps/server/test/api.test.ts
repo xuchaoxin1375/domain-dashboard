@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import { writeIntervalMs } from "../src/nameservers/service.js";
+import { readZipEntries } from "./helpers/zip.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-test-"));
 const config: AppConfig = {
@@ -247,6 +248,116 @@ describe("domains and stats", () => {
       .trimEnd()
       .split("\n");
     expect(lines).toHaveLength(501);
+  });
+
+  it("exports filtered domains as XLSX matching the CSV rows", async () => {
+    const query = "bucket=stopped&status=suspended";
+    const csv = await app.inject({
+      method: "GET",
+      url: `/api/v1/export/domains.csv?${query}`,
+      headers: await loginHeader(),
+    });
+    expect(csv.statusCode).toBe(200);
+    const csvRows = csv.body
+      .replace(/^\uFEFF/, "")
+      .trimEnd()
+      .split("\n");
+    expect(csvRows.length).toBeGreaterThan(1);
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/export/domains.xlsx?${query}`,
+      headers: await loginHeader(),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    expect(response.headers["content-disposition"]).toMatch(
+      /attachment; filename="domain-dashboard_domains_\d{4}-\d{2}-\d{2}_\d{4}\.xlsx"/,
+    );
+
+    const entries = readZipEntries(response.rawPayload);
+    const sheet = entries.get("xl/worksheets/sheet1.xml")?.toString("utf8") ?? "";
+    expect(sheet.match(/<row r="/g) ?? []).toHaveLength(csvRows.length);
+    expect(sheet).toContain(`<autoFilter ref="A1:O${csvRows.length}"/>`);
+    expect(sheet).toContain("account_blocked");
+    expect(sheet).toContain("last_synced_at");
+    expect(sheet).toContain('t="b"');
+    expect(sheet).toMatch(/<c r="I2" s="2">/);
+  });
+
+  it("uses the same bucket scope for XLSX and CSV exports", async () => {
+    for (const query of ["", "bucket=all", "bucket=stopped", "bucket=account_blocked"]) {
+      const suffix = query ? `?${query}` : "";
+      const csv = await app.inject({
+        method: "GET",
+        url: `/api/v1/export/domains.csv${suffix}`,
+        headers: await loginHeader(),
+      });
+      const xlsx = await app.inject({
+        method: "GET",
+        url: `/api/v1/export/domains.xlsx${suffix}`,
+        headers: await loginHeader(),
+      });
+      expect(csv.statusCode).toBe(200);
+      expect(xlsx.statusCode).toBe(200);
+      const csvRows = csv.body
+        .replace(/^\uFEFF/, "")
+        .trimEnd()
+        .split("\n");
+      const sheet =
+        readZipEntries(xlsx.rawPayload).get("xl/worksheets/sheet1.xml")?.toString("utf8") ?? "";
+      expect(sheet.match(/<row r="/g) ?? []).toHaveLength(csvRows.length);
+    }
+  });
+
+  it("exports an empty XLSX with only the header row", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/export/domains.xlsx?q=__no_such_domain__",
+      headers: await loginHeader(),
+    });
+    expect(response.statusCode).toBe(200);
+    const entries = readZipEntries(response.rawPayload);
+    const sheet = entries.get("xl/worksheets/sheet1.xml")?.toString("utf8") ?? "";
+    expect(sheet.match(/<row r="/g) ?? []).toHaveLength(1);
+    expect(sheet).toContain('<autoFilter ref="A1:O1"/>');
+  });
+
+  it("exports selected domains as XLSX through POST independently of filters", async () => {
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?pageSize=2&sort=name&order=asc",
+      headers: await loginHeader(),
+    });
+    const domains = list.json().items as Array<{ id: string; name: string }>;
+    expect(domains).toHaveLength(2);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/export/domains.xlsx",
+      headers: authHeaders(),
+      payload: { ids: domains.map((domain) => domain.id) },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-disposition"]).toContain(".xlsx");
+    const entries = readZipEntries(response.rawPayload);
+    const sheet = entries.get("xl/worksheets/sheet1.xml")?.toString("utf8") ?? "";
+    expect(sheet.match(/<row r="/g) ?? []).toHaveLength(3);
+    for (const domain of domains) {
+      expect(sheet).toContain(domain.name);
+    }
+  });
+
+  it("rejects selected XLSX export without ids", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/export/domains.xlsx?scope=selected",
+      headers: await loginHeader(),
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe("VALIDATION_ERROR");
   });
 });
 
