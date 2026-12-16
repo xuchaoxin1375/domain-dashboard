@@ -221,11 +221,16 @@ pnpm package:electron
 - 若 `pnpm install` 报 `ERR_PNPM_IGNORED_BUILDS`（升级 Electron/electron-builder 工具链后可能出现），只在 `pnpm-workspace.yaml` 的 `allowBuilds` 放行实际需要的安装脚本，再执行 `pnpm install` 并确认 `apps/desktop/node_modules/electron/dist/electron.exe` 存在；不要关闭全局构建脚本保护。
 - 打包脚本执行 `pnpm install --frozen-lockfile`、`pnpm build`、服务端 `pnpm deploy --prod`、Electron 载荷校验、服务端载荷冒烟、electron-builder NSIS 打包与解包应用冒烟（启动服务与页面、全新数据目录无 Mock 种子、单实例、关闭清理；冒烟期间会短暂显示桌面窗口）；任何一步失败都不写出或覆盖最终安装器。
 - 安装器每用户安装，不需要管理员权限，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，创建开始菜单与桌面快捷方式及卸载器。卸载删除应用文件、快捷方式与卸载器，默认保留 `%LOCALAPPDATA%\domain-dashboard`（数据、日志与 `.env`）；彻底清理需手动删除该目录。
+- 发布升级给已安装用户：保持 `appId`（`com.domaindashboard.desktop`）、`productName`（`Domain Dashboard`）、应用包名 `domain-dashboard` 与 `nsis.oneClick`/`perMachine: false` 不变，只递增根 `package.json` 的 `version`（产物名、应用与 exe 版本、卸载登记 `DisplayVersion` 都来自它），执行 `pnpm check`、`pnpm build`、`pnpm package:electron` 生成新的 `setup.exe` 与同名 `.sha256` 并一并分发。用户侧更新步骤：
+  1. 关闭桌面应用，并按需备份 `%LOCALAPPDATA%\domain-dashboard\data`。
+  2. 运行新版 `domain-dashboard-<version>-win-x64-setup.exe`。
+  3. 启动后确认功能正常，并可在 **应用和功能** 看到 `DisplayVersion` 已更新，数据目录、`.env` 与凭据保留。
+- 覆盖升级复用同一安装目录和 HKCU 卸载登记项，不会并列安装第二份应用；修改 `appId`、`productName`、应用包名或安装模式会生成重复安装。`%LOCALAPPDATA%\domain-dashboard-updater\installer.exe` 是 electron-builder 的安装器副本缓存（每次安装覆盖，卸载不保证清理），不是另一份已安装应用。首版无自动更新，分发新安装器即更新方式。
 - 桌面应用与便携包共用 `%LOCALAPPDATA%\domain-dashboard`：`data/`（SQLite、`master.key`、`session-secret`、运行时记录/锁）、`logs/`（`desktop.log`、`server.out.log`、`server.err.log`）、可选 `.env` 与 `electron/`（Electron/Chromium 缓存，可删除重建，不进入备份）。已有源码或便携包数据无需转换；升级前建议关闭应用并备份整个 `data/`。
 - 桌面应用读取 `%LOCALAPPDATA%\domain-dashboard\.env`（与 Windows 便携包相同，已存在的进程环境变量优先），但强制 `DD_DATA_DIR=%LOCALAPPDATA%\domain-dashboard\data`、`DD_APP_SHELL=electron`、`DD_LIFECYCLE_CONTROL=off`，其余配置（`HOST`、`PORT`、`DD_PORT_AUTO`、`DD_AUTH_MODE`、`DD_LAN_ACCESS` 等）按现有规则生效；桌面壳不提供停止服务入口，顶栏管理员菜单显示“退出应用”“重启服务”，存在运行中任务时列出任务计数并二次确认。
 - 启动后使用 Electron 内置 Node（Electron 45.7.0 为 Node 24.23.0）运行服务端；默认仍为 `127.0.0.1:8765`，被占用时自动退避并加载实际端口。服务启动失败、健康检查超时或运行中异常退出时显示内置错误页（原因、日志目录、“重新启动”“退出应用”），不自动循环重启；点击关闭窗口会先优雅停止服务，存在运行中任务时弹出原生确认。
 - 单实例：重复启动桌面应用只聚焦已有窗口；如果同一数据目录的运行时记录表明已有本地服务运行（例如便携包或源码实例），弹出提示并允许在默认浏览器打开或退出，不接管或并行启动第二个服务。
-- 升级或回退：先关闭桌面应用（避免 Windows 文件占用），再运行新版或旧版安装器覆盖应用文件；应用目录与 profile 数据分离，数据库迁移不自动回滚，回退前保留升级前数据备份。首版不签名，Windows SmartScreen 可能提示；不包含自动更新、托盘常驻、开机自启与 macOS/Linux 分发包。Electron 46/Node 26 需在后续升级前另行冒烟验证。
+- 回退或重装：先关闭桌面应用（避免 Windows 文件占用），再运行新版或旧版安装器覆盖应用文件；应用目录与 profile 数据分离，数据库迁移不自动回滚，回退前保留升级前数据备份。首版不签名，Windows SmartScreen 可能提示；不包含自动更新、托盘常驻、开机自启与 macOS/Linux 分发包。Electron 46/Node 26 需在后续升级前另行冒烟验证。
 
 ## 配置
 

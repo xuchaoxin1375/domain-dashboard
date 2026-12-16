@@ -150,16 +150,18 @@ sequenceDiagram
 | `%LOCALAPPDATA%\domain-dashboard\logs\` | `desktop.log`、`server.out.log`、`server.err.log` | 仅排障使用；升级/卸载默认保留 |
 | `%LOCALAPPDATA%\domain-dashboard\.env` | 可选配置（如局域网、密码、端口） | 升级/卸载保留 |
 | `%LOCALAPPDATA%\domain-dashboard\electron\` | Electron `userData` 与 Chromium 缓存 | 可删除重建；不进入备份；卸载不要求保留 |
+| `%LOCALAPPDATA%\domain-dashboard-updater\installer.exe` | electron-builder 安装器副本缓存 | 每次安装覆盖为当前安装器；不参与自动更新；不是第二份已安装应用；卸载不保证清理 |
 | `%LOCALAPPDATA%\Programs\domain-dashboard\` | 应用文件、Electron 运行时、`resources\server` 载荷 | NSIS 安装/升级位置；关闭应用后由安装器替换；卸载删除 |
 
 - 数据目录与便携包完全共用，无需首次迁移；升级前仍按 [runbook](../runbook.md) 建议先停止应用并备份整个 `data/`。
 - NSIS 安装器每用户安装，不需要管理员权限；提供中文开始菜单与桌面快捷方式、卸载器。卸载删除应用文件、快捷方式与卸载器，默认保留 `%LOCALAPPDATA%\domain-dashboard` 并提示数据路径；删除数据必须用户手动操作。
 - Mock 数据默认关闭：Electron 强制禁用 Mock 创建与测试，首次启动不会自动写入种子 Mock 账号或演示域名；详见 [Mock 数据默认关闭与清理策略](mock-data-policy.md)。已有混合数据可停服后用 `DD_DATA_DIR=<profile>/data pnpm ops cleanup-mock` 预览，再以 `--apply --backup-out <仓库外目录>` 备份清理。
+- 覆盖升级与重复安装边界：安装器通过固定 `appId`（`com.domaindashboard.desktop`）对应的每用户卸载登记识别旧版本，先静默卸载旧应用文件再写入同一 `%LOCALAPPDATA%\Programs\domain-dashboard`；快捷方式复用原路径，卸载登记只保留一条且 `DisplayVersion` 更新，`%LOCALAPPDATA%\domain-dashboard` 数据保留。Electron 运行时随安装目录整体替换，不额外安装系统级 Electron。发布升级时必须保持 `appId`、`productName`、应用包名 `domain-dashboard` 与 `nsis.oneClick`/`perMachine: false` 不变，并递增根 `package.json` 的 `version`（产物名、应用与 exe 版本、卸载登记版本都取自它）；改动这些标识会按新应用并列安装，版本号不变则新安装器文件名与“应用和功能”版本无法区分。
 - 升级或回退时先关闭运行中的 Electron 应用（避免 Windows 文件占用），再运行新/旧版安装器覆盖应用文件；数据库迁移不自动回滚，回退前保留升级前备份。
 
 #### 打包与安装器
 
-- 新增 workspace 包 `apps/desktop`（`@domain-dashboard/desktop`），TypeScript 编译为 CJS；放置主进程、preload、`server-entry.cjs` 引导与错误页。Electron 与 electron-builder 作为构建期依赖固定在仓库根或桌面包，版本精确锁定；Electron 首版固定 `45.7.0`（内置 Node `24.23.0`）。
+- 新增 workspace 包 `apps/desktop`（`@domain-dashboard/desktop`），TypeScript 编译为 CJS；放置主进程、preload、`server-entry.cjs` 引导与错误页。Electron 与 electron-builder 作为构建期依赖固定在仓库根或桌面包，版本精确锁定；Electron 固定 `45.7.0`（内置 Node `24.23.0`；2026-12-16 核对 npm registry `latest` 仍为 `45.7.0`，`46.0.0-beta.4` 仅为 beta，未升级）。
 - 新增 `scripts/package-electron.mjs`（根 scripts 增加 `package:electron`，默认输出 `dist/windows`），流程与 `package-windows.mjs` 的“失败不产出半成品、成功后原子替换”原则一致：
 
 ```mermaid
@@ -234,6 +236,11 @@ flowchart LR
 - 安装器验证：静默安装退出码 `0`，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，创建开始菜单与桌面快捷方式、卸载器与当前用户卸载注册项；直接从安装目录启动应用（临时 profile 与随机端口）健康接口通过并生成 SQLite、`master.key`、`session-secret` 与日志；静默卸载退出码 `0`，应用目录、快捷方式与卸载注册项清理，未创建或触碰 `%LOCALAPPDATA%\domain-dashboard` 数据目录。
 - 体积基线（实测）：Electron 45.7.0 win-x64 裸运行时解压 `357.6 MB`（73 个文件），压缩包约 `151.2 MB`（`158.5 MB` 十进制）；现有 `system-node` 便携包 zip `13 MB`、应用载荷解压 `40.7 MB`；现有 `bundled` 便携包 zip `46.1 MB`、解压 `130.1 MB`（其中内置 `node.exe` `89.2 MB`）。最终 NSIS 安装器 `126.9 MB`。
 - 2026-12-16 Mock 策略追加验证：`pnpm check` 与 `pnpm build` 通过；`pnpm package:electron -- --skip-build --out <临时目录>` 通过，服务端载荷冒烟与解包应用冒烟均确认全新数据目录无 Mock 账号、Mock 域名与 `mock.seed_version` 标记；实际入口 `http://127.0.0.1:8765/accounts` 的添加账号弹窗不显示“创建 Mock 演示账号”。详见 [Mock 数据默认关闭与清理策略](mock-data-policy.md)。
+- 2026-12-16 Electron 版本与双版本覆盖升级验证：npm registry `latest` 仍为 `45.7.0`（`46.0.0-beta.4` 为 beta），保持 `45.7.0` 未改依赖；用同代码临时版本 `0.2.1`（`--skip-build`，仅临时修改根 `package.json` 版本后恢复）构建安装器，在当前 Windows 用户执行 `0.2.0` 覆盖升级到 `0.2.1` 的静默安装与卸载验证，测试后已卸载并清理临时 profile、恢复原始 updater 缓存：
+  - 升级前后卸载登记均为 1 条且 key 相同（`2d243f53-7750-5543-864b-180cc948c4f6`），`DisplayName` 从 `Domain Dashboard 0.2.0` 变为 `Domain Dashboard 0.2.1`，安装位置保持 `%LOCALAPPDATA%\Programs\domain-dashboard`。
+  - 桌面与开始菜单快捷方式仍各 1 个且路径不变；`app.asar` 内版本、exe `ProductVersion`/`FileVersion` 从 `0.2.0` 变为 `0.2.1`。
+  - `data/domain-dashboard.sqlite`、`data/master.key`、`data/session-secret` 与 `.env` 的 SHA-256 在升级前后及 0.2.1 启动后均一致，健康接口与首页正常；`%LOCALAPPDATA%\domain-dashboard-updater\installer.exe` 被覆盖为 0.2.1 安装器副本而非累加。
+  - 静默卸载 0.2.1 后安装目录、快捷方式与卸载登记清理，profile 数据目录保留。完整测试日志仅存本机临时目录，不进入仓库。
 - 未执行/待验收：用户人工验收（从安装器安装后通过开始菜单快捷方式走查，不是自动化静默安装）；原生对话框的人工交互验证（同数据目录已有外部服务的提示与浏览器打开/退出、窗口关闭时的忙碌任务确认；外部服务检测辅助函数已有单元测试）；干净环境下的普通非管理员 Windows 账户与无 Node/pnpm 机器验收；Electron 46/Node 26；Electron 下 profile `.env` 局域网/密码配置走查；端口退避导致端口变化时桥返回新地址并跳转的实测（E2E 使用固定端口）；代码签名与自动更新不在首版范围。
 
 验收继续以以下用户结果为准（未完成项待用户验收补记）：
