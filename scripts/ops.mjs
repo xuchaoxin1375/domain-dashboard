@@ -32,7 +32,7 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
 命令
   check       检查 Node.js/pnpm 版本、目录权限、构建状态与端口占用
   setup       如不存在则从 .env.example 创建 .env，然后安装依赖并构建
-  start       以前台进程启动已构建的服务
+  start       以前台进程启动已构建的服务（支持 --lan、--host、--port）
   status      请求健康接口，输出服务状态、数据库状态、版本与运行时长
   backup      停止服务后备份数据目录（默认 data/）
   restore     停止服务后从备份恢复数据目录
@@ -43,6 +43,9 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   --from <目录>            restore 的备份来源目录
   --safety-out <目录>      restore 覆盖当前数据前的安全备份根目录；当前数据存在时必填
   --backup-out <目录>      update 的备份根目录；数据目录存在时必填
+  --lan                    start：以局域网模式启动（绑定 0.0.0.0 + password 认证）
+  --host <地址>            start：覆盖本次监听地址；非回环地址强制 password 认证
+  --port <端口>            start：覆盖本次首选端口（1-65535 的整数）
   -h, --help               显示帮助
 
 说明
@@ -50,6 +53,7 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   - check 只读取配置和状态，不写入文件；.env 不存在时使用默认的回环免密配置。
   - setup 使用 pnpm install --frozen-lockfile 安装锁定依赖，再执行 pnpm build；不会覆盖已有 .env。
   - start 要求已执行过 setup 或 pnpm build；使用当前 Node 进程启动服务，按 Ctrl+C 停止。
+  - start 的命令行选项只影响本次启动，不改写 .env；优先级：命令行 > 环境变量 > .env。
   - 默认启用端口自动退避（PORT 起最多 20 个端口）；DD_PORT_AUTO=0 可禁用，服务实际端口记录在数据的 runtime-port.json。
   - backup/restore/update 检测到本服务实例在运行（含退避端口或实例锁）时会拒绝执行，请先停止服务。
   - 备份包含 master.key 与账号凭据，请妥善保管，不要提交到仓库或公开分享。
@@ -59,6 +63,8 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   node scripts/ops.mjs check
   node scripts/ops.mjs setup
   node scripts/ops.mjs start
+  node scripts/ops.mjs start --lan
+  node scripts/ops.mjs start --lan --port 9000
   node scripts/ops.mjs status
   node scripts/ops.mjs backup --out /path/to/backup
   node scripts/ops.mjs restore --from /path/to/backup/domain-dashboard-20261215-103000 --safety-out /path/to/backup
@@ -75,7 +81,11 @@ export class UsageError extends Error {
 const COMMAND_OPTIONS = {
   check: {},
   setup: {},
-  start: {},
+  start: {
+    lan: { type: "boolean" },
+    host: { type: "string" },
+    port: { type: "string" },
+  },
   status: {},
   backup: {
     out: { type: "string", short: "o" },
@@ -149,18 +159,86 @@ function parseBooleanEnv(value, name, defaultValue) {
   throw new Error(`${name} 值无效: "${value}"，请使用 1 或 0`);
 }
 
-export function readRuntimeConfig(repoRoot, env = process.env) {
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+export function isLoopbackHost(host) {
+  return LOOPBACK_HOSTS.has(String(host).trim().toLowerCase());
+}
+
+export function parseStartOptions(options = {}) {
+  const lan = options.lan === true;
+  let host;
+  if (options.host !== undefined) {
+    host = typeof options.host === "string" ? options.host.trim() : "";
+    if (!host) {
+      throw new UsageError("--host 需要非空地址");
+    }
+  }
+  if (lan && host !== undefined && isLoopbackHost(host)) {
+    throw new UsageError(
+      `--lan 不能与回环地址 --host "${host}" 组合；请省略 --host 或使用非回环地址`,
+    );
+  }
+  let port;
+  if (options.port !== undefined) {
+    const raw = String(options.port).trim();
+    if (!/^\d+$/.test(raw)) {
+      throw new UsageError(`无效的 --port "${options.port}"：需要 1-65535 之间的整数`);
+    }
+    port = Number(raw);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new UsageError(`无效的 --port "${options.port}"：需要 1-65535 之间的整数`);
+    }
+  }
+  const overrides = {};
+  const args = [];
+  if (lan) {
+    overrides.lan = true;
+    args.push("--lan");
+  }
+  if (host !== undefined) {
+    overrides.host = host;
+    args.push("--host", host);
+  }
+  if (port !== undefined) {
+    overrides.port = port;
+    args.push("--port", String(port));
+  }
+  return { overrides, args };
+}
+
+export function readRuntimeConfig(repoRoot, env = process.env, overrides = {}) {
   const dataDir = path.resolve(repoRoot, env.DD_DATA_DIR ?? "data");
   const dbPath = env.DD_DB_PATH
     ? path.resolve(repoRoot, env.DD_DB_PATH)
     : path.join(dataDir, "domain-dashboard.sqlite");
   const rawPort = Number(env.PORT ?? String(DEFAULT_PORT));
-  const port =
+  const envPort =
     Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : DEFAULT_PORT;
+  let port = envPort;
+  if (overrides.port !== undefined) {
+    if (!Number.isInteger(overrides.port) || overrides.port < 1 || overrides.port > 65535) {
+      throw new UsageError(`无效的 --port "${overrides.port}"：需要 1-65535 之间的整数`);
+    }
+    port = overrides.port;
+  }
   const portAuto = parseBooleanEnv(env.DD_PORT_AUTO, "DD_PORT_AUTO", true);
-  const lanRequested = parseBooleanEnv(env.DD_LAN_ACCESS, "DD_LAN_ACCESS", false);
+  const envLanRequested = parseBooleanEnv(env.DD_LAN_ACCESS, "DD_LAN_ACCESS", false);
   const explicitHost = env.HOST?.trim();
-  const host = explicitHost || (lanRequested ? "0.0.0.0" : DEFAULT_HOST);
+  const overrideHost =
+    typeof overrides.host === "string" && overrides.host.trim() !== ""
+      ? overrides.host.trim()
+      : undefined;
+  if (overrideHost !== undefined && envLanRequested && isLoopbackHost(overrideHost)) {
+    throw new Error(
+      `DD_LAN_ACCESS=1 cannot be combined with a loopback --host ("${overrideHost}"). Remove DD_LAN_ACCESS or set a non-loopback --host.`,
+    );
+  }
+  const host =
+    overrideHost ??
+    (overrides.lan === true
+      ? "0.0.0.0"
+      : explicitHost || (envLanRequested ? "0.0.0.0" : DEFAULT_HOST));
   return { dataDir, dbPath, port, portAuto, host, envPath: path.join(repoRoot, ".env") };
 }
 
@@ -741,10 +819,11 @@ async function commandSetup() {
   return 0;
 }
 
-async function commandStart() {
+async function commandStart(options = {}) {
+  const startOptions = parseStartOptions(options);
   assertNodeSupported();
   loadEnvOrThrow(REPO_ROOT);
-  const config = readRuntimeConfig(REPO_ROOT);
+  const config = readRuntimeConfig(REPO_ROOT, process.env, startOptions.overrides);
   if (!fs.existsSync(SERVER_ENTRY)) {
     throw new Error(
       "未找到构建产物 apps/server/dist/index.js，请先执行 node scripts/ops.mjs setup",
@@ -769,7 +848,7 @@ async function commandStart() {
       : `ops: 启动服务 ${baseUrl}（Ctrl+C 停止）\n`,
   );
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [SERVER_ENTRY], {
+    const child = spawn(process.execPath, [SERVER_ENTRY, ...startOptions.args], {
       cwd: REPO_ROOT,
       env: process.env,
       stdio: "inherit",
@@ -979,7 +1058,7 @@ export async function main(argv) {
     case "setup":
       return commandSetup();
     case "start":
-      return commandStart();
+      return commandStart(options);
     case "status":
       return commandStatus();
     case "backup":

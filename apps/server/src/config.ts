@@ -6,6 +6,12 @@ import { fileURLToPath } from "node:url";
 
 export type AuthMode = "off" | "password";
 
+export interface CliOverrides {
+  lan?: boolean;
+  host?: string;
+  port?: number;
+}
+
 export interface AppConfig {
   host: string;
   port: number;
@@ -63,7 +69,7 @@ function readOrCreateSecret(filePath: string, bytes: number): Buffer {
   return secret;
 }
 
-export function loadConfig(): AppConfig {
+export function loadConfig(cli: CliOverrides = {}): AppConfig {
   const dataDir = resolveFromRoot(process.env.DD_DATA_DIR ?? "data");
   const dbPath = process.env.DD_DB_PATH
     ? resolveFromRoot(process.env.DD_DB_PATH)
@@ -83,20 +89,54 @@ export function loadConfig(): AppConfig {
     process.env.DD_ACCOUNTS_DIR ?? defaultAccountsDirectory,
   );
 
-  const rawPort = Number(process.env.PORT ?? "8765");
-  const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 8765;
+  let port: number;
+  if (cli.port !== undefined) {
+    if (!Number.isInteger(cli.port) || cli.port < 1 || cli.port > 65535) {
+      throw new Error(`无效的 --port "${cli.port}"：需要 1-65535 之间的整数。`);
+    }
+    port = cli.port;
+  } else {
+    const rawPort = Number(process.env.PORT ?? "8765");
+    port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 8765;
+  }
   const portAuto = readBoolean("DD_PORT_AUTO", true);
-  const lanRequested = readBoolean("DD_LAN_ACCESS", false);
-  const explicitHost = process.env.HOST?.trim();
-  if (lanRequested && explicitHost && isLoopbackHost(explicitHost)) {
+  const envLanRequested = readBoolean("DD_LAN_ACCESS", false);
+  const envHost = process.env.HOST?.trim();
+  const cliLan = cli.lan === true;
+  const cliHost = cli.host?.trim();
+  if (cliHost !== undefined && cliHost === "") {
+    throw new Error("--host 需要非空地址。");
+  }
+  if (cliLan && cliHost !== undefined && isLoopbackHost(cliHost)) {
     throw new Error(
-      `DD_LAN_ACCESS=1 cannot be combined with a loopback HOST ("${explicitHost}"). Remove HOST or set HOST=0.0.0.0.`,
+      `--lan 不能与回环地址 --host "${cliHost}" 组合；请省略 --host 或使用非回环地址。`,
     );
   }
-  const host = explicitHost || (lanRequested ? "0.0.0.0" : "127.0.0.1");
+  if (cliHost !== undefined && envLanRequested && isLoopbackHost(cliHost)) {
+    throw new Error(
+      `DD_LAN_ACCESS=1 cannot be combined with a loopback --host ("${cliHost}"). Remove DD_LAN_ACCESS or set a non-loopback --host.`,
+    );
+  }
+  const cliHostForcesLan = cliHost !== undefined && !isLoopbackHost(cliHost);
+  if (!cliLan && !cliHostForcesLan && envLanRequested && envHost && isLoopbackHost(envHost)) {
+    throw new Error(
+      `DD_LAN_ACCESS=1 cannot be combined with a loopback HOST ("${envHost}"). Remove HOST or set HOST=0.0.0.0.`,
+    );
+  }
+  const lanRequested = cliLan || cliHostForcesLan || envLanRequested;
+  let host: string;
+  if (cliHost !== undefined) {
+    host = cliHost;
+  } else if (cliLan) {
+    host = "0.0.0.0";
+  } else {
+    host = envHost || (envLanRequested ? "0.0.0.0" : "127.0.0.1");
+  }
   const authModeRaw = process.env.DD_AUTH_MODE;
   let authMode = readAuthMode();
-  if (authMode === "off" && !isLoopbackHost(host)) {
+  if (cliLan || cliHostForcesLan) {
+    authMode = "password";
+  } else if (authMode === "off" && !isLoopbackHost(host)) {
     if (lanRequested && authModeRaw === undefined) {
       authMode = "password";
     } else {

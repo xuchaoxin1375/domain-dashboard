@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { buildApp } from "./app.js";
+import { CliUsageError, parseServerArgs, SERVER_HELP } from "./cli.js";
 import { loadConfig, repoRoot } from "./config.js";
 import "./network/dns.js";
 import { lanUrls } from "./network/lan.js";
@@ -12,6 +13,22 @@ import {
   writeRuntimePortRecord,
 } from "./startup.js";
 
+let cli: ReturnType<typeof parseServerArgs>;
+try {
+  cli = parseServerArgs(process.argv.slice(2));
+} catch (error) {
+  if (error instanceof CliUsageError) {
+    console.error(`domain-dashboard: ${error.message}`);
+    console.error("运行 node apps/server/dist/index.js --help 查看用法。");
+    process.exit(2);
+  }
+  throw error;
+}
+if (cli.help) {
+  process.stdout.write(SERVER_HELP);
+  process.exit(0);
+}
+
 const envPath = path.join(repoRoot, ".env");
 if (fs.existsSync(envPath)) {
   try {
@@ -22,7 +39,7 @@ if (fs.existsSync(envPath)) {
   }
 }
 
-const config = loadConfig();
+const config = loadConfig(cli.overrides);
 const instanceLock = await acquireInstanceLock(config.dataDir).catch((error: unknown) => {
   console.error(`无法启动服务: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);

@@ -14,10 +14,12 @@ import {
   copyDataDir,
   findActiveService,
   isInside,
+  isLoopbackHost,
   isSupportedNodeVersion,
   isSupportedPnpmVersion,
   localBaseUrl,
   parseCliArgs,
+  parseStartOptions,
   parseVersion,
   portCandidates,
   readRuntimeConfig,
@@ -68,6 +70,11 @@ test("parseCliArgs parses commands, options and help", () => {
   assert.equal(restore.options["safety-out"], "/tmp/safety");
   const commandHelp = parseCliArgs(["backup", "--help"]);
   assert.equal(commandHelp.help, true);
+  const start = parseCliArgs(["start", "--lan", "--host", "192.168.1.30", "--port", "9000"]);
+  assert.equal(start.command, "start");
+  assert.equal(start.options.lan, true);
+  assert.equal(start.options.host, "192.168.1.30");
+  assert.equal(start.options.port, "9000");
 });
 
 test("parseCliArgs rejects invalid usage before running commands", () => {
@@ -103,6 +110,51 @@ test("readRuntimeConfig matches defaults and supports environment overrides", ()
   assert.equal(readRuntimeConfig(root, { PORT: "70000" }).port, 8765);
   assert.throws(() => readRuntimeConfig(root, { DD_LAN_ACCESS: "maybe" }), /DD_LAN_ACCESS/);
   assert.throws(() => readRuntimeConfig(root, { DD_PORT_AUTO: "maybe" }), /DD_PORT_AUTO/);
+});
+
+test("readRuntimeConfig applies start CLI overrides ahead of env", () => {
+  const root = path.resolve(os.tmpdir(), "domain-dashboard-config-test");
+  const env = { HOST: "127.0.0.1", PORT: "8765", DD_LAN_ACCESS: "0" };
+  const lan = readRuntimeConfig(root, env, { lan: true });
+  assert.equal(lan.host, "0.0.0.0");
+  assert.equal(lan.port, 8765);
+
+  const overridden = readRuntimeConfig(root, env, {
+    lan: true,
+    host: "192.168.1.30",
+    port: 9100,
+  });
+  assert.equal(overridden.host, "192.168.1.30");
+  assert.equal(overridden.port, 9100);
+
+  const host = readRuntimeConfig(root, env, { host: "0.0.0.0", port: 9200 });
+  assert.equal(host.host, "0.0.0.0");
+  assert.equal(host.port, 9200);
+
+  assert.throws(
+    () => readRuntimeConfig(root, { DD_LAN_ACCESS: "1" }, { host: "127.0.0.1" }),
+    /loopback --host/,
+  );
+
+  assert.equal(isLoopbackHost("127.0.0.1"), true);
+  assert.equal(isLoopbackHost("192.168.1.30"), false);
+});
+
+test("parseStartOptions validates and forwards start flags", () => {
+  assert.deepEqual(parseStartOptions({ lan: true, host: "192.168.1.30", port: "9000" }), {
+    overrides: { lan: true, host: "192.168.1.30", port: 9000 },
+    args: ["--lan", "--host", "192.168.1.30", "--port", "9000"],
+  });
+  assert.deepEqual(parseStartOptions({ host: "127.0.0.1", port: "9000" }), {
+    overrides: { host: "127.0.0.1", port: 9000 },
+    args: ["--host", "127.0.0.1", "--port", "9000"],
+  });
+  assert.deepEqual(parseStartOptions({}), { overrides: {}, args: [] });
+  assert.throws(() => parseStartOptions({ lan: true, host: "127.0.0.1" }), /--lan/);
+  assert.throws(() => parseStartOptions({ host: "   " }), /--host/);
+  for (const port of ["0", "65536", "12.5", "abc", ""]) {
+    assert.throws(() => parseStartOptions({ port }), /--port/);
+  }
 });
 
 test("portCandidates builds bounded sequential fallback ports", () => {
@@ -367,4 +419,25 @@ test("CLI help and usage errors use the documented exit codes", () => {
   const missing = spawnSync(process.execPath, [script, "backup"], { encoding: "utf8" });
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /--out/);
+
+  const badPort = spawnSync(process.execPath, [script, "start", "--port", "bad"], {
+    encoding: "utf8",
+  });
+  assert.equal(badPort.status, 2);
+  assert.match(badPort.stderr, /--port/);
+
+  const badLan = spawnSync(process.execPath, [script, "start", "--lan", "--host", "127.0.0.1"], {
+    encoding: "utf8",
+  });
+  assert.equal(badLan.status, 2);
+  assert.match(badLan.stderr, /--lan/);
+});
+
+test("ops help documents start CLI options", () => {
+  const script = fileURLToPath(new URL("./ops.mjs", import.meta.url));
+  const help = spawnSync(process.execPath, [script, "--help"], { encoding: "utf8" });
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /--lan/);
+  assert.match(help.stdout, /--host/);
+  assert.match(help.stdout, /--port/);
 });

@@ -108,4 +108,52 @@ describe("loadConfig LAN access", () => {
     expect(config.accountsDirectory).toBe(path.join(repoRoot, "fixtures/accounts"));
     expect("spaceshipConfigPath" in config).toBe(false);
   });
+
+  it("lets --lan override env host and auth settings for this run", () => {
+    process.env.HOST = "127.0.0.1";
+    process.env.DD_AUTH_MODE = "off";
+    process.env.DD_LAN_ACCESS = "0";
+    process.env.PORT = "9999";
+    const config = loadConfig({ lan: true });
+    expect(config.host).toBe("0.0.0.0");
+    expect(config.port).toBe(9999);
+    expect(config.authMode).toBe("password");
+    expect(config.lanAccess).toBe(true);
+  });
+
+  it("lets --lan combine with a non-loopback --host", () => {
+    process.env.HOST = "127.0.0.1";
+    process.env.DD_AUTH_MODE = "off";
+    const config = loadConfig({ lan: true, host: "192.168.1.30" });
+    expect(config.host).toBe("192.168.1.30");
+    expect(config.authMode).toBe("password");
+    expect(config.lanAccess).toBe(true);
+  });
+
+  it("forces password mode for a non-loopback --host and applies --port", () => {
+    process.env.HOST = "127.0.0.1";
+    process.env.DD_AUTH_MODE = "off";
+    const config = loadConfig({ host: "0.0.0.0", port: 9100 });
+    expect(config.host).toBe("0.0.0.0");
+    expect(config.port).toBe(9100);
+    expect(config.authMode).toBe("password");
+    expect(config.lanAccess).toBe(true);
+  });
+
+  it("uses a loopback --host override ahead of env and auth off", () => {
+    process.env.HOST = "0.0.0.0";
+    process.env.DD_AUTH_MODE = "off";
+    const config = loadConfig({ host: "127.0.0.1" });
+    expect(config.host).toBe("127.0.0.1");
+    expect(config.authMode).toBe("off");
+    expect(config.lanAccess).toBe(false);
+  });
+
+  it("rejects conflicting CLI overrides and invalid ports", () => {
+    expect(() => loadConfig({ lan: true, host: "127.0.0.1" })).toThrow(/--lan/);
+    process.env.DD_LAN_ACCESS = "1";
+    expect(() => loadConfig({ host: "127.0.0.1" })).toThrow(/loopback --host/);
+    expect(() => loadConfig({ port: 70000 })).toThrow(/--port/);
+    expect(() => loadConfig({ port: 12.5 })).toThrow(/--port/);
+  });
 });

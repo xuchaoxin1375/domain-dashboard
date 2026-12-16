@@ -115,7 +115,7 @@ curl -s http://127.0.0.1:8765/api/v1/auth/status
 | --- | --- | --- |
 | `pnpm ops check` | 检查 Node/pnpm 版本、锁文件、仓库与数据目录权限、`.env`、构建产物、端口占用与已有实例 | 只读；已有本服务实例时通过并显示实际地址；首选端口被占用时提示将自动退避的首个可用端口 |
 | `pnpm ops setup` | 不存在 `.env` 时从 `.env.example` 创建，再执行 `pnpm install --frozen-lockfile`、`pnpm build` | 不覆盖已有 `.env`；要求 Node 24.x 与 pnpm 12.x |
-| `pnpm ops start` | 启动已构建的服务，`Ctrl+C` 停止 | 要求已执行 `setup` 或 `pnpm build`；已有实例则提示实际地址；默认自动退避端口，`DD_PORT_AUTO=0` 时要求精确 `PORT` |
+| `pnpm ops start` | 启动已构建的服务，`Ctrl+C` 停止；支持 `--lan`、`--host <地址>`、`--port <端口>` 覆盖本次启动 | 要求已执行 `setup` 或 `pnpm build`；已有实例则提示实际地址；默认自动退避端口，`DD_PORT_AUTO=0` 时要求精确 `PORT` |
 | `pnpm ops status` | 读取运行时记录并请求 `/api/v1/health`，输出实际地址、状态、数据库、版本与运行时长 | 只读 |
 | `pnpm ops backup --out <目录>` | 停止服务后备份 `DD_DATA_DIR`（默认 `data/`） | 备份目录必须在仓库外；服务运行或实例仍在启动时拒绝；备份包含 `master.key` 与账号凭据 |
 | `pnpm ops restore --from <备份目录> --safety-out <目录>` | 停止服务后从备份恢复数据目录 | 当前数据目录存在时必须提供 `--safety-out` 先保存安全备份；服务运行或实例仍在启动时拒绝 |
@@ -128,6 +128,16 @@ pnpm ops check
 pnpm ops setup
 pnpm ops start
 ```
+
+`pnpm ops start` 支持以下本次启动覆盖选项，等价于直接向服务入口传同名选项；优先级为命令行 > 进程环境变量 > `.env`，不改写 `.env`：
+
+| 选项 | 作用 |
+| --- | --- |
+| `--lan` | 以局域网模式启动：绑定 `0.0.0.0` 并强制 `password` 认证，覆盖本轮 `.env`/环境变量中的 `HOST` 与 `DD_AUTH_MODE=off` |
+| `--host <地址>` | 覆盖本轮监听地址；指向非回环地址时强制 `password` 认证与局域网模式，与 `--lan` 组合时使用指定非回环地址 |
+| `--port <端口>` | 覆盖本轮首选端口，只接受 `1-65535` 之间的整数；非法值以用法错误退出 `2` |
+
+这些选项仅用于 `start`；`check`、`status`、`backup`、`restore`、`update` 仍只读取 `.env` 与进程环境变量。
 
 另开终端验证服务状态：
 
@@ -145,7 +155,7 @@ pnpm ops update --backup-out /path/to/backup
 
 - 脚本运行本身只使用 Node 24.x 标准库，不新增项目依赖；`check` 会校验 pnpm 12.x，`setup`/`update` 调用 pnpm，`update` 还要求 Git。
 - 命令退出码：`0` 成功，`1` 运行失败，`2` 用法错误；错误与进度输出到 stderr，常规结果输出到 stdout。
-- `setup` 创建的默认 `.env` 仍为仅回环免密；局域网配置需要按下一节修改 `.env` 或环境变量后再启动。
+- `setup` 创建的默认 `.env` 仍为仅回环免密；局域网配置可使用 `--lan`/`--host`/`--port` 命令行选项，或按下一节修改 `.env` / 环境变量后再启动。
 - `restore` 会校验备份中的数据库文件与 `master.key` 同时存在，并用临时目录完成替换；当前数据的安全备份路径会在结束时列出。
 - 端口自动退避与单实例锁的完整规则见 [端口自动退避与单实例运行控制](design/port-auto-fallback.md)。
 - 面向普通用户的 Windows 便携包见下一节；Inno Setup 安装包（`setup.exe`）仍作为后续步骤，设计见 [Windows 普通用户分发包设计](design/windows-package.md)。
@@ -188,6 +198,7 @@ node scripts/package-windows.mjs --runtime system
 
 - 仓库根目录的 `.env` 会被 `pnpm dev` 和 `pnpm start` 自动加载；示例见 [.env.example](../.env.example)。
 - 已存在的进程环境变量优先于 `.env`；修改 `.env` 后需要重启服务。
+- 服务入口或 `pnpm ops start` 可传 `--lan`、`--host`、`--port` 临时覆盖本轮配置，优先级为命令行 > 进程环境变量 > `.env`；命令行选项不写入 `.env`，详见 [局域网访问设计](design/lan-access.md)。
 - `.env` 已被 `.gitignore` 排除，不会进入版本库。
 - 配置中的相对路径按仓库根目录解析，而不是按当前终端目录。
 
@@ -195,7 +206,7 @@ node scripts/package-windows.mjs --runtime system
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `HOST` | `127.0.0.1` | 监听地址。局域网模式通常不设置，交给 `DD_LAN_ACCESS` 绑定 `0.0.0.0` |
+| `HOST` | `127.0.0.1` | 监听地址。局域网模式通常不设置，交给 `DD_LAN_ACCESS` 或 `--lan` 绑定 `0.0.0.0`；`--host` 可临时覆盖本轮地址 |
 | `PORT` | `8765` | 首选 HTTP 端口；自动退避开启时作为起始端口；无效值会回退到 8765 |
 | `DD_PORT_AUTO` | 开启 | 设为 `0` 时禁用端口自动退避，要求精确使用 `PORT` |
 | `DD_DATA_DIR` | `./data` | SQLite、`master.key`、会话密钥与运行时记录的目录 |
@@ -211,12 +222,31 @@ node scripts/package-windows.mjs --runtime system
 - `DD_LAN_ACCESS=1` + `HOST=127.0.0.1`：启动失败。要么删除 `HOST`，要么设置为 `0.0.0.0`。
 - 非回环 `HOST` + `DD_AUTH_MODE=off`：启动失败。共享接口必须使用密码模式。
 - `DD_LAN_ACCESS=1` + 显式 `DD_AUTH_MODE=off`：启动失败；不要只改 LAN 开关而保留旧的 `off` 配置。
-- 固定 `HOST=<局域网 IP>` 只适用于**已经设置密码**的实例；首次设密请看下一节。
+- `--lan` 覆盖环境变量与 `.env` 中的 `HOST` 和 `DD_AUTH_MODE=off`，绑定 `0.0.0.0` 并强制 `password` 模式；`--lan` 与回环 `--host` 组合、非法 `--port`、未知选项、缺少参数或多余位置参数以用法错误输出到 stderr 并退出 `2`，`--help` 退出 `0`。
+- `--host` 指向非回环地址时同样强制 `password` 与局域网模式，覆盖环境变量或 `.env` 中的 `DD_AUTH_MODE=off`；`--host` 指向回环地址时覆盖环境中的非回环 `HOST`，认证模式按回环规则决定。
+- 环境变量显式设置 `DD_LAN_ACCESS=1` 且命令行传回环 `--host`：启动失败。
+- 固定 `HOST=<局域网 IP>` 或 `--host <局域网 IP>` 只适用于**已经设置密码**的实例；首次设密请看下一节。
 - `DD_PORT_AUTO=0` + `PORT` 被占用：启动失败，不尝试后续端口；非法的 `DD_PORT_AUTO` 值导致启动失败。
 
 ## 局域网访问
 
 推荐用 `.env` 持久化配置，避免每次打开终端都重设环境变量。
+
+只希望本次启动临时开启局域网模式时，无需修改 `.env`：
+
+```shell
+pnpm start -- --lan
+```
+
+或通过运维入口指定端口：
+
+```shell
+pnpm ops start --lan --port 9000
+```
+
+`--lan` 在本轮强制绑定 `0.0.0.0` 与 `password` 模式，覆盖 `.env`/环境变量中的 `HOST` 和 `DD_AUTH_MODE=off`；`--host <地址>` 指定监听地址，指向非回环地址时同样强制 `password` 模式；`--port <端口>` 指定首选端口。选项只影响本次启动，不改写 `.env`，优先级见 [局域网访问设计](design/lan-access.md)。服务入口帮助可用 `node apps/server/dist/index.js --help` 或 `pnpm run start -- --help` 查看。
+
+用 `.env` 持久化配置的步骤：
 
 1. 停止正在运行的实例。
 2. 如果还没有 `.env`，复制模板：PowerShell 执行 `Copy-Item .env.example .env`，bash/zsh 执行 `cp .env.example .env`。
@@ -247,7 +277,7 @@ pnpm start
 ```
 
 - **首次设密必须在服务器本机完成**。局域网请求会看到“首次设置需要在服务器本机完成”，这是防止局域网内其他人抢先设置管理员密码。
-- **不要用固定 `HOST=<局域网 IP>` 做首次启动**。服务只绑定该 IP，`127.0.0.1:8765` 不会监听，而首次设密又只接受回环请求，结果无法完成设密。先在 `DD_LAN_ACCESS=1` 下完成设密，再考虑固定 `HOST`。
+- **不要用固定 `HOST=<局域网 IP>` 或 `--host <局域网 IP>` 做首次启动**。服务只绑定该 IP，`127.0.0.1:8765` 不会监听，而首次设密又只接受回环请求，结果无法完成设密。先在 `DD_LAN_ACCESS=1` 或 `--lan`（绑定 `0.0.0.0`）下完成设密，再考虑固定 `HOST` / `--host`。
 - 其他设备连不上时，依次检查：服务器和客户端在同一子网、服务器监听实际端口、防火墙允许实际 TCP 端口且只限本地子网、客户端使用当前局域网 IP。
 - 以下防火墙示例按默认端口 `8765`；如发生端口自动退避，请替换为实际监听端口，或设置 `DD_PORT_AUTO=0` 固定端口。Windows（管理员 PowerShell）：
 
@@ -270,7 +300,7 @@ pnpm start
 
 - macOS：在“系统设置 → 网络 → 防火墙 → 选项”中允许 `node` 接收传入连接，或使用已配置的防火墙工具把 TCP 8765 限制到本地子网；命令行未实测。
 
-- 恢复仅本机：注释掉 `DD_LAN_ACCESS`，设置 `HOST=127.0.0.1`，重启；密码哈希会保留，但本机默认仍按 `DD_AUTH_MODE` 决定是否免密。
+- 恢复仅本机：注释掉 `DD_LAN_ACCESS`，设置 `HOST=127.0.0.1`，重启；命令行启动时去掉 `--lan` 与非回环 `--host`。密码哈希会保留，但本机默认仍按 `DD_AUTH_MODE` 决定是否免密。
 - 局域网模式使用 HTTP，密码和会话在传输中不加密。只在可信局域网使用，不要做端口转发或暴露到公网。
 
 ## 数据、备份与恢复
@@ -340,10 +370,12 @@ cp -R -p data "$backup_root/domain-dashboard-$(date +%Y%m%d-%H%M%S)"
 | 启动报端口占用 | 默认会自动退避；若仍失败或被 `DD_PORT_AUTO=0` 禁用，按“停止、重启与端口”中的对应系统命令确认占用进程 | 停止占用进程、换 `PORT` 或允许自动退避；不要同时运行多个实例 |
 | 提示“已有本服务实例在运行” | 同一数据目录是否已有存活实例 | 先停止旧实例；确认进程已退出后重试，残留的过期锁会在下次启动时清理 |
 | `DD_LAN_ACCESS=1 cannot be combined with a loopback HOST` | 环境或 `.env` 中的 `HOST` | 删除 `HOST` 或设为 `0.0.0.0` |
-| `DD_AUTH_MODE=off only supports a loopback HOST` | `DD_AUTH_MODE` 与 `HOST` | 删除 `off` 配置，或改回 `127.0.0.1` |
+| `DD_LAN_ACCESS=1 cannot be combined with a loopback --host` | 环境或 `.env` 中的 `DD_LAN_ACCESS=1` 与命令行回环 `--host` | 删除 `DD_LAN_ACCESS`，或改用非回环 `--host` |
+| `DD_AUTH_MODE=off only supports a loopback HOST` | `DD_AUTH_MODE` 与 `HOST` | 删除 `off` 配置，或改回 `127.0.0.1`；临时可传 `--lan` / 非回环 `--host` 强制密码模式 |
+| `--lan 不能与回环地址 --host` 或 `无效的 --port` | 命令行选项；退出码为 `2` | 修正或去掉冲突/非法选项后重试 |
 | 局域网设备连不上 | 监听地址、实际端口、防火墙、IP 是否变化 | 绑定 `0.0.0.0`；按实际端口添加仅本地子网的防火墙规则；用日志中的当前 IP |
 | 局域网页面提示只能本机设密 | 是否在服务器本机访问；是否从不存在的回环端口访问 | 先在服务器本机打开日志中的实际回环地址（默认 `http://127.0.0.1:8765/`）设密 |
-| 改了 `.env` 不生效 | 文件是否在仓库根；是否重启 | 重启 `pnpm dev` / `pnpm start`；进程环境变量会覆盖 `.env` |
+| 改了 `.env` 不生效 | 文件是否在仓库根；是否重启；是否传了命令行选项 | 重启 `pnpm dev` / `pnpm start`；进程环境变量与命令行选项（`--lan`/`--host`/`--port`）会覆盖 `.env` |
 | 恢复后账号提示凭据无法解密 | `master.key` 是否与数据库匹配 | 换回同一份备份中的 `master.key`；否则重新录入凭据 |
 | `pnpm` 或 Node 版本错误 | `node -v`、`pnpm -v` | 使用 Node 24.x 与 pnpm 12.x；不要在仓库内混用其他包管理器 |
 | 启动报 `better-sqlite3` 原生绑定加载失败 | 当前系统与 CPU 架构是否在“依赖清单”的预编译范围 | 换用受支持平台/架构，或按 `better-sqlite3` 上游说明自行编译 |

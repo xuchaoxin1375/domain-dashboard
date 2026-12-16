@@ -2,6 +2,7 @@
 
 - 状态：Accepted
 - 日期：2026-12-14
+- 更新：2026-12-16（新增启动命令行选项 `--lan`、`--host`、`--port`）
 - 关联：[本地认证模式](auth-mode.md)、[API 契约](api-contract.md)、[架构设计](../architecture.md)、[启动、配置与数据运维](../runbook.md)
 
 ## 目标与非目标
@@ -19,7 +20,11 @@
 - 密码只要求非空、最长 200 个字符，不强制长度或复杂度；局域网场景仍建议使用足够强的密码。
 - 会话增加 `authenticated` 标志，只有登录或设密成功后才为 `true`。从免密模式切换到密码模式后，旧的免密会话不能继续访问受保护 API。
 - 启动日志打印可用的 `local` 和 `lan` 地址；固定 `HOST` 指向具体接口时只打印该接口地址，不打印不存在的回环地址。
-- 运行配置可来自仓库根 `.env` 或进程环境变量；进程环境变量优先。`.env` 在 `pnpm dev` / `pnpm start` 启动时加载。
+- 运行配置可来自命令行选项、仓库根 `.env` 或进程环境变量，优先级为命令行 > 进程环境变量 > `.env`。命令行选项只影响本次启动，不改写 `.env`；`.env` 在 `pnpm dev` / `pnpm start` 启动时加载，进程环境变量优先于 `.env`。
+- 服务入口支持 `--lan`、`--host <地址>`、`--port <端口>` 与 `-h/--help`；`pnpm ops start` 接受同样三个覆盖选项并转发给服务进程，并用生效后的 `host`/`port` 做端口检查、运行实例检测与启动提示。Windows 便携包入口不在本次范围内。
+- `--lan` 覆盖本轮环境变量与 `.env` 中的 `HOST` 和 `DD_AUTH_MODE=off`，绑定 `0.0.0.0` 并强制 `password` 模式；与 `--host` 组合时使用指定的非回环地址，回环地址与 `--lan` 组合以用法错误退出（退出码 `2`）。
+- `--host` 指向非回环地址时同样进入局域网模式并强制 `password` 模式，覆盖环境变量或 `.env` 中的 `DD_AUTH_MODE=off`；`--host` 指向回环地址时覆盖环境变量中的非回环 `HOST`，认证模式按回环规则决定（未设置 `DD_AUTH_MODE` 时可为 `off`）。环境变量显式设置 `DD_LAN_ACCESS=1` 时，与其冲突的回环 `--host` 仍在启动阶段失败。
+- `--port` 覆盖本次首选端口，只接受 `1-65535` 之间的整数；非法值、未知选项、缺少参数或多余位置参数以用法错误输出到 stderr 并退出 `2`，不像 `PORT` 环境变量那样回退到 `8765`。`--help` 输出帮助到 stdout 并退出 `0`。
 - 防火墙规则只允许本地子网访问服务的实际监听 TCP 端口（默认 `8765`，自动退避时按日志实际端口），不使用“允许所有来源”；端口规则见 [端口自动退避与单实例运行控制](port-auto-fallback.md)，各平台防火墙示例见 [runbook](../runbook.md#局域网访问)。
 - 仍然不提供 HTTPS。密码和会话在局域网上是明文传输；跨不可信网络时应使用 VPN 或 HTTPS 反向代理，这不在本功能范围内。
 - 局域网模式会关闭 Helmet 的 HSTS、COOP 和 CSP `upgrade-insecure-requests`。否则浏览器会把 HTTP 页面里的资源升级到 HTTPS，导致局域网页面空白或资源加载失败。
@@ -28,24 +33,25 @@
 
 ```mermaid
 flowchart TD
-  A["启动"] --> B{"DD_LAN_ACCESS=1 或非回环 HOST?"}
+  A["解析顺序：命令行 > 环境变量 > .env"] --> B{"本次为局域网模式?"}
   B -- "否" --> L["127.0.0.1 + 现有认证模式"]
-  B -- "是" --> H["绑定 0.0.0.0 或指定 HOST"]
-  H --> M{"认证模式"}
-  M -- "显式 off" --> X["启动失败"]
-  M -- "password / 未设置" --> P["password 模式"]
+  B -- "是" --> H["--lan 绑定 0.0.0.0，--host 使用指定地址"]
+  H --> P["password 模式（命令行局域网模式覆盖 off）"]
   P --> S{"已设置密码?"}
   S -- "否" --> O["仅 localhost 可 setup"]
   S -- "是" --> Q["局域网登录"]
 ```
 
-图示的“仅 localhost 可 setup”成立的前提是服务监听了回环地址；`HOST` 指向具体非回环地址时不会监听回环，该路径不可用。首次启用局域网请使用 `DD_LAN_ACCESS=1`，完成设密后再考虑固定 `HOST`。
+图示的“仅 localhost 可 setup”成立的前提是服务监听了回环地址；`HOST` 或 `--host` 指向具体非回环地址时不会监听回环，该路径不可用。首次启用局域网请使用 `DD_LAN_ACCESS=1` 或 `--lan`，完成设密后再考虑固定 `HOST` / `--host`。未传命令行局域网选项时，`DD_LAN_ACCESS=1` 与显式 `DD_AUTH_MODE=off`、回环 `HOST` 的冲突仍按原规则启动失败。
 
 ## 失败与回退
 
 - 局域网地址提示“首次设置需要在服务器本机完成”：在服务器本机打开日志显示的实际回环地址（默认 `http://127.0.0.1:8765/`）完成设置。用固定 `HOST=<局域网 IP>` 启动时，回环地址并未监听，无法用这条路径完成首次设密；先改用 `DD_LAN_ACCESS=1` 完成设密，再切换固定 `HOST`。
 - 其他设备连不上：检查服务器防火墙是否允许实际监听 TCP 端口且仅限本地子网，并确认服务器当前局域网 IP 与实际端口。
-- 想恢复仅本机：从 `.env` 和当前进程中移除 `DD_LAN_ACCESS`，或设置 `HOST=127.0.0.1` 后重启。
+- 想临时以局域网模式启动且不修改 `.env`：使用 `pnpm start -- --lan` 或 `pnpm ops start --lan`；需要指定地址或端口时加 `--host <地址>` / `--port <端口>`。下次启动仍按原有 `.env` 与环境变量决定。
+- 命令行启动报 `--lan 不能与回环地址 --host` 或 `无效的 --port`：这是用法错误（退出码 `2`），修正或去掉对应选项后重试；不要同时传 `--lan` 和回环 `--host`。
+- 命令行启动报 `DD_LAN_ACCESS=1 cannot be combined with a loopback --host`：删除环境或 `.env` 中的 `DD_LAN_ACCESS=1`，或改用非回环 `--host`。
+- 想恢复仅本机：从 `.env` 和当前进程中移除 `DD_LAN_ACCESS`，或设置 `HOST=127.0.0.1` 后重启；命令行启动时不再传 `--lan` 与非回环 `--host`。
 - 想恢复免密：使用回环 `HOST`、移除 `DD_LAN_ACCESS` 并设置 `DD_AUTH_MODE=off`；非回环地址不允许免密。
 - 忘记密码：当前没有改密界面；停止服务后删除 settings 中的 `auth.password_hash` 并清空 `sessions` 表，再启动。只删除密码哈希不会让旧会话失效。
 
@@ -57,5 +63,17 @@ flowchart TD
 - `DD_LAN_ACCESS=1` 启动后：本机 `/auth/status` 的 `setupAllowed=true`；局域网地址的 `setupAllowed=false`；局域网 `POST /auth/setup` 返回 `403 SETUP_LOCAL_ONLY`。
 - 本机完成首次设密后，局域网地址可以登录；未登录访问受保护 API 返回 `401 AUTH_REQUIRED`。
 - `pnpm check` 与生产构建通过；实际入口从本机和局域网 IP 各走查一次。
+- 命令行选项：`--help` 退出 `0`；`--lan`/`--host`/`--port` 覆盖环境变量与 `.env` 的本轮配置且不改写 `.env`；`--lan` 与非回环 `--host` 强制 `password` 与 `lanAccess=true`；`--lan` + 回环 `--host`、非法 `--port`、未知选项退出 `2` 并输出错误到 stderr；`ops start --lan --port <端口>` 以生效后的地址与端口做预检并转发选项。
 - 2026-12-14 实测：启动日志打印 `http://<局域网 IP>:8765/`；本机 `/auth/status` 的 `setupAllowed=true`，局域网地址为 `false`；局域网 `POST /auth/setup` 返回 `403 SETUP_LOCAL_ONLY`；局域网页面显示“首次设置需要在服务器本机完成”，且无控制台错误。
 - 2026-12-14 补充实测：`HOST=<局域网 IP>` + `DD_AUTH_MODE=password` 首次启动时 `127.0.0.1` 拒绝连接，LAN 地址 `setupAllowed=false`；首次启用必须使用 `DD_LAN_ACCESS=1`。
+- 2026-12-16 实测：具体命令与结果见下方“命令行选项实测”小节。
+
+### 命令行选项实测
+
+2026-12-16 在 Windows 11、Node `v24.21.0`、pnpm `12.4.1` 上，使用临时数据目录与临时端口实测（未触碰 `8765` 上已有实例）：
+
+- `pnpm check` 与 `pnpm build` 通过；Biome 仅保留仓库存量 warning。
+- `node apps/server/dist/index.js --help` 退出 `0` 并输出选项；`--lan --host 127.0.0.1`、`--port bad`、`--unknown` 均退出 `2`，错误输出到 stderr。
+- 在环境变量 `HOST=127.0.0.1`、`DD_AUTH_MODE=off`、`DD_LAN_ACCESS=0` 下，`--lan` 与 `--host 0.0.0.0` 都能启动：`runtime-port.json` 记录 `host=0.0.0.0`；本机 `/api/v1/auth/status` 返回 `authMode=password`、`lanAccess=true`、`setupAllowed=true`；从局域网地址 `192.168.0.104` 访问同一临时端口返回 `setupAllowed=false`；日志包含 `LAN access enabled` 与局域网 URL。
+- `pnpm ops start --lan --port <临时端口>` 启动成功，运行记录为 `host=0.0.0.0` 且 `authMode=password`、`lanAccess=true`、`setupAllowed=true`。
+- `pnpm start -- --lan --host 127.0.0.1` 参数成功转发到服务入口并按冲突退出 `2`；`pnpm run start -- --help` 输出服务帮助并退出 `0`（pnpm 12 会拦截 `pnpm start -- --help`，因此帮助使用 `pnpm run start -- --help` 或直接调用 node 入口）。

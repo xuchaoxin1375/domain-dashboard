@@ -23,7 +23,21 @@ pnpm start
 
 ### 局域网访问
 
-默认只监听 `127.0.0.1`。需要从同一局域网的手机或电脑访问时，推荐用根目录 `.env` 持久化：
+默认只监听 `127.0.0.1`。需要从同一局域网的手机或电脑访问时，有两种方式：只想本次启动生效可用下面的命令行选项；长期启用推荐用根目录 `.env` 持久化。
+
+临时用命令行选项启动（不改写 `.env`）：
+
+```shell
+pnpm start -- --lan
+```
+
+```shell
+pnpm ops start --lan --port 9000
+```
+
+优先级为命令行 > 进程环境变量 > `.env`：`--lan` 覆盖 `.env`/环境变量中的 `HOST=127.0.0.1` 与 `DD_AUTH_MODE=off`，绑定 `0.0.0.0` 并强制 `password` 认证；`--host <地址>` 指定监听地址，非回环地址同样强制 `password`；`--port <端口>` 指定首选端口（`1-65535` 整数）。用 `node apps/server/dist/index.js --help`（或 `pnpm run start -- --help`）或 `pnpm ops --help` 查看选项；冲突或非法参数以用法错误退出 `2`。
+
+用 `.env` 持久化配置：
 
 1. 停止已有实例。
 2. 如果还没有 `.env`，复制模板：PowerShell 执行 `Copy-Item .env.example .env`，bash/zsh 执行 `cp .env.example .env`；已有则直接编辑。
@@ -31,7 +45,7 @@ pnpm start
 4. 执行 `pnpm start`。
 5. 在**服务器本机**打开 <http://127.0.0.1:8765/> 完成首次设密（已设过密码则登录）；其他设备打开 `http://<服务器局域网 IP>:8765/`。
 
-不想创建 `.env` 时，也可以只为当前终端会话设置。PowerShell：
+不想创建 `.env` 时，也可以只为当前终端会话设置环境变量。PowerShell：
 
 ```powershell
 Remove-Item Env:DD_AUTH_MODE -ErrorAction SilentlyContinue
@@ -47,15 +61,15 @@ export DD_LAN_ACCESS=1
 pnpm start
 ```
 
-`DD_LAN_ACCESS=1` 会绑定 `0.0.0.0`；只有未显式设置 `DD_AUTH_MODE` 时才自动切换到密码模式，显式设置 `off` 会导致启动失败。首次设密只允许从回环地址完成；不要用固定 `HOST=<局域网 IP>` 做首次启动，该用法只适用于已经设置密码的实例。
+`DD_LAN_ACCESS=1` 会绑定 `0.0.0.0`；只有未显式设置 `DD_AUTH_MODE` 时才自动切换到密码模式，显式设置 `off` 会导致启动失败。首次设密只允许从回环地址完成；不要用固定 `HOST=<局域网 IP>` 或 `--host <局域网 IP>` 做首次启动，该用法只适用于已经设置密码的实例。
 
 - 其他设备连不上时，先确认防火墙允许 TCP 8765 且只限本地子网；完整规则和排障步骤见 [runbook 的故障排查](docs/runbook.md#故障排查)。
 - 局域网模式使用 HTTP，密码和会话在传输中不加密。只在可信局域网使用，不要做端口转发或暴露到公网。
-- 恢复仅本机：注释掉 `DD_LAN_ACCESS`，设置 `HOST=127.0.0.1` 后重启。
+- 恢复仅本机：注释掉 `DD_LAN_ACCESS`，设置 `HOST=127.0.0.1` 后重启；命令行启动时去掉 `--lan` 与非回环 `--host`。
 
 ### 已实现
 
-- 默认免密本地访问；可选密码模式（scrypt 哈希、HttpOnly 会话 Cookie、登录限流）与局域网访问（`DD_LAN_ACCESS=1`，未显式设置认证模式时自动切换密码，首次设密限本机）。两种模式都保留 CSRF 校验。
+- 默认免密本地访问；可选密码模式（scrypt 哈希、HttpOnly 会话 Cookie、登录限流）与局域网访问（`DD_LAN_ACCESS=1`，或本次启动的 `--lan`/`--host`/`--port` 命令行覆盖，优先级命令行 > 环境变量 > `.env`；未显式设置认证模式时自动切换密码，首次设密限本机）。两种模式都保留 CSRF 校验。
 - Mock 账号能力保留；新增账号时可勾选“创建 Mock 演示账号”，不访问真实注册商并导入 60 个演示域名。当前数据库已删除种子 Mock 账号与 1,000 条演示域名（2026-12-14）。凭据 AES-256-GCM 加密保存，前端不可见。
 - Spaceship 真实接入：API Key/Secret 连接测试、分页同步全部域名、账号级手动同步、状态/到期/NS/锁定/隐私映射。
 - Hostinger 真实接入：单个 API Token、域名列表 + 活跃域名详情同步、状态/到期/NS/锁定/隐私映射；NS 写入最多 4 个。
@@ -95,7 +109,7 @@ pnpm start
 
 - 全 TypeScript pnpm workspace：`apps/server`、`apps/web`、`packages/shared`。
 - Fastify + SQLite/Drizzle + React/Vite/Tailwind；Zod 契约在 `packages/shared`。
-- 服务默认只监听 `127.0.0.1:8765`；可选 `DD_LAN_ACCESS=1` 开启局域网访问，未显式设置 `DD_AUTH_MODE` 时自动切换为密码认证。运行时数据、会话密钥与主密钥均在 `data/`，不进入版本库。
+- 服务默认只监听 `127.0.0.1:8765`；可选 `DD_LAN_ACCESS=1` 或启动选项 `--lan`/`--host`/`--port` 开启或覆盖局域网访问，未显式设置 `DD_AUTH_MODE` 时自动切换为密码认证。运行时数据、会话密钥与主密钥均在 `data/`，不进入版本库。
 - 真实注册商凭据依赖 `data/master.key` 加密；丢失该文件后旧凭据无法解密，需要重新录入。备份数据库时同时备份 `master.key`；完整步骤见 [启动、配置与数据运维](docs/runbook.md)。
 - 账号凭据目录默认 `~/Desktop/deploy_configs/domain_accounts`，可用 `DD_ACCOUNTS_DIR` 覆盖；CSV 含明文凭据，不应提交到仓库。
 - 表格设计实验：`/design/table-lab`，对比 Cloudflare Kumo 与自研组件，以及基础/查找/操作/工作台四档；正式页当前继续使用自研精确列宽组件，Kumo 首轮迁移暂缓，恢复条件见 ADR-0003。
