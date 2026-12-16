@@ -7,13 +7,12 @@ import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { StatusBadge } from "../components/StatusBadge.js";
+import { SyncActions } from "../components/SyncActions.js";
 import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
-import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { daysUntil, formatDateShort, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
-import { completedItemCount, isSyncRunActive } from "../lib/sync-runs.js";
 
 const ATTENTION = new Set([
   "expired",
@@ -34,8 +33,6 @@ function expiryText(domain: DomainSummary) {
 
 export function DashboardPage() {
   const navigate = useNavigate();
-  const { run, starting, start: startSync } = useSyncRunContext();
-  const activeRun = isSyncRunActive(run) ? run : null;
   const statsQuery = useStats({});
   const accountsQuery = useAccounts();
   const settingsQuery = useSettings();
@@ -167,35 +164,7 @@ export function DashboardPage() {
         actions={
           <>
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
-            <button
-              className="btn btn-primary"
-              type="button"
-              disabled={Boolean(activeRun) || starting || !hasLiveAccounts}
-              aria-busy={Boolean(activeRun) || starting}
-              title={
-                activeRun
-                  ? "全量刷新进行中，可在下方或账号页查看进度、取消任务"
-                  : !hasLiveAccounts
-                    ? "没有可同步的真实账号"
-                    : "从所有真实账号拉取最新域名列表，不改动 DNS 或名称服务器"
-              }
-              onClick={() => void startSync()}
-            >
-              {activeRun ? (
-                <>
-                  <Icon name="loader" size={15} className="spin" /> 刷新中{" "}
-                  {completedItemCount(activeRun)}/{activeRun.summary.total}
-                </>
-              ) : starting ? (
-                <>
-                  <Icon name="loader" size={15} className="spin" /> 启动中…
-                </>
-              ) : (
-                <>
-                  <Icon name="refresh" size={15} /> 全量刷新
-                </>
-              )}
-            </button>
+            <SyncActions hasLiveAccounts={hasLiveAccounts} buttonClassName="btn-primary" />
           </>
         }
         meta={

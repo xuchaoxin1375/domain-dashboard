@@ -689,21 +689,30 @@ interface StatsSummary {
 
 ## 账号同步任务
 
-账号页“全量刷新/同步”使用服务端进程内单飞任务；概览页“全量刷新”复用同一任务（省略 `accountIds` 即全部 live 账号）。同一时间只允许一个 `running` 任务；任务状态与进度只保存在内存，服务重启后丢弃未完成任务，不提供历史任务页。既有 `POST /accounts/:id/sync` 保持同步语义不变。
+账号页“全量刷新/同步”使用服务端进程内单飞任务；概览页“全量刷新”复用同一任务（省略 `providerIds` 与 `accountIds` 即全部 live 账号并沿用跳过规则）。概览页与账号页页头 Split Button 的“选择同步范围…”通过同一接口按注册商或指定账号刷新，并可显式开启 `force`；单账号“同步”、失败重试与“刷新跳过项”始终强制。同一时间只允许一个 `running` 任务；任务状态与进度只保存在内存，服务重启后丢弃未完成任务，不提供历史任务页。既有 `POST /accounts/:id/sync` 保持同步语义不变。
 
 ### `POST /sync-runs`
 
 请求：
 
 ```json
-{ "accountIds": ["a1b2…"], "skipFreshMinutes": 30 }
+{
+  "providerIds": ["spaceship", "openprovider"],
+  "accountIds": ["a1b2…"],
+  "force": false,
+  "skipFreshMinutes": 30
+}
 ```
 
-- `accountIds` 可省略：省略时同步全部 live 账号；数组 1–200 项，重复 ID 自动去重。显式传 `accountIds` 表示强制刷新，有效阈值固定为 `0`，忽略阈值、手动跳过与认证阻断。
-- `skipFreshMinutes`：可选的 `0–1440` 整数，仅省略 `accountIds` 时生效。显式传入时覆盖已保存设置；省略时读取 `GET /settings` 的 `sync.skipFreshMinutes`（缺失或非法回退 `0`）。`SyncRun.skipFreshMinutes` 回显本次任务实际使用的有效阈值。
-- 不存在账号返回 `404 NOT_FOUND`；请求 Mock 账号返回 `400 SYNC_NOT_SUPPORTED`；已有运行中任务返回 `409 SYNC_RUN_ACTIVE`，`details.runId` 为当前任务 ID；没有可同步账号返回 `422 NO_SYNCABLE_ACCOUNTS`。
+- `providerIds` 可省略；出现时为 1–5 个合法 `ProviderId`，重复值自动去重，只解析所选注册商下的 live 账号。
+- `accountIds` 可省略；出现时为 1–200 个账号 ID，重复 ID 自动去重。不存在账号返回 `404 NOT_FOUND`；显式请求 Mock 账号返回 `400 SYNC_NOT_SUPPORTED`。
+- 范围解析：`providerIds` 与 `accountIds` 都省略时取全部 live 账号；出现任一时按并集解析并去重（先按 `providerIds` 取 live 账号，再追加尚未包含的显式账号）。解析后没有可同步账号返回 `422 NO_SYNCABLE_ACCOUNTS`。
+- `force` 可省略：显式布尔值决定本次是否强制同步；未传时仅显式传 `accountIds` 且未传 `providerIds` 视为 `true`（保持既有单账号/重试强制语义），其余视为 `false`。范围弹层始终显式发送 `force`。
+- `force=true`：忽略手动跳过、认证失败阻断与新鲜度阈值，有效 `skipFreshMinutes=0`，所选账号全部进入尝试同步。`force=false`：启用跳过资格；有效阈值取请求 `skipFreshMinutes` 或 `GET /settings` 的 `sync.skipFreshMinutes`（缺失或非法回退 `0`）。
+- `skipFreshMinutes`：可选的 `0–1440` 整数，仅 `force=false` 时生效；显式传入时覆盖已保存设置，省略时读取服务端设置。`SyncRun.skipFreshMinutes` 回显本次任务实际使用的有效阈值。
+- 已有运行中任务返回 `409 SYNC_RUN_ACTIVE`，`details.runId` 为当前任务 ID。
 - 注册商 lane 与并发：Spaceship 最多 3 个账号并发，Hostinger 与 OpenProvider 各最多 1 个；lane 独立排队，整体安全上限 6 个账号并发。Hostinger 详情节流由 provider 保持 800ms/域名；本轮不做 429 自动重试。
-- 全量刷新跳过资格按顺序判断：账号 `syncPaused` → `paused`；`lastErrorCode=PROVIDER_AUTH`（401/403）→ `auth_blocked`；`lastListSyncAt` 在阈值内且账号非 `error` → `fresh`。被跳过的条项不访问注册商，状态为 `skipped` 并保留 `skipReason`。
+- 跳过资格仅在 `force=false` 时按顺序判断：账号 `syncPaused` → `paused`；`lastErrorCode=PROVIDER_AUTH`（401/403）→ `auth_blocked`；`lastListSyncAt` 在阈值内且账号非 `error` → `fresh`。被跳过的条项不访问注册商，状态为 `skipped` 并保留 `skipReason`。
 - 响应 `202`：`SyncRun`。全部账号被跳过时任务立即以 `completed` 结束，`summary.skipped=total`。
 
 ### `GET /sync-runs/current`
@@ -728,6 +737,7 @@ interface StatsSummary {
   "startedAt": "2026-12-15T02:00:00.000Z",
   "finishedAt": null,
   "cancelRequested": false,
+  "force": false,
   "skipFreshMinutes": 30,
   "summary": {
     "total": 4,
@@ -792,6 +802,7 @@ interface StatsSummary {
 ```
 
 - 任务状态：`running`、`completed`、`partial`、`failed`、`cancelled`。
+- `force`：本次任务实际是否强制同步，启动时捕获并在快照中回显；任务启动后修改设置不影响当前任务。
 - 条项状态：`queued`、`running`、`succeeded`、`failed`、`cancelled`、`skipped`。
 - 跳过原因：`paused`、`auth_blocked`、`fresh`；仅 `skipped` 条项有值。
 - 进度阶段：`listing`、`details`、`saving`；`total` 未知时为 `null`，不伪造百分比；`detail` 为当前步骤的可读细节。

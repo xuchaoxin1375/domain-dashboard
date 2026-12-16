@@ -53,3 +53,4 @@
 | [SPEC-0002](0002-domain-export-formats.md) | 域名导出改为默认 XLSX 并保留 CSV 选项 | Implemented | 2026-12-16 | [设计说明（兼任 spec）](0002-domain-export-formats.md) |
 | [SPEC-0003](0003-domain-export-detail-fields.md) | 域名导出补充状态细项、关键属性与派生列 | Implemented | 2026-12-16 | [设计说明（兼任 spec）](0003-domain-export-detail-fields.md) |
 | [SPEC-0004](0004-account-directory-picker.md) | 账号配置文件目录选择与实时校验 | Implemented | 2026-12-16 | [设计说明](../design/account-directory-picker.md) |
+| [SPEC-0006](0006-sync-scope-selection.md) | 按注册商与指定账号刷新域名 | Implemented | 2026-12-16 | [设计说明](../design/sync-scope-selection.md) |

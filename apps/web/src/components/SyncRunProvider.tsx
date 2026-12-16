@@ -1,4 +1,4 @@
-import type { SyncRun } from "@domain-dashboard/shared";
+import type { SyncRun, SyncRunCreateRequest } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
@@ -22,7 +22,10 @@ interface SyncRunContextValue {
   run: SyncRun | null;
   starting: boolean;
   cancelling: boolean;
-  start: (accountIds?: string[]) => Promise<SyncRun | null>;
+  start: (
+    request?: SyncRunCreateRequest,
+    options?: { onError?: (message: string) => void },
+  ) => Promise<SyncRun | null>;
   cancel: () => Promise<void>;
   dismiss: () => void;
   dismissedRunId: string | null;
@@ -40,6 +43,7 @@ function terminalNotice(run: SyncRun): {
   message: string;
 } {
   const { succeeded, failed, cancelled, skipped, total } = run.summary;
+  const actionLabel = run.force ? "强制同步" : "同步";
   const start = Date.parse(run.startedAt ?? run.createdAt);
   const end = run.finishedAt ? Date.parse(run.finishedAt) : Date.now();
   const duration = formatDuration(Math.max(0, end - start));
@@ -60,8 +64,8 @@ function terminalNotice(run: SyncRun): {
       kind: "ok",
       title:
         skipped > 0
-          ? `同步完成：${succeeded} 成功，${skipped} 跳过`
-          : `同步完成：${succeeded}/${total} 个账号`,
+          ? `${actionLabel}完成：${succeeded} 成功，${skipped} 跳过`
+          : `${actionLabel}完成：${succeeded}/${total} 个账号`,
       message: [
         skippedText,
         succeeded > 0 ? `成功账号刷新 ${domains.toLocaleString("zh-CN")} 个域名` : null,
@@ -74,20 +78,20 @@ function terminalNotice(run: SyncRun): {
   if (run.status === "partial") {
     return {
       kind: "bad",
-      title: `同步部分完成：${succeeded} 成功，${failed} 失败${skipped > 0 ? `，${skipped} 跳过` : ""}`,
+      title: `${actionLabel}部分完成：${succeeded} 成功，${failed} 失败${skipped > 0 ? `，${skipped} 跳过` : ""}`,
       message: `失败账号已保留在同步结果中，可查看原因并重试。${skippedText ? ` ${skippedText}。` : ""}耗时 ${duration}`,
     };
   }
   if (run.status === "failed") {
     return {
       kind: "bad",
-      title: "同步失败",
+      title: `${actionLabel}失败`,
       message: `${failed} 个账号均未同步成功，已保留失败原因与重试入口。${skippedText ? ` ${skippedText}。` : ""}耗时 ${duration}`,
     };
   }
   return {
     kind: "info",
-    title: "同步已取消",
+    title: `${actionLabel}已取消`,
     message: `已完成 ${succeeded} 个账号${failed > 0 ? `，${failed} 个失败` : ""}${cancelled > 0 ? `，${cancelled} 个已取消` : ""}${skipped > 0 ? `，${skipped} 个跳过` : ""} · 耗时 ${duration}`,
   };
 }
@@ -152,12 +156,18 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
   }, [run, invalidateData, notify]);
 
   const start = useCallback(
-    async (accountIds?: string[]): Promise<SyncRun | null> => {
-      if (startingRef.current) return null;
+    async (
+      request?: SyncRunCreateRequest,
+      options?: { onError?: (message: string) => void },
+    ): Promise<SyncRun | null> => {
+      if (startingRef.current) {
+        options?.onError?.("同步任务正在启动，请稍候。");
+        return null;
+      }
       startingRef.current = true;
       setStarting(true);
       try {
-        const next = await createSyncRun(accountIds);
+        const next = await createSyncRun(request ?? {});
         queryClient.setQueryData(["sync-run", "current"], { run: next });
         setDismissedRunId(null);
         try {
@@ -167,7 +177,9 @@ export function SyncRunProvider({ children }: { children: ReactNode }) {
         }
         return next;
       } catch (error) {
-        notify("bad", "无法开始同步", errorMessage(error));
+        const message = errorMessage(error);
+        notify("bad", "无法开始同步", message);
+        options?.onError?.(message);
         if (error instanceof ApiError && error.code === "SYNC_RUN_ACTIVE") {
           void queryClient.invalidateQueries({ queryKey: ["sync-run", "current"] });
         }

@@ -37,6 +37,7 @@ import type {
   SettingsUpdate,
   StatsSummary,
   SyncRun,
+  SyncRunCreateRequest,
   SyncRunResponse,
   WhoisJob,
   WhoisJobCreateRequest,
@@ -195,13 +196,10 @@ export function validateAccountDirectory(directory: string): Promise<AccountDire
   });
 }
 
-export function createSyncRun(accountIds?: string[], skipFreshMinutes?: number): Promise<SyncRun> {
+export function createSyncRun(input: SyncRunCreateRequest = {}): Promise<SyncRun> {
   return apiFetch("/sync-runs", {
     method: "POST",
-    body: JSON.stringify({
-      ...(accountIds ? { accountIds } : {}),
-      ...(skipFreshMinutes !== undefined ? { skipFreshMinutes } : {}),
-    }),
+    body: JSON.stringify(input),
   });
 }
 

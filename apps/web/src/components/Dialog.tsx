@@ -1,4 +1,11 @@
-import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 import { Icon } from "../lib/icons.js";
 
 export function Dialog({
@@ -40,7 +47,7 @@ export function Dialog({
       ref={ref}
       className={className ? `modal ${className}` : "modal"}
       aria-labelledby={titleId}
-      style={width ? { width: `min(${width}px, calc(100vw - 32px))` } : undefined}
+      style={width ? ({ "--modal-width": `${width}px` } as CSSProperties) : undefined}
       onClose={onClose}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();

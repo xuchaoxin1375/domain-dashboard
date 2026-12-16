@@ -1,6 +1,6 @@
 ## 账号同步任务与账号域名入口设计
 
-- 状态：Accepted，2026-12-15 已实现并在实际入口走查；同日扩展 provider lanes、执行明细、全量刷新阈值与账号级跳过/认证阻断
+- 状态：Accepted，2026-12-15 已实现并在实际入口走查；同日扩展 provider lanes、执行明细、全量刷新阈值与账号级跳过/认证阻断；2026-12-16 扩展按注册商与指定账号范围、`force` 快照、范围弹层与面板规则说明，详见 [按注册商与指定账号刷新域名设计](sync-scope-selection.md)
 - 日期：2026-12-15
 - 关联：[API 契约](api-contract.md)、[重设计规格](console-redesign.md)、[设计令牌与组件规则](../../DESIGN.md)
 
@@ -72,7 +72,7 @@ flowchart TB
 
 #### 全量刷新跳过资格
 
-全量刷新（请求省略 `accountIds`）按以下顺序判断是否跳过；显式传 `accountIds` 的单账号同步、失败重试与“刷新跳过项”均强制忽略这些规则：
+按规则刷新（`force=false`，包括全量刷新、仅 `providerIds` 范围与范围弹层强制关闭）按以下顺序判断是否跳过；`force=true`、仅显式 `accountIds` 的兼容调用、单账号同步、失败重试与“刷新跳过项”均强制忽略这些规则：
 
 ```mermaid
 flowchart TB
@@ -88,13 +88,13 @@ flowchart TB
 - 手动跳过：账号级持久字段 `provider_accounts.sync_paused`，账号表“跳过全量”复选框直接切换；单账号同步仍可强制执行。
 - 认证阻断：同步失败时保存 `last_error_code` / `last_error_message` / `last_error_at`；`PROVIDER_AUTH` 对应 401/403，下一次全量刷新自动跳过。更新凭据、连接测试成功、成功同步或取消“跳过全量”会清空阻断。
 - 新鲜度阈值：以最近一次成功列表同步 `lastListSyncAt` 判断；仅对非 `error` 账号生效，状态为 `error` 的账号即使最近同步过也强制重试。2026-12-15 起阈值保存在服务端 `settings` 的 `sync.skipFreshMinutes`（0–1440，默认 0），设置页与概览/账号页页头快捷输入共用同一份服务端设置；`PATCH /api/v1/settings` 保存后全设备生效。
-- 全量刷新请求省略 `skipFreshMinutes` 时由服务端读取已保存阈值；显式传 `skipFreshMinutes` 仍覆盖本次任务；显式 `accountIds` 强制为 0。有效阈值在任务启动时捕获并在 `SyncRun.skipFreshMinutes` 中回显；详见 [设置页面与全量刷新跳过阈值设计](settings-page.md)。
+- 按规则刷新请求省略 `skipFreshMinutes` 时由服务端读取已保存阈值；显式传 `skipFreshMinutes` 仍覆盖本次任务；`force=true` 时有效阈值固定为 `0`。有效阈值与 `force` 在任务启动时捕获并分别在 `SyncRun.skipFreshMinutes`、`SyncRun.force` 中回显；详见 [设置页面与全量刷新跳过阈值设计](settings-page.md) 与 [按注册商与指定账号刷新域名设计](sync-scope-selection.md)。
 - 账号表“最后同步”显示 `lastListSyncAt` 相对时间，悬停显示精确同步/检查时间；域名表“最后同步”列显示 `lastSyncedAt` 相对时间与精确同步时间，悬停显示完整同步时间，可按最后同步排序；同步面板和账号展开明细保留 `lastListSyncAt` 与跳过原因。
 - 跳过条项保留在结果内；全部跳过时任务仍以 `completed` 结束，面板显示“全部账号已跳过”，对 `paused` 以外的跳过项提供“刷新跳过项”按钮。
 
 #### 概览全量刷新
 
-- 概览页主按钮“全量刷新”调用与本页账号同步任务相同的 `start()`（省略 `accountIds` 即全部 live 账号），不再直接调用只重读本地数据的刷新。
+- 概览页主按钮“全量刷新”调用与本页账号同步任务相同的 `start()`（省略范围参数即全部 live 账号），不再直接调用只重读本地数据的刷新。右侧箭头菜单“选择同步范围…”打开范围弹层，可按注册商分组或指定账号混合刷新，并显式选择是否强制同步；账号页页头复用同一 `SyncActions` 入口。
 - 运行中按钮显示“刷新中 x/N”并禁用，页面下方复用 `SyncRunPanel` 显示 provider lane、阶段、域名级进度、耗时与取消；顶栏显示全局进度入口。
 - 页头“跳过 N 分钟内已同步”输入框与账号页、设置页共用服务端设置；0 表示不跳过，单账号与重试强制同步。
 - `SyncRunProvider` 在条项完成与任务终态时失效 `accounts/domains/stats`，概览统计、需要关注列表与“最后同步”自动更新，并保留已完成/部分失败/失败/已取消/全部跳过结果、失败重试与跳过项强制刷新入口。
@@ -157,16 +157,16 @@ flowchart LR
 
 ### API 契约补充
 
-- `POST /api/v1/sync-runs`：请求 `{ "accountIds"?: string[], "skipFreshMinutes"?: number }`；省略 `accountIds` 表示同步全部 live 账号并应用跳过资格（概览与账号页“全量刷新”使用此方式）；返回 `202` 与 `SyncRun`。
+- `POST /api/v1/sync-runs`：请求 `{ "providerIds"?: ProviderId[], "accountIds"?: string[], "force"?: boolean, "skipFreshMinutes"?: number }`；范围都省略表示全部 live 账号并应用跳过资格（概览与账号页“全量刷新”）；`providerIds` 按注册商解析 live 账号，`accountIds` 显式指定账号，同时出现按并集去重；`force=true` 忽略跳过规则且有效阈值为 0，未传 `force` 时仅显式 `accountIds` 且无 `providerIds` 保持强制兼容语义；返回 `202` 与 `SyncRun`。
 - `GET /api/v1/sync-runs/current`：返回 `{ "run": SyncRun | null }`；运行中或最近一次任务。
 - `GET /api/v1/sync-runs/:id`：返回指定任务快照，不存在返回 `404 NOT_FOUND`。
 - `POST /api/v1/sync-runs/:id/cancel`：请求取消任务，返回任务快照；不存在返回 `404 NOT_FOUND`。
-- `SyncRun` 包含 `id`、`status`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`、`skipFreshMinutes`、`summary`（含 `skipped`）、`lanes`、`items`。
+- `SyncRun` 包含 `id`、`status`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`、`force`、`skipFreshMinutes`、`summary`（含 `skipped`）、`lanes`、`items`。
 - `SyncRunItem` 包含 `accountId`、`accountLabel`、`provider`、`status`、`skipReason`、`progress`（含 `detail`）、`stats`、`events`、`domainCount`、`removed`、`error`、`lastListSyncAt`、`startedAt`、`finishedAt`。
 - `PATCH /api/v1/accounts/:id` 支持 `syncPaused`；`Account` 增加 `syncPaused`、`lastErrorCode`、`lastErrorMessage`、`lastErrorAt`。
 - 错误码：`SYNC_RUN_ACTIVE` 409，`NO_SYNCABLE_ACCOUNTS` 422，`VALIDATION_ERROR` 400，`NOT_FOUND` 404。
 - 进度阶段：`listing`、`details`、`saving`；`total` 未知时为 `null`，前端显示不确定进度与已处理数量。
-- 跳过关系统：`paused`（手动跳过）、`auth_blocked`（401/403 认证失败）、`fresh`（新鲜度阈值内）；显式 `accountIds` 强制忽略跳过资格。
+- 跳过关系统：`paused`（手动跳过）、`auth_blocked`（401/403 认证失败）、`fresh`（新鲜度阈值内）；`force=true`、仅显式 `accountIds` 的兼容调用与单账号同步/重试强制忽略跳过资格。同步面板按 `run.force` 显示规则说明，范围弹层在强制关闭时预览预计跳过项、开启时展示风险说明。
 
 ### 失败与回退
 

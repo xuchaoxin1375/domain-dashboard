@@ -141,11 +141,17 @@ function FailedItems({ items }: { items: SyncRunItem[] }) {
 }
 
 function PolicyNote({ run }: { run: SyncRun }) {
-  if (run.skipFreshMinutes <= 0) return null;
+  if (run.force) {
+    return (
+      <p className="sync-policy-note">本次为强制同步：已忽略手动跳过、认证失败阻断与新鲜度阈值。</p>
+    );
+  }
   return (
     <p className="sync-policy-note">
-      本次全量刷新会跳过最近 {run.skipFreshMinutes}{" "}
-      分钟内已同步的账号；手动跳过与认证失败阻断的账号同样跳过。
+      本次同步会跳过手动跳过与认证失败阻断的账号
+      {run.skipFreshMinutes > 0
+        ? `；最近 ${run.skipFreshMinutes} 分钟内已同步的账号同样跳过。`
+        : "。"}
     </p>
   );
 }
@@ -268,7 +274,7 @@ export function SyncRunPanel() {
               <Icon name="loader" size={16} className="spin" />
             </span>
             <div>
-              <strong>正在同步账号数据</strong>
+              <strong>{run.force ? "正在强制同步账号数据" : "正在同步账号数据"}</strong>
               <p role="status" aria-live="polite">
                 已完成 {processed}/{run.summary.total} 个账号 · 成功 {run.summary.succeeded} · 失败{" "}
                 {run.summary.failed}
@@ -333,15 +339,16 @@ export function SyncRunPanel() {
       : run.status === "partial" || run.status === "failed"
         ? "bad"
         : "info";
+  const actionLabel = run.force ? "强制同步" : "同步";
   const title = allSkipped
     ? "全部账号已跳过"
     : run.status === "completed"
-      ? "同步完成"
+      ? `${actionLabel}完成`
       : run.status === "partial"
-        ? "同步部分完成"
+        ? `${actionLabel}部分完成`
         : run.status === "failed"
-          ? "同步失败"
-          : "同步已取消";
+          ? `${actionLabel}失败`
+          : `${actionLabel}已取消`;
   const domainTotal = run.items.reduce(
     (sum, item) => sum + (item.status === "succeeded" ? (item.domainCount ?? 0) : 0),
     0,
@@ -392,7 +399,9 @@ export function SyncRunPanel() {
               type="button"
               disabled={starting}
               title="忽略时间阈值与认证阻断，强制刷新这些账号"
-              onClick={() => void start(forceable.map((item) => item.accountId))}
+              onClick={() =>
+                void start({ accountIds: forceable.map((item) => item.accountId), force: true })
+              }
             >
               <Icon name="refresh" size={13} /> 刷新跳过项（{forceable.length}）
             </button>
@@ -402,7 +411,9 @@ export function SyncRunPanel() {
               className="btn btn-secondary btn-sm"
               type="button"
               disabled={starting}
-              onClick={() => void start(failedItems.map((item) => item.accountId))}
+              onClick={() =>
+                void start({ accountIds: failedItems.map((item) => item.accountId), force: true })
+              }
             >
               <Icon name="refresh" size={13} /> 重试失败项（{failedItems.length}）
             </button>

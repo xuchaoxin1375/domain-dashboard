@@ -230,6 +230,7 @@ interface SyncRunBody {
   id: string;
   status: string;
   cancelRequested: boolean;
+  force: boolean;
   skipFreshMinutes: number;
   summary: {
     total: number;
@@ -331,6 +332,7 @@ describe("sync runs", () => {
     expect(start.statusCode).toBe(202);
     const started = start.json() as SyncRunBody;
     expect(started.status).toBe("running");
+    expect(started.force).toBe(false);
     expect(started.items).toHaveLength(4);
     expect(started.skipFreshMinutes).toBe(0);
 
@@ -451,6 +453,7 @@ describe("sync runs", () => {
     });
     expect(forcedStart.statusCode).toBe(202);
     const forcedStarted = forcedStart.json() as SyncRunBody;
+    expect(forcedStarted.force).toBe(true);
     expect(forcedStarted.skipFreshMinutes).toBe(0);
     const forcedFinished = await pollRun(forcedStarted.id, (run) => run.status !== "running");
     expect(forcedFinished.status).toBe("completed");
@@ -726,5 +729,166 @@ describe("sync runs", () => {
     });
     expect(mockSync.statusCode).toBe(400);
     expect(mockSync.json().error.code).toBe("SYNC_NOT_SUPPORTED");
+  });
+
+  it("syncs only the selected providers when force is false", async () => {
+    const start = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { providerIds: ["hostinger"], force: false, skipFreshMinutes: 0 },
+    });
+    expect(start.statusCode).toBe(202);
+    const started = start.json() as SyncRunBody;
+    expect(started.force).toBe(false);
+    expect(started.skipFreshMinutes).toBe(0);
+    expect(started.items).toHaveLength(1);
+    expect(started.items[0]).toMatchObject({
+      accountId: hostingerAccountId,
+      provider: "hostinger",
+    });
+
+    const finished = await pollRun(started.id, (run) => run.status !== "running");
+    expect(finished.status).toBe("completed");
+    expect(finished.summary).toMatchObject({ total: 1, succeeded: 1, skipped: 0 });
+    expect(finished.items[0]).toMatchObject({ provider: "hostinger", status: "succeeded" });
+  });
+
+  it("unions provider and account scopes without duplicate accounts", async () => {
+    const start = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: {
+        providerIds: ["spaceship"],
+        accountIds: [hostingerAccountId, key1AccountId, key1AccountId],
+        force: true,
+      },
+    });
+    expect(start.statusCode).toBe(202);
+    const started = start.json() as SyncRunBody;
+    expect(started.force).toBe(true);
+    expect(started.skipFreshMinutes).toBe(0);
+    expect(started.items).toHaveLength(4);
+    expect(new Set(started.items.map((item) => item.accountId)).size).toBe(4);
+    expect(started.items.filter((item) => item.provider === "spaceship")).toHaveLength(3);
+    expect(started.items.filter((item) => item.provider === "hostinger")).toHaveLength(1);
+    expect(started.items.some((item) => item.accountId === hostingerAccountId)).toBe(true);
+
+    const finished = await pollRun(started.id, (run) => run.status !== "running");
+    expect(finished.status).toBe("completed");
+    expect(finished.summary).toMatchObject({ total: 4, succeeded: 4, skipped: 0 });
+  });
+
+  it("defaults provider scope to skip rules when force is omitted", async () => {
+    const start = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { providerIds: ["hostinger"], skipFreshMinutes: 60 },
+    });
+    expect(start.statusCode).toBe(202);
+    const started = start.json() as SyncRunBody;
+    expect(started.force).toBe(false);
+    expect(started.skipFreshMinutes).toBe(60);
+    expect(started.items).toHaveLength(1);
+    expect(started.items[0]).toMatchObject({ provider: "hostinger", status: "skipped" });
+
+    const finished = await pollRun(started.id, (run) => run.status !== "running");
+    expect(finished.status).toBe("completed");
+    expect(finished.summary).toMatchObject({ total: 1, succeeded: 0, skipped: 1 });
+    expect(finished.items[0]).toMatchObject({ status: "skipped", skipReason: "fresh" });
+  });
+
+  it("applies all skip reasons to scoped refresh and bypasses them with force", async () => {
+    await setSyncPaused(key1AccountId, true);
+    failingSpaceshipKeys.add("key2");
+    const failStart = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { accountIds: [key2AccountId] },
+    });
+    expect(failStart.statusCode).toBe(202);
+    const failFinished = await pollRun(
+      failStart.json<SyncRunBody>().id,
+      (run) => run.status !== "running",
+    );
+    failingSpaceshipKeys.delete("key2");
+    expect(failFinished.status).toBe("failed");
+
+    const skippedStart = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { providerIds: ["spaceship"], force: false, skipFreshMinutes: 60 },
+    });
+    expect(skippedStart.statusCode).toBe(202);
+    const skippedStarted = skippedStart.json() as SyncRunBody;
+    expect(skippedStarted.force).toBe(false);
+    expect(skippedStarted.skipFreshMinutes).toBe(60);
+    expect(skippedStarted.items).toHaveLength(3);
+    const skipped = await pollRun(skippedStarted.id, (run) => run.status !== "running");
+    expect(skipped.status).toBe("completed");
+    expect(skipped.summary).toMatchObject({ total: 3, succeeded: 0, skipped: 3 });
+    expect(skipped.items.find((item) => item.accountId === key1AccountId)?.skipReason).toBe(
+      "paused",
+    );
+    expect(skipped.items.find((item) => item.accountId === key2AccountId)?.skipReason).toBe(
+      "auth_blocked",
+    );
+    expect(skipped.items.filter((item) => item.skipReason === "fresh")).toHaveLength(1);
+
+    const forcedStart = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { providerIds: ["spaceship"], force: true, skipFreshMinutes: 60 },
+    });
+    expect(forcedStart.statusCode).toBe(202);
+    const forcedStarted = forcedStart.json() as SyncRunBody;
+    expect(forcedStarted.force).toBe(true);
+    expect(forcedStarted.skipFreshMinutes).toBe(0);
+    expect(forcedStarted.items).toHaveLength(3);
+    const forced = await pollRun(forcedStarted.id, (run) => run.status !== "running");
+    expect(forced.status).toBe("completed");
+    expect(forced.summary).toMatchObject({ total: 3, succeeded: 3, skipped: 0 });
+
+    await setSyncPaused(key1AccountId, false);
+    await setSyncPaused(key2AccountId, false);
+  });
+
+  it("validates provider scope and rejects scopes with no live accounts", async () => {
+    for (const payload of [
+      { providerIds: "spaceship" },
+      { providerIds: [] },
+      { providerIds: ["unknown"] },
+      { providerIds: ["spaceship"], force: "yes" },
+    ]) {
+      const invalid = await app.inject({
+        method: "POST",
+        url: "/api/v1/sync-runs",
+        headers: writeHeaders(),
+        payload,
+      });
+      expect(invalid.statusCode).toBe(400);
+    }
+
+    const noAccounts = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { providerIds: ["westcn"], force: false },
+    });
+    expect(noAccounts.statusCode).toBe(422);
+    expect(noAccounts.json().error.code).toBe("NO_SYNCABLE_ACCOUNTS");
+
+    const missingAccount = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync-runs",
+      headers: writeHeaders(),
+      payload: { providerIds: ["hostinger"], accountIds: ["missing-account"], force: false },
+    });
+    expect(missingAccount.statusCode).toBe(404);
   });
 });

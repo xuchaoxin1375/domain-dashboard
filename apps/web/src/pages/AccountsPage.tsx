@@ -31,6 +31,7 @@ import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
+import { SyncActions } from "../components/SyncActions.js";
 import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
@@ -45,7 +46,7 @@ import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
-import { completedItemCount, syncItemShortLabel } from "../lib/sync-runs.js";
+import { syncItemShortLabel } from "../lib/sync-runs.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import {
   ACCOUNT_OPTIONAL_COLUMNS,
@@ -589,11 +590,6 @@ export function AccountsPage() {
     }
   }
 
-  async function syncAll() {
-    if (activeRun || starting || !hasLiveAccounts) return;
-    await startSync();
-  }
-
   return (
     <>
       <PageHeader
@@ -602,34 +598,7 @@ export function AccountsPage() {
         actions={
           <>
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
-            <button
-              className="btn btn-secondary"
-              type="button"
-              disabled={Boolean(activeRun) || starting || !hasLiveAccounts}
-              title={
-                activeRun
-                  ? "全量刷新进行中，可在同步面板查看进度或取消"
-                  : !hasLiveAccounts
-                    ? "没有可同步的真实账号"
-                    : "从所有真实账号拉取最新域名列表，不改动 DNS 或名称服务器"
-              }
-              onClick={() => void syncAll()}
-            >
-              {activeRun ? (
-                <>
-                  <Icon name="loader" size={15} className="spin" /> 刷新中{" "}
-                  {completedItemCount(activeRun)}/{activeRun.summary.total}
-                </>
-              ) : starting ? (
-                <>
-                  <Icon name="loader" size={15} className="spin" /> 启动中…
-                </>
-              ) : (
-                <>
-                  <Icon name="refresh" size={15} /> 全量刷新
-                </>
-              )}
-            </button>
+            <SyncActions hasLiveAccounts={hasLiveAccounts} buttonClassName="btn-secondary" />
             <button className="btn btn-secondary" type="button" onClick={() => setImportOpen(true)}>
               <Icon name="importFile" size={15} /> 同步账号配置
             </button>
@@ -1039,7 +1008,7 @@ export function AccountsPage() {
                               disabled={syncBusy}
                               title={activeRun ? "同步任务进行中，请等待完成或先取消" : undefined}
                               onClick={() => {
-                                void startSync([account.id]);
+                                void startSync({ accountIds: [account.id], force: true });
                               }}
                             >
                               {runItem?.status === "running" ? (

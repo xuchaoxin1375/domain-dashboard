@@ -35,6 +35,7 @@ interface RunState {
   startedAt: string | null;
   finishedAt: string | null;
   cancelRequested: boolean;
+  force: boolean;
   skipFreshMinutes: number;
   items: SyncRunItem[];
   controller: AbortController;
@@ -154,6 +155,7 @@ function snapshot(run: RunState): SyncRun {
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
     cancelRequested: run.cancelRequested,
+    force: run.force,
     skipFreshMinutes: run.skipFreshMinutes,
     summary: summarize(run.items),
     lanes: summarizeLanes(run.items),
@@ -214,8 +216,10 @@ export class SyncRunManager {
         runId: current.id,
       });
     }
-    const rows = this.resolveAccounts(request.accountIds);
-    const applyEligibility = !request.accountIds;
+    const rows = this.resolveAccounts(request);
+    const force =
+      request.force ?? (request.accountIds !== undefined && request.providerIds === undefined);
+    const applyEligibility = !force;
     const skipFreshMinutes = applyEligibility
       ? (request.skipFreshMinutes ??
         readSettings(this.database, this.config.accountsDirectory).sync.skipFreshMinutes)
@@ -229,6 +233,7 @@ export class SyncRunManager {
       startedAt: now,
       finishedAt: null,
       cancelRequested: false,
+      force,
       skipFreshMinutes,
       controller: new AbortController(),
       completion: null,
@@ -295,26 +300,39 @@ export class SyncRunManager {
     await Promise.allSettled(pending);
   }
 
-  private resolveAccounts(accountIds: string[] | undefined) {
-    if (accountIds) {
-      const seen = new Set<string>();
-      const rows = [];
-      for (const accountId of accountIds) {
-        if (seen.has(accountId)) continue;
-        seen.add(accountId);
-        const row = getAccountRow(this.database, accountId);
-        if (!row) throw new HttpError(404, "NOT_FOUND", `Account not found: ${accountId}`);
-        if (row.kind !== "live") {
-          throw new HttpError(400, "SYNC_NOT_SUPPORTED", "Mock 账号不需要同步。");
-        }
-        rows.push(row);
-      }
+  private resolveAccounts(request: SyncRunCreateRequest) {
+    const providerIds = request.providerIds ? [...new Set(request.providerIds)] : [];
+    const accountIds = request.accountIds ? [...new Set(request.accountIds)] : [];
+    if (providerIds.length === 0 && accountIds.length === 0) {
+      const rows = listAccountRows(this.database).filter((row) => row.kind === "live");
       if (rows.length === 0) {
         throw new HttpError(422, "NO_SYNCABLE_ACCOUNTS", "没有可同步的真实账号。");
       }
       return rows;
     }
-    const rows = listAccountRows(this.database).filter((row) => row.kind === "live");
+
+    const rows: AccountRow[] = [];
+    const seen = new Set<string>();
+    if (providerIds.length > 0) {
+      const selectedProviders = new Set<ProviderId>(providerIds);
+      for (const row of listAccountRows(this.database)) {
+        if (row.kind !== "live") continue;
+        const provider = row.providerId as ProviderId;
+        if (!selectedProviders.has(provider) || seen.has(row.id)) continue;
+        seen.add(row.id);
+        rows.push(row);
+      }
+    }
+    for (const accountId of accountIds) {
+      if (seen.has(accountId)) continue;
+      const row = getAccountRow(this.database, accountId);
+      if (!row) throw new HttpError(404, "NOT_FOUND", `Account not found: ${accountId}`);
+      if (row.kind !== "live") {
+        throw new HttpError(400, "SYNC_NOT_SUPPORTED", "Mock 账号不需要同步。");
+      }
+      seen.add(accountId);
+      rows.push(row);
+    }
     if (rows.length === 0) {
       throw new HttpError(422, "NO_SYNCABLE_ACCOUNTS", "没有可同步的真实账号。");
     }

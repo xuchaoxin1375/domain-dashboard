@@ -1,5 +1,6 @@
 import {
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   useEffect,
   useId,
   useRef,
@@ -17,7 +18,7 @@ export type SplitButtonMenuItem = {
 };
 
 export type SplitButtonProps = {
-  label: string;
+  label: ReactNode;
   icon?: IconName;
   onPrimary: () => void;
   items: readonly SplitButtonMenuItem[];

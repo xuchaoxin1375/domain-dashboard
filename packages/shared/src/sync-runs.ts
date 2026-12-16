@@ -109,6 +109,7 @@ export const syncRunSchema = z.object({
   startedAt: nullableIso,
   finishedAt: nullableIso,
   cancelRequested: z.boolean(),
+  force: z.boolean(),
   skipFreshMinutes: z.number().int().nonnegative(),
   summary: syncRunSummarySchema,
   lanes: z.array(syncRunLaneSchema),
@@ -123,7 +124,9 @@ export type SyncRunResponse = z.infer<typeof syncRunResponseSchema>;
 
 export const syncRunCreateRequestSchema = z
   .object({
+    providerIds: z.array(z.enum(PROVIDERS)).min(1).max(PROVIDERS.length).optional(),
     accountIds: z.array(id).min(1).max(200).optional(),
+    force: z.boolean().optional(),
     skipFreshMinutes: skipFreshMinutesSchema.optional(),
   })
   .default({});
