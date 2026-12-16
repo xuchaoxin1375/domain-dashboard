@@ -1,0 +1,63 @@
+# 前端表格设计与开发规范
+
+- 状态：Accepted，2026-12-15
+- 适用范围：本项目所有前台/后台页面中的表格、类表格列表、导入预览、选择器列表与弹窗子表，包括原生 `<table>`、列宽调整、选择与批量、操作列、状态徽标、空态、加载态与错误态。
+- 关联：[设计令牌与组件规则](../../DESIGN.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[表格列顺序调整](column-order-drag.md)、[账号配置同步与移除账号设计](account-config-sync.md)
+
+## 基本原则
+
+- **参考实现优先**：新增或修改任何表格/类表格列表前，先在项目内找到最接近的已验收高质量实现，直接以其结构、class、单元格模板、列宽协议与交互为模板复用，再按业务改字段；不只读规则后凭印象重写。
+- **先复用，再演进**：同一区域已有可复用表格原语、列模板或单元格模板时不新写近似实现；现有能力确实不足时先补共享层，并同步更新本规范、表格组件 README 与 `DESIGN.md`。
+- **局部子表同样适用**：弹窗内、抽屉内或配置区中的小表格也必须使用同一套表格协议，不因“只是一张小表”降低要求。
+- **不以测试/构建代替验收**：`pnpm check` 与 `pnpm build` 通过只证明类型、单测与构建；表格视觉与布局必须按本文验收项实际量测并查看截图。
+
+## 项目内参考实现
+
+| 场景 | 参考实现 | 复用的共享能力 |
+|---|---|---|
+| 主数据列表/账号表 | [`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx) | `ACCOUNT_TABLE_COLUMNS`、`useAccountTablePrefs`、`ResizableColgroup`、`ColumnResizer`、`useColumnOrderDrag`、填充列、`.account-name-copy`、`AccountStatusBadge`、`ProviderBadge` |
+| CSV 原始预览/导入表 | [`AccountImportDialog.tsx`](../../apps/web/src/components/AccountImportDialog.tsx) 的 `ImportRawTable` | `csvColumns`、`useColumnWidths("account-import-dialog:${file.name}")`、`tableMinWidth`、`.th-label`、`.col-check`/`.col-actions` 粘性列、`.import-cell-text` |
+| 弹窗待移除账号子表 | [`AccountImportDialog.tsx`](../../apps/web/src/components/AccountImportDialog.tsx) 的 `RemovedAccountsTable` | `REMOVED_ACCOUNT_COLUMNS`、`useColumnWidths("account-import-dialog:removed-accounts")`、`.account-name-copy`、`AccountStatusBadge`、`ProviderBadge`、同一套列宽与填充列协议 |
+| WHOIS 工具页结果表 | [`WhoisResultTable.tsx`](../../apps/web/src/components/WhoisResultTable.tsx)（页面 [`WhoisToolPage.tsx`](../../apps/web/src/pages/WhoisToolPage.tsx)） | `WHOIS_RESULT_COLUMNS`、`WHOIS_OPTIONAL_COLUMNS`、`useWhoisResultTablePrefs`、`DisplayPanel`、`ResizableColgroup`、`ColumnResizer`、`useColumnOrderDrag`、填充列、`WhoisStatusBadge`、`.import-cell-text`、`.domain-open`/`.domain-name`、无选择列/操作列且支持列显隐/顺序/列宽持久化的页面表格 |
+| 域名数据表/选择器 | [`DomainTable.tsx`](../../apps/web/src/components/DomainTable.tsx) 与名称服务器向导/批次页面 | `.data-table`、精确列宽、填充列、粘性选择/操作列、`useColumnOrderDrag`、列显隐与列顺序偏好、表格状态组件 |
+
+共享原语正本位于 `apps/web/src/components/table/`，样式基线位于 `apps/web/src/styles.css` 的 `.data-table`、`.col-check`、`.col-actions`、`.col-filler`、`.th-label`、`.col-resizer` 规则；组件用法见 [`apps/web/src/components/table/README.md`](../../apps/web/src/components/table/README.md)。
+
+## 强制复用清单
+
+- 表格主体必须使用 `.data-table` 与 `table-layout: fixed`；表头与表体必须配对使用 `FillerHeaderCell` / `FillerBodyCell`。
+- 列宽必须使用 `ResizableColgroup`、`ColumnResizer`、`useColumnWidths`、`tableMinWidth`；列宽按列 id 持久化，不按位置索引保存。
+- 列顺序必须使用 `table-prefs` 的 `columnOrder`（全部数据列按列 id 排序）与共享 `useColumnOrderDrag`；表头整格拖动按列 id 更新顺序，不新增自定义拖拽实现或私有状态样式；选择、操作与填充列固定不参与；顺序与列宽、显隐分开重置与持久化。
+- 选择列固定 44px、粘左（`.col-check`）；操作列固定宽度、粘右（`.col-actions`）；两者背景不透明并跟随 hover/selected。
+- 单元格模板优先复用现有 class/组件：身份名称与稳定 ID 用 `.account-name-copy` 并以省略号截断、保留 `title`；被截断的次要文本用 `.import-cell-text` 并保留 `title`；账号状态用 `AccountStatusBadge`，域名状态用 `StatusBadge`，注册商用 `ProviderBadge`。
+- 列配置集中维护在 `apps/web/src/lib/table-prefs.ts`（静态列）或 `apps/web/src/lib/csv-columns.ts`（动态 CSV 列）；默认宽度与最小值必须能完整容纳最终渲染的表头文案（含动态后缀）并留出左右内边距与列宽把手安全区。
+- 禁止新增一次性表格 CSS、私有 `min-width` 规则、裸 `<table>` 近似实现或只服务单个弹窗的 `.xxx-table` 样式；需要扩展样式或交互时先扩共享层并更新组件说明。
+
+## 设计与实现步骤
+
+- **动手前先列出参考实现清单**：在计划、设计说明或回复中写明参考实现文件/组件、要复用的共享原语与单元格模板、与参考实现的必要差异及验收项；没有这份清单不进入实现，也不编写新样式。
+- **先定数据与交互规格**：在功能设计文档中写清一行代表什么、稳定 ID、主任务、列顺序与固定列、选择范围（当前筛选/全部待移除等）、搜索/筛选/排序/分页与选择保留策略、默认/最小列宽、空态/加载/错误态、行操作与失败重试、确认快照与不可逆后果。
+- **列宽与单元格**：
+  - 静态列使用 `ColumnWidthSpec`（key/label/width/min/max）并集中声明；默认/最小宽度对齐 `headerFitWidth` 的要求，不靠缩小表头容器硬塞。
+  - 身份列可上下显示名称与稳定 ID，其余业务字段一字段一格；不把来源、状态、注册商等多个独立字段混进同一格。
+  - 长 ID、连续 URL、长中文、长徽标必须在单元格内容盒内单行省略或换行，完整值通过 `title`、展开或详情入口取得。
+- **交互与状态**：行操作常驻，不只 hover 可见；选择用原生 checkbox 与 `indeterminate`；批量/移除操作目标在确认前冻结为快照；部分成功/失败保留可重试状态，错误给出可行动原因；弹窗内确认视图不叠弹窗。
+- **窄容器**：表格只在自身 `.table-scroll` 容器内横向滚动，不撑宽页面；容器宽度切换卡片或收纳时保留搜索、选择、排序与行操作的等价入口（按 `adaptive-responsive-guide` 与 `DESIGN.md` 规则执行）。
+
+## 交付验收（必须逐项记录）
+
+- **自动化门禁**：`pnpm check` 通过；`pnpm build` 通过并满足首屏预算（`apps/web/scripts/check-budget.mjs`）。
+- **实际入口走查**：在用户实际入口（默认 `http://127.0.0.1:8765/`）加载最新构建，在 1280 与更宽视口检查本次表格所在页面/弹窗；等待弹窗/抽屉过渡动画结束后再量测。
+- **列宽与表头**：
+  - 直接量 `<th>` 渲染宽度与默认/持久化值一致（误差 ≤1px）；容器更宽时由填充列吸收，不拉伸数据列。
+  - 每个可调列表头文案矩形与列宽把手矩形不相交（重叠量为 0），文案不溢出内容盒；表头保留完整 `title`。
+  - 拖拽与键盘（方向键 8px、Shift 32px、Home/End、Enter/双击恢复、Esc 取消）只改目标列，其他数据列 delta 为 0；到最小/最大值停止；关闭重开后宽度保持；恢复默认后持久化值回到默认。
+- 列顺序：拖动表头整格（横向 ≥5px）只改 `columnOrder`，不误触排序、状态说明与列宽把手；Esc/blur/pointercancel 取消不改顺序；隐藏列保留相对位置；刷新后顺序保持且旧 `optionalOrder` 自动迁移；显示选项列出全部数据列，上移/下移、恢复默认列顺序（默认禁用）、焦点保持与 `aria-live` 播报正常；触屏可用显示选项排序。
+- **单元格内容边界**：默认与每列最小宽度下，单元格内所有子元素矩形（含名称、稳定 ID、徽标、数值、时间、按钮）都位于所属单元格边界内，不越过单元格、不与相邻列重叠或透字；被截断元素具备 `title` 或其他完整值入口。
+- **选择与状态**：选择列与操作列粘性背景不透明；选中/hover 状态不遮挡内容；空态、加载、错误、失败重试、无匹配筛选均可达且文案与计数一致；批量操作与确认目标人数/缓存数一致。
+- **证据与结论**：在交付说明中记录实际量测值、视口、浏览器控制台错误检查与服务端日志检查；逐项标记通过/失败/未执行/不适用，缺浏览器或未执行项不得写成通过；截图必须实际查看，不能只截图不检查。
+
+## 变更与维护
+
+- 新增表格或扩展共享表格能力时，同步更新本文“项目内参考实现”或强制复用清单，以及 `DESIGN.md`、`apps/web/src/components/table/README.md` 与对应功能设计文档。
+- 项目根 [`AGENTS.md`](../../AGENTS.md) 将此规范列为界面/表格改动的入口门禁；代码评审与交付验收按本文清单检查，发现未复用共享原语或未做内容边界量测的表格改动先修复再验收。

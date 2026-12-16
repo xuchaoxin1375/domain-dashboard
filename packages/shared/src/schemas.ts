@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_DOMAIN_MATCH } from "./domains.js";
 import {
   ACCOUNT_MODES,
+  ACCOUNT_ORIGINS,
   ACCOUNT_STATUSES,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
   DOMAIN_BUCKET_FILTERS,
@@ -43,6 +44,7 @@ export const accountSummarySchema = z.object({
   id,
   provider: z.enum(PROVIDERS),
   kind: z.enum(["mock", "live"]),
+  origin: z.enum(ACCOUNT_ORIGINS),
   label: z.string().min(1).max(80),
   mode: z.enum(ACCOUNT_MODES),
   status: z.enum(ACCOUNT_STATUSES),
@@ -486,6 +488,28 @@ export const accountUpdateSchema = z
   });
 export type AccountUpdate = z.infer<typeof accountUpdateSchema>;
 
+export const accountRemoveRequestSchema = z.object({
+  removeConfigRow: z.boolean().optional(),
+});
+export type AccountRemoveRequest = z.infer<typeof accountRemoveRequestSchema>;
+
+export const accountRemovalConfigRowSchema = z.object({
+  removed: z.boolean(),
+  file: z.string().nullable(),
+  row: z.number().int().positive().nullable(),
+});
+export type AccountRemovalConfigRow = z.infer<typeof accountRemovalConfigRowSchema>;
+
+export const accountRemoveResultSchema = z.object({
+  accountId: id,
+  label: z.string(),
+  provider: z.enum(PROVIDERS),
+  origin: z.enum(ACCOUNT_ORIGINS),
+  domainCount: z.number().int().nonnegative(),
+  configRow: accountRemovalConfigRowSchema,
+});
+export type AccountRemoveResult = z.infer<typeof accountRemoveResultSchema>;
+
 export const accountConnectionTestSchema = z.object({
   provider: z.enum(PROVIDERS),
   kind: z.enum(["live", "mock"]).optional(),
@@ -548,9 +572,23 @@ export const accountImportFileSchema = z.object({
 });
 export type AccountImportFile = z.infer<typeof accountImportFileSchema>;
 
+export const accountRemovalCandidateSchema = z.object({
+  accountId: id,
+  provider: z.enum(PROVIDERS),
+  label: z.string(),
+  mode: z.enum(ACCOUNT_MODES),
+  status: z.enum(ACCOUNT_STATUSES),
+  accountBlocked: z.boolean(),
+  domainCount: z.number().int().nonnegative(),
+  lastListSyncAt: nullableIso,
+});
+export type AccountRemovalCandidate = z.infer<typeof accountRemovalCandidateSchema>;
+
 export const accountImportListSchema = z.object({
   directory: z.string(),
   files: z.array(accountImportFileSchema),
+  removedAccounts: z.array(accountRemovalCandidateSchema),
+  removalBlockedReason: z.string().nullable(),
 });
 export type AccountImportList = z.infer<typeof accountImportListSchema>;
 

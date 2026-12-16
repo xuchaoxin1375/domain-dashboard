@@ -17,11 +17,13 @@ import { ApiError, testConnection } from "../api/client.js";
 import {
   useAccounts,
   useCreateAccount,
+  useRemoveAccount,
   useStats,
   useTestAccount,
   useUpdateAccount,
 } from "../api/queries.js";
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
+import { AccountRemoveDialog } from "../components/AccountRemoveDialog.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { EmptyState } from "../components/EmptyState.js";
@@ -38,6 +40,7 @@ import {
   FillerHeaderCell,
   ResizableColgroup,
 } from "../components/table/TableParts.js";
+import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -86,7 +89,7 @@ function modeBadge(mode: AccountMode) {
 }
 
 const ACCOUNT_PAGE_SIZES = [10, 20, 50];
-const ACCOUNT_ACTIONS_COLUMN_WIDTH = 170;
+const ACCOUNT_ACTIONS_COLUMN_WIDTH = 210;
 const ACCOUNT_STATUS_VALUES = ["attention", "connected", "error", "unknown"] as const;
 type AccountStatusFilter = (typeof ACCOUNT_STATUS_VALUES)[number];
 type AccountSortOrder = "asc" | "desc";
@@ -200,15 +203,22 @@ export function AccountsPage() {
   const statsQuery = useStats({});
   const createAccount = useCreateAccount();
   const updateAccount = useUpdateAccount();
+  const removeAccount = useRemoveAccount();
   const testAccount = useTestAccount();
   const { run, starting, start: startSync } = useSyncRunContext();
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const prefs = useAccountTablePrefs();
+  const drag = useColumnOrderDrag<AccountColumnKey>({
+    getLabel: (key) => ACCOUNT_TABLE_COLUMNS.find((column) => column.key === key)?.label ?? key,
+    onMove: prefs.moveColumnTo,
+  });
   const [displayOpen, setDisplayOpen] = useState(false);
   const [editing, setEditing] = useState<AccountSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [removing, setRemoving] = useState<AccountSummary | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [form, setForm] = useState<AccountForm>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [params, setParams] = useSearchParams();
@@ -342,6 +352,7 @@ export function AccountsPage() {
     void queryClient.invalidateQueries({ queryKey: ["accounts"] });
     void queryClient.invalidateQueries({ queryKey: ["domains"] });
     void queryClient.invalidateQueries({ queryKey: ["stats"] });
+    void queryClient.invalidateQueries({ queryKey: ["account-import-list"] });
   }
 
   async function toggleSyncPaused(account: AccountSummary, skip: boolean) {
@@ -397,6 +408,45 @@ export function AccountsPage() {
     setErrors({});
     setCreateOpen(false);
     setEditing(account);
+  }
+
+  function openRemove(account: AccountSummary) {
+    setRemoveError(null);
+    setRemoving(account);
+  }
+
+  function closeRemove() {
+    if (removeAccount.isPending) return;
+    setRemoving(null);
+    setRemoveError(null);
+  }
+
+  async function confirmRemove(options: { removeConfigRow: boolean }) {
+    if (!removing) return;
+    setRemoveError(null);
+    const target = removing;
+    try {
+      const result = await removeAccount.mutateAsync({
+        id: target.id,
+        input: options,
+      });
+      let configNote = "";
+      if (options.removeConfigRow) {
+        configNote = result.configRow.removed
+          ? `，并已从 ${result.configRow.file} 删除第 ${result.configRow.row} 行。`
+          : "；CSV 中未找到对应行（可能已手动删除），仅移除了本地账号。";
+      } else if (target.kind === "live" && target.origin === "config") {
+        configNote = "；CSV 对应行已保留，可稍后重新导入。";
+      }
+      notify(
+        "ok",
+        "已移除账号",
+        `已删除本地账号、凭据与 ${result.domainCount} 个域名缓存${configNote}`,
+      );
+      setRemoving(null);
+    } catch (error) {
+      setRemoveError(error instanceof ApiError ? error.message : "移除失败，请重试。");
+    }
   }
 
   function liveCredentials() {
@@ -578,7 +628,7 @@ export function AccountsPage() {
               )}
             </button>
             <button className="btn btn-secondary" type="button" onClick={() => setImportOpen(true)}>
-              <Icon name="importFile" size={15} /> 从配置文件导入
+              <Icon name="importFile" size={15} /> 同步账号配置
             </button>
             <button className="btn btn-primary" type="button" onClick={openCreate}>
               <Icon name="plus" size={15} /> 添加账号
@@ -758,6 +808,9 @@ export function AccountsPage() {
         />
       ) : (
         <div className="table-card accounts-table-card">
+          <span className="sr-only" role="status" aria-live="polite">
+            {drag.liveMessage}
+          </span>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
           <section className="table-scroll" tabIndex={0} aria-label="账号列表，可横向滚动">
             <table
@@ -792,6 +845,7 @@ export function AccountsPage() {
                         aria-sort={ariaSort}
                         style={{ width: prefs.prefs.widths[column.key] }}
                         key={column.key}
+                        {...drag.getHeaderProps(column.key)}
                       >
                         <div className="th-head">
                           <button
@@ -1035,6 +1089,20 @@ export function AccountsPage() {
                           >
                             <Icon name="pencil" size={15} />
                           </button>
+                          <button
+                            className="icon-btn icon-btn-sm icon-btn-danger"
+                            type="button"
+                            disabled={itemPending}
+                            aria-label={`移除 ${account.label}`}
+                            title={
+                              itemPending
+                                ? "账号正在同步中，暂不可移除"
+                                : "移除账号（删除本地账号与域名缓存）"
+                            }
+                            onClick={() => openRemove(account)}
+                          >
+                            <Icon name="trash" size={15} />
+                          </button>
                         </span>
                       </td>
                     </tr>
@@ -1106,6 +1174,31 @@ export function AccountsPage() {
         <Icon name="shield" size={14} />{" "}
         凭据不会出现在前端响应、日志或导出文件中。新建账号默认可写；需要只读时可在编辑弹窗中切回只读。
       </p>
+
+      <AccountRemoveDialog
+        open={removing !== null}
+        targets={
+          removing
+            ? [
+                {
+                  id: removing.id,
+                  label: removing.label,
+                  provider: removing.provider,
+                  origin: removing.origin,
+                  kind: removing.kind,
+                  domainCount: removing.domainCount,
+                },
+              ]
+            : []
+        }
+        allowConfigWriteback={
+          removing !== null && removing.kind === "live" && removing.origin === "config"
+        }
+        busy={removeAccount.isPending}
+        error={removeError}
+        onClose={closeRemove}
+        onConfirm={(options) => void confirmRemove(options)}
+      />
 
       <Dialog
         open={open}

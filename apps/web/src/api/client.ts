@@ -4,6 +4,8 @@ import type {
   AccountImportApplyResult,
   AccountImportList,
   AccountImportRowRequest,
+  AccountRemoveRequest,
+  AccountRemoveResult,
   AccountSummary,
   AccountTestResult,
   AccountUpdate,
@@ -156,6 +158,16 @@ export function testAccount(id: string): Promise<AccountTestResult> {
 
 export function syncAccount(id: string): Promise<AccountSummary> {
   return apiFetch(`/accounts/${encodeURIComponent(id)}/sync`, { method: "POST" });
+}
+
+export function removeAccount(
+  id: string,
+  input: AccountRemoveRequest = {},
+): Promise<AccountRemoveResult> {
+  return apiFetch(`/accounts/${encodeURIComponent(id)}/remove`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export function getSettings(): Promise<Settings> {

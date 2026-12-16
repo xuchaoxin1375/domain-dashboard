@@ -42,7 +42,7 @@ flowchart TD
   S -- "是" --> Q["局域网登录"]
 ```
 
-图示的“仅 localhost 可 setup”成立的前提是服务监听了回环地址；`HOST` 或 `--host` 指向具体非回环地址时不会监听回环，该路径不可用。首次启用局域网请使用 `DD_LAN_ACCESS=1` 或 `--lan`，完成设密后再考虑固定 `HOST` / `--host`。未传命令行局域网选项时，`DD_LAN_ACCESS=1` 与显式 `DD_AUTH_MODE=off`、回环 `HOST` 的冲突仍按原规则启动失败。
+图示的“仅 localhost 可 setup”成立的前提是服务监听了回环地址；`HOST` 或 `--host` 指向具体非回环地址时不会监听回环，该路径不可用。首次启用局域网请使用 `DD_LAN_ACCESS=1` 或 `--lan`，完成设密后再考虑固定 `HOST` / `--host`。未传命令行局域网选项时，`DD_LAN_ACCESS=1` 与显式 `DD_AUTH_MODE=off`、回环 `HOST` 的冲突仍按原规则启动失败；`DD_LIFECYCLE_CONTROL` 非 `off` 时，局域网地址（含命令行选项产生）仍启动失败。
 
 ## 失败与回退
 

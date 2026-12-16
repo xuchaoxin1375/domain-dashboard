@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -8,11 +8,13 @@ import {
   type AccountImportPreview,
   type AccountImportRow,
   type AccountMode,
+  type AccountRemovalCandidate,
+  type AccountStatus,
   PROVIDER_LABELS,
   type ProviderId,
 } from "@domain-dashboard/shared";
 import type { Credentials } from "../security/credentials.js";
-import { parseCsv } from "./csv.js";
+import { parseCsv, removeCsvDataRow } from "./csv.js";
 
 export interface ExistingImportAccount {
   id: string;
@@ -305,14 +307,33 @@ function parseFile(
   }
   const hash = fileHash(text);
   const rows = parseCsv(text);
+  if (rows.length === 0) {
+    return {
+      name,
+      provider: null,
+      rows: [],
+      preview: { columns: [], rows: [], maskedColumns: [] },
+      error: "CSV 没有数据行。",
+    };
+  }
   const header = rows[0] ?? [];
   const dataRows = rows.slice(1);
   const preview = buildPreview(header, dataRows);
-  if (rows.length < 2) {
-    return { name, provider: null, rows: [], preview, error: "CSV 没有数据行。" };
-  }
   const columns = buildColumns(header);
   const defaultProvider = providerFrom(name.replace(/\.[^.]+$/, ""));
+  if (dataRows.length === 0) {
+    if (defaultProvider && SUPPORTED_PROVIDERS.has(defaultProvider)) {
+      return { name, provider: defaultProvider, rows: [], preview, error: null };
+    }
+    return {
+      name,
+      provider: null,
+      rows: [],
+      preview,
+      error:
+        "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider，或增加 provider 列。",
+    };
+  }
 
   const prepared: Array<{
     values: string[];
@@ -461,4 +482,170 @@ export function publicImportFile(file: ParsedImportFile): AccountImportFile {
       return publicRow;
     }),
   };
+}
+
+export interface RemovableAccountRow {
+  id: string;
+  providerId: string;
+  kind: string;
+  origin: string;
+  label: string;
+  mode: string;
+  status: string;
+  accountBlocked: boolean;
+  lastListSyncAt: Date | null;
+  domainCount: number;
+}
+
+export interface RemovedAccountsResult {
+  removedAccounts: AccountRemovalCandidate[];
+  removalBlockedReason: string | null;
+}
+
+/**
+ * 推断配置目录中已消失的配置来源账号。
+ * 文件损坏或目录为空时不推断，避免临时异常导致误删候选。
+ */
+export function findRemovedAccounts(
+  files: ParsedImportFile[],
+  accounts: RemovableAccountRow[],
+): RemovedAccountsResult {
+  if (files.length === 0) {
+    return {
+      removedAccounts: [],
+      removalBlockedReason: "目录中没有 CSV 文件，暂不推断已移除账号。",
+    };
+  }
+  const invalid = files.find((file) => file.error);
+  if (invalid) {
+    return {
+      removedAccounts: [],
+      removalBlockedReason: `配置文件 ${invalid.name} 无法解析：${invalid.error ?? "未知错误"}，暂不推断已移除账号。`,
+    };
+  }
+  const matched = new Set<string>();
+  for (const file of files) {
+    for (const row of file.rows) {
+      if (row.existingAccountId) matched.add(`${row.provider}:${row.existingAccountId}`);
+    }
+  }
+  const removedAccounts = accounts
+    .filter(
+      (account) =>
+        account.kind === "live" &&
+        account.origin === "config" &&
+        !matched.has(`${account.providerId}:${account.id}`),
+    )
+    .map((account) => ({
+      accountId: account.id,
+      provider: account.providerId as ProviderId,
+      label: account.label,
+      mode: account.mode as AccountMode,
+      status: account.status as AccountStatus,
+      accountBlocked: account.accountBlocked,
+      domainCount: account.domainCount,
+      lastListSyncAt: account.lastListSyncAt ? account.lastListSyncAt.toISOString() : null,
+    }));
+  return { removedAccounts, removalBlockedReason: null };
+}
+
+function writeConfigFileAtomic(filePath: string, originalText: string, nextText: string): void {
+  const fileName = path.basename(filePath);
+  const tempPath = path.join(path.dirname(filePath), `.${fileName}.${randomUUID()}.tmp`);
+  let mode: number | undefined;
+  try {
+    mode = fs.statSync(filePath).mode;
+  } catch {
+    mode = undefined;
+  }
+  try {
+    fs.writeFileSync(tempPath, nextText, {
+      encoding: "utf8",
+      ...(mode === undefined ? {} : { mode }),
+    });
+    if (mode !== undefined) {
+      try {
+        fs.chmodSync(tempPath, mode);
+      } catch {
+        /* Windows 上保留默认权限即可 */
+      }
+    }
+    let current: string;
+    try {
+      current = fs.readFileSync(filePath, "utf8");
+    } catch {
+      throw new AccountImportError(
+        "CONFIG_CHANGED",
+        "配置文件已不存在或被修改，请重新读取后再移除。",
+      );
+    }
+    if (current !== originalText) {
+      throw new AccountImportError("CONFIG_CHANGED", "配置文件已变化，请重新读取后再移除。");
+    }
+    fs.renameSync(tempPath, filePath);
+  } catch (error) {
+    try {
+      fs.rmSync(tempPath, { force: true });
+    } catch {
+      /* 清理临时文件失败不覆盖原始错误 */
+    }
+    if (error instanceof AccountImportError) throw error;
+    throw new AccountImportError(
+      "CONFIG_WRITE_FAILED",
+      `无法写入配置文件 ${fileName}：${error instanceof Error ? error.message : "未知错误"}`,
+    );
+  }
+}
+
+export interface RemovedConfigRowResult {
+  removed: boolean;
+  file: string | null;
+  row: number | null;
+}
+
+/**
+ * 从配置目录中删除匹配该账号的 CSV 行。
+ * 通过导入解析结果按账号 ID 定位，避免依赖文件内固定行号或标签列；行已不存在时返回 removed=false。
+ */
+export function removeAccountConfigRow(
+  directory: string,
+  existingAccounts: ExistingImportAccount[],
+  accountId: string,
+  provider: ProviderId,
+): RemovedConfigRowResult {
+  const files = readImportDirectory(directory, existingAccounts);
+  const matches = files.flatMap((file) =>
+    file.error
+      ? []
+      : file.rows
+          .filter((row) => row.existingAccountId === accountId && row.provider === provider)
+          .map((row) => ({ file, row })),
+  );
+  if (matches.length === 0) return { removed: false, file: null, row: null };
+  if (matches.length > 1) {
+    throw new AccountImportError("CONFIG_INVALID", "配置文件中存在多行匹配该账号，未修改文件。");
+  }
+  const matched = matches[0];
+  if (!matched) return { removed: false, file: null, row: null };
+  const filePath = path.join(directory, matched.file.name);
+  let originalText: string;
+  try {
+    originalText = fs.readFileSync(filePath, "utf8");
+  } catch {
+    throw new AccountImportError("CONFIG_WRITE_FAILED", `无法读取配置文件 ${matched.file.name}。`);
+  }
+  if (fileHash(originalText) !== matched.row.fileHash) {
+    throw new AccountImportError("CONFIG_CHANGED", "配置文件已变化，请重新读取后再移除。");
+  }
+  let nextText: string;
+  try {
+    nextText = removeCsvDataRow(originalText, matched.row.row);
+  } catch {
+    throw new AccountImportError(
+      "CONFIG_INVALID",
+      `无法定位配置文件 ${matched.file.name} 第 ${matched.row.row} 行。`,
+    );
+  }
+  writeConfigFileAtomic(filePath, originalText, nextText);
+  return { removed: true, file: matched.file.name, row: matched.row.row };
 }

@@ -1,7 +1,7 @@
 # 账号目录导入与批量同步
 
 - 状态：Accepted，2026-12-14 已实现并在实际入口验证
-- 关联：[OpenProvider 真实接入](openprovider-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)
+- 关联：[OpenProvider 真实接入](openprovider-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)、[账号配置同步与移除账号设计](account-config-sync.md)
 
 ## 目标
 
@@ -12,12 +12,13 @@
 - 支持 Spaceship、Hostinger、OpenProvider；按列名映射各自的凭据。
 - 同名 live 账号仅本地更新凭据并标记为未测试，保留账号 ID、已有域名和上次同步时间；导入不测试、不同步，由用户自行在账号页测试连接或同步。
 - 账号页提供“同步全部”，由服务端同步任务批量拉取并显示进度。
+- 配置文件中已不存在的配置来源账号在同步弹窗中列为待移除，确认后移除本地账号与域名缓存；面板移除配置来源账号时可同时删除对应 CSV 行，细节见[账号配置同步与移除账号设计](account-config-sync.md)。
 
 ## 非目标
 
 - 不监听目录变化、不自动导入；必须手动打开导入弹窗。
 - 不按单文件导入；只读取用户指定配置目录下的 `*.csv` 文件（路径由已认证用户在设置页“账号配置”或导入弹窗中指定并校验为目录）。
-- 不导出、不回传明文凭据；CSV 预览只返回原始列结构，凭据列统一掩码。
+- 不导出、不回传明文凭据；CSV 预览只返回原始列结构，凭据列统一掩码；面板编辑只允许将“移除账号”写回为删除 CSV 行，不写回标签、模式或凭据。
 - 导入不调用注册商 API，不测试连接也不同步域名；测试与同步由用户在账号页手动触发。
 - 不自动执行 NS 变更；导入后的账号默认 `read_write`，需要只读时在 CSV 的 `mode` 列写 `read_only`。
 - 不把 CSV 文件提交到仓库。
@@ -95,7 +96,7 @@ sequenceDiagram
     participant DIR as domain_accounts/*.csv
     participant DB as SQLite
 
-    U->>W: 打开“从配置文件导入”
+    U->>W: 打开“同步账号配置”
     W->>S: GET /import/accounts
     S->>DIR: 读取文件、表头、行
     S->>DB: 读取现有账号标签/注册商/mode
@@ -109,6 +110,14 @@ sequenceDiagram
     end
     S-->>W: account + action（不测试、不同步）
 ```
+
+## 账号移除与配置同步
+
+- CSV 导入创建的 live 账号记录为 `origin=config`；手动添加与 Mock 账号记录为 `origin=manual`。既有 live 账号通过迁移回填为 `config`。
+- `GET /import/accounts` 额外返回 `removedAccounts` 与 `removalBlockedReason`：列出所有已解析 CSV 中都不存在的 `config` 来源 live 账号；任一文件解析出错或目录中没有 CSV 文件时不推断待移除账号。
+- 同步弹窗的待移除账号列表展示本地域名缓存数，移除前在同一弹窗内切换到确认视图；确认后调用 `POST /accounts/:id/remove` 删除本地账号、凭据密文与级联域名缓存，保留名称服务器操作审计，不影响注册商后台。
+- 账号列表可移除任意账号；配置来源 live 账号默认勾选同时删除对应 CSV 行。写回只删除匹配记录并保留表头、其他行、BOM 与换行格式；文件变化、目录不可用或写入失败时不删除本地账号。
+- 不监听文件变化、不自动删除；只有表头且可识别的 CSV 视为零账号文件，以便清空某注册商配置后推断移除；完整契约见[账号配置同步与移除账号设计](account-config-sync.md)。
 
 ## 同步全部
 
@@ -137,7 +146,7 @@ sequenceDiagram
 ## 已知限制
 
 - 单文件单账号且同注册商只有一个 live 账号时，标签会沿用现有账号；多账号场景应在 CSV 增加 `label` 列，避免歧义。
-- 不监听文件变化，也不会自动导入；编辑 CSV 后切回导入弹窗或点击“重新读取”即可刷新列表。
+- 不监听文件变化，也不会自动导入或自动删除；编辑 CSV 后切回“同步账号配置”弹窗或点击“重新读取”即可刷新导入行与待移除账号，移除仍需用户确认。
 - OpenProvider 支持可写与只读模式；导入不会自动执行 NS 变更。
 - 手动编辑账号表单不会提交 OpenProvider `endpoint`；生产环境会回退默认 `https://api.openprovider.eu/v1`。沙箱账号要改凭据时，建议重新导入 CSV，后续再考虑把 endpoint 暴露到表单。
 - CSV 里的明文凭据由用户自行保管；应用只负责读取和加密入库。

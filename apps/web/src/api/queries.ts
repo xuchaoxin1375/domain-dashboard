@@ -36,6 +36,7 @@ import {
   type NameserverBatchFilters,
   planNameservers,
   previewNameservers,
+  removeAccount,
   resumeNameserverBatch,
   retryWhoisJob,
   stopNameserverBatch,
@@ -111,6 +112,20 @@ export function useTestAccount() {
     mutationFn: (id: string) => testAccount(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
+  });
+}
+
+export function useRemoveAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input?: { removeConfigRow?: boolean } }) =>
+      removeAccount(id, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      void queryClient.invalidateQueries({ queryKey: ["domains"] });
+      void queryClient.invalidateQueries({ queryKey: ["stats"] });
+      void queryClient.invalidateQueries({ queryKey: ["account-import-list"] });
     },
   });
 }

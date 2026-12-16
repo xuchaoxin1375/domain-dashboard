@@ -106,6 +106,9 @@ export const STATUS_ORDER: Record<NormalizedStatus, number> = {
 export const ACCOUNT_MODES = ["read_only", "read_write"] as const;
 export type AccountMode = (typeof ACCOUNT_MODES)[number];
 
+export const ACCOUNT_ORIGINS = ["config", "manual"] as const;
+export type AccountOrigin = (typeof ACCOUNT_ORIGINS)[number];
+
 export const DOMAIN_BUCKETS = ["active", "account_blocked", "stopped"] as const;
 export type DomainBucket = (typeof DOMAIN_BUCKETS)[number];
 

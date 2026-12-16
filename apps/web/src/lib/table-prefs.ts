@@ -11,9 +11,11 @@ export type ColumnKey =
   | "nameservers"
   | "autoRenew"
   | "locked"
-  | "privacy";
+  | "privacy"
+  | "lastSync";
 
-export type OptionalColumnKey = "account" | "nameservers" | "autoRenew" | "locked" | "privacy";
+export type OptionalColumnKey =
+  "account" | "nameservers" | "autoRenew" | "locked" | "privacy" | "lastSync";
 
 export interface BaseColumnConfig<K extends string = string> {
   key: K;
@@ -25,7 +27,7 @@ export interface BaseColumnConfig<K extends string = string> {
 }
 
 export interface ColumnConfig extends BaseColumnConfig<ColumnKey> {
-  sortKey?: "name" | "status" | "expiresAt" | "provider";
+  sortKey?: "name" | "status" | "expiresAt" | "provider" | "updatedAt";
 }
 
 export const TABLE_COLUMNS: ColumnConfig[] = [
@@ -70,6 +72,14 @@ export const TABLE_COLUMNS: ColumnConfig[] = [
   { key: "autoRenew", label: "自动续费", width: 88, min: 76, max: 120 },
   { key: "locked", label: "锁定", width: 78, min: 70, max: 110 },
   { key: "privacy", label: "隐私", width: 78, min: 70, max: 110 },
+  {
+    key: "lastSync",
+    label: "最后同步",
+    width: 196,
+    min: 112,
+    max: 260,
+    sortKey: "updatedAt",
+  },
 ];
 
 export const OPTIONAL_COLUMNS: OptionalColumnKey[] = [
@@ -78,6 +88,7 @@ export const OPTIONAL_COLUMNS: OptionalColumnKey[] = [
   "autoRenew",
   "locked",
   "privacy",
+  "lastSync",
 ];
 
 export type AccountColumnKey =
@@ -101,6 +112,20 @@ export const ACCOUNT_OPTIONAL_COLUMNS: AccountOptionalColumnKey[] = [
   "domainCount",
   "lastSync",
   "skipSync",
+];
+
+export type RemovedAccountColumnKey =
+  "account" | "provider" | "status" | "domainCount" | "lastSync";
+
+export interface RemovedAccountColumnConfig extends BaseColumnConfig<RemovedAccountColumnKey> {}
+
+/** 同步账号配置弹窗的待移除账号表：复用账号表列宽基线，与导入预览表共用表格协议。 */
+export const REMOVED_ACCOUNT_COLUMNS: RemovedAccountColumnConfig[] = [
+  { key: "account", label: "账号", width: 200, min: 180, max: 360 },
+  { key: "provider", label: "注册商", width: 130, min: 120, max: 220 },
+  { key: "status", label: "账号状态", width: 120, min: 108, max: 180 },
+  { key: "domainCount", label: "本地域名缓存", width: 140, min: 124, max: 200 },
+  { key: "lastSync", label: "上次同步", width: 196, min: 112, max: 260 },
 ];
 
 export type WhoisRequiredColumnKey =
@@ -157,7 +182,7 @@ export const WHOIS_OPTIONAL_COLUMNS: WhoisOptionalColumnKey[] = [
 
 export interface TablePrefsState<K extends string, O extends string> {
   columns: Record<O, boolean>;
-  optionalOrder: O[];
+  columnOrder: K[];
   widths: Record<K, number>;
 }
 
@@ -172,7 +197,8 @@ export interface TablePrefsController<
   visibleColumns: C[];
   setWidth(key: C["key"], value: number): void;
   setVisible(key: O, visible: boolean): void;
-  moveOptional(key: O, direction: -1 | 1): void;
+  moveColumn(key: C["key"], direction: -1 | 1): void;
+  moveColumnTo(key: C["key"], targetKey: C["key"], edge: "before" | "after"): void;
   resetWidths(): void;
   resetOrder(): void;
   reset(): void;
@@ -194,9 +220,54 @@ function defaultPrefs<C extends BaseColumnConfig<string>, O extends string>(
   }
   return {
     columns,
-    optionalOrder: [...options.optionalColumns],
+    columnOrder: options.columns.map((column) => column.key),
     widths: defaultColumnWidths([...options.columns]) as Record<C["key"], number>,
   };
+}
+
+function dedupeKeys<K extends string>(keys: K[]): K[] {
+  const seen = new Set<K>();
+  const result: K[] = [];
+  for (const key of keys) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(key);
+  }
+  return result;
+}
+
+function loadColumnOrder<C extends BaseColumnConfig<string>, O extends string>(
+  options: TablePrefsOptions<C, O>,
+  parsed: { columnOrder?: unknown[]; optionalOrder?: unknown[] },
+): C["key"][] {
+  const defaults = options.columns.map((column) => column.key);
+  const validKeys = new Set(defaults);
+  if (Array.isArray(parsed.columnOrder)) {
+    const stored = dedupeKeys(
+      parsed.columnOrder.filter(
+        (key): key is C["key"] => typeof key === "string" && validKeys.has(key as C["key"]),
+      ),
+    );
+    return [...stored, ...defaults.filter((key) => !stored.includes(key))];
+  }
+  if (Array.isArray(parsed.optionalOrder)) {
+    // 旧偏好只保存可选列顺序；迁移为“必显列 + 可选列顺序”，隐藏列仍保留相对位置。
+    const required = options.columns
+      .filter((column) => column.required)
+      .map((column) => column.key);
+    const validOptional = dedupeKeys(
+      parsed.optionalOrder.filter(
+        (key): key is C["key"] =>
+          typeof key === "string" && options.optionalColumns.includes(key as O),
+      ),
+    );
+    const missingOptional = options.optionalColumns
+      .map((key) => key as unknown as C["key"])
+      .filter((key) => !validOptional.includes(key));
+    const migrated = [...required, ...validOptional, ...missingOptional];
+    return [...migrated, ...defaults.filter((key) => !migrated.includes(key))];
+  }
+  return defaults;
 }
 
 function clampWidth<C extends BaseColumnConfig<string>, O extends string>(
@@ -215,6 +286,7 @@ function loadPrefs<C extends BaseColumnConfig<string>, O extends string>(
   try {
     const parsed = JSON.parse(localStorage.getItem(options.storageKey) ?? "null") as {
       columns?: Partial<Record<O, boolean>>;
+      columnOrder?: unknown[];
       optionalOrder?: unknown[];
       widths?: Record<string, number>;
     } | null;
@@ -225,15 +297,7 @@ function loadPrefs<C extends BaseColumnConfig<string>, O extends string>(
         if (typeof visible === "boolean") fallback.columns[key] = visible;
       }
     }
-    if (Array.isArray(parsed.optionalOrder)) {
-      const valid = parsed.optionalOrder.filter((key): key is O =>
-        options.optionalColumns.includes(key as O),
-      );
-      fallback.optionalOrder = [
-        ...valid,
-        ...options.optionalColumns.filter((key) => !valid.includes(key)),
-      ];
-    }
+    fallback.columnOrder = loadColumnOrder(options, parsed);
     if (parsed.widths) {
       const widths = fallback.widths as Record<string, number>;
       for (const column of options.columns) {
@@ -252,7 +316,7 @@ function loadPrefs<C extends BaseColumnConfig<string>, O extends string>(
 function usePrefsController<C extends BaseColumnConfig<string>, O extends string>(
   options: TablePrefsOptions<C, O>,
 ): TablePrefsController<C, O> {
-  const { storageKey, columns, optionalColumns } = options;
+  const { storageKey, columns } = options;
   const [prefs, setPrefs] = useState(() => loadPrefs(options));
 
   useEffect(() => {
@@ -263,13 +327,16 @@ function usePrefsController<C extends BaseColumnConfig<string>, O extends string
     }
   }, [prefs, storageKey]);
 
-  const visibleColumns = useMemo(() => {
-    const fixed = columns.filter((column) => column.required);
-    const optional = prefs.optionalOrder
-      .map((key) => columns.find((column) => column.key === key))
-      .filter((column): column is C => column !== undefined && prefs.columns[column.key as O]);
-    return [...fixed, ...optional];
-  }, [prefs, columns]);
+  const visibleColumns = useMemo(
+    () =>
+      prefs.columnOrder
+        .map((key) => columns.find((column) => column.key === key))
+        .filter(
+          (column): column is C =>
+            column !== undefined && (column.required === true || prefs.columns[column.key as O]),
+        ),
+    [prefs, columns],
+  );
 
   return {
     prefs,
@@ -283,25 +350,38 @@ function usePrefsController<C extends BaseColumnConfig<string>, O extends string
     setVisible(key: O, visible: boolean) {
       setPrefs((current) => ({ ...current, columns: { ...current.columns, [key]: visible } }));
     },
-    moveOptional(key: O, direction: -1 | 1) {
+    moveColumn(key: C["key"], direction: -1 | 1) {
       setPrefs((current) => {
-        const index = current.optionalOrder.indexOf(key);
+        const index = current.columnOrder.indexOf(key);
         const nextIndex = index + direction;
-        if (index < 0 || nextIndex < 0 || nextIndex >= current.optionalOrder.length) return current;
-        const next = [...current.optionalOrder];
+        if (index < 0 || nextIndex < 0 || nextIndex >= current.columnOrder.length) return current;
+        const next = [...current.columnOrder];
         const currentKey = next[index];
         const targetKey = next[nextIndex];
         if (currentKey === undefined || targetKey === undefined) return current;
         next[index] = targetKey;
         next[nextIndex] = currentKey;
-        return { ...current, optionalOrder: next };
+        return { ...current, columnOrder: next };
+      });
+    },
+    moveColumnTo(key: C["key"], targetKey: C["key"], edge: "before" | "after") {
+      setPrefs((current) => {
+        if (key === targetKey) return current;
+        const next = current.columnOrder.filter((item) => item !== key);
+        const targetIndex = next.indexOf(targetKey);
+        if (targetIndex < 0) return current;
+        next.splice(edge === "before" ? targetIndex : targetIndex + 1, 0, key);
+        const unchanged =
+          next.length === current.columnOrder.length &&
+          next.every((item, index) => item === current.columnOrder[index]);
+        return unchanged ? current : { ...current, columnOrder: next };
       });
     },
     resetWidths() {
       setPrefs((current) => ({ ...current, widths: defaultPrefs(options).widths }));
     },
     resetOrder() {
-      setPrefs((current) => ({ ...current, optionalOrder: [...optionalColumns] }));
+      setPrefs((current) => ({ ...current, columnOrder: defaultPrefs(options).columnOrder }));
     },
     reset() {
       setPrefs(defaultPrefs(options));

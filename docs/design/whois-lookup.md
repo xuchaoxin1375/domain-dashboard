@@ -299,9 +299,9 @@ sequenceDiagram
 - 参考实现：
   - 页面数据表参考 `apps/web/src/pages/DomainTable.tsx` 与 `AccountsPage.tsx` 的 `.data-table`、列宽协议、可点击行、显示选项与列显隐偏好写法；本页结果表的无选择列/操作列布局参考 `AccountImportDialog.tsx` 的 `ImportRawTable`/`RemovedAccountsTable`。
   - 复用 `DisplayPanel`、`ResizableColgroup`、`ColumnResizer`、`FillerHeaderCell`、`FillerBodyCell`、`tableMinWidth`、`.data-table`、`.table-card`、`.table-scroll`、`.import-cell-text`、`.domain-open`/`.domain-name`、`WhoisStatusBadge`、`Icon`、`ToastProvider`。
-  - 与参考实现的差异：结果表为页面级表格，无选择列与操作列；域名列使用 `.domain-open` 按钮打开详情抽屉；列配置使用 `useWhoisResultTablePrefs` 支持可选列显隐/顺序/列宽持久化，默认展示较完整字段并允许横向滚动。
+  - 与参考实现的差异：结果表为页面级表格，无选择列与操作列；域名列使用 `.domain-open` 按钮打开详情抽屉；列配置使用 `useWhoisResultTablePrefs` 支持可选列显隐/顺序/列宽持久化，默认展示较完整字段并允许横向滚动；所有数据列可拖动表头整格调整顺序（与域名表/账号表共用 `useColumnOrderDrag`，显示选项顺序列表提供上移/下移与恢复默认列顺序）。
 - 列配置集中放入 `apps/web/src/lib/table-prefs.ts`（`WHOIS_RESULT_COLUMNS`、`WHOIS_OPTIONAL_COLUMNS`、`useWhoisResultTablePrefs`），不新增私有表格样式或一次性 `.xxx-table` CSS。
-- 所有表格几何与窄屏适配按仓库验收清单执行，包括列宽与 `<th>` 一致、填充列吸收剩余宽度、表头与列宽把手不重叠、长文本省略并提供 `title`/展开、方向键/拖拽/恢复持久化、显隐切换与恢复默认持久化。
+- 所有表格几何与窄屏适配按仓库验收清单执行，包括列宽与 `<th>` 一致、填充列吸收剩余宽度、表头与列宽把手不重叠、长文本省略并提供 `title`/展开、方向键/拖拽/恢复持久化、表头拖动调整列顺序（不误触排序/列宽/状态说明、Esc 取消、刷新持久化与旧偏好迁移）、显隐切换与恢复默认持久化。
 
 ### 限制、安全与隐私
 

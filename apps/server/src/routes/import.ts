@@ -1,4 +1,5 @@
 import {
+  type AccountImportList,
   accountImportApplyResultSchema,
   accountImportDirectoryUpdateSchema,
   accountImportListSchema,
@@ -12,10 +13,12 @@ import {
 import { listAccountRows } from "../accounts/repository.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
+import { countDomainsByAccount } from "../domains/query.js";
 import { HttpError } from "../http/errors.js";
 import {
   AccountImportError,
   type ExistingImportAccount,
+  findRemovedAccounts,
   publicImportFile,
   readImportDirectory,
   readImportRow,
@@ -34,6 +37,33 @@ function existingImportAccounts(database: AppDatabase): ExistingImportAccount[] 
     label: row.label,
     mode: row.mode,
   }));
+}
+
+function buildImportList(database: AppDatabase, directory: string): AccountImportList {
+  const rows = listAccountRows(database);
+  const domainCounts = countDomainsByAccount(database);
+  const files = readImportDirectory(directory, existingImportAccounts(database));
+  const removal = findRemovedAccounts(
+    files,
+    rows.map((row) => ({
+      id: row.id,
+      providerId: row.providerId,
+      kind: row.kind,
+      origin: row.origin,
+      label: row.label,
+      mode: row.mode,
+      status: row.status,
+      accountBlocked: row.status === "error" && row.lastErrorCode === "PROVIDER_AUTH",
+      lastListSyncAt: row.lastListSyncAt,
+      domainCount: domainCounts.get(row.id) ?? 0,
+    })),
+  );
+  return accountImportListSchema.parse({
+    directory,
+    files: files.map(publicImportFile),
+    removedAccounts: removal.removedAccounts,
+    removalBlockedReason: removal.removalBlockedReason,
+  });
 }
 
 function importHttpError(error: unknown): never {
@@ -63,11 +93,7 @@ export function registerImportRoutes(
   app.get("/accounts", async () => {
     try {
       const directory = readAccountsDirectory(database, config.accountsDirectory);
-      const files = readImportDirectory(directory, existingImportAccounts(database));
-      return accountImportListSchema.parse({
-        directory,
-        files: files.map(publicImportFile),
-      });
+      return buildImportList(database, directory);
     } catch (error) {
       importHttpError(error);
     }
@@ -85,13 +111,10 @@ export function registerImportRoutes(
     }
     try {
       const directory = normalizeAccountsDirectory(parsed.data.directory);
-      const files = readImportDirectory(directory, existingImportAccounts(database));
+      const result = buildImportList(database, directory);
       updateSettings(database, { accounts: { directory } }, config.accountsDirectory);
       request.log.info({ directory }, "Account config directory updated");
-      return accountImportListSchema.parse({
-        directory,
-        files: files.map(publicImportFile),
-      });
+      return result;
     } catch (error) {
       importHttpError(error);
     }

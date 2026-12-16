@@ -16,6 +16,7 @@ export const providerAccounts = sqliteTable("provider_accounts", {
   id: text("id").primaryKey(),
   providerId: text("provider").notNull(),
   kind: text("kind").notNull().default("mock"),
+  origin: text("origin").notNull().default("manual"),
   label: text("label").notNull(),
   mode: text("mode").notNull(),
   credentialsCiphertext: text("credentials_ciphertext").notNull(),

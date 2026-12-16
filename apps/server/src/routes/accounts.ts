@@ -2,6 +2,8 @@ import {
   type AccountSummary,
   accountConnectionTestSchema,
   accountCreateSchema,
+  accountRemoveRequestSchema,
+  accountRemoveResultSchema,
   accountTestResultSchema,
   accountUpdateSchema,
   PROVIDER_AVAILABILITY,
@@ -12,7 +14,9 @@ import {
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { accountSummary, createLiveAccount } from "../accounts/live.js";
+import { removeAccount } from "../accounts/remove.js";
 import { accountCredentials, getAccountRow, listAccountSummaries } from "../accounts/repository.js";
+import type { SyncRunManager } from "../accounts/sync-runs.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { providerAccounts } from "../db/schema.js";
@@ -62,6 +66,7 @@ export function registerAccountRoutes(
   app: FastifyInstance,
   database: AppDatabase,
   config: AppConfig,
+  syncRuns: SyncRunManager,
 ): void {
   app.get("/", async () => ({ items: listAccountSummaries(database) }));
 
@@ -249,6 +254,27 @@ export function registerAccountRoutes(
       .where(eq(providerAccounts.id, id))
       .run();
     return testResult(result.ok, Date.now() - started, result.message);
+  });
+
+  app.post("/:id/remove", async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    const parsed = accountRemoveRequestSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new HttpError(400, "VALIDATION_ERROR", "Invalid account removal.", parsed.error.issues);
+    }
+    const result = removeAccount(database, config, syncRuns, id, parsed.data);
+    request.log.info(
+      {
+        accountId: result.accountId,
+        label: result.label,
+        domainCount: result.domainCount,
+        configFile: result.configRow.file,
+        configRow: result.configRow.row,
+        configRowRemoved: result.configRow.removed,
+      },
+      "Account removed",
+    );
+    return reply.send(accountRemoveResultSchema.parse(result));
   });
 
   app.post("/:id/sync", async (request) => {

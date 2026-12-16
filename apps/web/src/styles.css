@@ -2418,6 +2418,30 @@ body.col-resizing {
   user-select: none;
 }
 
+.data-table thead th.data-col {
+  cursor: grab;
+  user-select: none;
+}
+
+.data-table thead th[data-column-dragging="true"] {
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
+}
+
+.data-table thead th[data-column-drop="before"] {
+  box-shadow: inset 3px 0 0 var(--c-primary);
+}
+
+.data-table thead th[data-column-drop="after"] {
+  box-shadow: inset -3px 0 0 var(--c-primary);
+}
+
+body.col-reordering,
+body.col-reordering * {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .th-sort {
   padding-right: 8px;
 }
@@ -4158,6 +4182,85 @@ dialog.modal.modal-import {
   color: var(--c-warning);
 }
 
+.remove-body {
+  display: grid;
+  gap: 12px;
+}
+
+.remove-confirm-view {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  overflow: auto;
+}
+
+.remove-account-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface);
+}
+
+.remove-account-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.remove-account-item:last-child {
+  border-bottom: 0;
+}
+
+.remove-account-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.remove-account-main strong {
+  overflow: hidden;
+  color: var(--c-text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remove-account-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--c-text-3);
+  font-size: 11px;
+}
+
+.remove-account-count {
+  flex: none;
+  color: var(--c-text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.remove-config-row {
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
+}
+
+.remove-config-row input {
+  margin-top: 2px;
+}
+
 .import-selection {
   color: var(--c-text-3);
   font-size: 12px;
@@ -5420,6 +5523,12 @@ dialog.modal.modal-import {
   height: 28px;
 }
 
+.icon-btn.icon-btn-danger:hover {
+  border-color: #f2c4c4;
+  background: var(--c-danger-soft);
+  color: var(--c-danger);
+}
+
 .icon-btn-sm svg {
   width: 15px;
   height: 15px;
@@ -5542,8 +5651,8 @@ dialog.modal.modal-import {
 }
 
 .account-table .col-actions {
-  width: 170px;
-  min-width: 170px;
+  width: 210px;
+  min-width: 210px;
 }
 
 .sync-skip-toggle {

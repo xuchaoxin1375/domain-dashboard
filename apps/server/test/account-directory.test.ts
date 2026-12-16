@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { accountCreateSchema } from "@domain-dashboard/shared";
@@ -6,11 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AccountImportError,
   type ExistingImportAccount,
+  findRemovedAccounts,
   type ParsedImportFile,
   type ParsedImportRow,
   publicImportFile,
+  type RemovableAccountRow,
   readImportDirectory,
   readImportRow,
+  removeAccountConfigRow,
 } from "../src/import/account-directory.js";
 
 let directory: string;
@@ -250,5 +253,161 @@ describe("account directory import", () => {
     expect(
       accountCreateSchema.parse({ provider: "spaceship", label: "Locked", mode: "read_only" }).mode,
     ).toBe("read_only");
+  });
+
+  it("treats a recognizable header-only CSV as a zero-account file", () => {
+    write("spaceship.csv", "account,api_key,api_secret\n");
+    const files = readImportDirectory(directory, []);
+    const file = fileAt(files);
+    expect(file.provider).toBe("spaceship");
+    expect(file.error).toBeNull();
+    expect(file.rows).toEqual([]);
+    expect(file.preview.columns).toEqual(["account", "api_key", "api_secret"]);
+
+    const accounts: RemovableAccountRow[] = [
+      {
+        id: "gone",
+        providerId: "spaceship",
+        kind: "live",
+        origin: "config",
+        label: "Gone",
+        mode: "read_write",
+        status: "unknown",
+        accountBlocked: false,
+        lastListSyncAt: null,
+        domainCount: 3,
+      },
+      {
+        id: "manual",
+        providerId: "spaceship",
+        kind: "live",
+        origin: "manual",
+        label: "Manual",
+        mode: "read_write",
+        status: "connected",
+        accountBlocked: false,
+        lastListSyncAt: null,
+        domainCount: 2,
+      },
+      {
+        id: "mock",
+        providerId: "spaceship",
+        kind: "mock",
+        origin: "manual",
+        label: "Mock",
+        mode: "read_write",
+        status: "connected",
+        accountBlocked: false,
+        lastListSyncAt: null,
+        domainCount: 60,
+      },
+    ];
+    const result = findRemovedAccounts(files, accounts);
+    expect(result.removalBlockedReason).toBeNull();
+    expect(result.removedAccounts).toEqual([
+      {
+        accountId: "gone",
+        provider: "spaceship",
+        label: "Gone",
+        mode: "read_write",
+        status: "unknown",
+        accountBlocked: false,
+        domainCount: 3,
+        lastListSyncAt: null,
+      },
+    ]);
+  });
+
+  it("suppresses removed-account inference for empty directories or broken files", () => {
+    const accounts: RemovableAccountRow[] = [
+      {
+        id: "a1",
+        providerId: "spaceship",
+        kind: "live",
+        origin: "config",
+        label: "A",
+        mode: "read_write",
+        status: "connected",
+        accountBlocked: false,
+        lastListSyncAt: null,
+        domainCount: 1,
+      },
+    ];
+    const empty = findRemovedAccounts([], accounts);
+    expect(empty.removedAccounts).toEqual([]);
+    expect(empty.removalBlockedReason).toContain("没有 CSV 文件");
+
+    write("unknown.csv", "account,password\nuser,pass\n");
+    const broken = findRemovedAccounts(readImportDirectory(directory, []), accounts);
+    expect(broken.removedAccounts).toEqual([]);
+    expect(broken.removalBlockedReason).toContain("unknown.csv");
+
+    writeFileSync(path.join(directory, "spaceship.csv"), "", "utf8");
+    const emptyFile = findRemovedAccounts(readImportDirectory(directory, []), accounts);
+    expect(emptyFile.removedAccounts).toEqual([]);
+    expect(emptyFile.removalBlockedReason).toContain("spaceship.csv");
+  });
+
+  it("does not treat a different-provider conflict row as matching a config account", () => {
+    write("openprovider.csv", "label,account,password\nMixed,user@example.com,pass\n");
+    const files = readImportDirectory(directory, [
+      existing({ id: "spaceship-1", providerId: "spaceship", label: "Mixed" }),
+    ]);
+    expect(rowAt(fileAt(files)).existingAccountId).toBe("spaceship-1");
+    const result = findRemovedAccounts(files, [
+      {
+        id: "spaceship-1",
+        providerId: "spaceship",
+        kind: "live",
+        origin: "config",
+        label: "Mixed",
+        mode: "read_write",
+        status: "connected",
+        accountBlocked: false,
+        lastListSyncAt: null,
+        domainCount: 1,
+      },
+    ]);
+    expect(result.removalBlockedReason).toBeNull();
+    expect(result.removedAccounts.map((item) => item.accountId)).toEqual(["spaceship-1"]);
+  });
+
+  it("removes a matched CSV row while preserving BOM, CRLF and untouched rows", () => {
+    const original =
+      '\uFEFFaccount,api_key,api_secret\r\nA,key-a,secret-a\r\n"B,quoted",key-b,secret-b\r\nC,key-c,secret-c\r\n';
+    write("spaceship.csv", original);
+    const existingAccounts = [
+      existing({ id: "s-a", providerId: "spaceship", label: "A" }),
+      existing({ id: "s-b", providerId: "spaceship", label: "B,quoted" }),
+      existing({ id: "s-c", providerId: "spaceship", label: "C" }),
+    ];
+    const result = removeAccountConfigRow(directory, existingAccounts, "s-b", "spaceship");
+    expect(result).toEqual({ removed: true, file: "spaceship.csv", row: 2 });
+    expect(readFileSync(path.join(directory, "spaceship.csv"), "utf8")).toBe(
+      "\uFEFFaccount,api_key,api_secret\r\nA,key-a,secret-a\r\nC,key-c,secret-c\r\n",
+    );
+
+    const missing = removeAccountConfigRow(directory, existingAccounts, "s-b", "spaceship");
+    expect(missing).toEqual({ removed: false, file: null, row: null });
+  });
+
+  it("locates a single Hostinger account by its resolved label when deleting the CSV row", () => {
+    write("hostiginer.csv", "\uFEFFaccount,password,api_token\r\nuser@example.com,pass,token\r\n");
+    const existingAccounts = [
+      existing({
+        id: "hostinger-1",
+        providerId: "hostinger",
+        label: "Chenzhan1111",
+        mode: "read_write",
+      }),
+    ];
+    const result = removeAccountConfigRow(directory, existingAccounts, "hostinger-1", "hostinger");
+    expect(result).toEqual({ removed: true, file: "hostiginer.csv", row: 1 });
+    expect(readFileSync(path.join(directory, "hostiginer.csv"), "utf8")).toBe(
+      "\uFEFFaccount,password,api_token\r\n",
+    );
+    expect(removeAccountConfigRow(directory, existingAccounts, "hostinger-1", "hostinger")).toEqual(
+      { removed: false, file: null, row: null },
+    );
   });
 });

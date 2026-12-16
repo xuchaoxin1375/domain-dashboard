@@ -3,6 +3,7 @@
 这里是表格能力分层的原语层，不是一套“全功能表格”。页面按场景组合：
 
 - `ColumnResizer`：表头分隔线拖动、方向键 8px / Shift 32px、Home/End、Enter/双击恢复、Esc 取消；数据表和表格式选择器共用。
+- `useColumnOrderDrag`：表头整格拖动调整数据列顺序（横向移动 ≥5px 触发、忽略 `.col-resizer`/`.th-info`/表单控件、拖动结束抑制一次 click、Esc/blur/pointercancel 取消、靠近滚动容器边缘自动横滚、返回表头 `data-column-key`/`data-column-dragging`/`data-column-drop` 属性与 `aria-live` 文案）；三张主数据表与表格式选择器共用，触屏不启用。共享 CSS 状态为 `body.col-reordering`、`th[data-column-dragging="true"]`、`th[data-column-drop="before"|"after"]`。
 - `ResizableColgroup`：数据列精确像素宽度 + 无宽度填充列；必须在表头/表体对应放 `FillerHeaderCell` / `FillerBodyCell`；数据表和表格式选择器共用。
 - `FillerHeaderCell` / `FillerBodyCell`：无宽度填充列的成对单元格，与固定宽度列配合吸收容器剩余宽度；数据表和表格式选择器共用。
 - `table-geometry.ts`：`clampColumnWidth`、`defaultColumnWidths`、`sumColumnWidths`、`tableMinWidth`、`headerFitWidth`。
@@ -30,6 +31,12 @@
 验收时直接量 `<th>` 宽度：拖某列 +40px，只有该列 +40，其他列 delta 为 0；填充列吸收剩余宽度或表格总宽增加。详细分层与档位见 `admin-console-design` 的 `table-capability-layers.md`。
 
 设计实验页：`/design/table-lab`，对比 Cloudflare Kumo 与当前自研组件，以及基础 / 查找 / 操作 / 工作台四档。
+
+## 新增表格/类表格列表前
+
+- 先读 [前端表格设计与开发规范](../../../../../docs/design/frontend-table-design.md) 与 [DESIGN.md](../../../../../DESIGN.md) 表格章节，按项目根 [AGENTS.md](../../../../../AGENTS.md) 的门禁执行。
+- 先选定最接近的已验收实现作为参考模板（如 `AccountsPage.tsx` 的账号表、`AccountImportDialog.tsx` 的 `ImportRawTable`/`RemovedAccountsTable`、`WhoisResultTable.tsx` 页面级结果表与 `WhoisToolPage.tsx` 的显示选项/列宽持久化写法），并在计划/回复中列出参考文件、复用原语与差异；复用本文原语和共享单元格 class（`.account-name-copy`、`.import-cell-text`、`.domain-open`/`.domain-name`、`AccountStatusBadge`、`StatusBadge`、`ProviderBadge`、`WhoisStatusBadge`），不另写一次性表格样式。
+- 单元格内容同样纳入验收：默认与最小列宽下长 ID/URL/中文/徽标在内容盒内省略或换行，完整值通过 `title`/展开取得；所有子元素不得越过单元格边界或与相邻列重叠。
 
 ## 与 Kumo 的关系
 

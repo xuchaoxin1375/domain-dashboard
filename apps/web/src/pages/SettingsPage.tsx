@@ -483,7 +483,7 @@ export function SettingsPage() {
                       </p>
                     ) : null}
                     <div className="settings-help" id="settings-accounts-directory-help">
-                      <p>账号凭据目录是唯一配置真源；这里的路径用于“从配置文件导入”和下方预览。</p>
+                      <p>账号凭据目录是唯一配置真源；这里的路径用于“同步账号配置”和下方预览。</p>
                       <p>
                         支持绝对路径、相对仓库根目录的路径与 <code>~</code>{" "}
                         展开；保存前会校验目录存在。

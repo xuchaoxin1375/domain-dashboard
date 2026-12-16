@@ -44,6 +44,8 @@
 | 403 | `CSRF_INVALID` | CSRF Token 缺失或不匹配 |
 | 403 | `READ_ONLY_ACCOUNT` | 账号为只读，不允许写入 |
 | 403 | `FORBIDDEN` | 其他权限拒绝 |
+| 403 | `LIFECYCLE_DISABLED` | 生命周期控制未开启或该动作不受支持 |
+| 403 | `LIFECYCLE_LOCAL_ONLY` | 生命周期请求非回环来源、`Host` 非回环主机名或处于局域网模式 |
 | 404 | `NOT_FOUND` | 资源不存在 |
 | 409 | `SETUP_ALREADY_COMPLETED` | 已完成首次设置 |
 | 409 | `PREVIEW_EXPIRED` | NS 预览已过期，需要重新预览 |
@@ -60,6 +62,9 @@
 | 409 | `WHOIS_JOB_RUNNING` | WHOIS 任务仍在运行，不能重试或导出 |
 | 409 | `NO_RETRYABLE_ITEMS` | WHOIS 任务没有失败或超时项可重试 |
 | 409 | `IDEMPOTENCY_CONFLICT` | 同一幂等键对应不同请求 |
+| 409 | `LIFECYCLE_RESTART_UNSUPPORTED` | 未启用 `managed` 生命周期模式时请求重启 |
+| 409 | `LIFECYCLE_BUSY` | 存在运行中任务且未显式 `force`，`details` 为任务计数 |
+| 409 | `LIFECYCLE_IN_PROGRESS` | 实例已接受停止/重启请求，正在关闭 |
 | 422 | `NO_SYNCABLE_ACCOUNTS` | 没有可同步的 live 账号 |
 | 422 | `PROVIDER_AUTH` | 注册商认证失败 |
 | 422 | `PROVIDER_RATE_LIMITED` | 注册商限流 |
@@ -159,6 +164,8 @@ interface ProviderCapabilities {
 interface Account {
   id: string;
   provider: ProviderId;
+  kind: "live" | "mock";
+  origin: "config" | "manual";
   label: string;
   mode: AccountMode;
   status: AccountStatus;
@@ -178,6 +185,7 @@ interface Account {
 凭据、密文、密钥 ID 永远不出现在响应中。
 
 - `syncPaused`：用户勾选的“跳过全量刷新”；不影响单账号同步。
+- `origin`：账号来源；`config` 表示配置文件导入的 live 账号，`manual` 表示手动添加或 Mock 账号。配置同步只推断 `config` 来源账号的待移除状态；既有 live 账号由迁移 `0005_account_origin.sql` 回填为 `config`。
 - `lastErrorCode` / `lastErrorMessage` / `lastErrorAt`：最近一次同步失败信息；`PROVIDER_AUTH`（401/403）会让账号在下一次全量刷新时自动标记为 `auth_blocked` 跳过。更新凭据、连接测试成功、取消跳过或成功同步后清空。
 
 ### Nameserver
@@ -314,11 +322,20 @@ interface StatsSummary {
   "setupAllowed": false,
   "authenticated": true,
   "user": { "id": "local", "label": "本地管理员" },
-  "csrfToken": "…"
+  "csrfToken": "…",
+  "runtime": {
+    "host": "browser",
+    "actions": {
+      "stopService": false,
+      "restartService": false
+    }
+  }
 }
 ```
 
 `lanAccess` 表示服务是否绑定到非回环地址（局域网模式），与当前请求来自本机还是局域网无关。`password` 模式下未登录时 `user` 为 `null`，不返回 `csrfToken`。`setupRequired` 表示是否仍需首次设置；`setupAllowed` 表示当前请求是否允许完成首次设置。局域网模式下只有回环请求为 `true`。
+
+`runtime` 返回当前宿主注入的运行形态与 HTTP 生命周期能力：`host` 为 `browser`、`webui` 或 `electron`；`actions.stopService` 与 `actions.restartService` 是否可用由 `DD_APP_SHELL`、`DD_LIFECYCLE_CONTROL` 与宿主处理器决定。普通浏览器与局域网模式默认全部为 `false`。
 
 ### `POST /auth/setup`
 
@@ -425,6 +442,7 @@ interface StatsSummary {
       "id": "a1b2…",
       "provider": "spaceship",
       "kind": "live",
+      "origin": "config",
       "label": "个人主账号",
       "mode": "read_write",
       "status": "connected",
@@ -465,6 +483,7 @@ interface StatsSummary {
 - `provider` 必须是当前可用 provider；未接入的 provider 返回 `422 VALIDATION_ERROR`。
 - `kind` 可选，`live` 或 `mock`；不传时按 provider 的接入状态推断。显式传 `mock` 会创建演示账号（60 个域名，不访问网络）；显式传 `live` 但 provider 没有真实适配器时返回 `422`。
 - `label` 1–80 字符。
+- 手动通过本接口创建的账号 `origin=manual`；通过账号配置导入创建的账号 `origin=config`。
 - 新增账号默认 `read_write`；需要只读保护时显式传 `read_only`。`mode` 只影响应用层写保护，不代表注册商凭据权限。
 - 凭据用 AES-256-GCM 加密后存储；响应不回传。
 - `kind=live` 的 Spaceship 账号必须提供 `apiKey` 和 `apiSecret`；服务端再次调用 `GET /v1/domains` 校验凭据后才创建账号。
@@ -556,6 +575,38 @@ interface StatsSummary {
 - Mock 账号返回 `400 SYNC_NOT_SUPPORTED`。
 - 注册商失败或限流返回 `502 SYNC_FAILED`，账号状态置为 `error`。
 - 执行 NS 变更不需要先同步；同步只刷新域名基础字段。
+
+### `POST /accounts/:id/remove`
+
+移除本地账号；可选同时删除配置目录中对应 CSV 行。仅删除本地数据与缓存，不影响注册商后台的域名，也不执行 NS 变更。
+
+请求（body 可省略或为空对象）：
+
+```json
+{ "removeConfigRow": true }
+```
+
+约束：
+
+- 删除账号记录、密文凭据及该账号下全部本地域名缓存（外键级联）；既有名称服务器操作审计保留，`operation_items.domain_id` 置空并保留域名名称与结果。
+- `removeConfigRow=true` 仅允许 `kind=live` 且 `origin=config` 的账号；手动账号或 Mock 账号返回 `422 INVALID_ACCOUNT`，不修改任何数据。
+- 写回时按当前配置目录解析结果定位 `existingAccountId` 与账号注册商均匹配的 CSV 行并删除该记录，保留表头、其他行、BOM 与原有换行；写回前再次校验文件内容未变化。目录不存在或不是目录返回 `404 CONFIG_NOT_FOUND`；读取/解析失败返回 `422`；文件已变化返回 `409 CONFIG_CHANGED`；写入失败返回 `500 CONFIG_WRITE_FAILED`；以上情况都不删除本地账号。
+- 请求写回但对应行已不存在（例如已手动从 CSV 删除）时不报错：跳过 CSV 删除，继续删除本地账号并返回 `configRow.removed=false`。
+- 账号在当前同步任务中处于 `queued` 或 `running`，或其域名被运行中/排队中的名称服务器操作或批次引用时返回 `409 ACCOUNT_BUSY`，不修改数据。
+- 账号不存在返回 `404 NOT_FOUND`。
+
+响应（不含凭据）：
+
+```json
+{
+  "accountId": "…",
+  "label": "CSNLIN",
+  "provider": "spaceship",
+  "origin": "config",
+  "domainCount": 406,
+  "configRow": { "removed": true, "file": "spaceship.csv", "row": 12 }
+}
+```
 
 ## 应用设置
 
@@ -724,11 +775,13 @@ interface StatsSummary {
 
 ## 账号目录导入
 
-账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider；列映射见[账号目录导入与批量同步](account-directory-import.md)。导入仅在本地保存或更新账号与凭据，不调用注册商 API、不测试连接、不同步域名。
+账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider；列映射见[账号目录导入与批量同步](account-directory-import.md)与[账号配置同步与移除账号设计](account-config-sync.md)。导入仅在本地保存或更新账号与凭据，不调用注册商 API、不测试连接、不同步域名。
 
 ### `GET /import/accounts`
 
-响应只包含文件名、注册商、解析动作、原始 CSV 预览和冲突信息；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
+响应包含文件名、注册商、解析动作、原始 CSV 预览、冲突信息，以及配置中已消失的待移除账号；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
+
+`removedAccounts` 仅包含本地 `kind=live`、`origin=config` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号；手动账号与 Mock 账号不列入。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
 
 ```json
 {
@@ -759,7 +812,20 @@ interface StatsSummary {
         }
       ]
     }
-  ]
+  ],
+  "removedAccounts": [
+    {
+      "accountId": "…",
+      "provider": "spaceship",
+      "label": "CSNLIN",
+      "mode": "read_write",
+      "status": "error",
+      "accountBlocked": true,
+      "domainCount": 406,
+      "lastListSyncAt": "2026-12-14T00:00:00.000Z"
+    }
+  ],
+  "removalBlockedReason": null
 }
 ```
 
@@ -773,7 +839,7 @@ interface StatsSummary {
 { "directory": "D:/deploy_configs/domain_accounts" }
 ```
 
-成功返回与 `GET /import/accounts` 相同的最新目录与文件列表；目录不存在或不是目录返回 `404 CONFIG_NOT_FOUND`，且不覆盖已保存目录。
+成功返回与 `GET /import/accounts` 相同的最新目录、文件与待移除账号；目录不存在或不是目录返回 `404 CONFIG_NOT_FOUND`，且不覆盖已保存目录。
 
 ### `POST /import/accounts/apply`
 
@@ -783,13 +849,14 @@ interface StatsSummary {
 { "file": "openprovider.csv", "fileHash": "a1b2c3d4e5f60718", "row": 1 }
 ```
 
-服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文/mode，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，保留已有域名和 `lastListSyncAt`，返回 `action=updated`；没有同名账号时创建 live 可写账号，状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。未显式指定 mode 时默认 `read_write`。
+服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文/mode，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，保留已有域名、`lastListSyncAt` 与既有 `origin`，返回 `action=updated`；没有同名账号时创建 live 可写账号（`origin=config`），状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。未显式指定 mode 时默认 `read_write`。
 
 ```json
 {
   "account": {
     "id": "…",
     "kind": "live",
+    "origin": "config",
     "status": "unknown",
     "lastCheckedAt": null,
     "lastListSyncAt": null,
@@ -1389,6 +1456,36 @@ interface WhoisJob {
 - 只有 `registered` 与 `not_registered` 会进入 1 小时内存缓存(最多 1000 条，LRU 淘汰)；`invalid`、`timeout`、`failed` 不缓存。
 - 仅当查询返回 `ok: true` 且 `isRegistered: false` 时判定 `not_registered`；超时、限流、拒绝访问、无可用服务、空响应或无法解析均归为 `failed` 或 `timeout`。
 - 不返回完整联系人对象或 RDAP 脱敏明细；`abuseEmail` 仅取滥用联系人或注册商邮箱回退，注册商网站/邮箱/电话/地址属于注册商公开信息。
+
+## 系统生命周期
+
+### `POST /system/lifecycle`
+
+要求登录会话与 `X-CSRF-Token`。仅在宿主开启生命周期控制、服务仅监听回环地址且当前请求来自回环地址、`Host` 头部为回环主机名时可用；局域网或非回环请求返回 `403 LIFECYCLE_LOCAL_ONLY`。完整设计见 [应用运行形态与生命周期控制](app-lifecycle.md)。
+
+请求：
+
+```json
+{
+  "action": "stop",
+  "force": false
+}
+```
+
+- `action`：`stop` 或 `restart`；`restart` 需要 `DD_LIFECYCLE_CONTROL=managed`，否则返回 `409 LIFECYCLE_RESTART_UNSUPPORTED`。
+- `force`：可选布尔值。存在 `running` 同步任务、`pending`/`running` 名称服务器批次或 `queued`/`running` 的 `nameservers.update` 操作时，未传 `force: true` 返回 `409 LIFECYCLE_BUSY`，`details` 为 `{ activeSyncRun, activeBatches, runningOperations }`；显式强制后继续关闭。
+- 未知字段返回 `400 VALIDATION_ERROR`；已接受停止/重启后再次请求返回 `409 LIFECYCLE_IN_PROGRESS`。
+
+成功响应 `202`，带 `Connection: close`，在响应完成后调度优雅关闭：
+
+```json
+{
+  "accepted": true,
+  "action": "stop"
+}
+```
+
+正常停止退出码为 `0`；`action=restart` 清理运行记录与实例锁后退出码为 `75`，由宿主 supervisor 识别并重新拉起。关闭超时为 5 秒；超时后仍执行清理并退出。Electron 主进程通过 Node IPC 控制消息请求服务关闭，不开放 HTTP 生命周期接口。
 
 ## 健康检查
 

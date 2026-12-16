@@ -198,6 +198,15 @@ export class SyncRunManager {
     return run ? snapshot(run) : null;
   }
 
+  isAccountActive(accountId: string): boolean {
+    const run = this.currentRunId ? this.runs.get(this.currentRunId) : undefined;
+    if (run?.status !== "running") return false;
+    return run.items.some(
+      (item) =>
+        item.accountId === accountId && (item.status === "queued" || item.status === "running"),
+    );
+  }
+
   start(request: SyncRunCreateRequest): SyncRun {
     const current = this.currentRunId ? this.runs.get(this.currentRunId) : undefined;
     if (current && current.status === "running") {

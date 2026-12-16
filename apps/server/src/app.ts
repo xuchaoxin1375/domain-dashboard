@@ -190,7 +190,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerAccountRoutes(instance, database, options.config);
+      registerAccountRoutes(instance, database, options.config, syncRuns);
     },
     { prefix: "/api/v1/accounts" },
   );
