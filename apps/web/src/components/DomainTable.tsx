@@ -5,12 +5,19 @@ import {
   type SortOrder,
 } from "@domain-dashboard/shared";
 import { useState } from "react";
-import { daysUntil, formatDateShort, splitDomain } from "../lib/format.js";
+import {
+  daysUntil,
+  formatDateShort,
+  formatDateTime,
+  relativeTime,
+  splitDomain,
+} from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import {
   type ColumnConfig,
   type ColumnKey,
+  type OptionalColumnKey,
   TABLE_COLUMNS,
   type TablePrefsController,
 } from "../lib/table-prefs.js";
@@ -20,6 +27,7 @@ import { StatusBadge } from "./StatusBadge.js";
 import { StatusHelpButton } from "./StatusHelpButton.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
+import { type ColumnOrderDragController, useColumnOrderDrag } from "./table/useColumnOrderDrag.js";
 
 const SELECT_COLUMN_WIDTH = 44;
 const ACTIONS_COLUMN_WIDTH = 76;
@@ -30,6 +38,7 @@ function SortHeader({
   order,
   onSort,
   prefs,
+  drag,
   isLast,
 }: {
   column: ColumnConfig;
@@ -37,6 +46,7 @@ function SortHeader({
   order: SortOrder;
   onSort: (sort: DomainSort) => void;
   prefs: TablePrefsController;
+  drag: ColumnOrderDragController<ColumnKey>;
   isLast: boolean;
 }) {
   const active = column.sortKey === sort;
@@ -48,6 +58,7 @@ function SortHeader({
       className="data-col"
       aria-sort={ariaSort}
       style={{ width: prefs.prefs.widths[column.key] }}
+      {...drag.getHeaderProps(column.key)}
     >
       <div className="th-head">
         <button
@@ -79,14 +90,21 @@ function SortHeader({
 function PlainHeader({
   column,
   prefs,
+  drag,
   isLast,
 }: {
   column: ColumnConfig;
   prefs: TablePrefsController;
+  drag: ColumnOrderDragController<ColumnKey>;
   isLast: boolean;
 }) {
   return (
-    <th scope="col" className="data-col" style={{ width: prefs.prefs.widths[column.key] }}>
+    <th
+      scope="col"
+      className="data-col"
+      style={{ width: prefs.prefs.widths[column.key] }}
+      {...drag.getHeaderProps(column.key)}
+    >
       <span className="th-label">{column.label}</span>
       <ColumnResizer
         label={column.label}
@@ -208,6 +226,15 @@ function BodyCell({
         </span>
       </td>
     );
+  if (column.key === "lastSync") {
+    const syncedAt = formatDateTime(domain.lastSyncedAt);
+    return (
+      <td className="expiry-cell truncate" title={`最后同步：${syncedAt}`}>
+        <span>{relativeTime(domain.lastSyncedAt)}</span>
+        <span className="expiry-relative">{syncedAt}</span>
+      </td>
+    );
+  }
   void onCopy;
   return <td>—</td>;
 }
@@ -242,6 +269,10 @@ export function DomainTable({
   isNarrow: boolean;
 }) {
   const [openCardId, setOpenCardId] = useState<string | null>(null);
+  const drag = useColumnOrderDrag<ColumnKey>({
+    getLabel: (key) => findColumn(key).label,
+    onMove: prefs.moveColumnTo,
+  });
   const columns = prefs.visibleColumns;
   const lastColumnKey = columns[columns.length - 1]?.key;
   const allSelected = items.length > 0 && items.every((domain) => selected.has(domain.id));
@@ -259,8 +290,8 @@ export function DomainTable({
             const open = openCardId === domain.id;
             const { base, suffix } = splitDomain(domain.name, domain.tld);
             const details: Array<[string, string]> = [];
-            for (const key of prefs.prefs.optionalOrder) {
-              if (key === "account" || !prefs.prefs.columns[key]) continue;
+            for (const key of prefs.prefs.columnOrder) {
+              if (key === "account" || !prefs.prefs.columns[key as OptionalColumnKey]) continue;
               if (key === "nameservers")
                 details.push(["名称服务器", domain.nameservers.map((ns) => ns.host).join(", ")]);
               else if (key === "autoRenew")
@@ -268,6 +299,11 @@ export function DomainTable({
               else if (key === "locked") details.push(["转移锁", domain.locked ? "已锁" : "未锁"]);
               else if (key === "privacy")
                 details.push(["隐私保护", domain.privacy ? "开启" : "关闭"]);
+              else if (key === "lastSync")
+                details.push([
+                  "最后同步",
+                  `${relativeTime(domain.lastSyncedAt)} · ${formatDateTime(domain.lastSyncedAt)}`,
+                ]);
             }
             return (
               <article
@@ -389,6 +425,9 @@ export function DomainTable({
       tabIndex={0}
       aria-label="域名列表，可横向滚动"
     >
+      <span className="sr-only" role="status" aria-live="polite">
+        {drag.liveMessage}
+      </span>
       <table
         className="data-table"
         style={{
@@ -430,6 +469,7 @@ export function DomainTable({
                   order={order}
                   onSort={onSort}
                   prefs={prefs}
+                  drag={drag}
                   isLast={column.key === lastColumnKey}
                 />
               ) : (
@@ -437,6 +477,7 @@ export function DomainTable({
                   key={column.key}
                   column={column}
                   prefs={prefs}
+                  drag={drag}
                   isLast={column.key === lastColumnKey}
                 />
               ),

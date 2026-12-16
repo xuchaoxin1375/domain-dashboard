@@ -1,14 +1,16 @@
 import type { WhoisBatchItem } from "@domain-dashboard/shared";
 import { formatDateShort, formatDateTime, formatDuration } from "../lib/format.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
-import type {
-  TablePrefsController,
-  WhoisOptionalColumnKey,
-  WhoisResultColumnConfig,
-  WhoisResultColumnKey,
+import {
+  type TablePrefsController,
+  WHOIS_RESULT_COLUMNS,
+  type WhoisOptionalColumnKey,
+  type WhoisResultColumnConfig,
+  type WhoisResultColumnKey,
 } from "../lib/table-prefs.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
+import { useColumnOrderDrag } from "./table/useColumnOrderDrag.js";
 import { WhoisStatusBadge } from "./WhoisStatusBadge.js";
 
 export type WhoisResultPrefsController = TablePrefsController<
@@ -196,9 +198,16 @@ export function WhoisResultTable({
 }) {
   const columns = prefs.visibleColumns;
   const widths = prefs.prefs.widths;
+  const drag = useColumnOrderDrag<WhoisResultColumnKey>({
+    getLabel: (key) => WHOIS_RESULT_COLUMNS.find((column) => column.key === key)?.label ?? key,
+    onMove: prefs.moveColumnTo,
+  });
 
   return (
     <div className="table-card">
+      <span className="sr-only" role="status" aria-live="polite">
+        {drag.liveMessage}
+      </span>
       <section
         className="table-scroll"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
@@ -213,7 +222,13 @@ export function WhoisResultTable({
               {columns.map((column, index) => {
                 const width = widths[column.key] ?? column.width;
                 return (
-                  <th key={column.key} scope="col" className="data-col" style={{ width }}>
+                  <th
+                    key={column.key}
+                    scope="col"
+                    className="data-col"
+                    style={{ width }}
+                    {...drag.getHeaderProps(column.key)}
+                  >
                     <span className="th-label" title={column.label}>
                       {column.label}
                     </span>

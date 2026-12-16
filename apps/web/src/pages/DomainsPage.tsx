@@ -242,6 +242,20 @@ export function DomainsPage() {
     if (selectedOnly && selected.size === 0) setSelectedOnly(false);
   }, [selectedOnly, selected.size]);
 
+  useEffect(() => {
+    if (prefs.visibleColumns.some((column) => column.sortKey === filters.sort)) return;
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("sort");
+        next.delete("order");
+        next.set("page", "1");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [prefs.visibleColumns, filters.sort, setParams]);
+
   function setFilter(key: string, value: string) {
     updateParams({ [key]: value, page: "1" });
   }
@@ -798,6 +812,8 @@ export function DomainsPage() {
               ["expiresAt:desc", "到期最远"],
               ["status:asc", "状态"],
               ["provider:asc", "注册商"],
+              ["updatedAt:desc", "最后同步（最近优先）"],
+              ["updatedAt:asc", "最后同步（最久优先）"],
             ].map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
