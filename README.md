@@ -126,6 +126,7 @@ pnpm start
 - [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)
 - [端口自动退避与单实例运行控制](docs/design/port-auto-fallback.md)
 - [应用运行形态与生命周期控制](docs/design/app-lifecycle.md)
+- [本地 WebUI 运维体验与命令行控制](docs/design/local-ops-experience.md)
 - [重设计规格](docs/design/console-redesign.md)
 - [Spaceship 真实接入](docs/design/spaceship-live.md)
 - [Hostinger 真实接入](docs/design/hostinger-live.md)
