@@ -199,7 +199,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerImportRoutes(instance, database, options.config);
+      registerImportRoutes(instance, database, options.config, syncRuns);
     },
     { prefix: "/api/v1/import" },
   );

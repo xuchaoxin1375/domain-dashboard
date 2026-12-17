@@ -488,9 +488,14 @@ export const accountUpdateSchema = z
   });
 export type AccountUpdate = z.infer<typeof accountUpdateSchema>;
 
-export const accountRemoveRequestSchema = z.object({
-  removeConfigRow: z.boolean().optional(),
-});
+export const accountRemoveRequestSchema = z
+  .object({
+    removeConfigRow: z.boolean().optional(),
+    verifyConfigAbsent: z.boolean().optional(),
+  })
+  .refine((value) => !(value.removeConfigRow && value.verifyConfigAbsent), {
+    message: "removeConfigRow and verifyConfigAbsent cannot both be true.",
+  });
 export type AccountRemoveRequest = z.infer<typeof accountRemoveRequestSchema>;
 
 export const accountRemovalConfigRowSchema = z.object({
@@ -531,7 +536,13 @@ export const accountTestResultSchema = z.object({
 });
 export type AccountTestResult = z.infer<typeof accountTestResultSchema>;
 
-export const ACCOUNT_IMPORT_ACTIONS = ["create", "update", "conflict", "missing"] as const;
+export const ACCOUNT_IMPORT_ACTIONS = [
+  "create",
+  "update",
+  "unchanged",
+  "conflict",
+  "missing",
+] as const;
 export type AccountImportAction = (typeof ACCOUNT_IMPORT_ACTIONS)[number];
 
 export const ACCOUNT_IMPORT_CREDENTIAL_KINDS = [
@@ -550,6 +561,7 @@ export const accountImportRowSchema = z.object({
   mode: z.enum(ACCOUNT_MODES),
   action: z.enum(ACCOUNT_IMPORT_ACTIONS),
   existingAccountId: z.string().nullable(),
+  renamedFrom: z.string().nullable(),
   hasCredentials: z.boolean(),
   credentialKind: z.enum(ACCOUNT_IMPORT_CREDENTIAL_KINDS),
   message: z.string().nullable(),
@@ -584,11 +596,30 @@ export const accountRemovalCandidateSchema = z.object({
 });
 export type AccountRemovalCandidate = z.infer<typeof accountRemovalCandidateSchema>;
 
+export const accountImportResetPreviewSchema = z.object({
+  importableCount: z.number().int().nonnegative(),
+  skippedCount: z.number().int().nonnegative(),
+  blockedReason: z.string().nullable(),
+});
+export type AccountImportResetPreview = z.infer<typeof accountImportResetPreviewSchema>;
+
+export const accountImportLocalSummarySchema = z.object({
+  accounts: z.number().int().nonnegative(),
+  configAccounts: z.number().int().nonnegative(),
+  manualAccounts: z.number().int().nonnegative(),
+  mockAccounts: z.number().int().nonnegative(),
+  domains: z.number().int().nonnegative(),
+});
+export type AccountImportLocalSummary = z.infer<typeof accountImportLocalSummarySchema>;
+
 export const accountImportListSchema = z.object({
   directory: z.string(),
   files: z.array(accountImportFileSchema),
   removedAccounts: z.array(accountRemovalCandidateSchema),
   removalBlockedReason: z.string().nullable(),
+  fingerprint: z.string(),
+  resetPreview: accountImportResetPreviewSchema,
+  localSummary: accountImportLocalSummarySchema,
 });
 export type AccountImportList = z.infer<typeof accountImportListSchema>;
 
@@ -609,6 +640,19 @@ export const accountImportApplyResultSchema = z.object({
   action: z.enum(["created", "updated"]),
 });
 export type AccountImportApplyResult = z.infer<typeof accountImportApplyResultSchema>;
+
+export const accountImportResetRequestSchema = z.object({
+  fingerprint: z.string().min(1).max(128),
+});
+export type AccountImportResetRequest = z.infer<typeof accountImportResetRequestSchema>;
+
+export const accountImportResetResultSchema = z.object({
+  importedCount: z.number().int().nonnegative(),
+  skippedCount: z.number().int().nonnegative(),
+  clearedAccounts: z.number().int().nonnegative(),
+  clearedDomains: z.number().int().nonnegative(),
+});
+export type AccountImportResetResult = z.infer<typeof accountImportResetResultSchema>;
 
 export const apiErrorSchema = z.object({
   error: z.object({

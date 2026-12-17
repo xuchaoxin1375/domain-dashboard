@@ -3,6 +3,8 @@ import {
   accountImportApplyResultSchema,
   accountImportDirectoryUpdateSchema,
   accountImportListSchema,
+  accountImportResetRequestSchema,
+  accountImportResetResultSchema,
   accountImportRowRequestSchema,
 } from "@domain-dashboard/shared";
 import type { FastifyInstance } from "fastify";
@@ -11,35 +13,36 @@ import {
   updateImportedLiveAccountCredentials,
 } from "../accounts/live.js";
 import { listAccountRows } from "../accounts/repository.js";
+import type { SyncRunManager } from "../accounts/sync-runs.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { countDomainsByAccount } from "../domains/query.js";
 import { HttpError } from "../http/errors.js";
 import {
   AccountImportError,
-  type ExistingImportAccount,
+  directoryFingerprint,
+  existingImportAccountsFromRows,
   findRemovedAccounts,
+  freshImportPreview,
   publicImportFile,
   readImportDirectory,
   readImportRow,
 } from "../import/account-directory.js";
+import { resetAccountsFromConfig } from "../import/reset.js";
 import { requireReadableAccountsDirectory } from "../settings/directory.js";
 import { readAccountsDirectory, updateSettings } from "../settings/service.js";
 
-function existingImportAccounts(database: AppDatabase): ExistingImportAccount[] {
-  return listAccountRows(database).map((row) => ({
-    id: row.id,
-    providerId: row.providerId,
-    kind: row.kind,
-    label: row.label,
-    mode: row.mode,
-  }));
-}
-
-function buildImportList(database: AppDatabase, directory: string): AccountImportList {
+function buildImportList(
+  database: AppDatabase,
+  config: AppConfig,
+  directory: string,
+): AccountImportList {
   const rows = listAccountRows(database);
   const domainCounts = countDomainsByAccount(database);
-  const files = readImportDirectory(directory, existingImportAccounts(database));
+  const files = readImportDirectory(
+    directory,
+    existingImportAccountsFromRows(rows, config.masterKey),
+  );
   const removal = findRemovedAccounts(
     files,
     rows.map((row) => ({
@@ -55,11 +58,28 @@ function buildImportList(database: AppDatabase, directory: string): AccountImpor
       domainCount: domainCounts.get(row.id) ?? 0,
     })),
   );
+  const freshFiles = readImportDirectory(directory, []);
+  const resetPreview = freshImportPreview(freshFiles);
+  const configAccounts = rows.filter(
+    (row) => row.kind === "live" && row.origin === "config",
+  ).length;
+  const mockAccounts = rows.filter((row) => row.kind === "mock").length;
+  const manualAccounts = rows.length - configAccounts - mockAccounts;
+  const domains = [...domainCounts.values()].reduce((sum, count) => sum + count, 0);
   return accountImportListSchema.parse({
     directory,
     files: files.map(publicImportFile),
     removedAccounts: removal.removedAccounts,
     removalBlockedReason: removal.removalBlockedReason,
+    fingerprint: directoryFingerprint(files),
+    resetPreview,
+    localSummary: {
+      accounts: rows.length,
+      configAccounts,
+      manualAccounts,
+      mockAccounts,
+      domains,
+    },
   });
 }
 
@@ -80,6 +100,7 @@ export function registerImportRoutes(
   app: FastifyInstance,
   database: AppDatabase,
   config: AppConfig,
+  syncRuns: Pick<SyncRunManager, "hasRunningRun">,
 ): void {
   // Import previews always reflect the CSV currently on disk; never let browsers cache old rows.
   app.addHook("onSend", async (_request, reply, payload) => {
@@ -90,7 +111,7 @@ export function registerImportRoutes(
   app.get("/accounts", async () => {
     try {
       const directory = readAccountsDirectory(database, config.accountsDirectory);
-      return buildImportList(database, directory);
+      return buildImportList(database, config, directory);
     } catch (error) {
       importHttpError(error);
     }
@@ -108,7 +129,7 @@ export function registerImportRoutes(
     }
     try {
       const directory = requireReadableAccountsDirectory(parsed.data.directory);
-      const result = buildImportList(database, directory);
+      const result = buildImportList(database, config, directory);
       updateSettings(database, { accounts: { directory } }, config.accountsDirectory);
       request.log.info({ directory }, "Account config directory updated");
       return result;
@@ -125,7 +146,7 @@ export function registerImportRoutes(
     try {
       const row = readImportRow(
         readAccountsDirectory(database, config.accountsDirectory),
-        existingImportAccounts(database),
+        existingImportAccountsFromRows(listAccountRows(database), config.masterKey),
         parsed.data.file,
         parsed.data.fileHash,
         parsed.data.row,
@@ -142,6 +163,7 @@ export function registerImportRoutes(
           row.existingAccountId,
           credentials,
           row.modeExplicit ? row.mode : undefined,
+          row.renamedFrom ? row.label : undefined,
         );
         request.log.info(
           {
@@ -149,6 +171,7 @@ export function registerImportRoutes(
             row: row.row,
             accountId: account.id,
             action: "updated",
+            renamedFrom: row.renamedFrom,
           },
           "Account config row imported",
         );
@@ -181,6 +204,33 @@ export function registerImportRoutes(
           action: "created",
         }),
       );
+    } catch (error) {
+      importHttpError(error);
+    }
+  });
+
+  app.post("/accounts/reset", async (request, reply) => {
+    const parsed = accountImportResetRequestSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new HttpError(
+        400,
+        "VALIDATION_ERROR",
+        "Invalid import reset request.",
+        parsed.error.issues,
+      );
+    }
+    try {
+      const result = resetAccountsFromConfig(database, config, syncRuns, parsed.data);
+      request.log.info(
+        {
+          importedCount: result.importedCount,
+          skippedCount: result.skippedCount,
+          clearedAccounts: result.clearedAccounts,
+          clearedDomains: result.clearedDomains,
+        },
+        "Accounts reset from config",
+      );
+      return reply.send(accountImportResetResultSchema.parse(result));
     } catch (error) {
       importHttpError(error);
     }

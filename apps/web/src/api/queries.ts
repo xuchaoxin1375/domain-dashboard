@@ -129,8 +129,13 @@ export function useTestAccount() {
 export function useRemoveAccount() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input?: { removeConfigRow?: boolean } }) =>
-      removeAccount(id, input),
+    mutationFn: ({
+      id,
+      input,
+    }: {
+      id: string;
+      input?: { removeConfigRow?: boolean; verifyConfigAbsent?: boolean };
+    }) => removeAccount(id, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
       void queryClient.invalidateQueries({ queryKey: ["domains"] });

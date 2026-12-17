@@ -580,16 +580,21 @@ interface StatsSummary {
 
 移除本地账号；可选同时删除配置目录中对应 CSV 行。仅删除本地数据与缓存，不影响注册商后台的域名，也不执行 NS 变更。
 
-请求（body 可省略或为空对象）：
+请求（body 可省略或为空对象；`removeConfigRow` 与 `verifyConfigAbsent` 互斥，同时为真返回 `400 VALIDATION_ERROR`）：
 
 ```json
 { "removeConfigRow": true }
+```
+
+```json
+{ "verifyConfigAbsent": true }
 ```
 
 约束：
 
 - 删除账号记录、密文凭据及该账号下全部本地域名缓存（外键级联）；既有名称服务器操作审计保留，`operation_items.domain_id` 置空并保留域名名称与结果。
 - `removeConfigRow=true` 仅允许 `kind=live` 且 `origin=config` 的账号；手动账号或 Mock 账号返回 `422 INVALID_ACCOUNT`，不修改任何数据。
+- `verifyConfigAbsent=true` 也仅允许 `kind=live` 且 `origin=config` 的账号，用于从“待移除账号”确认的移除：删除前重新读取并解析当前配置目录，若账号重新被任意 CSV 行匹配返回 `409 CONFIG_CHANGED`，若目录没有 CSV 文件或任一文件无法解析返回 `409 CONFIG_UNVERIFIED`，若目录不可用返回 `404 CONFIG_NOT_FOUND`；以上情况都不删除本地账号。
 - 写回时按当前配置目录解析结果定位 `existingAccountId` 与账号注册商均匹配的 CSV 行并删除该记录，保留表头、其他行、BOM 与原有换行；写回前再次校验文件内容未变化。目录不存在或不是目录返回 `404 CONFIG_NOT_FOUND`；读取/解析失败返回 `422`；文件已变化返回 `409 CONFIG_CHANGED`；写入失败返回 `500 CONFIG_WRITE_FAILED`；以上情况都不删除本地账号。
 - 请求写回但对应行已不存在（例如已手动从 CSV 删除）时不报错：跳过 CSV 删除，继续删除本地账号并返回 `configRow.removed=false`。
 - 账号在当前同步任务中处于 `queued` 或 `running`，或其域名被运行中/排队中的名称服务器操作或批次引用时返回 `409 ACCOUNT_BUSY`，不修改数据。
@@ -817,9 +822,11 @@ interface StatsSummary {
 
 ### `GET /import/accounts`
 
-响应包含文件名、注册商、解析动作、原始 CSV 预览、冲突信息，以及配置中已消失的待移除账号；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
+响应包含文件名、注册商、解析动作、原始 CSV 预览、冲突信息、配置指纹、全新导入预览、本地账号统计，以及配置中已消失的待移除账号；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
 
-`removedAccounts` 仅包含本地 `kind=live`、`origin=config` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号；手动账号与 Mock 账号不列入。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
+解析动作 `action` 取值：`create`（新建）、`update`（更新凭据、mode 或标签改名）、`unchanged`（凭据、标签与生效 mode 均与既有 live 账号一致）、`conflict`（同名不同注册商、同名 Mock 或重复标签）、`missing`（缺少凭据或 endpoint 非法）。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为原 `origin=config` live 账号的更新，其余情况按新增 + 待移除处理。
+
+`removedAccounts` 仅包含本地 `kind=live`、`origin=config` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号；手动账号与 Mock 账号不列入。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。`fingerprint` 由配置目录解析结果生成，文件增删或内容变化都会变化；`resetPreview` 返回按当前配置全部重建时的可导入/跳过行数与阻断原因；`localSummary` 返回本地账号总数、`configAccounts`、`manualAccounts`、`mockAccounts` 与本地域名缓存总数。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
 
 ```json
 {
@@ -844,6 +851,7 @@ interface StatsSummary {
           "mode": "read_write",
           "action": "update",
           "existingAccountId": "…",
+          "renamedFrom": null,
           "hasCredentials": true,
           "credentialKind": "username-password",
           "message": null
@@ -863,7 +871,20 @@ interface StatsSummary {
       "lastListSyncAt": "2026-12-14T00:00:00.000Z"
     }
   ],
-  "removalBlockedReason": null
+  "removalBlockedReason": null,
+  "fingerprint": "a1b2c3d4e5f60718",
+  "resetPreview": {
+    "importableCount": 3,
+    "skippedCount": 1,
+    "blockedReason": null
+  },
+  "localSummary": {
+    "accounts": 4,
+    "configAccounts": 2,
+    "manualAccounts": 1,
+    "mockAccounts": 1,
+    "domains": 128
+  }
 }
 ```
 
@@ -887,7 +908,7 @@ interface StatsSummary {
 { "file": "openprovider.csv", "fileHash": "a1b2c3d4e5f60718", "row": 1 }
 ```
 
-服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文/mode，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，保留已有域名、`lastListSyncAt` 与既有 `origin`，返回 `action=updated`；没有同名账号时创建 live 可写账号（`origin=config`），状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。未显式指定 mode 时默认 `read_write`。
+服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文/mode；标签改名行同时把标签更新为新标签并保留原账号 ID、已有域名、`lastListSyncAt` 与既有 `origin`，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，返回 `action=updated`；没有同名账号时创建 live 可写账号（`origin=config`），状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。未显式指定 mode 时沿用既有账号 mode，没有既有账号时默认 `read_write`；`unchanged` 行不可导入，提交返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
 
 ```json
 {
@@ -905,7 +926,35 @@ interface StatsSummary {
 }
 ```
 
-文件已变化返回 `409 CONFIG_CHANGED`；同名 Mock 账号、不同注册商或冲突/缺少凭据返回 `422 IMPORT_ROW_NOT_IMPORTABLE`，不覆盖现有账号。测试连接与域名同步由用户在账号页手动触发（`POST /accounts/:id/test`、`POST /accounts/:id/sync` 或 `POST /sync-runs`）。
+文件已变化返回 `409 CONFIG_CHANGED`；同名 Mock 账号、不同注册商、未变化的行或冲突/缺少凭据返回 `422 IMPORT_ROW_NOT_IMPORTABLE`，不覆盖现有账号。测试连接与域名同步由用户在账号页手动触发（`POST /accounts/:id/test`、`POST /accounts/:id/sync` 或 `POST /sync-runs`）。
+
+### `POST /import/accounts/reset`
+
+“全新导入”模式使用：清空全部本地账号（含手动添加与 Mock）、凭据密文与域名缓存，再按当前配置目录创建配置来源 live 账号；不调用注册商 API、不测试连接、不同步域名，不清空设置、名称服务器操作审计与批次历史。
+
+请求：
+
+```json
+{ "fingerprint": "a1b2c3d4e5f60718" }
+```
+
+前置校验与错误：
+
+- 存在运行中的同步任务，或排队/运行中的名称服务器操作或批次时返回 `409 ACCOUNT_BUSY`，不清空数据。
+- 当前配置指纹与请求不一致（文件增删或内容变化）返回 `409 CONFIG_CHANGED`，不清空数据。
+- 目录不存在返回 `404 CONFIG_NOT_FOUND`；目录没有 CSV 文件或任一文件无法解析返回 `422 CONFIG_INVALID`；配置中没有可导入的有效行返回 `422 IMPORT_EMPTY`；以上情况都不清空数据。
+- 清空全部旧账号与按配置创建新账号在同一个 SQLite 事务内完成，任一步失败整体回滚；跳过冲突、重复或缺少凭据行，不因跳过行失败。
+
+响应（不含凭据）：
+
+```json
+{
+  "importedCount": 3,
+  "skippedCount": 2,
+  "clearedAccounts": 4,
+  "clearedDomains": 128
+}
+```
 
 ## 域名
 

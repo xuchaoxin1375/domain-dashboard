@@ -209,6 +209,11 @@ export class SyncRunManager {
     );
   }
 
+  hasRunningRun(): boolean {
+    const run = this.currentRunId ? this.runs.get(this.currentRunId) : undefined;
+    return run?.status === "running";
+  }
+
   start(request: SyncRunCreateRequest): SyncRun {
     const current = this.currentRunId ? this.runs.get(this.currentRunId) : undefined;
     if (current && current.status === "running") {

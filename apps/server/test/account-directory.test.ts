@@ -5,8 +5,10 @@ import { accountCreateSchema } from "@domain-dashboard/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AccountImportError,
+  directoryFingerprint,
   type ExistingImportAccount,
   findRemovedAccounts,
+  freshImportPreview,
   type ParsedImportFile,
   type ParsedImportRow,
   publicImportFile,
@@ -39,6 +41,7 @@ function existing(overrides: Partial<ExistingImportAccount> = {}): ExistingImpor
     id: "account-1",
     providerId: "openprovider",
     kind: "live",
+    origin: "config",
     label: "OpenProvider",
     mode: "read_only",
     ...overrides,
@@ -195,6 +198,141 @@ describe("account directory import", () => {
     });
     expect(row.mode).toBe("read_write");
     expect(row.message).toBeNull();
+  });
+
+  it("marks matching credentials, label and mode as unchanged instead of update", () => {
+    write("spaceship.csv", "label,account,api_key,api_secret\nAlpha,a,key-a,secret-a\n");
+    const alpha = existing({
+      id: "s1",
+      providerId: "spaceship",
+      origin: "config",
+      label: "Alpha",
+      mode: "read_write",
+      credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+    });
+    const unchanged = rowAt(fileAt(readImportDirectory(directory, [alpha])));
+    expect(unchanged.action).toBe("unchanged");
+    expect(unchanged.existingAccountId).toBe("s1");
+    expect(unchanged.message).toContain("无需导入");
+
+    write(
+      "spaceship.csv",
+      "label,account,api_key,api_secret,mode\nAlpha,a,key-a,secret-a,read_only\n",
+    );
+    const modeChanged = rowAt(
+      fileAt(readImportDirectory(directory, [{ ...alpha, mode: "read_write" }])),
+    );
+    expect(modeChanged.action).toBe("update");
+
+    const credentialChanged = rowAt(
+      fileAt(
+        readImportDirectory(directory, [
+          {
+            ...alpha,
+            mode: "read_only",
+            credentials: { apiKey: "key-a", apiSecret: "secret-old" },
+          },
+        ]),
+      ),
+    );
+    expect(credentialChanged.action).toBe("update");
+  });
+
+  it("recognizes a unique label rename when provider and credentials match", () => {
+    write("spaceship.csv", "label,account,api_key,api_secret\nAlpine,a,key-a,secret-a\n");
+    const file = fileAt(
+      readImportDirectory(directory, [
+        existing({
+          id: "s1",
+          providerId: "spaceship",
+          origin: "config",
+          label: "Alpha",
+          mode: "read_only",
+          credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+        }),
+      ]),
+    );
+    const row = rowAt(file);
+    expect(row.action).toBe("update");
+    expect(row.existingAccountId).toBe("s1");
+    expect(row.renamedFrom).toBe("Alpha");
+    expect(row.label).toBe("Alpine");
+    expect(row.mode).toBe("read_only");
+    expect(row.message).toContain("标签");
+    expect(publicImportFile(file).rows[0]?.renamedFrom).toBe("Alpha");
+  });
+
+  it("does not infer a rename when credentials differ, ambiguity exists or the account is manual", () => {
+    write("spaceship.csv", "label,account,api_key,api_secret\nAlpine,a,key-a,secret-a\n");
+    const alpha = existing({
+      id: "s1",
+      providerId: "spaceship",
+      origin: "config",
+      label: "Alpha",
+      credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+    });
+    write("spaceship.csv", "label,account,api_key,api_secret\nAlpine,a,key-z,secret-z\n");
+    const changed = rowAt(fileAt(readImportDirectory(directory, [alpha])));
+    expect(changed.action).toBe("create");
+    expect(changed.renamedFrom).toBeNull();
+
+    const manual = existing({
+      id: "s-manual",
+      providerId: "spaceship",
+      origin: "manual",
+      label: "Alpha",
+      credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+    });
+    write("spaceship.csv", "label,account,api_key,api_secret\nAlpine,a,key-a,secret-a\n");
+    const manualRow = rowAt(fileAt(readImportDirectory(directory, [manual])));
+    expect(manualRow.action).toBe("create");
+    expect(manualRow.renamedFrom).toBeNull();
+
+    const duplicateAccounts = [
+      alpha,
+      existing({
+        id: "s2",
+        providerId: "spaceship",
+        origin: "config",
+        label: "Beta",
+        credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+      }),
+    ];
+    const ambiguousAccounts = rowAt(fileAt(readImportDirectory(directory, duplicateAccounts)));
+    expect(ambiguousAccounts.action).toBe("create");
+    expect(ambiguousAccounts.renamedFrom).toBeNull();
+
+    write(
+      "spaceship.csv",
+      "label,account,api_key,api_secret\nAlpine,a,key-a,secret-a\nAlpine B,b,key-a,secret-a\n",
+    );
+    const ambiguousRows = fileAt(readImportDirectory(directory, [alpha])).rows;
+    expect(ambiguousRows.map((row) => row.action)).toEqual(["create", "create"]);
+    expect(ambiguousRows.map((row) => row.renamedFrom)).toEqual([null, null]);
+  });
+
+  it("computes fresh import preview and a stable directory fingerprint", () => {
+    write(
+      "spaceship.csv",
+      "label,account,api_key,api_secret\nAlpha,a,key-a,secret-a\nBroken,b,,\n",
+    );
+    const files = readImportDirectory(directory, []);
+    const preview = freshImportPreview(files);
+    expect(preview).toEqual({ importableCount: 1, skippedCount: 1, blockedReason: null });
+    const fingerprint = directoryFingerprint(files);
+    expect(fingerprint).toMatch(/^[a-f0-9]{16}$/);
+
+    write(
+      "spaceship.csv",
+      "label,account,api_key,api_secret\nAlpha,a,key-a,secret-a\nBroken,b,,\nGamma,c,key-c,secret-c\n",
+    );
+    const changed = directoryFingerprint(readImportDirectory(directory, []));
+    expect(changed).not.toBe(fingerprint);
+
+    write("unknown.csv", "account,password\nuser,pass\n");
+    const broken = freshImportPreview(readImportDirectory(directory, []));
+    expect(broken.importableCount).toBe(0);
+    expect(broken.blockedReason).toContain("unknown.csv");
   });
 
   it("keeps an existing account mode when the CSV does not specify one", () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   accountImportListSchema,
+  accountImportResetRequestSchema,
+  accountImportResetResultSchema,
   accountRemovalCandidateSchema,
   accountRemoveRequestSchema,
   accountRemoveResultSchema,
@@ -17,6 +19,13 @@ describe("account config sync contracts", () => {
     expect(accountRemoveRequestSchema.parse({ removeConfigRow: true })).toEqual({
       removeConfigRow: true,
     });
+    expect(accountRemoveRequestSchema.parse({ verifyConfigAbsent: true })).toEqual({
+      verifyConfigAbsent: true,
+    });
+    expect(
+      accountRemoveRequestSchema.safeParse({ removeConfigRow: true, verifyConfigAbsent: true })
+        .success,
+    ).toBe(false);
     expect(accountRemoveRequestSchema.safeParse({ removeConfigRow: "true" }).success).toBe(false);
   });
 
@@ -48,9 +57,29 @@ describe("account config sync contracts", () => {
         },
       ],
       removalBlockedReason: null,
+      fingerprint: "abc123",
+      resetPreview: { importableCount: 0, skippedCount: 0, blockedReason: null },
+      localSummary: {
+        accounts: 1,
+        configAccounts: 1,
+        manualAccounts: 0,
+        mockAccounts: 0,
+        domains: 12,
+      },
     });
     expect(list.removedAccounts).toHaveLength(1);
     expect(list.removalBlockedReason).toBeNull();
+    expect(list.fingerprint).toBe("abc123");
+    expect(accountImportResetRequestSchema.safeParse({ fingerprint: "abc123" }).success).toBe(true);
+    expect(accountImportResetRequestSchema.safeParse({ fingerprint: "" }).success).toBe(false);
+    expect(
+      accountImportResetResultSchema.parse({
+        importedCount: 2,
+        skippedCount: 1,
+        clearedAccounts: 3,
+        clearedDomains: 5,
+      }),
+    ).toMatchObject({ importedCount: 2, clearedAccounts: 3 });
     expect(
       accountRemovalCandidateSchema.safeParse({
         accountId: "account-2",

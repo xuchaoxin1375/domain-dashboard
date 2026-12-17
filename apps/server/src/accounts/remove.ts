@@ -9,7 +9,12 @@ import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { providerAccounts } from "../db/schema.js";
 import { HttpError } from "../http/errors.js";
-import { AccountImportError, removeAccountConfigRow } from "../import/account-directory.js";
+import {
+  AccountImportError,
+  existingImportAccountsFromRows,
+  readImportDirectory,
+  removeAccountConfigRow,
+} from "../import/account-directory.js";
 import { readAccountsDirectory } from "../settings/service.js";
 import { getAccountRow, listAccountRows } from "./repository.js";
 import type { SyncRunManager } from "./sync-runs.js";
@@ -70,13 +75,22 @@ export function removeAccount(
   input: AccountRemoveRequest,
 ): AccountRemoveResult {
   const removeConfigRow = input.removeConfigRow ?? false;
+  const verifyConfigAbsent = input.verifyConfigAbsent ?? false;
   const row = getAccountRow(database, accountId);
   if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
-  if (removeConfigRow && !(row.kind === "live" && row.origin === "config")) {
+  const configManaged = row.kind === "live" && row.origin === "config";
+  if (removeConfigRow && !configManaged) {
     throw new HttpError(
       422,
       "INVALID_ACCOUNT",
       "Only config-managed live accounts can remove a config row.",
+    );
+  }
+  if (verifyConfigAbsent && !configManaged) {
+    throw new HttpError(
+      422,
+      "INVALID_ACCOUNT",
+      "Only config-managed live accounts can verify config absence.",
     );
   }
   if (syncRuns.isAccountActive(accountId)) {
@@ -102,13 +116,10 @@ export function removeAccount(
   if (removeConfigRow) {
     try {
       const directory = readAccountsDirectory(database, config.accountsDirectory);
-      const existingAccounts = listAccountRows(database).map((item) => ({
-        id: item.id,
-        providerId: item.providerId,
-        kind: item.kind,
-        label: item.label,
-        mode: item.mode,
-      }));
+      const existingAccounts = existingImportAccountsFromRows(
+        listAccountRows(database),
+        config.masterKey,
+      );
       configRow = removeAccountConfigRow(
         directory,
         existingAccounts,
@@ -117,6 +128,45 @@ export function removeAccount(
       );
     } catch (error) {
       mapConfigError(error);
+    }
+  }
+  if (verifyConfigAbsent) {
+    const directory = readAccountsDirectory(database, config.accountsDirectory);
+    let files: ReturnType<typeof readImportDirectory>;
+    try {
+      files = readImportDirectory(
+        directory,
+        existingImportAccountsFromRows(listAccountRows(database), config.masterKey),
+      );
+    } catch (error) {
+      mapConfigError(error);
+    }
+    if (files.length === 0) {
+      throw new HttpError(
+        409,
+        "CONFIG_UNVERIFIED",
+        "当前配置目录没有 CSV 文件，无法确认账号已从配置移除，未删除本地账号；请重新读取配置。",
+      );
+    }
+    const invalid = files.find((file) => file.error);
+    if (invalid) {
+      throw new HttpError(
+        409,
+        "CONFIG_UNVERIFIED",
+        `配置文件 ${invalid.name} 无法解析：${invalid.error ?? "未知错误"}，无法确认账号已从配置移除，未删除本地账号。`,
+      );
+    }
+    const stillPresent = files.some((file) =>
+      file.rows.some(
+        (item) => item.provider === row.providerId && item.existingAccountId === row.id,
+      ),
+    );
+    if (stillPresent) {
+      throw new HttpError(
+        409,
+        "CONFIG_CHANGED",
+        "配置文件已重新包含该账号，未删除本地账号；请重新读取配置后确认。",
+      );
     }
   }
 

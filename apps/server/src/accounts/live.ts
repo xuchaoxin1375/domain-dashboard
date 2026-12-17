@@ -115,13 +115,14 @@ export function createImportedLiveAccount(
   return accountSummary(database, accountId);
 }
 
-/** 更新导入账号的本地凭据与 mode，标记为未测试，保留已有域名和上次同步时间。 */
+/** 更新导入账号的本地凭据、mode 与可选标签，标记为未测试，保留已有域名和上次同步时间。 */
 export function updateImportedLiveAccountCredentials(
   database: AppDatabase,
   config: AppConfig,
   accountId: string,
   credentials: Credentials,
   mode?: AccountMode,
+  label?: string,
 ): AccountSummary {
   const row = getAccountRow(database, accountId);
   if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
@@ -141,6 +142,7 @@ export function updateImportedLiveAccountCredentials(
       lastErrorAt: null,
       updatedAt: now,
       ...(mode ? { mode } : {}),
+      ...(label ? { label } : {}),
     })
     .where(eq(providerAccounts.id, accountId))
     .run();

@@ -4,6 +4,7 @@ import type {
   AccountDirectoryValidation,
   AccountImportApplyResult,
   AccountImportList,
+  AccountImportResetResult,
   AccountImportRowRequest,
   AccountRemoveRequest,
   AccountRemoveResult,
@@ -229,6 +230,14 @@ export function applyAccountImportRow(
   return apiFetch("/import/accounts/apply", {
     method: "POST",
     body: JSON.stringify(input),
+    cache: "no-store",
+  });
+}
+
+export function resetAccountImport(fingerprint: string): Promise<AccountImportResetResult> {
+  return apiFetch("/import/accounts/reset", {
+    method: "POST",
+    body: JSON.stringify({ fingerprint }),
     cache: "no-store",
   });
 }

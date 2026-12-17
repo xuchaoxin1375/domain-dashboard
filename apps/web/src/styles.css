@@ -4259,6 +4259,32 @@ dialog.modal.modal-import {
   flex-wrap: wrap;
 }
 
+.import-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.import-mode-switch {
+  margin: 0;
+}
+
+.import-apply-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.import-apply-title {
+  margin: 0;
+  color: var(--c-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
 .import-search {
   width: 280px;
   min-width: 200px;

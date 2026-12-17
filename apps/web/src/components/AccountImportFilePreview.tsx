@@ -13,10 +13,11 @@ import { ColumnResizer } from "./table/ColumnResizer.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
 function fileSummary(rows: AccountImportRow[]) {
-  const counts = { updates: 0, creates: 0, conflicts: 0, missing: 0 };
+  const counts = { updates: 0, creates: 0, unchanged: 0, conflicts: 0, missing: 0 };
   for (const row of rows) {
     if (row.action === "update") counts.updates += 1;
     else if (row.action === "create") counts.creates += 1;
+    else if (row.action === "unchanged") counts.unchanged += 1;
     else if (row.action === "conflict") counts.conflicts += 1;
     else counts.missing += 1;
   }
@@ -133,6 +134,7 @@ export function AccountImportFilePreview({ data }: { data: AccountImportList }) 
         {selected.provider ? <ProviderBadge provider={selected.provider} /> : null}
         <span className="import-preview-meta">
           {selected.rows.length} 行 · {counts.updates} 更新 · {counts.creates} 新建
+          {counts.unchanged > 0 ? ` · ${counts.unchanged} 未变化` : ""}
           {counts.conflicts > 0 ? ` · ${counts.conflicts} 冲突` : ""}
           {counts.missing > 0 ? ` · ${counts.missing} 缺少凭据` : ""}
           {selected.preview.maskedColumns.length > 0 ? " · 凭据列已掩码" : ""}

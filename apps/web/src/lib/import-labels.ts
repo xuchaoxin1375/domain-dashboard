@@ -3,6 +3,7 @@ import type { AccountImportCredentialKind, AccountImportRow } from "@domain-dash
 export function accountImportActionLabel(action: AccountImportRow["action"]): string {
   if (action === "update") return "更新";
   if (action === "create") return "新建";
+  if (action === "unchanged") return "未变化";
   if (action === "conflict") return "冲突";
   return "缺少凭据";
 }

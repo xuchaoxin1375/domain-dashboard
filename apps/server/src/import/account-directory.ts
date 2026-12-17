@@ -13,15 +13,42 @@ import {
   PROVIDER_LABELS,
   type ProviderId,
 } from "@domain-dashboard/shared";
-import type { Credentials } from "../security/credentials.js";
+import { type Credentials, decryptCredentials } from "../security/credentials.js";
 import { parseCsv, removeCsvDataRow } from "./csv.js";
 
 export interface ExistingImportAccount {
   id: string;
   providerId: string;
   kind: string;
+  origin?: string;
   label: string;
   mode: string;
+  credentials?: Credentials | null;
+}
+
+export interface ExistingImportAccountSource {
+  id: string;
+  providerId: string;
+  kind: string;
+  origin: string;
+  label: string;
+  mode: string;
+  credentialsCiphertext: string;
+}
+
+export function existingImportAccountsFromRows(
+  rows: ExistingImportAccountSource[],
+  masterKey: Buffer,
+): ExistingImportAccount[] {
+  return rows.map((row) => ({
+    id: row.id,
+    providerId: row.providerId,
+    kind: row.kind,
+    origin: row.origin,
+    label: row.label,
+    mode: row.mode,
+    credentials: decryptCredentials(row.credentialsCiphertext, masterKey),
+  }));
 }
 
 export interface ParsedImportRow extends AccountImportRow {
@@ -35,6 +62,7 @@ export interface ParsedImportFile {
   rows: ParsedImportRow[];
   preview: AccountImportPreview;
   error: string | null;
+  contentHash: string;
 }
 
 export class AccountImportError extends Error {
@@ -303,6 +331,7 @@ function parseFile(
       rows: [],
       preview: { columns: [], rows: [], maskedColumns: [] },
       error: "无法读取文件。",
+      contentHash: "",
     };
   }
   const hash = fileHash(text);
@@ -314,6 +343,7 @@ function parseFile(
       rows: [],
       preview: { columns: [], rows: [], maskedColumns: [] },
       error: "CSV 没有数据行。",
+      contentHash: hash,
     };
   }
   const header = rows[0] ?? [];
@@ -323,7 +353,7 @@ function parseFile(
   const defaultProvider = providerFrom(name.replace(/\.[^.]+$/, ""));
   if (dataRows.length === 0) {
     if (defaultProvider && SUPPORTED_PROVIDERS.has(defaultProvider)) {
-      return { name, provider: defaultProvider, rows: [], preview, error: null };
+      return { name, provider: defaultProvider, rows: [], preview, error: null, contentHash: hash };
     }
     return {
       name,
@@ -332,6 +362,7 @@ function parseFile(
       preview,
       error:
         "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider，或增加 provider 列。",
+      contentHash: hash,
     };
   }
 
@@ -353,6 +384,7 @@ function parseFile(
         preview,
         error:
           "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider，或增加 provider 列。",
+        contentHash: hash,
       };
     }
     prepared.push({
@@ -393,10 +425,23 @@ function parseFile(
         ? (live.mode as AccountMode)
         : "read_write";
     const missing = item.credentials.credentials === null;
-    const action = missing ? "missing" : target.action;
-    const messages = [target.message, missing ? item.credentials.message : null].filter(
-      (message): message is string => Boolean(message),
-    );
+    const unchanged =
+      !missing &&
+      target.action === "update" &&
+      live != null &&
+      live.kind === "live" &&
+      live.providerId === item.provider &&
+      live.label === label &&
+      live.mode === mode &&
+      live.credentials != null &&
+      item.credentials.credentials != null &&
+      credentialsEqual(item.provider, live.credentials, item.credentials.credentials);
+    const action = missing ? "missing" : unchanged ? "unchanged" : target.action;
+    const messages = [
+      target.message,
+      missing ? item.credentials.message : null,
+      unchanged ? "配置与本地账号一致，无需导入。" : null,
+    ].filter((message): message is string => Boolean(message));
 
     publicRows.push({
       file: name,
@@ -407,6 +452,7 @@ function parseFile(
       mode,
       action,
       existingAccountId: target.existingAccountId,
+      renamedFrom: null,
       hasCredentials: !missing,
       credentialKind: item.credentials.kind,
       message: messages.length > 0 ? messages.join(" ") : null,
@@ -415,7 +461,70 @@ function parseFile(
     });
   }
 
-  return { name, provider, rows: publicRows, preview, error: null };
+  return { name, provider, rows: publicRows, preview, error: null, contentHash: hash };
+}
+
+function credentialKey(provider: ProviderId, credentials: Credentials): string {
+  const endpoint =
+    provider === "openprovider" ? (credentials.endpoint ?? DEFAULT_OPENPROVIDER_BASE) : "";
+  return JSON.stringify([credentials.apiKey, credentials.apiSecret, endpoint]);
+}
+
+function credentialsEqual(provider: ProviderId, left: Credentials, right: Credentials): boolean {
+  return credentialKey(provider, left) === credentialKey(provider, right);
+}
+
+/**
+ * 同注册商、凭据一致且唯一配对时，把新增行识别为原配置来源账号的标签改名，
+ * 避免改名被误判为“删除旧账号 + 新建账号”而丢失本地域名缓存与同步信息。
+ */
+function applyRenameCandidates(
+  files: ParsedImportFile[],
+  existingAccounts: ExistingImportAccount[],
+): void {
+  const matched = new Set<string>();
+  for (const file of files) {
+    for (const row of file.rows) {
+      if (row.existingAccountId) matched.add(`${row.provider}:${row.existingAccountId}`);
+    }
+  }
+
+  const createRows = new Map<string, ParsedImportRow[]>();
+  for (const file of files) {
+    for (const row of file.rows) {
+      if (row.action !== "create" || !row.credentials) continue;
+      const key = `${row.provider}:${credentialKey(row.provider, row.credentials)}`;
+      const list = createRows.get(key) ?? [];
+      list.push(row);
+      createRows.set(key, list);
+    }
+  }
+  if (createRows.size === 0) return;
+
+  const unmatchedAccounts = new Map<string, ExistingImportAccount[]>();
+  for (const account of existingAccounts) {
+    if (account.kind !== "live" || account.origin !== "config" || !account.credentials) continue;
+    const provider = account.providerId as ProviderId;
+    if (!SUPPORTED_PROVIDERS.has(provider)) continue;
+    if (matched.has(`${provider}:${account.id}`)) continue;
+    const key = `${provider}:${credentialKey(provider, account.credentials)}`;
+    const list = unmatchedAccounts.get(key) ?? [];
+    list.push(account);
+    unmatchedAccounts.set(key, list);
+  }
+
+  for (const [key, rows] of createRows) {
+    const accounts = unmatchedAccounts.get(key);
+    if (rows.length !== 1 || !accounts || accounts.length !== 1) continue;
+    const row = rows[0];
+    const account = accounts[0];
+    if (!row || !account) continue;
+    row.action = "update";
+    row.existingAccountId = account.id;
+    row.renamedFrom = account.label;
+    if (!row.modeExplicit) row.mode = account.mode as AccountMode;
+    row.message = `账号标签由“${account.label}”改为“${row.label}”，凭据一致：将更新原账号并保留本地域名缓存与上次同步时间。`;
+  }
 }
 
 export function readImportDirectory(
@@ -434,11 +543,53 @@ export function readImportDirectory(
   }
 
   const seenLabels = new Set<string>();
-  return entries
+  const files = entries
     .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".csv"))
     .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right))
     .map((name) => parseFile(directory, name, existingAccounts, seenLabels));
+  applyRenameCandidates(files, existingAccounts);
+  return files;
+}
+
+export function directoryFingerprint(files: ParsedImportFile[]): string {
+  return createHash("sha256")
+    .update(JSON.stringify(files.map((file) => [file.name, file.contentHash, file.error ?? ""])))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+function freshImportBlockedReason(files: ParsedImportFile[]): string | null {
+  if (files.length === 0) return "目录中没有 CSV 文件，无法全新导入。";
+  const invalid = files.find((file) => file.error);
+  if (invalid) {
+    return `配置文件 ${invalid.name} 无法解析：${invalid.error ?? "未知错误"}，无法全新导入。`;
+  }
+  return null;
+}
+
+export interface FreshImportPreview {
+  importableCount: number;
+  skippedCount: number;
+  blockedReason: string | null;
+}
+
+export function freshImportableRows(files: ParsedImportFile[]): ParsedImportRow[] {
+  return files
+    .flatMap((file) => file.rows)
+    .filter((row) => row.action === "create" && row.credentials !== null);
+}
+
+export function freshImportPreview(files: ParsedImportFile[]): FreshImportPreview {
+  const blockedReason = freshImportBlockedReason(files);
+  if (blockedReason) return { importableCount: 0, skippedCount: 0, blockedReason };
+  const total = files.reduce((sum, file) => sum + file.rows.length, 0);
+  const importable = freshImportableRows(files).length;
+  return {
+    importableCount: importable,
+    skippedCount: total - importable,
+    blockedReason: null,
+  };
 }
 
 export function readImportRow(
