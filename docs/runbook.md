@@ -168,7 +168,7 @@ PowerShell 使用 `$env:DD_DATA_DIR = "C:/Users/<用户>/AppData/Local/domain-da
 
 - 脚本运行本身只使用 Node 24.x 标准库，不新增项目依赖；`check` 会校验 pnpm 12.x，`setup`/`update` 调用 pnpm，`update` 还要求 Git。
 - 命令退出码：`0` 成功，`1` 运行失败，`2` 用法错误；错误与进度输出到 stderr，常规结果输出到 stdout。
-- `setup` 创建的默认 `.env` 仍为仅回环免密；局域网配置可使用 `--lan`/`--host`/`--port` 命令行选项，或按下一节修改 `.env` / 环境变量后再启动。
+- `setup` 创建的默认 `.env` 仍为仅回环免密；局域网配置可使用 `--lan`/`--host`/`--port` 命令行选项，或按[运行模式与切换](#运行模式与切换)修改 `.env` / 环境变量后再启动。
 - `restore` 会校验备份中的数据库文件与 `master.key` 同时存在，并用临时目录完成替换；当前数据的安全备份路径会在结束时列出。
 - 端口自动退避与单实例锁的完整规则见 [端口自动退避与单实例运行控制](design/port-auto-fallback.md)。
 - 面向普通用户的 Windows 便携包见下一节；Windows 便携包的 Inno Setup 安装包（`setup.exe`）仍作为后续步骤，设计见 [Windows 普通用户分发包设计](design/windows-package.md)；独立桌面窗口应用见 [Electron Windows 桌面应用](#electron-windows-桌面应用)。
@@ -259,6 +259,35 @@ pnpm package:electron
 | `LOG_LEVEL` | `info` | Fastify 日志级别：`trace`、`debug`、`info`、`warn`、`error`、`fatal` |
 | `DD_ACCOUNTS_DIR` | `~/Desktop/deploy_configs/domain_accounts` | 账号凭据 CSV 目录默认值；也可在导入弹窗“更改目录”中指定并持久化覆盖 |
 
+### 运行模式与切换
+
+应用内置默认与当前部署默认都是**仅本机免密**：没有 `.env` 或其他覆盖时监听 `127.0.0.1:8765`，`DD_AUTH_MODE=off`，打开即进入。局域网与密码登录都是按需开启的运行模式；配置优先级为命令行 > 进程环境变量 > `.env`，修改 `.env` 后必须重启服务才能生效。
+
+| 运行模式 | `.env` 或进程环境变量配置 | 监听地址 | 认证 | 适用场景与限制 |
+| --- | --- | --- | --- | --- |
+| 仅本机免密（默认） | `HOST=127.0.0.1`（或缺省）、`DD_AUTH_MODE=off`（或缺省），不设置 `DD_LAN_ACCESS` | `127.0.0.1` | 免密，自动本地会话；写请求仍校验 CSRF | 单机日常使用 |
+| 仅本机密码 | `HOST=127.0.0.1`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | `127.0.0.1` | 首次设密或登录 | 共享机器或需要登录门禁 |
+| 局域网 | `DD_LAN_ACCESS=1`，不设置回环 `HOST`；`DD_AUTH_MODE` 留空或 `password` | `0.0.0.0` | 自动 `password`；首次设密仅限服务器本机 | 可信局域网内其他设备访问；HTTP 不加密 |
+| 固定局域网 IP | `HOST=<局域网 IP>`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | 仅该 IP，不监听回环 | `password` | 只适用于已设密实例；无法通过回环地址首次设密 |
+
+持久切换通用步骤：
+
+1. 停止正在运行的实例（前台按 `Ctrl+C`；后台进程先按[停止、重启与端口](#停止重启与端口)确认 PID 再停止）。
+2. 按目标模式修改仓库根 `.env`；没有 `.env` 时从 [.env.example](../.env.example) 复制，保持不需要的开关为注释。
+3. 用 `pnpm start`（或 `pnpm dev`、`pnpm ops start`）重启。
+4. 用启动日志或 `http://127.0.0.1:<实际端口>/api/v1/auth/status` 核对 `authMode`、`lanAccess`、`setupRequired` 与 `setupAllowed`；`pnpm ops status` 只确认健康状态与地址。
+
+常用切换：
+
+- **仅本机免密 → 局域网**：按[局域网访问](#局域网访问)用 `.env` 持久化或 `pnpm start -- --lan` 临时启用；首次启用时在服务器本机打开 `http://127.0.0.1:<实际端口>/` 完成设密。
+- **仅本机免密 → 仅本机密码**：`.env` 保持 `HOST=127.0.0.1`，设置 `DD_AUTH_MODE=password`，重启后在本机完成首次设密或登录。
+- **仅本机密码 ↔ 仅本机免密**：`.env` 保持 `HOST=127.0.0.1`，只把 `DD_AUTH_MODE` 在 `password` 与 `off`（或删除该行）之间切换后重启；`off` 不需要密码，已设密码哈希仍保留。
+- **局域网 → 仅本机**：`.env` 注释或删除 `DD_LAN_ACCESS=1`，并设置 `HOST=127.0.0.1`，重启；需要免密时再把 `DD_AUTH_MODE` 设为 `off`（或删除该行）。只改其中一项（保留 `DD_LAN_ACCESS=1` 又设回环 `HOST`）会启动失败。
+- **仅本机 → 固定局域网 IP**：先按局域网模式完成首次设密，再把 `.env` 改为 `HOST=<局域网 IP>` 与 `DD_AUTH_MODE=password`、删除 `DD_LAN_ACCESS`，重启；此后只监听该 IP，本机回环入口不再可用。
+- **固定局域网 IP → 局域网或仅本机**：删除 `.env` 中的 `HOST=<局域网 IP>`，再按目标模式设置 `DD_LAN_ACCESS=1` 或 `HOST=127.0.0.1` 后重启。
+- **临时切换（不改写 `.env`）**：用 `pnpm start -- --lan`、`pnpm ops start --lan --port 9000`、`--host <地址>` 或 `--port <端口>` 覆盖本轮启动；`--lan` 与非回环 `--host` 强制 `password`，`--lan` 覆盖 `.env` 中的 `HOST` 与 `DD_AUTH_MODE=off`。若 `.env` 已持久化 `DD_LAN_ACCESS=1`，命令行传回环 `--host` 会因冲突启动失败；要临时回到仅本机，先从 `.env` 移除 `DD_LAN_ACCESS`（或在进程环境中把它覆盖为 `0`）。
+- **会话与密码**：切到 `password` 模式后，旧的免密会话不能继续访问受保护 API；密码哈希跨模式保留，忘记密码的处理见[局域网访问设计](design/lan-access.md#失败与回退)。
+
 ### 组合规则
 
 - `DD_LAN_ACCESS=1` + 未设置 `DD_AUTH_MODE`：绑定 `0.0.0.0`，自动使用密码模式。
@@ -346,7 +375,7 @@ pnpm start
 
 - macOS：在“系统设置 → 网络 → 防火墙 → 选项”中允许 `node` 接收传入连接，或使用已配置的防火墙工具把 TCP 8765 限制到本地子网；命令行未实测。
 
-- 恢复仅本机：注释掉 `DD_LAN_ACCESS`，设置 `HOST=127.0.0.1`，重启；命令行启动时去掉 `--lan` 与非回环 `--host`。密码哈希会保留，但本机默认仍按 `DD_AUTH_MODE` 决定是否免密。
+- 恢复仅本机：停止服务，注释或删除 `.env` 中的 `DD_LAN_ACCESS`，取消注释并设置 `HOST=127.0.0.1`，重启；两项必须同时处理，否则启动失败。需要免密时再把 `DD_AUTH_MODE` 设为 `off`（或删除该行）；命令行启动时去掉 `--lan` 与非回环 `--host`。密码哈希会保留，完整切换步骤见[运行模式与切换](#运行模式与切换)。
 - 局域网模式使用 HTTP，密码和会话在传输中不加密。只在可信局域网使用，不要做端口转发或暴露到公网。
 
 ## 数据、备份与恢复

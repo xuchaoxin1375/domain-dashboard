@@ -5,7 +5,7 @@
 - 关联决策：[ADR-0001：全 TypeScript 本地域名管理面板技术栈](adr/0001-tech-stack.md)
 - 关联调研：[多注册商域名管理面板调研报告](multi-registrar-domain-panel-research.md)
 - 工程档位：轻量工具、单人长期自用；按长期应用的最小基线执行，不引入多用户、分布式或 SLO 值班。
-- 当前决定：已实现 Phase 0 Mock 面板与 NS 变更闭环；本地默认免密，密码模式可选；同步任务中心、完整审计页与真实 API 留待后续阶段。
+- 当前决定：已实现 Phase 0 Mock 面板与 NS 变更闭环；默认仅本机免密，密码模式与局域网访问按需开启；同步任务中心、完整审计页与真实 API 留待后续阶段。
 
 ### 目标与非目标
 
@@ -66,7 +66,7 @@ flowchart LR
 
 ### 本地认证边界
 
-默认 `DD_AUTH_MODE=off`：只绑定 `127.0.0.1`，自动建立本地会话，不显示登录或首次设密页；写请求仍校验 CSRF。`DD_AUTH_MODE=password` 恢复首次设密与登录，用于共享机器或用户明确要求。`DD_LAN_ACCESS=1` 绑定 `0.0.0.0`；未显式设置 `DD_AUTH_MODE` 时自动切换密码模式，显式 `off` 会在启动时失败。首次设密只允许从回环地址完成；固定 `HOST` 指向具体非回环接口时不会监听回环，只适用于已设密实例。机制与取舍见[本地认证模式](design/auth-mode.md)与[局域网访问](design/lan-access.md)。
+默认 `DD_AUTH_MODE=off`：只绑定 `127.0.0.1`，自动建立本地会话，不显示登录或首次设密页；写请求仍校验 CSRF。`DD_AUTH_MODE=password` 恢复首次设密与登录，用于共享机器或用户明确要求。`DD_LAN_ACCESS=1` 绑定 `0.0.0.0`；未显式设置 `DD_AUTH_MODE` 时自动切换密码模式，显式 `off` 会在启动时失败。首次设密只允许从回环地址完成；固定 `HOST` 指向具体非回环接口时不会监听回环，只适用于已设密实例。内置默认与当前部署默认均为仅本机免密；持久切换在停止服务后修改 `.env` 并重启，临时切换使用 `--lan`、`--host`、`--port` 命令行选项，完整模式对照与切换步骤见 [runbook 的运行模式与切换](runbook.md#运行模式与切换)。机制与取舍见[本地认证模式](design/auth-mode.md)与[局域网访问](design/lan-access.md)。
 
 ### 数据模型
 
@@ -281,7 +281,7 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 
 ### 本地安全
 
-- 默认只监听 `127.0.0.1`；`DD_LAN_ACCESS=1` 可选局域网绑定，未显式设置 `DD_AUTH_MODE` 时自动切换密码认证，并把首次设密限制在本机。非回环地址不允许 `DD_AUTH_MODE=off`；固定 `HOST=<局域网 IP>` 只适用于已设密实例；公网部署与 HTTPS 反代不在当前范围。
+- 默认只监听 `127.0.0.1` 且免密；仅本机密码、局域网与固定局域网 IP 按需切换，完整模式对照与步骤见 [runbook 的运行模式与切换](runbook.md#运行模式与切换)。`DD_LAN_ACCESS=1` 可选局域网绑定，未显式设置 `DD_AUTH_MODE` 时自动切换密码认证，并把首次设密限制在本机。非回环地址不允许 `DD_AUTH_MODE=off`；固定 `HOST=<局域网 IP>` 只适用于已设密实例；公网部署与 HTTPS 反代不在当前范围。
 - 首次启动进入设置页，创建单用户密码；密码用 Node `crypto.scrypt` 加盐哈希，不引入额外原生密码库。
 - 登录后使用 HttpOnly、SameSite=Strict 的会话 Cookie；写操作要求 CSRF(Cross-Site Request Forgery, 跨站请求伪造) Token；校验 `Origin`/`Host`，防止 DNS rebinding。
 - 登录接口限流，避免本地暴力尝试。

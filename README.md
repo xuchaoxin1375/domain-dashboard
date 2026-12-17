@@ -13,7 +13,7 @@ pnpm install
 pnpm start
 ```
 
-打开 <http://127.0.0.1:8765/>。默认 `DD_AUTH_MODE=off`，只监听回环地址，打开即进入，不需要创建密码；需要密码登录时在 `.env` 或环境变量中设置 `DD_AUTH_MODE=password`。开发模式使用 `pnpm dev`（前端 watch + 服务端 watch，页面同样在 `8765`），完整检查使用 `pnpm check`；按 `Ctrl+C` 停止。
+打开 <http://127.0.0.1:8765/>。默认 `DD_AUTH_MODE=off`，只监听回环地址，打开即进入，不需要创建密码；需要密码登录时在 `.env` 或环境变量中设置 `DD_AUTH_MODE=password`，局域网等其他运行模式见[运行模式与切换](#运行模式与切换)。开发模式使用 `pnpm dev`（前端 watch + 服务端 watch，页面同样在 `8765`），完整检查使用 `pnpm check`；按 `Ctrl+C` 停止。
 
 跨平台部署与运维（预检、安装构建、启动、备份恢复、更新）可用 `pnpm ops --help`，说明见 [部署与运维脚本](docs/runbook.md#部署与运维脚本)。Windows 普通用户便携包可用 `pnpm package:windows` 生成（内置 Node 运行时）；目标机器已有 Node 24.x 时用 `node scripts/package-windows.mjs --runtime system` 生成精简版，说明与验收范围见 [Windows 普通用户分发包设计](docs/design/windows-package.md)。Windows 独立桌面窗口应用可用 `pnpm package:electron` 生成 NSIS 每用户安装器（单个 `setup.exe`，共用 `%LOCALAPPDATA%\domain-dashboard` 数据与配置；首次需先执行 `node apps/desktop/node_modules/electron/install.js` 下载 Electron 运行时，镜像变量见 runbook），说明见 [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)。
 
@@ -21,9 +21,24 @@ pnpm start
 
 运行时数据写入根目录 `data/`（不进入版本库）。配置示例见 [.env.example](.env.example)；启动、配置、备份与排障见 [启动、配置与数据运维](docs/runbook.md)。
 
+### 运行模式与切换
+
+应用内置默认与当前部署默认都是**仅本机免密**（`127.0.0.1:8765`、`DD_AUTH_MODE=off`）；局域网与密码登录按需开启。持久切换在停止服务后修改仓库根 `.env`，再用 `pnpm start` 或 `pnpm ops start` 重启；临时切换使用命令行选项，不改写 `.env`。优先级为命令行 > 进程环境变量 > `.env`。
+
+| 运行模式 | `.env` 关键配置 | 监听地址 | 认证 |
+| --- | --- | --- | --- |
+| 仅本机免密（默认） | `HOST=127.0.0.1`、`DD_AUTH_MODE=off`（两者均可省略），不设置 `DD_LAN_ACCESS` | `127.0.0.1` | 免密 |
+| 仅本机密码 | `HOST=127.0.0.1`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | `127.0.0.1` | 首次设密或登录 |
+| 局域网 | `DD_LAN_ACCESS=1`，不设置回环 `HOST` 与 `DD_AUTH_MODE=off` | `0.0.0.0` | 自动 `password`，首次设密仅限服务器本机 |
+| 固定局域网 IP | `HOST=<局域网 IP>`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | 仅该 IP | `password`，仅适用于已设密实例 |
+
+- 恢复仅本机时同时移除 `DD_LAN_ACCESS` 并设置 `HOST=127.0.0.1`，需要免密再加 `DD_AUTH_MODE=off` 或删除该行；只改其中一项会启动失败。
+- 仅本机密码与免密之间只切换 `DD_AUTH_MODE`；密码哈希跨模式保留。
+- 完整切换步骤、固定 IP 前置条件、冲突规则与排障见 [runbook 的运行模式与切换](docs/runbook.md#运行模式与切换) 与 [局域网访问](docs/runbook.md#局域网访问)。
+
 ### 局域网访问
 
-默认只监听 `127.0.0.1`。需要从同一局域网的手机或电脑访问时，有两种方式：只想本次启动生效可用下面的命令行选项；长期启用推荐用根目录 `.env` 持久化。
+默认只监听 `127.0.0.1`。需要从同一局域网的手机或电脑访问时，有两种方式：只想本次启动生效可用下面的命令行选项；长期启用推荐用根目录 `.env` 持久化（模式对照见上一节）。
 
 临时用命令行选项启动（不改写 `.env`）：
 
@@ -65,7 +80,7 @@ pnpm start
 
 - 其他设备连不上时，先确认防火墙允许 TCP 8765 且只限本地子网；完整规则和排障步骤见 [runbook 的故障排查](docs/runbook.md#故障排查)。
 - 局域网模式使用 HTTP，密码和会话在传输中不加密。只在可信局域网使用，不要做端口转发或暴露到公网。
-- 恢复仅本机：注释掉 `DD_LAN_ACCESS`，设置 `HOST=127.0.0.1` 后重启；命令行启动时去掉 `--lan` 与非回环 `--host`。
+- 恢复仅本机：停止服务，注释或删除 `DD_LAN_ACCESS` 并设置 `HOST=127.0.0.1` 后重启（需要免密时把 `DD_AUTH_MODE` 设为 `off` 或删除该行）；命令行启动时去掉 `--lan` 与非回环 `--host`。
 
 ### 已实现
 
