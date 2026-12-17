@@ -1,5 +1,21 @@
 const DAY = 86_400_000;
 
+const USD_FORMATTER = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
+
+export function formatUsdAmount(value: string | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  const text = value.trim();
+  if (!DECIMAL_RE.test(text)) return "—";
+  const amount = Number(text);
+  return Number.isFinite(amount) ? USD_FORMATTER.format(amount) : "—";
+}
+
 export function formatDateShort(value: string | null): string {
   if (!value) return "—";
   const date = new Date(value);

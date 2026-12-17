@@ -33,6 +33,8 @@ import type {
   NameserverPlanRequest,
   NameserverPreview,
   NameserverPreviewRequest,
+  NamesiloBillingOverview,
+  NamesiloOrderDetail,
   Operation,
   Settings,
   SettingsUpdate,
@@ -139,6 +141,20 @@ export function requestLifecycle(
     method: "POST",
     body: JSON.stringify({ action, ...(options.force ? { force: true } : {}) }),
   });
+}
+
+export function getNamesiloBilling(accountId: string): Promise<NamesiloBillingOverview> {
+  return apiFetch(`/accounts/${encodeURIComponent(accountId)}/billing`, { cache: "no-store" });
+}
+
+export function getNamesiloOrderDetail(
+  accountId: string,
+  orderNumber: string,
+): Promise<NamesiloOrderDetail> {
+  return apiFetch(
+    `/accounts/${encodeURIComponent(accountId)}/billing/orders/${encodeURIComponent(orderNumber)}`,
+    { cache: "no-store" },
+  );
 }
 
 export function getMeta(): Promise<Meta> {

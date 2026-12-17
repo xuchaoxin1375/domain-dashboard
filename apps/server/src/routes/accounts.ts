@@ -6,6 +6,9 @@ import {
   accountRemoveResultSchema,
   accountTestResultSchema,
   accountUpdateSchema,
+  namesiloBillingOverviewSchema,
+  namesiloOrderDetailSchema,
+  namesiloOrderNumberSchema,
   PROVIDER_AVAILABILITY,
   PROVIDER_CREDENTIAL_KIND,
   PROVIDER_LABELS,
@@ -23,6 +26,8 @@ import { providerAccounts } from "../db/schema.js";
 import { syncAccountDomains } from "../domains/sync.js";
 import { HttpError } from "../http/errors.js";
 import { createProvider, isLiveProvider } from "../providers/index.js";
+import { NamesiloApiError } from "../providers/namesilo/api.js";
+import { getBillingOverview, getOrderDetail } from "../providers/namesilo/billing.js";
 import { encryptCredentials } from "../security/credentials.js";
 import { createMockAccount } from "../services/seed.js";
 
@@ -76,6 +81,41 @@ function hasRequiredCredentials(
     : Boolean(credentials.apiKey && credentials.apiSecret);
 }
 
+function billingHttpError(error: unknown): HttpError {
+  if (error instanceof NamesiloApiError) {
+    if (
+      error.code === "PROVIDER_AUTH" ||
+      error.code === "PROVIDER_RATE_LIMITED" ||
+      error.code === "PROVIDER_REJECTED"
+    ) {
+      return new HttpError(422, error.code, error.message);
+    }
+    return new HttpError(
+      502,
+      error.code === "PROVIDER_UNAVAILABLE" ? "PROVIDER_UNAVAILABLE" : "PROVIDER_ERROR",
+      error.message,
+    );
+  }
+  return new HttpError(502, "PROVIDER_ERROR", "NameSilo 账单查询失败，请稍后重试。");
+}
+
+function billingAccount(
+  database: AppDatabase,
+  config: AppConfig,
+  id: string,
+): { credentials: { apiKey: string; apiSecret: string } } {
+  const row = getAccountRow(database, id);
+  if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
+  if (row.kind !== "live" || row.providerId !== "namesilo") {
+    throw new HttpError(422, "BILLING_UNSUPPORTED", "仅 NameSilo 真实账号支持账单查询。");
+  }
+  try {
+    return { credentials: accountCredentials(row, config.masterKey) };
+  } catch {
+    throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
+  }
+}
+
 export function registerAccountRoutes(
   app: FastifyInstance,
   database: AppDatabase,
@@ -83,6 +123,79 @@ export function registerAccountRoutes(
   syncRuns: SyncRunManager,
 ): void {
   app.get("/", async () => ({ items: listAccountSummaries(database) }));
+
+  app.get("/:id/billing", { logLevel: "warn" }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const id = (request.params as { id: string }).id;
+    const { credentials } = billingAccount(database, config, id);
+    const started = Date.now();
+    try {
+      const overview = await getBillingOverview(id, credentials);
+      request.server.log.info(
+        {
+          reqId: request.id,
+          accountId: id,
+          provider: "namesilo",
+          operation: "billing.overview",
+          orderCount: overview.orders.length,
+          durationMs: Date.now() - started,
+        },
+        "NameSilo billing overview queried",
+      );
+      return reply.send(namesiloBillingOverviewSchema.parse(overview));
+    } catch (error) {
+      const mapped = billingHttpError(error);
+      request.log.warn(
+        {
+          accountId: id,
+          provider: "namesilo",
+          operation: "billing.overview",
+          errorCode: mapped.code,
+          durationMs: Date.now() - started,
+        },
+        "NameSilo billing overview failed",
+      );
+      throw mapped;
+    }
+  });
+
+  app.get("/:id/billing/orders/:orderNumber", { logLevel: "warn" }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const params = request.params as { id: string; orderNumber: string };
+    const { credentials } = billingAccount(database, config, params.id);
+    if (!namesiloOrderNumberSchema.safeParse(params.orderNumber).success) {
+      throw new HttpError(400, "VALIDATION_ERROR", "Invalid order number.");
+    }
+    const started = Date.now();
+    try {
+      const detail = await getOrderDetail(params.id, credentials, params.orderNumber);
+      request.server.log.info(
+        {
+          reqId: request.id,
+          accountId: params.id,
+          provider: "namesilo",
+          operation: "billing.orderDetail",
+          itemCount: detail.items.length,
+          durationMs: Date.now() - started,
+        },
+        "NameSilo billing order detail queried",
+      );
+      return reply.send(namesiloOrderDetailSchema.parse(detail));
+    } catch (error) {
+      const mapped = billingHttpError(error);
+      request.log.warn(
+        {
+          accountId: params.id,
+          provider: "namesilo",
+          operation: "billing.orderDetail",
+          errorCode: mapped.code,
+          durationMs: Date.now() - started,
+        },
+        "NameSilo billing order detail failed",
+      );
+      throw mapped;
+    }
+  });
 
   app.post("/", async (request, reply) => {
     const parsed = accountCreateSchema.safeParse(request.body);

@@ -143,6 +143,18 @@ export const SYNC_SCOPE_COLUMNS: SyncScopeColumnConfig[] = [
   { key: "skipPreview", label: "跳过预览", width: 180, min: 160, max: 240 },
 ];
 
+export type NamesiloOrderColumnKey = "orderNumber" | "orderDate" | "method" | "total";
+
+export interface NamesiloOrderColumnConfig extends BaseColumnConfig<NamesiloOrderColumnKey> {}
+
+/** NameSilo 账单弹窗订单表：复用共享表格协议，无选择列；操作列固定 76px。 */
+export const NAMESILO_ORDER_COLUMNS: NamesiloOrderColumnConfig[] = [
+  { key: "orderNumber", label: "订单号", width: 116, min: 104, max: 200, required: true },
+  { key: "orderDate", label: "下单时间", width: 172, min: 152, max: 240, required: true },
+  { key: "method", label: "支付方式", width: 124, min: 112, max: 220, required: true },
+  { key: "total", label: "金额（USD）", width: 124, min: 116, max: 180, required: true },
+];
+
 export type WhoisRequiredColumnKey =
   "domain" | "status" | "registrar" | "expiresAt" | "source" | "message";
 

@@ -29,6 +29,7 @@ import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
+import { NamesiloBillingDialog } from "../components/NamesiloBillingDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { SyncActions } from "../components/SyncActions.js";
@@ -46,6 +47,7 @@ import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { supportsNamesiloBilling } from "../lib/namesilo-billing.js";
 import { syncItemShortLabel } from "../lib/sync-runs.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import {
@@ -91,7 +93,7 @@ function modeBadge(mode: AccountMode) {
 }
 
 const ACCOUNT_PAGE_SIZES = [10, 20, 50];
-const ACCOUNT_ACTIONS_COLUMN_WIDTH = 210;
+const ACCOUNT_ACTIONS_COLUMN_WIDTH = 280;
 const ACCOUNT_STATUS_VALUES = ["attention", "connected", "error", "unknown"] as const;
 type AccountStatusFilter = (typeof ACCOUNT_STATUS_VALUES)[number];
 type AccountSortOrder = "asc" | "desc";
@@ -220,6 +222,7 @@ export function AccountsPage() {
   const [editing, setEditing] = useState<AccountSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [billingAccount, setBillingAccount] = useState<AccountSummary | null>(null);
   const [removing, setRemoving] = useState<AccountSummary | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [form, setForm] = useState<AccountForm>(emptyForm);
@@ -1054,6 +1057,15 @@ export function AccountsPage() {
                               "测试连接"
                             )}
                           </button>
+                          {supportsNamesiloBilling(account) ? (
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              type="button"
+                              onClick={() => setBillingAccount(account)}
+                            >
+                              账单
+                            </button>
+                          ) : null}
                           <button
                             className="icon-btn icon-btn-sm"
                             type="button"
@@ -1148,6 +1160,10 @@ export function AccountsPage() {
         <Icon name="shield" size={14} />{" "}
         凭据不会出现在前端响应、日志或导出文件中。新建账号默认可写；需要只读时可在编辑弹窗中切回只读。
       </p>
+
+      {billingAccount ? (
+        <NamesiloBillingDialog account={billingAccount} onClose={() => setBillingAccount(null)} />
+      ) : null}
 
       <AccountRemoveDialog
         open={removing !== null}

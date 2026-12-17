@@ -30,17 +30,37 @@ export function Dialog({
   initialFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      const active = document.activeElement;
+      previousFocusRef.current =
+        active instanceof HTMLElement && active !== document.body ? active : null;
       dialog.showModal();
       initialFocusRef?.current?.focus();
     }
-    if (!open && dialog.open) dialog.close();
+    if (!open && dialog.open) {
+      dialog.close();
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    }
   }, [open, initialFocusRef]);
+
+  useEffect(
+    () => () => {
+      const dialog = ref.current;
+      if (dialog?.open) dialog.close();
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    },
+    [],
+  );
 
   return (
     <dialog

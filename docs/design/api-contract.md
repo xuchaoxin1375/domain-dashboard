@@ -2,8 +2,8 @@
 
 - 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入
 - 版本：`v1`
-- 日期：2026-12-15
-- 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
+- 日期：2026-12-17
+- 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
 - 契约真源：`packages/shared/src/schemas.ts`；本文是人可读的契约说明与示例。OpenAPI 生成尚未接入，不单独维护第二套字段。
 
 ## 总则
@@ -615,6 +615,62 @@ interface StatsSummary {
   "configRow": { "removed": true, "file": "spaceship.csv", "row": 12 }
 }
 ```
+
+### NameSilo 账单（只读）
+
+仅 `kind=live` 且 `provider=namesilo` 的账号可用；两个接口为只读 `GET`，响应带 `Cache-Control: no-store`，不改账号状态、域名缓存、同步任务或数据库，也不返回 API Key。请求不设请求体，不需要 CSRF Token。
+
+```ts
+interface NamesiloOrderSummary {
+  orderNumber: string;
+  orderDate: string; // NameSilo 原始文本 YYYY-MM-DD HH:mm:ss，不做时区换算
+  method: string;
+  total: string; // 十进制字符串，USD
+}
+
+interface NamesiloBillingOverview {
+  accountId: string;
+  provider: "namesilo";
+  currency: "USD";
+  balance: string;
+  fetchedAt: string;
+  orders: NamesiloOrderSummary[];
+}
+
+interface NamesiloOrderLine {
+  description: string;
+  yearsQty: number | null;
+  price: string | null;
+  subtotal: string | null;
+  status: string;
+}
+
+interface NamesiloOrderDetail {
+  accountId: string;
+  provider: "namesilo";
+  currency: "USD";
+  orderNumber: string;
+  orderDate: string;
+  method: string;
+  total: string;
+  items: NamesiloOrderLine[];
+  fetchedAt: string;
+}
+```
+
+### `GET /accounts/:id/billing`
+
+依次调用 NameSilo `getAccountBalance` 与 `listOrders`（进程内串行，请求间隔不少于 `NAMESILO_DETAIL_DELAY_MS`，默认 1000ms；不自动重试），返回 `NamesiloBillingOverview`。`orders` 按下单时间倒序、时间相同按订单号倒序；空订单返回 `[]`，余额为 0 返回 `"0"`。
+
+- 账号不存在：`404 NOT_FOUND`。
+- `kind=mock` 或非 NameSilo 账号：`422 BILLING_UNSUPPORTED`。
+- NameSilo 认证失败：`422 PROVIDER_AUTH`；限流：`422 PROVIDER_RATE_LIMITED`；其他业务拒绝：`422 PROVIDER_REJECTED`。
+- 上游 5xx/畸形响应：`502 PROVIDER_ERROR`；网络或超时：`502 PROVIDER_UNAVAILABLE`。
+- 业务成功码 `300`；字段规范化与错误映射详见 [NameSilo 账单查询](namesilo-billing.md)。
+
+### `GET /accounts/:id/billing/orders/:orderNumber`
+
+校验账号资格后调用 NameSilo `orderDetails?order_number=<orderNumber>`，返回 `NamesiloOrderDetail`。`orderNumber` 必须为 1–20 位数字，否则本地返回 `400 VALIDATION_ERROR` 且不请求上游；上游 `code=210` 映射为 `422 PROVIDER_REJECTED`，消息“订单不存在，或不属于当前 NameSilo 账号。”。其余账号资格、节流、错误分类与 `no-store` 规则同上。
 
 ## 应用设置
 

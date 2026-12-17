@@ -5884,8 +5884,8 @@ dialog.modal.modal-import {
 }
 
 .account-table .col-actions {
-  width: 210px;
-  min-width: 210px;
+  width: 280px;
+  min-width: 280px;
 }
 
 .sync-skip-toggle {
@@ -7638,5 +7638,346 @@ dialog.modal.modal-import {
 
   .settings-save-actions .btn {
     flex: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ NameSilo billing */
+
+.billing-dialog .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.billing-account-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.billing-account-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--c-text-2);
+  font-size: var(--text-sm);
+}
+
+.billing-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 16px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+  font-size: var(--text-sm);
+}
+
+.billing-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+}
+
+.billing-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.billing-label {
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.billing-balance {
+  color: var(--c-text);
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.billing-currency {
+  color: var(--c-text-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.billing-meta {
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+}
+
+.billing-refresh-error {
+  margin: 0;
+}
+
+.billing-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.65fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.billing-orders,
+.billing-detail {
+  min-width: 0;
+}
+
+.billing-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+
+.billing-section-head h3 {
+  margin: 0;
+  color: var(--c-text);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.billing-section-note {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-text-3);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.billing-orders .table-card {
+  overflow: hidden;
+}
+
+.billing-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 16px;
+  border: 1px dashed var(--c-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+  color: var(--c-text-3);
+  font-size: var(--text-sm);
+}
+
+.billing-empty svg {
+  flex: none;
+}
+
+.billing-empty strong {
+  display: block;
+  color: var(--c-text);
+  font-weight: 650;
+}
+
+.billing-empty span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+}
+
+.billing-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 220px;
+  padding: 14px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+  scroll-margin-top: 12px;
+}
+
+.billing-detail-placeholder {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 160px;
+  color: var(--c-text-3);
+  font-size: var(--text-sm);
+}
+
+.billing-detail-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.billing-detail-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 0;
+}
+
+.billing-detail-summary > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface);
+}
+
+.billing-detail-summary dt {
+  flex: none;
+  width: 56px;
+  margin: 0;
+  color: var(--c-text-3);
+  font-size: 11px;
+}
+
+.billing-detail-summary dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--c-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.billing-detail-summary dd > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.billing-items-title {
+  margin: 0;
+  color: var(--c-text-2);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.billing-detail-empty {
+  margin: 0;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+}
+
+.billing-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.billing-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface);
+}
+
+.billing-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.billing-item-head strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--c-text);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: normal;
+}
+
+.billing-item-amount {
+  flex: none;
+  color: var(--c-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  color: var(--c-text-3);
+  font-size: 11.5px;
+}
+
+.billing-detail-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px;
+  color: var(--c-text-2);
+  font-size: var(--text-sm);
+}
+
+.billing-detail-error strong {
+  color: var(--c-danger);
+}
+
+.billing-detail-error p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+@media (max-width: 899px) {
+  .billing-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .billing-dialog .modal-body {
+    padding: 12px;
+  }
+
+  .billing-summary {
+    align-items: flex-start;
+    padding: 12px;
+  }
+
+  .billing-balance {
+    font-size: 22px;
+  }
+
+  .billing-detail {
+    min-height: 0;
+    padding: 12px;
   }
 }

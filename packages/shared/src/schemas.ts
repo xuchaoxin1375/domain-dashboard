@@ -654,6 +654,54 @@ export const accountImportResetResultSchema = z.object({
 });
 export type AccountImportResetResult = z.infer<typeof accountImportResetResultSchema>;
 
+const moneyText = z
+  .string()
+  .min(1)
+  .max(40)
+  .regex(/^-?\d+(?:\.\d+)?$/, "Expected a decimal amount.");
+
+export const namesiloOrderNumberSchema = z.string().regex(/^\d{1,20}$/, "Invalid order number.");
+
+export const namesiloOrderSummarySchema = z.object({
+  orderNumber: z.string().min(1).max(32),
+  orderDate: z.string().min(1).max(40),
+  method: z.string().max(80),
+  total: moneyText,
+});
+export type NamesiloOrderSummary = z.infer<typeof namesiloOrderSummarySchema>;
+
+export const namesiloOrderLineSchema = z.object({
+  description: z.string().max(500),
+  yearsQty: z.number().nonnegative().nullable(),
+  price: moneyText.nullable(),
+  subtotal: moneyText.nullable(),
+  status: z.string().max(80),
+});
+export type NamesiloOrderLine = z.infer<typeof namesiloOrderLineSchema>;
+
+export const namesiloBillingOverviewSchema = z.object({
+  accountId: id,
+  provider: z.literal("namesilo"),
+  currency: z.literal("USD"),
+  balance: moneyText,
+  fetchedAt: isoString,
+  orders: z.array(namesiloOrderSummarySchema),
+});
+export type NamesiloBillingOverview = z.infer<typeof namesiloBillingOverviewSchema>;
+
+export const namesiloOrderDetailSchema = z.object({
+  accountId: id,
+  provider: z.literal("namesilo"),
+  currency: z.literal("USD"),
+  orderNumber: z.string().min(1).max(32),
+  orderDate: z.string().min(1).max(40),
+  method: z.string().max(80),
+  total: moneyText,
+  items: z.array(namesiloOrderLineSchema),
+  fetchedAt: isoString,
+});
+export type NamesiloOrderDetail = z.infer<typeof namesiloOrderDetailSchema>;
+
 export const apiErrorSchema = z.object({
   error: z.object({
     code: z.string(),

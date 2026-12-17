@@ -28,6 +28,8 @@ import {
   getMeta,
   getNameserverBatch,
   getNameserverBatches,
+  getNamesiloBilling,
+  getNamesiloOrderDetail,
   getOperation,
   getSettings,
   getStats,
@@ -67,6 +69,36 @@ export function useMeta() {
 
 export function useAccounts() {
   return useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
+}
+
+export function useNamesiloBilling(accountId: string | null) {
+  return useQuery({
+    queryKey: ["namesilo-billing", accountId],
+    queryFn: () => getNamesiloBilling(accountId as string),
+    enabled: Boolean(accountId),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+export function useNamesiloOrderDetail(
+  accountId: string | null,
+  orderNumber: string | null,
+  revision = 0,
+) {
+  return useQuery({
+    queryKey: ["namesilo-billing-order", accountId, revision, orderNumber],
+    queryFn: () => getNamesiloOrderDetail(accountId as string, orderNumber as string),
+    enabled: Boolean(accountId && orderNumber),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 }
 
 export function useDomains(filters: DomainListQuery) {
