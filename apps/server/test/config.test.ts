@@ -219,6 +219,26 @@ describe("loadConfig LAN access", () => {
     expect(() => loadConfig({ port: 12.5 })).toThrow(/--port/);
   });
 
+  it("lets --no-lan override LAN env and HOST without changing auth mode", () => {
+    process.env.HOST = "192.168.1.20";
+    process.env.DD_LAN_ACCESS = "1";
+    process.env.DD_AUTH_MODE = "password";
+    const password = loadConfig({ noLan: true });
+    expect(password.host).toBe("127.0.0.1");
+    expect(password.lanAccess).toBe(false);
+    expect(password.authMode).toBe("password");
+
+    process.env.DD_AUTH_MODE = "off";
+    const off = loadConfig({ noLan: true });
+    expect(off.host).toBe("127.0.0.1");
+    expect(off.authMode).toBe("off");
+    expect(off.lanAccess).toBe(false);
+
+    expect(loadConfig({ noLan: true, host: "127.0.0.1" }).host).toBe("127.0.0.1");
+    expect(() => loadConfig({ lan: true, noLan: true })).toThrow(/互斥/);
+    expect(() => loadConfig({ noLan: true, host: "192.168.1.20" })).toThrow(/--no-lan/);
+  });
+
   it("keeps lifecycle control restricted to loopback with CLI overrides", () => {
     process.env.DD_LIFECYCLE_CONTROL = "local";
     expect(() => loadConfig({ lan: true })).toThrow(/DD_LIFECYCLE_CONTROL=local/);

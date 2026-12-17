@@ -1,7 +1,12 @@
-import type { LifecycleBusyDetails, RuntimeCapabilities } from "@domain-dashboard/shared";
+import type {
+  HealthStatus,
+  LifecycleBusyDetails,
+  RuntimeCapabilities,
+} from "@domain-dashboard/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, requestLifecycle } from "../api/client.js";
+import { resolveRestartPollState } from "../lib/health.js";
 import { Icon, type IconName } from "../lib/icons.js";
 import {
   type LifecycleMenuAction,
@@ -20,7 +25,7 @@ export interface LifecycleDialogState {
 export type LifecycleScreenState =
   | { kind: "stopped" }
   | { kind: "quitting" }
-  | { kind: "restarting"; via: "http" | "bridge" }
+  | { kind: "restarting"; via: "http" | "bridge"; previousStartedAt?: string | null }
   | { kind: "restart-error"; message: string };
 
 export interface AppLifecycleController {
@@ -206,9 +211,11 @@ export function useAppLifecycle(
           }
           return;
         }
+        const previousStartedAt =
+          queryClient.getQueryData<HealthStatus>(["health"])?.startedAt ?? null;
         await requestLifecycle("restart", { force });
         setDialog(null);
-        setScreen({ kind: "restarting", via: "http" });
+        setScreen({ kind: "restarting", via: "http", previousStartedAt });
       } catch (error) {
         if (error instanceof ApiError && error.code === "LIFECYCLE_BUSY" && !force) {
           const busyDetails = parseBusyDetails(error.details);
@@ -226,18 +233,19 @@ export function useAppLifecycle(
         pendingRef.current = false;
       }
     },
-    [capabilities.bridge, dialog, reloadAfterRestart],
+    [capabilities.bridge, dialog, queryClient, reloadAfterRestart],
   );
 
   useEffect(() => {
     if (screen?.kind !== "restarting" || screen.via !== "http") return;
+    const previousStartedAt = screen.previousStartedAt ?? null;
     let cancelled = false;
     let timer: number | null = null;
-    const startedAt = Date.now();
+    const pollStartedAt = Date.now();
     let downSeen = false;
     const poll = async () => {
       if (cancelled) return;
-      const elapsed = Date.now() - startedAt;
+      const elapsed = Date.now() - pollStartedAt;
       if (elapsed > 30_000) {
         setScreen({
           kind: "restart-error",
@@ -246,6 +254,7 @@ export function useAppLifecycle(
         return;
       }
       let healthy = false;
+      let startedAt: string | null = null;
       try {
         const response = await fetch("/api/v1/health", {
           cache: "no-store",
@@ -255,19 +264,26 @@ export function useAppLifecycle(
           const body = (await response.json().catch(() => null)) as {
             service?: string;
             status?: string;
+            startedAt?: unknown;
           } | null;
-          healthy = body?.service === "domain-dashboard" && body?.status === "ok";
+          if (body?.service === "domain-dashboard" && body?.status === "ok") {
+            healthy = true;
+            startedAt = typeof body.startedAt === "string" ? body.startedAt : null;
+          }
         }
       } catch {
         healthy = false;
       }
       if (cancelled) return;
-      if (!healthy) {
-        downSeen = true;
-        timer = window.setTimeout(() => void poll(), 500);
-        return;
-      }
-      if (downSeen || elapsed >= 5000) {
+      const next = resolveRestartPollState({
+        healthy,
+        startedAt,
+        previousStartedAt,
+        downSeen,
+        elapsedMs: elapsed,
+      });
+      downSeen = next.downSeen;
+      if (next.reload) {
         reloadPage();
         return;
       }

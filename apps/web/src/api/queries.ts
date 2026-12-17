@@ -29,6 +29,7 @@ import {
   getCurrentWhoisJob,
   getDomain,
   getDomains,
+  getHealthStatus,
   getMeta,
   getNameserverBatch,
   getNameserverBatches,
@@ -64,6 +65,17 @@ export function useAuthStatus() {
     queryFn: getAuthStatus,
     retry: false,
     staleTime: 30_000,
+  });
+}
+
+export function useHealthStatus() {
+  return useQuery({
+    queryKey: ["health"],
+    queryFn: getHealthStatus,
+    retry: false,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
 }
 

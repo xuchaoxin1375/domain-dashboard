@@ -6,12 +6,18 @@ import type { FastifyInstance } from "fastify";
 export const PORT_AUTO_MAX_ATTEMPTS = 20;
 export const RUNTIME_PORT_FILE = "runtime-port.json";
 export const INSTANCE_LOCK_FILE = "server.lock";
+export const OPS_CONTROL_FILE = "ops-control.json";
 
 export interface RuntimePortRecord {
   pid: number;
   host: string;
   port: number;
   startedAt: string;
+}
+
+export interface OpsControlRecord {
+  pid: number;
+  token: string;
 }
 
 interface InstanceLockRecord {
@@ -61,6 +67,54 @@ export function runtimePortPath(dataDir: string): string {
 
 export function instanceLockPath(dataDir: string): string {
   return path.join(dataDir, INSTANCE_LOCK_FILE);
+}
+
+export function opsControlPath(dataDir: string): string {
+  return path.join(dataDir, OPS_CONTROL_FILE);
+}
+
+export function readOpsControlRecord(dataDir: string): OpsControlRecord | null {
+  try {
+    const parsed = JSON.parse(
+      fs.readFileSync(opsControlPath(dataDir), "utf8"),
+    ) as Partial<OpsControlRecord>;
+    if (
+      typeof parsed.pid === "number" &&
+      Number.isInteger(parsed.pid) &&
+      parsed.pid > 0 &&
+      typeof parsed.token === "string" &&
+      parsed.token.length >= 16
+    ) {
+      return { pid: parsed.pid, token: parsed.token };
+    }
+  } catch {
+    // Missing or malformed ops control record is treated as absent.
+  }
+  return null;
+}
+
+export function writeOpsControlRecord(dataDir: string, record: OpsControlRecord): void {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const target = opsControlPath(dataDir);
+  const temp = `${target}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(record, null, 2), { mode: 0o600 });
+    fs.rmSync(target, { force: true });
+    fs.renameSync(temp, target);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+export function removeOpsControlRecord(dataDir: string): void {
+  fs.rmSync(opsControlPath(dataDir), { force: true });
+}
+
+export function clearOpsControlRecordForPid(dataDir: string, pid = process.pid): void {
+  const record = readOpsControlRecord(dataDir);
+  if (record?.pid === pid) {
+    removeOpsControlRecord(dataDir);
+  }
 }
 
 export function readRuntimePortRecord(dataDir: string): RuntimePortRecord | null {

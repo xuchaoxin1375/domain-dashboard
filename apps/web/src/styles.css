@@ -6966,6 +6966,69 @@ dialog.modal.modal-import {
   box-shadow: var(--elev-1);
 }
 
+.restart-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 32px;
+  border-bottom: 1px solid var(--c-warning-border);
+  background: var(--c-warning-bg);
+  color: var(--c-text);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.restart-notice-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--c-warning);
+}
+
+.restart-notice-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1 1 280px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.restart-notice-copy strong {
+  color: var(--c-text);
+  font-weight: 650;
+}
+
+.restart-notice-copy span {
+  color: var(--c-text-2);
+}
+
+.restart-notice-cmd {
+  padding: 1px 5px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-xs);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.restart-notice .btn {
+  flex: none;
+}
+
+@media (max-width: 768px) {
+  .restart-notice {
+    align-items: flex-start;
+    padding: 8px 16px;
+  }
+
+  .restart-notice-copy {
+    flex-basis: 100%;
+  }
+}
+
 .scope-main {
   display: flex;
   align-items: center;

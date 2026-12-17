@@ -412,6 +412,18 @@ export const lifecycleBusyDetailsSchema = z.object({
 });
 export type LifecycleBusyDetails = z.infer<typeof lifecycleBusyDetailsSchema>;
 
+export const opsShutdownRequestSchema = z
+  .object({
+    force: z.boolean().optional(),
+  })
+  .strict();
+export type OpsShutdownRequest = z.infer<typeof opsShutdownRequestSchema>;
+
+export const opsShutdownAcceptedSchema = z.object({
+  accepted: z.literal(true),
+});
+export type OpsShutdownAccepted = z.infer<typeof opsShutdownAcceptedSchema>;
+
 export const authStatusSchema = z.object({
   authMode: z.enum(["off", "password"]),
   lanAccess: z.boolean(),
@@ -794,4 +806,7 @@ export const healthSchema = z.object({
   version: z.string(),
   database: z.literal("ok"),
   uptimeSeconds: z.number().nonnegative(),
+  startedAt: z.string(),
+  buildChanged: z.boolean(),
 });
+export type HealthStatus = z.infer<typeof healthSchema>;

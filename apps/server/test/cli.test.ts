@@ -6,7 +6,7 @@ describe("server CLI options", () => {
     expect(parseServerArgs([])).toEqual({ help: false, overrides: {} });
   });
 
-  it("parses --lan, --host and --port including equals syntax", () => {
+  it("parses --lan, --no-lan, --host and --port including equals syntax", () => {
     expect(parseServerArgs(["--lan"])).toEqual({
       help: false,
       overrides: { lan: true },
@@ -14,6 +14,14 @@ describe("server CLI options", () => {
     expect(parseServerArgs(["--lan", "--host", "192.168.1.30", "--port", "9100"])).toEqual({
       help: false,
       overrides: { lan: true, host: "192.168.1.30", port: 9100 },
+    });
+    expect(parseServerArgs(["--no-lan", "--port=9000"])).toEqual({
+      help: false,
+      overrides: { noLan: true, port: 9000 },
+    });
+    expect(parseServerArgs(["--no-lan", "--host", "127.0.0.1"])).toEqual({
+      help: false,
+      overrides: { noLan: true, host: "127.0.0.1" },
     });
     expect(parseServerArgs(["--host=0.0.0.0", "--port=9000"])).toEqual({
       help: false,
@@ -25,6 +33,7 @@ describe("server CLI options", () => {
     expect(parseServerArgs(["-h"]).help).toBe(true);
     expect(parseServerArgs(["--help"]).help).toBe(true);
     expect(SERVER_HELP).toMatch(/--lan/);
+    expect(SERVER_HELP).toMatch(/--no-lan/);
     expect(SERVER_HELP).toMatch(/--host/);
     expect(SERVER_HELP).toMatch(/--port/);
     expect(SERVER_HELP).toMatch(/优先级/);
@@ -52,5 +61,12 @@ describe("server CLI options", () => {
       lan: true,
       host: "0.0.0.0",
     });
+  });
+
+  it("rejects --no-lan conflicts with --lan and non-loopback --host", () => {
+    expect(() => parseServerArgs(["--lan", "--no-lan"])).toThrow(/互斥/);
+    for (const host of ["0.0.0.0", "192.168.1.30", "::"]) {
+      expect(() => parseServerArgs(["--no-lan", "--host", host])).toThrow(/--no-lan/);
+    }
   });
 });

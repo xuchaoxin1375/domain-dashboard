@@ -27,9 +27,11 @@ import {
   type LifecycleHooks,
   registerLifecycleRoutes,
   runtimeCapabilities,
+  type ShutdownState,
 } from "./routes/lifecycle.js";
 import { registerMetaRoutes } from "./routes/meta.js";
 import { registerNameserverRoutes } from "./routes/nameservers.js";
+import { type OpsControlHooks, registerOpsRoutes } from "./routes/ops.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerStatsRoutes } from "./routes/stats.js";
 import { registerSyncRunRoutes } from "./routes/sync-runs.js";
@@ -45,6 +47,7 @@ const PUBLIC_API_PATHS = new Set([
   "/api/v1/auth/login",
   "/api/v1/health",
 ]);
+const OPS_CONTROL_PATHS = new Set(["/api/v1/system/ops/shutdown"]);
 
 export interface BuildAppOptions {
   config: AppConfig;
@@ -52,6 +55,9 @@ export interface BuildAppOptions {
   seed?: boolean;
   staticRoot?: string | null;
   lifecycle?: LifecycleHooks;
+  opsControl?: OpsControlHooks;
+  startedAt?: Date;
+  serverBuildDir?: string;
   whoisService?: WhoisService;
 }
 
@@ -76,7 +82,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   recoverInterruptedOperations(database);
   recoverInterruptedBatchRuns(database);
 
-  const startedAt = Date.now();
+  const startedAt = options.startedAt ?? new Date();
   const app = Fastify({
     logger: options.config.logger
       ? {
@@ -85,6 +91,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
             "req.headers.authorization",
             "req.headers.cookie",
             "req.headers['x-csrf-token']",
+            "req.headers['x-ops-token']",
             "password",
             "token",
             "secret",
@@ -139,7 +146,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.addHook("onRequest", async (request, reply) => {
     const pathname = pathnameOf(request.url);
     if (!pathname.startsWith("/api/v1")) return;
-    if (PUBLIC_API_PATHS.has(pathname)) return;
+    if (PUBLIC_API_PATHS.has(pathname) || OPS_CONTROL_PATHS.has(pathname)) return;
 
     const token =
       options.config.authMode === "off"
@@ -173,6 +180,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     options.lifecycle.getBusyDetails = () => countActiveWork(database, syncRuns);
   }
   const runtime = runtimeCapabilities(options.config, Boolean(options.lifecycle));
+  const shutdownState: ShutdownState = { inProgress: false };
   await app.register(
     async (instance) => {
       registerAuthRoutes(
@@ -187,10 +195,26 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerLifecycleRoutes(instance, database, options.config, syncRuns, options.lifecycle);
+      registerLifecycleRoutes(
+        instance,
+        database,
+        options.config,
+        syncRuns,
+        options.lifecycle,
+        shutdownState,
+      );
     },
     { prefix: "/api/v1/system" },
   );
+  const opsControl = options.opsControl;
+  if (opsControl) {
+    await app.register(
+      async (instance) => {
+        registerOpsRoutes(instance, database, syncRuns, opsControl, shutdownState);
+      },
+      { prefix: "/api/v1/system/ops" },
+    );
+  }
   await app.register(
     async (instance) => {
       registerAccountRoutes(instance, database, options.config, syncRuns);
@@ -235,7 +259,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerHealthRoutes(instance, database, startedAt);
+      registerHealthRoutes(instance, database, startedAt, options.serverBuildDir);
     },
     { prefix: "/api/v1/health" },
   );

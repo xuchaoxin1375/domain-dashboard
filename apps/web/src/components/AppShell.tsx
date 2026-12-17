@@ -2,7 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "../api/client.js";
-import { useAccounts, useAuthStatus, useDomain, useStats } from "../api/queries.js";
+import {
+  useAccounts,
+  useAuthStatus,
+  useDomain,
+  useHealthStatus,
+  useStats,
+} from "../api/queries.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon, type IconName } from "../lib/icons.js";
@@ -94,9 +100,11 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const accounts = useAccounts();
+  const health = useHealthStatus();
   const stats = useStats({});
   const auth = useAuthStatus();
   const syncRun = useSyncRunContext();
+  const buildChanged = health.data?.buildChanged === true;
   const activeSyncRun = isSyncRunActive(syncRun.run) ? syncRun.run : null;
   const searchParams = new URLSearchParams(location.search);
   const activeDomainId = location.pathname === "/domains" ? searchParams.get("domain") : null;
@@ -402,6 +410,31 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
       />
 
       <main className="main" id="main">
+        {buildChanged ? (
+          <div className="restart-notice" role="status">
+            <span className="restart-notice-icon" aria-hidden="true">
+              <Icon name="alert" size={16} />
+            </span>
+            <div className="restart-notice-copy">
+              <strong>服务代码已更新，待重启</strong>
+              <span>当前页面仍由旧构建提供服务。</span>
+              {lifecycleActions.restartService ? null : (
+                <span>
+                  请在服务器本机运行 <code className="restart-notice-cmd">pnpm ops restart</code>。
+                </span>
+              )}
+            </div>
+            {lifecycleActions.restartService ? (
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                onClick={() => lifecycle.requestAction("restart")}
+              >
+                <Icon name="rotate" size={14} /> 重启服务
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="main-inner">
           <Suspense fallback={<LoadingScreen label="正在加载页面…" />}>
             <Outlet />

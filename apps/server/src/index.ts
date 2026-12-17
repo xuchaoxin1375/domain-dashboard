@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { LifecycleAction, LifecycleBusyDetails } from "@domain-dashboard/shared";
@@ -10,14 +11,18 @@ import { lanUrls } from "./network/lan.js";
 import type { LifecycleHooks } from "./routes/lifecycle.js";
 import {
   acquireInstanceLock,
+  clearOpsControlRecordForPid,
   clearRuntimePortRecord,
   listenWithFallback,
+  removeOpsControlRecord,
   removeRuntimePortRecord,
+  writeOpsControlRecord,
   writeRuntimePortRecord,
 } from "./startup.js";
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 const RESTART_EXIT_CODE = 75;
+const startedAt = new Date();
 
 let cli: ReturnType<typeof parseServerArgs>;
 try {
@@ -46,17 +51,20 @@ if (fs.existsSync(envPath)) {
 }
 
 const config = loadConfig(cli.overrides);
+const opsToken = randomBytes(32).toString("base64url");
 const instanceLock = await acquireInstanceLock(config.dataDir).catch((error: unknown) => {
   console.error(`无法启动服务: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 });
 removeRuntimePortRecord(config.dataDir);
+removeOpsControlRecord(config.dataDir);
 
 let cleanedUp = false;
 const cleanup = () => {
   if (cleanedUp) return;
   cleanedUp = true;
   clearRuntimePortRecord(config.dataDir, process.pid);
+  clearOpsControlRecordForPid(config.dataDir, process.pid);
   instanceLock.release();
 };
 process.once("exit", cleanup);
@@ -102,7 +110,15 @@ try {
     activeBatches: 0,
     runningOperations: 0,
   });
-  app = await buildApp({ config, lifecycle: lifecycleHooks });
+  app = await buildApp({
+    config,
+    lifecycle: lifecycleHooks,
+    opsControl: {
+      token: opsToken,
+      onShutdown: () => requestShutdown("stop"),
+    },
+    startedAt,
+  });
 
   if (config.authMode === "off") {
     app.log.warn(
@@ -128,8 +144,9 @@ try {
     pid: process.pid,
     host: config.host,
     port: actualPort,
-    startedAt: new Date().toISOString(),
+    startedAt: startedAt.toISOString(),
   });
+  writeOpsControlRecord(config.dataDir, { pid: process.pid, token: opsToken });
 
   if (actualPort !== config.port) {
     app.log.warn(

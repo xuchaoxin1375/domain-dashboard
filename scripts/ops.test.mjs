@@ -80,11 +80,24 @@ test("parseCliArgs parses commands, options and help", () => {
   assert.equal(start.options.lan, true);
   assert.equal(start.options.host, "192.168.1.30");
   assert.equal(start.options.port, "9000");
+  const noLan = parseCliArgs(["start", "--no-lan", "--port", "9100"]);
+  assert.equal(noLan.command, "start");
+  assert.equal(noLan.options["no-lan"], true);
+  assert.equal(noLan.options.port, "9100");
+  const stop = parseCliArgs(["stop", "--force"]);
+  assert.equal(stop.command, "stop");
+  assert.equal(stop.options.force, true);
+  const status = parseCliArgs(["status", "--json"]);
+  assert.equal(status.command, "status");
+  assert.equal(status.options.json, true);
   const restart = parseCliArgs(["restart", "--lan", "--host", "192.168.1.30", "--port", "9000"]);
   assert.equal(restart.command, "restart");
   assert.equal(restart.options.lan, true);
   assert.equal(restart.options.host, "192.168.1.30");
   assert.equal(restart.options.port, "9000");
+  const restartForce = parseCliArgs(["restart", "--no-lan", "--force"]);
+  assert.equal(restartForce.options["no-lan"], true);
+  assert.equal(restartForce.options.force, true);
   const cleanup = parseCliArgs(["cleanup-mock", "--apply", "--backup-out", "/tmp/backup"]);
   assert.equal(cleanup.command, "cleanup-mock");
   assert.equal(cleanup.options.apply, true);
@@ -145,6 +158,26 @@ test("readRuntimeConfig applies start CLI overrides ahead of env", () => {
   assert.equal(host.host, "0.0.0.0");
   assert.equal(host.port, 9200);
 
+  const noLan = readRuntimeConfig(
+    root,
+    { HOST: "192.168.1.20", DD_LAN_ACCESS: "1", DD_AUTH_MODE: "off" },
+    { noLan: true },
+  );
+  assert.equal(noLan.host, "127.0.0.1");
+  assert.equal(
+    readRuntimeConfig(
+      root,
+      { HOST: "192.168.1.20", DD_LAN_ACCESS: "1" },
+      { noLan: true, host: "127.0.0.1" },
+    ).host,
+    "127.0.0.1",
+  );
+  assert.throws(() => readRuntimeConfig(root, env, { lan: true, noLan: true }), /互斥/);
+  assert.throws(
+    () => readRuntimeConfig(root, env, { noLan: true, host: "192.168.1.20" }),
+    /--no-lan/,
+  );
+
   assert.throws(
     () => readRuntimeConfig(root, { DD_LAN_ACCESS: "1" }, { host: "127.0.0.1" }),
     /loopback --host/,
@@ -164,7 +197,17 @@ test("parseStartOptions validates and forwards start flags", () => {
     args: ["--host", "127.0.0.1", "--port", "9000"],
   });
   assert.deepEqual(parseStartOptions({}), { overrides: {}, args: [] });
+  assert.deepEqual(parseStartOptions({ "no-lan": true, port: "9000" }), {
+    overrides: { noLan: true, port: 9000 },
+    args: ["--no-lan", "--port", "9000"],
+  });
+  assert.deepEqual(parseStartOptions({ "no-lan": true, host: "127.0.0.1" }), {
+    overrides: { noLan: true, host: "127.0.0.1" },
+    args: ["--no-lan", "--host", "127.0.0.1"],
+  });
   assert.throws(() => parseStartOptions({ lan: true, host: "127.0.0.1" }), /--lan/);
+  assert.throws(() => parseStartOptions({ lan: true, "no-lan": true }), /互斥/);
+  assert.throws(() => parseStartOptions({ "no-lan": true, host: "192.168.1.30" }), /--no-lan/);
   assert.throws(() => parseStartOptions({ host: "   " }), /--host/);
   for (const port of ["0", "65536", "12.5", "abc", ""]) {
     assert.throws(() => parseStartOptions({ port }), /--port/);
@@ -601,16 +644,34 @@ test("CLI help and usage errors use the documented exit codes", () => {
   );
   assert.equal(badRestartLan.status, 2);
   assert.match(badRestartLan.stderr, /--lan/);
+
+  const badNoLan = spawnSync(process.execPath, [script, "start", "--lan", "--no-lan"], {
+    encoding: "utf8",
+  });
+  assert.equal(badNoLan.status, 2);
+  assert.match(badNoLan.stderr, /互斥/);
+
+  const badNoLanHost = spawnSync(
+    process.execPath,
+    [script, "restart", "--no-lan", "--host", "0.0.0.0"],
+    { encoding: "utf8" },
+  );
+  assert.equal(badNoLanHost.status, 2);
+  assert.match(badNoLanHost.stderr, /--no-lan/);
 });
 
-test("ops help documents start/restart CLI options", () => {
+test("ops help documents start/restart/stop/status CLI options", () => {
   const script = fileURLToPath(new URL("./ops.mjs", import.meta.url));
   const help = spawnSync(process.execPath, [script, "--help"], { encoding: "utf8" });
   assert.equal(help.status, 0);
   assert.match(help.stdout, /restart/);
   assert.match(help.stdout, /--lan/);
+  assert.match(help.stdout, /--no-lan/);
   assert.match(help.stdout, /--host/);
   assert.match(help.stdout, /--port/);
+  assert.match(help.stdout, /stop/);
+  assert.match(help.stdout, /--force/);
+  assert.match(help.stdout, /--json/);
   assert.match(help.stdout, /cleanup-mock/);
   assert.match(help.stdout, /--backup-out/);
 });
@@ -619,12 +680,18 @@ function fakeServerSource() {
   return `const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const TOKEN = process.env.FAKE_OPS_TOKEN || "fake-ops-token-0123456789abcdef";
 function argValue(flag) {
   const index = process.argv.indexOf(flag);
   return index >= 0 && process.argv[index + 1] ? process.argv[index + 1] : undefined;
 }
 const lan = process.argv.includes("--lan");
-const host = argValue("--host") || process.env.HOST || (lan ? "0.0.0.0" : "127.0.0.1");
+const noLan = process.argv.includes("--no-lan");
+const legacy = process.env.FAKE_LEGACY === "1";
+const busy = process.env.FAKE_BUSY === "1";
+const host = noLan
+  ? (argValue("--host") || "127.0.0.1")
+  : (argValue("--host") || process.env.HOST || (lan ? "0.0.0.0" : "127.0.0.1"));
 const port = Number(argValue("--port") || process.env.PORT || "8765");
 const dataDir = path.resolve(process.cwd(), process.env.DD_DATA_DIR || "data");
 const lanAccess = !new Set(["127.0.0.1", "localhost", "::1", "[::1]"]).has(String(host).toLowerCase());
@@ -632,10 +699,58 @@ const authMode = String(process.env.DD_AUTH_MODE || "off").toLowerCase() === "pa
 fs.mkdirSync(dataDir, { recursive: true });
 const startedAt = new Date().toISOString();
 fs.writeFileSync(path.join(dataDir, "server.lock"), JSON.stringify({ pid: process.pid, startedAt }), "utf8");
+let shuttingDown = false;
 const server = http.createServer((request, response) => {
+  if (!legacy && request.method === "POST" && request.url === "/api/v1/system/ops/shutdown") {
+    let raw = "";
+    request.on("data", (chunk) => { raw += chunk; });
+    request.on("end", () => {
+      response.setHeader("content-type", "application/json");
+      response.setHeader("cache-control", "no-store");
+      if (request.headers["x-ops-token"] !== TOKEN) {
+        response.writeHead(401);
+        response.end(JSON.stringify({ error: { code: "OPS_AUTH_REQUIRED", message: "bad token" } }));
+        return;
+      }
+      let body = {};
+      try { body = raw ? JSON.parse(raw) : {}; } catch {
+        response.writeHead(400);
+        response.end(JSON.stringify({ error: { code: "VALIDATION_ERROR", message: "bad json" } }));
+        return;
+      }
+      if (busy && body.force !== true) {
+        response.writeHead(409);
+        response.end(JSON.stringify({
+          error: {
+            code: "OPS_BUSY",
+            message: "busy",
+            details: { activeSyncRun: false, activeBatches: 1, runningOperations: 0 }
+          }
+        }));
+        return;
+      }
+      if (shuttingDown) {
+        response.writeHead(409);
+        response.end(JSON.stringify({ error: { code: "OPS_IN_PROGRESS", message: "in progress" } }));
+        return;
+      }
+      shuttingDown = true;
+      response.writeHead(202, { connection: "close" });
+      response.end(JSON.stringify({ accepted: true }), () => {
+        server.close(() => process.exit(0));
+        setTimeout(() => process.exit(0), 500);
+      });
+    });
+    return;
+  }
   if (request.url === "/api/v1/health") {
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify({ status: "ok", service: "domain-dashboard", database: "ok", version: "test", uptimeSeconds: 1 }));
+    const body = { status: "ok", service: "domain-dashboard", database: "ok", version: "test", uptimeSeconds: 1 };
+    if (!legacy) {
+      body.startedAt = startedAt;
+      body.buildChanged = false;
+    }
+    response.end(JSON.stringify(body));
     return;
   }
   if (request.url === "/api/v1/auth/status") {
@@ -652,6 +767,13 @@ server.listen(port, host, () => {
     JSON.stringify({ pid: process.pid, host, port, startedAt }),
     "utf8",
   );
+  if (!legacy) {
+    fs.writeFileSync(
+      path.join(dataDir, "ops-control.json"),
+      JSON.stringify({ pid: process.pid, token: TOKEN }),
+      "utf8",
+    );
+  }
 });
 process.on("SIGTERM", () => process.exit(0));
 process.on("SIGINT", () => process.exit(0));
@@ -872,6 +994,427 @@ test("CLI restart without options preserves host, port and auth mode", async () 
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+async function stopChild(child) {
+  if (!child || child.exitCode !== null) return;
+  try {
+    child.kill("SIGTERM");
+  } catch {
+    // Ignore races with an already exited child.
+  }
+  await waitForProcessExit(child.pid, 3000).catch(() => undefined);
+}
+
+function makeOpsTestEnv(port, extra = {}) {
+  const env = {
+    ...process.env,
+    DD_DATA_DIR: "./data",
+    DD_PORT_AUTO: "0",
+    HOST: "127.0.0.1",
+    PORT: String(port),
+    ...extra,
+  };
+  for (const key of ["DD_DB_PATH", "DD_LAN_ACCESS", "DD_AUTH_MODE", "FAKE_BUSY", "FAKE_LEGACY"]) {
+    if (!(key in extra)) delete env[key];
+  }
+  return env;
+}
+
+function startFakeInstance(repoRoot, env, port) {
+  return spawn(
+    process.execPath,
+    [
+      path.join(repoRoot, "apps", "server", "dist", "index.js"),
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(port),
+    ],
+    { cwd: repoRoot, env, stdio: "ignore" },
+  );
+}
+
+test("CLI stop safely stops a managed instance, cleans state and is idempotent", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-stop-"));
+  const port = await getFreePortForTest();
+  const repoRoot = path.join(temp, "repo");
+  const dataDir = path.join(repoRoot, "data");
+  const { script } = prepareFakeOpsRepo(repoRoot);
+  const env = makeOpsTestEnv(port);
+  let server = null;
+  try {
+    server = startFakeInstance(repoRoot, env, port);
+    await waitForHealth(port);
+    assert.equal(fs.existsSync(runtimePortPath(dataDir)), true);
+    assert.equal(fs.existsSync(instanceLockPath(dataDir)), true);
+    assert.equal(fs.existsSync(path.join(dataDir, "ops-control.json")), true);
+
+    const stopped = spawnSync(process.execPath, [script, "stop"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(stopped.status, 0, stopped.stderr);
+    assert.match(stopped.stderr, /停止服务/);
+    assert.match(stopped.stdout, /服务已停止/);
+    await waitForProcessExit(server.pid);
+    assert.equal(fs.existsSync(runtimePortPath(dataDir)), false);
+    assert.equal(fs.existsSync(instanceLockPath(dataDir)), false);
+    assert.equal(fs.existsSync(path.join(dataDir, "ops-control.json")), false);
+    await assert.rejects(fetch(`http://127.0.0.1:${port}/api/v1/health`));
+
+    const again = spawnSync(process.execPath, [script, "stop"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stdout, /服务未在运行/);
+
+    const deadPid = server.pid;
+    fs.writeFileSync(
+      runtimePortPath(dataDir),
+      JSON.stringify({
+        pid: deadPid,
+        host: "127.0.0.1",
+        port,
+        startedAt: new Date().toISOString(),
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      instanceLockPath(dataDir),
+      JSON.stringify({ pid: deadPid, startedAt: new Date().toISOString() }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(dataDir, "ops-control.json"),
+      JSON.stringify({ pid: deadPid, token: "stale-ops-token-0123456789abcdef" }),
+      "utf8",
+    );
+    const stale = spawnSync(process.execPath, [script, "stop"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(stale.status, 0, stale.stderr);
+    assert.match(stale.stdout, /已清理过期记录/);
+    assert.equal(fs.existsSync(runtimePortPath(dataDir)), false);
+    assert.equal(fs.existsSync(instanceLockPath(dataDir)), false);
+    assert.equal(fs.existsSync(path.join(dataDir, "ops-control.json")), false);
+  } finally {
+    await stopChild(server);
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("CLI stop refuses mismatched lock or control token without killing", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-stop-refuse-"));
+  const port = await getFreePortForTest();
+  const repoRoot = path.join(temp, "repo");
+  const dataDir = path.join(repoRoot, "data");
+  const { script } = prepareFakeOpsRepo(repoRoot);
+  const env = makeOpsTestEnv(port);
+  let server = null;
+  try {
+    server = startFakeInstance(repoRoot, env, port);
+    await waitForHealth(port);
+    const lockPath = instanceLockPath(dataDir);
+    const originalLock = fs.readFileSync(lockPath, "utf8");
+    fs.writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: server.pid + 999999, startedAt: new Date().toISOString() }),
+      "utf8",
+    );
+    const badLock = spawnSync(process.execPath, [script, "stop"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(badLock.status, 1);
+    assert.match(badLock.stderr, /实例锁/);
+    assert.equal(isProcessAlive(server.pid), true);
+    fs.writeFileSync(lockPath, originalLock, "utf8");
+
+    const controlPath = path.join(dataDir, "ops-control.json");
+    const originalControl = fs.readFileSync(controlPath, "utf8");
+    fs.writeFileSync(
+      controlPath,
+      JSON.stringify({ pid: server.pid, token: "wrong-ops-token-0123456789abcdef" }),
+      "utf8",
+    );
+    const badToken = spawnSync(process.execPath, [script, "stop"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(badToken.status, 1);
+    assert.match(badToken.stderr, /未停止服务/);
+    assert.equal(isProcessAlive(server.pid), true);
+
+    fs.writeFileSync(controlPath, originalControl, "utf8");
+    const stopped = spawnSync(process.execPath, [script, "stop"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(stopped.status, 0, stopped.stderr);
+    await waitForProcessExit(server.pid);
+  } finally {
+    await stopChild(server);
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("CLI stop respects busy guard and --force", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-stop-busy-"));
+  const port = await getFreePortForTest();
+  const repoRoot = path.join(temp, "repo");
+  const { script } = prepareFakeOpsRepo(repoRoot);
+  const opsEnv = makeOpsTestEnv(port);
+  let server = null;
+  try {
+    server = startFakeInstance(repoRoot, { ...opsEnv, FAKE_BUSY: "1" }, port);
+    await waitForHealth(port);
+    const blocked = spawnSync(process.execPath, [script, "stop"], {
+      cwd: repoRoot,
+      env: opsEnv,
+      encoding: "utf8",
+    });
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /运行中任务/);
+    assert.match(blocked.stderr, /名称服务器批次/);
+    assert.match(blocked.stderr, /--force/);
+    assert.equal(isProcessAlive(server.pid), true);
+    const stillHealthy = await fetch(`http://127.0.0.1:${port}/api/v1/health`);
+    assert.equal(stillHealthy.ok, true);
+
+    const forced = spawnSync(process.execPath, [script, "stop", "--force"], {
+      cwd: repoRoot,
+      env: opsEnv,
+      encoding: "utf8",
+    });
+    assert.equal(forced.status, 0, forced.stderr);
+    assert.match(forced.stderr, /警告/);
+    assert.match(forced.stderr, /--force/);
+    assert.match(forced.stdout, /服务已停止/);
+    await waitForProcessExit(server.pid);
+  } finally {
+    await stopChild(server);
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("CLI stop and restart require --force for legacy instances without ops control", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-stop-legacy-"));
+  const port = await getFreePortForTest();
+  const repoRoot = path.join(temp, "repo");
+  const dataDir = path.join(repoRoot, "data");
+  const { script } = prepareFakeOpsRepo(repoRoot);
+  const opsEnv = makeOpsTestEnv(port);
+  let server = null;
+  let restartProcess = null;
+  let newPid = null;
+  try {
+    server = startFakeInstance(repoRoot, { ...opsEnv, FAKE_LEGACY: "1" }, port);
+    await waitForHealth(port);
+    const blocked = spawnSync(process.execPath, [script, "stop"], {
+      cwd: repoRoot,
+      env: opsEnv,
+      encoding: "utf8",
+    });
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /不支持本机运维控制通道/);
+    assert.match(blocked.stderr, /--force/);
+    assert.equal(isProcessAlive(server.pid), true);
+
+    const blockedRestart = spawnSync(
+      process.execPath,
+      [script, "restart", "--host", "127.0.0.1", "--port", String(port)],
+      { cwd: repoRoot, env: opsEnv, encoding: "utf8" },
+    );
+    assert.equal(blockedRestart.status, 1);
+    assert.match(blockedRestart.stderr, /不支持本机运维控制通道/);
+    assert.equal(isProcessAlive(server.pid), true);
+
+    const stopped = spawnSync(process.execPath, [script, "stop", "--force"], {
+      cwd: repoRoot,
+      env: opsEnv,
+      encoding: "utf8",
+    });
+    assert.equal(stopped.status, 0, stopped.stderr);
+    assert.match(stopped.stderr, /回退操作系统信号/);
+    await waitForProcessExit(server.pid);
+
+    server = startFakeInstance(repoRoot, { ...opsEnv, FAKE_LEGACY: "1" }, port);
+    await waitForHealth(port);
+    const oldPid = server.pid;
+    restartProcess = spawn(
+      process.execPath,
+      [script, "restart", "--force", "--host", "127.0.0.1", "--port", String(port)],
+      { cwd: repoRoot, env: opsEnv, stdio: ["ignore", "ignore", "pipe"] },
+    );
+    let stderr = "";
+    restartProcess.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    let record = null;
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const candidate = readRuntimeRecord(dataDir);
+      if (candidate && candidate.pid !== oldPid) {
+        record = candidate;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(record, stderr);
+    newPid = record.pid;
+    await waitForProcessExit(oldPid);
+    assert.match(stderr, /警告/);
+    assert.match(stderr, /停止当前实例/);
+    assert.match(stderr, /启动服务/);
+  } finally {
+    await stopChild(restartProcess);
+    await stopChild(server);
+    if (newPid && isProcessAlive(newPid)) {
+      try {
+        process.kill(newPid, "SIGTERM");
+      } catch {
+        // Ignore races.
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("CLI status reports healthy metadata and stable failure reasons", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-status-"));
+  const port = await getFreePortForTest();
+  const repoRoot = path.join(temp, "repo");
+  const dataDir = path.join(repoRoot, "data");
+  const { script } = prepareFakeOpsRepo(repoRoot);
+  const env = makeOpsTestEnv(port, { DD_AUTH_MODE: "password" });
+  let server = null;
+  try {
+    server = startFakeInstance(repoRoot, env, port);
+    await waitForHealth(port);
+    const record = readRuntimeRecord(dataDir);
+    assert.ok(record);
+
+    const jsonResult = spawnSync(process.execPath, [script, "status", "--json"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(jsonResult.status, 0, jsonResult.stderr);
+    assert.equal(jsonResult.stderr, "");
+    const payload = JSON.parse(jsonResult.stdout);
+    assert.deepEqual(payload, {
+      running: true,
+      status: "ok",
+      database: "ok",
+      version: "test",
+      uptimeSeconds: 1,
+      startedAt: record.startedAt,
+      buildChanged: false,
+      mode: "local",
+      bindHost: "127.0.0.1",
+      port,
+      localUrl: `http://127.0.0.1:${port}/`,
+      lanUrls: [],
+      authMode: "password",
+      healthUrl: `http://127.0.0.1:${port}/api/v1/health`,
+    });
+
+    const human = spawnSync(process.execPath, [script, "status"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(human.status, 0, human.stderr);
+    assert.match(human.stdout, /运行模式: 仅本机/);
+    assert.match(human.stdout, /监听地址: 127\.0\.0\.1:/);
+    assert.match(human.stdout, /本机入口: http:\/\/127\.0\.0\.1:/);
+    assert.match(human.stdout, /认证模式: 密码/);
+    assert.match(human.stdout, /启动时间:/);
+    assert.match(human.stdout, /构建状态: 当前/);
+
+    fs.rmSync(runtimePortPath(dataDir), { force: true });
+    fs.rmSync(instanceLockPath(dataDir), { force: true });
+    const unverifiable = spawnSync(process.execPath, [script, "status", "--json"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(unverifiable.status, 1);
+    assert.equal(JSON.parse(unverifiable.stdout).reason, "unverifiable");
+
+    await stopChild(server);
+    server = null;
+    fs.mkdirSync(dataDir, { recursive: true });
+    for (const name of ["runtime-port.json", "server.lock", "ops-control.json"]) {
+      fs.rmSync(path.join(dataDir, name), { force: true });
+    }
+
+    const notRunning = spawnSync(process.execPath, [script, "status", "--json"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(notRunning.status, 1);
+    assert.equal(JSON.parse(notRunning.stdout).reason, "not_running");
+
+    fs.writeFileSync(runtimePortPath(dataDir), "{bad json", "utf8");
+    const invalid = spawnSync(process.execPath, [script, "status", "--json"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(invalid.status, 1);
+    assert.equal(JSON.parse(invalid.stdout).reason, "invalid_record");
+
+    fs.writeFileSync(
+      runtimePortPath(dataDir),
+      JSON.stringify({
+        pid: 2147483647,
+        host: "127.0.0.1",
+        port,
+        startedAt: new Date().toISOString(),
+      }),
+      "utf8",
+    );
+    const stale = spawnSync(process.execPath, [script, "status", "--json"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(stale.status, 1);
+    assert.equal(JSON.parse(stale.stdout).reason, "stale_record");
+
+    fs.writeFileSync(
+      runtimePortPath(dataDir),
+      JSON.stringify({
+        pid: process.pid,
+        host: "127.0.0.1",
+        port,
+        startedAt: new Date().toISOString(),
+      }),
+      "utf8",
+    );
+    const unreachable = spawnSync(process.execPath, [script, "status", "--json"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(unreachable.status, 1);
+    assert.equal(JSON.parse(unreachable.stdout).reason, "unreachable");
+  } finally {
+    await stopChild(server);
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

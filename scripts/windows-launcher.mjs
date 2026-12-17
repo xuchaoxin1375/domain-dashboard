@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   clearInstanceLockForPid,
+  clearOpsControlForPid,
   clearRuntimeRecordForPid,
   fetchHealth,
   findActiveService,
@@ -212,6 +213,7 @@ async function commandStart() {
       // A forcibly terminated child cannot run its own cleanup handlers.
       clearRuntimeRecordForPid(DATA_DIR, child.pid);
       clearInstanceLockForPid(DATA_DIR, child.pid);
+      clearOpsControlForPid(DATA_DIR, child.pid);
     }
     fs.rmSync(PID_FILE, { force: true });
     const detail = spawnError
@@ -273,6 +275,7 @@ async function commandStop() {
     fs.rmSync(PID_FILE, { force: true });
     clearRuntimeRecordForPid(DATA_DIR, pid);
     clearInstanceLockForPid(DATA_DIR, pid);
+    clearOpsControlForPid(DATA_DIR, pid);
     process.stdout.write("服务未在运行（已清理过期进程记录）。\n");
     return 0;
   }
@@ -299,6 +302,7 @@ async function commandStop() {
   fs.rmSync(PID_FILE, { force: true });
   clearRuntimeRecordForPid(DATA_DIR, pid);
   clearInstanceLockForPid(DATA_DIR, pid);
+  clearOpsControlForPid(DATA_DIR, pid);
   process.stdout.write(`服务已停止（PID ${pid}）。\n`);
   return 0;
 }

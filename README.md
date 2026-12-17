@@ -107,6 +107,7 @@ pnpm start
 - 账号域名下钻：账号表“域名数”列链接到 `/domains?accountId=<id>`；域名页保留账号作用域条、可回退面包屑与服务端分页筛选，可返回账号列表或查看全部域名。
 - 外壳：展开 248/图标轨 56，本地实例与实例地址显示在顶栏状态区，悬停/聚焦 peek 只覆盖内容不推挤；底部固定/收起按钮与 `[` 快捷键，Esc 收起；收起态仅在分组之间显示分隔线（第一组不画线）。
 - 应用生命周期：宿主可通过 `DD_APP_SHELL`、`DD_LIFECYCLE_CONTROL` 或 Electron preload 桥 `window.ddDesktop` 注入能力；顶栏本地管理员菜单按能力显示退出应用、停止服务与重启服务，默认普通浏览器与局域网全部隐藏。停止/重启接口仅限回环地址，沿用认证、CSRF 与回环 `Host` 校验；存在运行中任务时二次确认 `force`；重启由宿主 supervisor 消费退出码 `75`，服务进程不自重启；详见 [应用运行形态与生命周期控制](docs/design/app-lifecycle.md)。
+- 本地运维命令与待重启提示：`pnpm ops stop` 校验运行记录、健康身份、实例锁与本机运维令牌后优雅停止，存在运行中任务时默认拒绝、`--force` 才继续；`pnpm ops restart` 复用同一停止流程并保持或显式覆盖监听模式（新增 `--no-lan` 临时强制仅回环）；`pnpm ops status --json` 输出模式、入口、认证、启动时间与构建状态，并区分未运行/记录过期/损坏/不可达/不可验证；健康接口新增 `startedAt` 与 `buildChanged`，构建产物更新后 WebUI 在顶栏下方显示待重启通知条，具备重启能力时提供“重启服务”按钮，否则提示运行 `pnpm ops restart`；详见 [本地 WebUI 运维体验与命令行控制](docs/design/local-ops-experience.md) 与 [SPEC-0010](docs/specs/0010-local-ops-completion.md)。
 - Electron Windows 桌面应用：独立桌面窗口通过 `utilityProcess` 使用 Electron 内置 Node（45.7.0 内置 Node 24.23.0）运行同一 Fastify 服务，复用现有前端、SQLite 与 `%LOCALAPPDATA%\domain-dashboard\{data,logs,.env}`；`pnpm package:electron` 生成单个 NSIS 每用户安装器 `domain-dashboard-<version>-win-x64-setup.exe`（无需管理员，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，开始菜单/桌面快捷方式与卸载器，卸载保留数据）。发布升级时递增根 `package.json` 版本并重新生成安装器，用户关闭应用后运行新安装器即可同目录覆盖升级并保留数据，卸载登记只保留一项，不会并列安装；首版不含自动更新。顶栏管理员菜单显示“退出应用”“重启服务”（首版不暴露“停止服务”），运行中任务展示计数并二次确认，重启返回实际地址后自动刷新；关闭窗口走优雅停止，启动失败或服务异常退出显示本地错误页并可重新启动或退出；前端/主进程提供单实例锁与同数据目录已有外部服务提示，图标复用现有品牌标记；详见 [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)。
 - 账号：新增/编辑、移除账号（确认本地域名缓存删除影响；配置来源账号可同时删除对应 CSV 行）、默认可写（可切回只读）、连接测试、Spaceship/Hostinger/OpenProvider/NameSilo 真实同步、Mock 演示账号（默认关闭，需显式开启）、同步账号配置（默认 `~/Desktop/deploy_configs/domain_accounts`，按文件名或 `provider` 列识别注册商；导入仅本地保存或更新账号与凭据，不测试、不同步，测试与同步由用户在账号页手动触发；差异总览区分新建、更新（含标签改名并保留原账号与域名缓存）、未变化、冲突/缺少凭据与待移除账号；“应用配置变更”在同一弹窗确认后先导入再移除并复核配置；CSV 中已不存在的配置来源 live 账号在待移除账号标签页列出并确认后移除本地缓存；另有“全新导入”模式确认后清空全部本地账号与域名缓存并按当前配置重建，不影响注册商后台、设置与名称服务器操作审计）。
 - 批量刷新：概览页“全量刷新”与账号页“全量刷新/同步”共用服务端同步任务；按注册商分独立队列（Spaceship 3、Hostinger 1、OpenProvider 1、NameSilo 1 并发），面板按注册商分组显示阶段、分页/详情进度、当前域名、耗时、取消、失败重试与最近结果，账号可展开查看统计和事件；顶栏显示进度，离开页面或刷新后可恢复；概览数据随完成项自动刷新。两页页头“全量刷新”为 Split Button，箭头菜单“选择同步范围…”打开范围弹层，使用共享表格展示 live 账号（账号/注册商/账号状态/本地域名/上次同步/跳过预览），支持搜索标签或 ID、按注册商、账号状态、跳过预览四类 AND 筛选与重置，跨筛选保留已选，表头三态选择与摘要“全选/取消当前结果”“清空已选”配合选择任意注册商或指定账号混合刷新；默认全选并沿用跳过规则（表格预览跳过原因与预计跳过摘要），可显式开启“强制同步”忽略手动跳过、认证失败阻断与新鲜度阈值；`POST /sync-runs` 支持 `providerIds`/`accountIds`/`force` 并回显 `force`，详见 [SPEC-0006](docs/specs/0006-sync-scope-selection.md)。
@@ -137,7 +138,7 @@ pnpm start
 
 - 全 TypeScript pnpm workspace：`apps/server`、`apps/web`、`apps/desktop`、`packages/shared`。
 - Fastify + SQLite/Drizzle + React/Vite/Tailwind；Zod 契约在 `packages/shared`；Electron 桌面壳使用 Electron 45.7.0（`apps/desktop`，TypeScript 编译为 CJS），由 `scripts/package-electron.mjs` 与 electron-builder 26.18 生成 NSIS 安装器。
-- 服务默认只监听 `127.0.0.1:8765`；可选 `DD_LAN_ACCESS=1` 或启动选项 `--lan`/`--host`/`--port` 开启或覆盖局域网访问，未显式设置 `DD_AUTH_MODE` 时自动切换为密码认证。运行时数据、会话密钥与主密钥均在 `data/`，不进入版本库。
+- 服务默认只监听 `127.0.0.1:8765`；可选 `DD_LAN_ACCESS=1` 或启动选项 `--lan`/`--no-lan`/`--host`/`--port` 开启或覆盖局域网访问，未显式设置 `DD_AUTH_MODE` 时自动切换为密码认证。运行时数据、会话密钥与主密钥均在 `data/`，不进入版本库。
 - 真实注册商凭据依赖 `data/master.key` 加密；丢失该文件后旧凭据无法解密，需要重新录入。备份数据库时同时备份 `master.key`；完整步骤见 [启动、配置与数据运维](docs/runbook.md)。
 - 账号凭据目录默认 `~/Desktop/deploy_configs/domain_accounts`，可用 `DD_ACCOUNTS_DIR` 覆盖；CSV 含明文凭据，不应提交到仓库。
 - 表格设计实验：`/design/table-lab`，对比 Cloudflare Kumo 与自研组件，以及基础/查找/操作/工作台四档；正式页当前继续使用自研精确列宽组件，Kumo 首轮迁移暂缓，恢复条件见 ADR-0003。
@@ -166,6 +167,7 @@ pnpm start
 - [NameSilo 账单查询（SPEC-0008）](docs/specs/0008-namesilo-billing.md)
 - [OpenProvider 账单查询设计](docs/design/openprovider-billing.md)
 - [OpenProvider 账单查询（SPEC-0009）](docs/specs/0009-openprovider-billing.md)
+- [本地运维命令收尾（SPEC-0010）](docs/specs/0010-local-ops-completion.md)
 - [账号目录导入与批量同步](docs/design/account-directory-import.md)
 - [账号配置文件目录选择与实时校验（SPEC-0004）](docs/specs/0004-account-directory-picker.md)
 - [账号配置同步与移除账号设计](docs/design/account-config-sync.md)

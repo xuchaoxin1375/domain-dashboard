@@ -16,10 +16,10 @@
 - 空值：允许为空的字段显式返回 `null`，不省略字段
 - 分页：`page` 从 1 开始，`pageSize` 1–200，默认 25；响应包含 `items`、`page`、`pageSize`、`total`
 - 排序：字段白名单由服务端定义；不把用户输入直接拼进 SQL
-- 认证：默认 `DD_AUTH_MODE=off` 为本地免密模式，除公开路径外的 API 自动建立本地会话；`DD_AUTH_MODE=password` 时，除 `/health`、`/auth/status`、`/auth/setup`、`/auth/login` 外均要求登录会话
+- 认证：默认 `DD_AUTH_MODE=off` 为本地免密模式，除公开路径外的 API 自动建立本地会话；`DD_AUTH_MODE=password` 时，除 `/health`、`/auth/status`、`/auth/setup`、`/auth/login` 外均要求登录会话。`POST /system/ops/shutdown` 仅由本机运维令牌与同机来源校验保护，不接受浏览器会话作为替代凭据
 - 写保护：`POST/PUT/PATCH/DELETE` 要求 `X-CSRF-Token`；批量写要求 `Idempotency-Key`；免密模式同样保留 CSRF 校验
 - 本地边界：默认只监听 `127.0.0.1`；可选局域网模式（`DD_LAN_ACCESS=1`）在未显式设置认证模式时自动切换密码，并限制首次设密在服务器本机完成；固定 `HOST=<局域网 IP>` 只适用于已设密实例；不提供公网部署模式
-- 日志：Authorization、Cookie、API Key、Secret、密码、CSRF Token 不得进入日志
+- 日志：Authorization、Cookie、API Key、Secret、密码、CSRF Token、`X-Ops-Token` 与本机运维令牌不得进入日志
 
 ## 错误模型
 
@@ -41,7 +41,9 @@
 | 400 | `INVALID_NAMESERVER` | 目标 NS 不是合法 FQDN、数量不在 2–6 或重复 |
 | 401 | `AUTH_REQUIRED` | 未登录或会话过期 |
 | 401 | `INVALID_CREDENTIALS` | 密码错误 |
+| 401 | `OPS_AUTH_REQUIRED` | 本机运维关闭缺少或携带无效 `X-Ops-Token` |
 | 403 | `CSRF_INVALID` | CSRF Token 缺失或不匹配 |
+| 403 | `OPS_LOCAL_ONLY` | 本机运维关闭请求不是同机来源或 `Host` 不匹配本机地址 |
 | 403 | `READ_ONLY_ACCOUNT` | 账号为只读，不允许写入 |
 | 403 | `FORBIDDEN` | 其他权限拒绝 |
 | 403 | `LIFECYCLE_DISABLED` | 生命周期控制未开启或该动作不受支持 |
@@ -65,6 +67,8 @@
 | 409 | `LIFECYCLE_RESTART_UNSUPPORTED` | 未启用 `managed` 生命周期模式时请求重启 |
 | 409 | `LIFECYCLE_BUSY` | 存在运行中任务且未显式 `force`，`details` 为任务计数 |
 | 409 | `LIFECYCLE_IN_PROGRESS` | 实例已接受停止/重启请求，正在关闭 |
+| 409 | `OPS_BUSY` | 本机运维关闭存在运行中任务且未显式 `force`，`details` 为任务计数 |
+| 409 | `OPS_IN_PROGRESS` | 实例已接受运维关闭请求，正在关闭 |
 | 422 | `NO_SYNCABLE_ACCOUNTS` | 没有可同步的 live 账号 |
 | 422 | `PROVIDER_AUTH` | 注册商认证失败 |
 | 422 | `PROVIDER_RATE_LIMITED` | 注册商限流 |
@@ -1728,6 +1732,30 @@ interface WhoisJob {
 
 正常停止退出码为 `0`；`action=restart` 清理运行记录与实例锁后退出码为 `75`，由宿主 supervisor 识别并重新拉起。关闭超时为 5 秒；超时后仍执行清理并退出。Electron 主进程通过 Node IPC 控制消息请求服务关闭，不开放 HTTP 生命周期接口。
 
+### `POST /system/ops/shutdown`
+
+供 `pnpm ops stop/restart` 在当前机器上安全停止服务，独立于 `DD_LIFECYCLE_CONTROL` 与 `DD_APP_SHELL`，不提供浏览器/局域网入口，也不返回任何令牌。服务监听成功后生成随机令牌并与 PID 写入数据目录 `ops-control.json`（权限 0600，正常退出清理）；`ops` 从该文件读取令牌后调用本接口。
+
+请求头必须携带 `X-Ops-Token`（与进程内令牌常量时间比较），且请求必须来自本机：远端地址为回环地址或等于连接本地地址，`Host` 主机名为回环或连接本地地址；不要求浏览器会话与 CSRF，不开放 CORS。请求体严格为：
+
+```json
+{
+  "force": false
+}
+```
+
+- `force` 可选布尔值；存在运行中任务时未传 `force: true` 返回 `409 OPS_BUSY`，`details` 与 `LifecycleBusyDetails` 相同（`{ activeSyncRun, activeBatches, runningOperations }`）；带 `force: true` 时记录警告后继续关闭。
+- 缺少或无效令牌返回 `401 OPS_AUTH_REQUIRED`；非本机来源或 `Host` 不匹配返回 `403 OPS_LOCAL_ONLY`；非法请求体返回 `400 VALIDATION_ERROR`；重复关闭返回 `409 OPS_IN_PROGRESS`。所有响应带 `Cache-Control: no-store`。
+- 成功响应 `202`、`Connection: close`，响应完成后触发与 `SIGINT`/`SIGTERM` 共用的幂等优雅关闭（关闭 Fastify 与 SQLite 后以退出码 `0` 退出）：
+
+```json
+{
+  "accepted": true
+}
+```
+
+本地控制令牌会进入请求头，但不会出现在日志、健康接口、状态输出或错误响应中。实现细节与旧版本回退边界见 [本地 WebUI 运维体验与命令行控制](local-ops-experience.md)。
+
 ## 健康检查
 
 ### `GET /health`
@@ -1740,11 +1768,13 @@ interface WhoisJob {
   "service": "domain-dashboard",
   "version": "0.2.1",
   "database": "ok",
-  "uptimeSeconds": 1234
+  "uptimeSeconds": 1234,
+  "startedAt": "2026-12-17T10:00:00.000Z",
+  "buildChanged": false
 }
 ```
 
-`service` 固定为 `domain-dashboard`。`pnpm ops` 与 Windows 启动器只有在校验到该标识且 `status`、`database` 均为 `ok` 时，才把该地址视为本服务实例；其他项目占用首选端口时不会被误判为“服务已运行”，而是按端口自动退避启动。
+`service` 固定为 `domain-dashboard`。`startedAt` 是服务启动 ISO 时间，与数据目录 `runtime-port.json` 的 `startedAt` 一致；`buildChanged` 在 `apps/server/dist` 下任一构建文件 mtime 晚于 `startedAt` 时为 `true`，只表示构建产物已更新、当前进程仍运行旧代码，不包含 IP、路径、令牌或配置细节。`pnpm ops` 与 Windows 启动器只有在校验到 `service` 标识且 `status`、`database` 均为 `ok` 时，才把该地址视为本服务实例；其他项目占用首选端口时不会被误判为“服务已运行”，而是按端口自动退避启动。
 
 ## 幂等与并发
 

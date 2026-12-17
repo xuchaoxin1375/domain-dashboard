@@ -6,13 +6,17 @@ import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   acquireInstanceLock,
+  clearOpsControlRecordForPid,
   clearRuntimePortRecord,
   instanceLockPath,
   listenWithFallback,
+  opsControlPath,
   PORT_AUTO_MAX_ATTEMPTS,
   portCandidates,
+  readOpsControlRecord,
   readRuntimePortRecord,
   runtimePortPath,
+  writeOpsControlRecord,
   writeRuntimePortRecord,
 } from "../src/startup.js";
 
@@ -190,5 +194,29 @@ describe("runtime port record", () => {
     expect(readRuntimePortRecord(dir)).toBeNull();
     fs.writeFileSync(runtimePortPath(dir), JSON.stringify({ pid: 1, host: "", port: 99999 }));
     expect(readRuntimePortRecord(dir)).toBeNull();
+  });
+});
+
+describe("ops control record", () => {
+  it("writes, reads and clears the control token only for the owning pid", () => {
+    const dir = makeTempDir();
+    const token = "test-ops-token-0123456789abcdef";
+    expect(readOpsControlRecord(dir)).toBeNull();
+    writeOpsControlRecord(dir, { pid: process.pid, token });
+    expect(readOpsControlRecord(dir)).toEqual({ pid: process.pid, token });
+    expect(fs.existsSync(opsControlPath(dir))).toBe(true);
+    clearOpsControlRecordForPid(dir, process.pid + 1);
+    expect(readOpsControlRecord(dir)).toEqual({ pid: process.pid, token });
+    clearOpsControlRecordForPid(dir, process.pid);
+    expect(readOpsControlRecord(dir)).toBeNull();
+    expect(fs.existsSync(opsControlPath(dir))).toBe(false);
+  });
+
+  it("rejects malformed or short-token records", () => {
+    const dir = makeTempDir();
+    fs.writeFileSync(opsControlPath(dir), "{bad json", "utf8");
+    expect(readOpsControlRecord(dir)).toBeNull();
+    fs.writeFileSync(opsControlPath(dir), JSON.stringify({ pid: 1, token: "short" }), "utf8");
+    expect(readOpsControlRecord(dir)).toBeNull();
   });
 });

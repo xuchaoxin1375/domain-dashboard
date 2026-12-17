@@ -61,15 +61,18 @@ export function hasBusyWork(details: LifecycleBusyDetails): boolean {
   return details.activeSyncRun || details.activeBatches > 0 || details.runningOperations > 0;
 }
 
+export interface ShutdownState {
+  inProgress: boolean;
+}
+
 export function registerLifecycleRoutes(
   app: FastifyInstance,
   database: AppDatabase,
   config: AppConfig,
   syncRuns: SyncRunManager,
   hooks?: LifecycleHooks,
+  shutdownState: ShutdownState = { inProgress: false },
 ): void {
-  let shuttingDown = false;
-
   app.post("/lifecycle", async (request, reply): Promise<LifecycleAccepted> => {
     if (config.lifecycleControl === "off" || !hooks) {
       throw new HttpError(403, "LIFECYCLE_DISABLED", "当前运行环境未启用生命周期控制。");
@@ -86,7 +89,7 @@ export function registerLifecycleRoutes(
     if (!parsed.success) {
       throw new HttpError(400, "VALIDATION_ERROR", "生命周期请求无效。", parsed.error.issues);
     }
-    if (shuttingDown) {
+    if (shutdownState.inProgress) {
       throw new HttpError(409, "LIFECYCLE_IN_PROGRESS", "服务已在停止或重启过程中。");
     }
     const { action, force = false } = parsed.data;
@@ -105,7 +108,7 @@ export function registerLifecycleRoutes(
       }
     }
 
-    shuttingDown = true;
+    shutdownState.inProgress = true;
     reply.header("connection", "close");
     reply.code(202);
     reply.raw.once("finish", () => {

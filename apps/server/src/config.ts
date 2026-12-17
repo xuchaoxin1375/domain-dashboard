@@ -28,6 +28,7 @@ export interface AppConfig {
 
 export interface CliOverrides {
   lan?: boolean;
+  noLan?: boolean;
   host?: string;
   port?: number;
 }
@@ -120,29 +121,47 @@ export function loadConfig(cli: CliOverrides = {}): AppConfig {
   const envLanRequested = readBoolean("DD_LAN_ACCESS", false);
   const envHost = process.env.HOST?.trim();
   const cliLan = cli.lan === true;
+  const cliNoLan = cli.noLan === true;
   const cliHost = cli.host?.trim();
   if (cliHost !== undefined && cliHost === "") {
     throw new Error("--host 需要非空地址。");
+  }
+  if (cliLan && cliNoLan) {
+    throw new Error("--lan 与 --no-lan 互斥；请只保留一个选项。");
   }
   if (cliLan && cliHost !== undefined && isLoopbackHost(cliHost)) {
     throw new Error(
       `--lan 不能与回环地址 --host "${cliHost}" 组合；请省略 --host 或使用非回环地址。`,
     );
   }
-  if (cliHost !== undefined && envLanRequested && isLoopbackHost(cliHost)) {
+  if (cliNoLan && cliHost !== undefined && !isLoopbackHost(cliHost)) {
+    throw new Error(
+      `--no-lan 不能与非回环地址 --host "${cliHost}" 组合；请省略 --host、使用回环地址或改用 --lan。`,
+    );
+  }
+  if (!cliNoLan && cliHost !== undefined && envLanRequested && isLoopbackHost(cliHost)) {
     throw new Error(
       `DD_LAN_ACCESS=1 cannot be combined with a loopback --host ("${cliHost}"). Remove DD_LAN_ACCESS or set a non-loopback --host.`,
     );
   }
   const cliHostForcesLan = cliHost !== undefined && !isLoopbackHost(cliHost);
-  if (!cliLan && !cliHostForcesLan && envLanRequested && envHost && isLoopbackHost(envHost)) {
+  if (
+    !cliNoLan &&
+    !cliLan &&
+    !cliHostForcesLan &&
+    envLanRequested &&
+    envHost &&
+    isLoopbackHost(envHost)
+  ) {
     throw new Error(
       `DD_LAN_ACCESS=1 cannot be combined with a loopback HOST ("${envHost}"). Remove HOST or set HOST=0.0.0.0.`,
     );
   }
-  const lanRequested = cliLan || cliHostForcesLan || envLanRequested;
+  const lanRequested = !cliNoLan && (cliLan || cliHostForcesLan || envLanRequested);
   let host: string;
-  if (cliHost !== undefined) {
+  if (cliNoLan) {
+    host = cliHost ?? "127.0.0.1";
+  } else if (cliHost !== undefined) {
     host = cliHost;
   } else if (cliLan) {
     host = "0.0.0.0";

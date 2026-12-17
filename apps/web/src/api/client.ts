@@ -19,6 +19,7 @@ import type {
   DomainMatchRequest,
   DomainMatchResponse,
   DomainWhoisLookupRequest,
+  HealthStatus,
   LifecycleAccepted,
   LifecycleAction,
   Meta,
@@ -112,6 +113,10 @@ export async function getAuthStatus(): Promise<AuthStatus> {
   const status = await apiFetch<AuthStatus>("/auth/status");
   if (status.csrfToken) setCsrfToken(status.csrfToken);
   return status;
+}
+
+export async function getHealthStatus(): Promise<HealthStatus> {
+  return apiFetch<HealthStatus>("/health", { cache: "no-store" });
 }
 
 export async function setup(password: string): Promise<AuthSession> {
