@@ -702,6 +702,83 @@ export const namesiloOrderDetailSchema = z.object({
 });
 export type NamesiloOrderDetail = z.infer<typeof namesiloOrderDetailSchema>;
 
+const openproviderCurrencyCode = z
+  .string()
+  .regex(/^[A-Z]{3}$/, "Expected a 3-letter currency code.");
+
+export const openproviderBillingSummarySchema = z.object({
+  accountId: id,
+  provider: z.literal("openprovider"),
+  currency: openproviderCurrencyCode,
+  balance: moneyText,
+  reservedBalance: moneyText,
+  fetchedAt: isoString,
+});
+export type OpenproviderBillingSummary = z.infer<typeof openproviderBillingSummarySchema>;
+
+export const openproviderTransactionSchema = z.object({
+  referenceId: z.number().int().nonnegative(),
+  creationDate: z.string().min(1).max(40),
+  action: z.string().max(120),
+  subject: z.string().max(500),
+  objectType: z.string().max(120),
+  quantity: z.number().nonnegative().nullable(),
+  total: moneyText,
+  currency: openproviderCurrencyCode,
+});
+export type OpenproviderTransaction = z.infer<typeof openproviderTransactionSchema>;
+
+export const openproviderPaymentSchema = z.object({
+  id: z.number().int().nonnegative(),
+  creationDate: z.string().min(1).max(40),
+  method: z.string().max(120),
+  status: z.string().max(120),
+  amount: moneyText,
+  currency: openproviderCurrencyCode,
+});
+export type OpenproviderPayment = z.infer<typeof openproviderPaymentSchema>;
+
+export const openproviderInvoiceSchema = z.object({
+  id: z.number().int().nonnegative(),
+  invoiceNumber: z.string().max(120),
+  creationDate: z.string().min(1).max(40),
+  amount: moneyText,
+  currency: openproviderCurrencyCode,
+  invoiceUrl: z.string().max(2048).nullable(),
+  attachmentUrl: z.string().max(2048).nullable(),
+});
+export type OpenproviderInvoice = z.infer<typeof openproviderInvoiceSchema>;
+
+const openproviderBillingListFields = {
+  accountId: id,
+  provider: z.literal("openprovider"),
+  total: z.number().int().nonnegative(),
+  limit: z.number().int().min(1).max(100),
+  offset: z.number().int().min(0),
+  fetchedAt: isoString,
+};
+
+export const openproviderTransactionListSchema = z.object({
+  ...openproviderBillingListFields,
+  resource: z.literal("transactions"),
+  items: z.array(openproviderTransactionSchema),
+});
+export type OpenproviderTransactionList = z.infer<typeof openproviderTransactionListSchema>;
+
+export const openproviderPaymentListSchema = z.object({
+  ...openproviderBillingListFields,
+  resource: z.literal("payments"),
+  items: z.array(openproviderPaymentSchema),
+});
+export type OpenproviderPaymentList = z.infer<typeof openproviderPaymentListSchema>;
+
+export const openproviderInvoiceListSchema = z.object({
+  ...openproviderBillingListFields,
+  resource: z.literal("invoices"),
+  items: z.array(openproviderInvoiceSchema),
+});
+export type OpenproviderInvoiceList = z.infer<typeof openproviderInvoiceListSchema>;
+
 export const apiErrorSchema = z.object({
   error: z.object({
     code: z.string(),

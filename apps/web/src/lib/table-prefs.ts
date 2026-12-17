@@ -155,6 +155,48 @@ export const NAMESILO_ORDER_COLUMNS: NamesiloOrderColumnConfig[] = [
   { key: "total", label: "金额（USD）", width: 124, min: 116, max: 180, required: true },
 ];
 
+export type OpenproviderTransactionColumnKey =
+  "creationDate" | "action" | "objectType" | "subject" | "quantity" | "total";
+
+export interface OpenproviderTransactionColumnConfig
+  extends BaseColumnConfig<OpenproviderTransactionColumnKey> {}
+
+/** OpenProvider 账单弹窗交易记录表：复用共享表格协议，无选择列与操作列。 */
+export const OPENPROVIDER_TRANSACTION_COLUMNS: OpenproviderTransactionColumnConfig[] = [
+  { key: "creationDate", label: "时间", width: 172, min: 152, max: 240, required: true },
+  { key: "action", label: "动作", width: 100, min: 92, max: 160, required: true },
+  { key: "objectType", label: "对象类型", width: 200, min: 152, max: 260, required: true },
+  { key: "subject", label: "说明", width: 256, min: 180, max: 420, required: true },
+  { key: "quantity", label: "数量", width: 72, min: 72, max: 120, required: true },
+  { key: "total", label: "金额", width: 128, min: 112, max: 200, required: true },
+];
+
+export type OpenproviderPaymentColumnKey = "id" | "creationDate" | "method" | "amount" | "status";
+
+export interface OpenproviderPaymentColumnConfig
+  extends BaseColumnConfig<OpenproviderPaymentColumnKey> {}
+
+/** OpenProvider 账单弹窗支付记录表：复用共享表格协议，无选择列与操作列。 */
+export const OPENPROVIDER_PAYMENT_COLUMNS: OpenproviderPaymentColumnConfig[] = [
+  { key: "id", label: "编号", width: 104, min: 88, max: 180, required: true },
+  { key: "creationDate", label: "创建时间", width: 172, min: 152, max: 240, required: true },
+  { key: "method", label: "方式", width: 116, min: 104, max: 180, required: true },
+  { key: "amount", label: "金额", width: 128, min: 112, max: 200, required: true },
+  { key: "status", label: "状态", width: 112, min: 104, max: 160, required: true },
+];
+
+export type OpenproviderInvoiceColumnKey = "invoiceNumber" | "creationDate" | "amount";
+
+export interface OpenproviderInvoiceColumnConfig
+  extends BaseColumnConfig<OpenproviderInvoiceColumnKey> {}
+
+/** OpenProvider 账单弹窗发票表：复用共享表格协议，操作列固定 76px。 */
+export const OPENPROVIDER_INVOICE_COLUMNS: OpenproviderInvoiceColumnConfig[] = [
+  { key: "invoiceNumber", label: "发票号", width: 148, min: 116, max: 240, required: true },
+  { key: "creationDate", label: "创建时间", width: 172, min: 152, max: 240, required: true },
+  { key: "amount", label: "金额", width: 128, min: 112, max: 200, required: true },
+];
+
 export type WhoisRequiredColumnKey =
   "domain" | "status" | "registrar" | "expiresAt" | "source" | "message";
 

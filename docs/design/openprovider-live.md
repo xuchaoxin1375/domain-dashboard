@@ -1,8 +1,8 @@
 # OpenProvider 真实接入
 
-- 状态：Accepted，真实读取；NS 写入已实现但未真实执行
-- 日期：2026-12-14
-- 关联：[Spaceship 真实接入](spaceship-live.md)、[Hostinger 真实接入](hostinger-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)
+- 状态：Accepted，真实读取；NS 写入已实现但未真实执行；只读账单查询已实现并验证
+- 日期：2026-12-14（账单查询 2026-12-17）
+- 关联：[Spaceship 真实接入](spaceship-live.md)、[Hostinger 真实接入](hostinger-live.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)
 
 ## 目标
 

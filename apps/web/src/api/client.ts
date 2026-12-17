@@ -35,6 +35,10 @@ import type {
   NameserverPreviewRequest,
   NamesiloBillingOverview,
   NamesiloOrderDetail,
+  OpenproviderBillingSummary,
+  OpenproviderInvoiceList,
+  OpenproviderPaymentList,
+  OpenproviderTransactionList,
   Operation,
   Settings,
   SettingsUpdate,
@@ -155,6 +159,52 @@ export function getNamesiloOrderDetail(
     `/accounts/${encodeURIComponent(accountId)}/billing/orders/${encodeURIComponent(orderNumber)}`,
     { cache: "no-store" },
   );
+}
+
+export function getOpenproviderBilling(accountId: string): Promise<OpenproviderBillingSummary> {
+  return apiFetch(`/accounts/${encodeURIComponent(accountId)}/billing/openprovider`, {
+    cache: "no-store",
+  });
+}
+
+function openproviderBillingListUrl(
+  accountId: string,
+  resource: "transactions" | "payments" | "invoices",
+  limit: number,
+  offset: number,
+): string {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  return `/accounts/${encodeURIComponent(accountId)}/billing/openprovider/${resource}?${params}`;
+}
+
+export function getOpenproviderBillingTransactions(
+  accountId: string,
+  limit: number,
+  offset: number,
+): Promise<OpenproviderTransactionList> {
+  return apiFetch(openproviderBillingListUrl(accountId, "transactions", limit, offset), {
+    cache: "no-store",
+  });
+}
+
+export function getOpenproviderBillingPayments(
+  accountId: string,
+  limit: number,
+  offset: number,
+): Promise<OpenproviderPaymentList> {
+  return apiFetch(openproviderBillingListUrl(accountId, "payments", limit, offset), {
+    cache: "no-store",
+  });
+}
+
+export function getOpenproviderBillingInvoices(
+  accountId: string,
+  limit: number,
+  offset: number,
+): Promise<OpenproviderInvoiceList> {
+  return apiFetch(openproviderBillingListUrl(accountId, "invoices", limit, offset), {
+    cache: "no-store",
+  });
 }
 
 export function getMeta(): Promise<Meta> {

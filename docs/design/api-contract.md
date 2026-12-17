@@ -3,7 +3,7 @@
 - 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入
 - 版本：`v1`
 - 日期：2026-12-17
-- 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
+- 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
 - 契约真源：`packages/shared/src/schemas.ts`；本文是人可读的契约说明与示例。OpenAPI 生成尚未接入，不单独维护第二套字段。
 
 ## 总则
@@ -671,6 +671,82 @@ interface NamesiloOrderDetail {
 ### `GET /accounts/:id/billing/orders/:orderNumber`
 
 校验账号资格后调用 NameSilo `orderDetails?order_number=<orderNumber>`，返回 `NamesiloOrderDetail`。`orderNumber` 必须为 1–20 位数字，否则本地返回 `400 VALIDATION_ERROR` 且不请求上游；上游 `code=210` 映射为 `422 PROVIDER_REJECTED`，消息“订单不存在，或不属于当前 NameSilo 账号。”。其余账号资格、节流、错误分类与 `no-store` 规则同上。
+
+### OpenProvider 账单（只读）
+
+仅 `kind=live` 且 `provider=openprovider` 的账号可用；四个接口均为只读 `GET`，响应带 `Cache-Control: no-store`，不改账号状态、域名缓存、同步任务或数据库，也不返回用户名、密码或 API Token。上游除复用既有登录换 token 的 `POST /auth/login` 外只发送 GET；请求不设请求体，不需要 CSRF Token。
+
+```ts
+interface OpenproviderBillingSummary {
+  accountId: string;
+  provider: "openprovider";
+  currency: string; // 3 位大写币种，来自 settings.currency
+  balance: string;
+  reservedBalance: string;
+  fetchedAt: string;
+}
+
+interface OpenproviderTransaction {
+  referenceId: number;
+  creationDate: string; // YYYY-MM-DD HH:mm:ss，不做时区换算
+  action: string;
+  subject: string;
+  objectType: string;
+  quantity: number | null;
+  total: string;
+  currency: string;
+}
+
+interface OpenproviderPayment {
+  id: number;
+  creationDate: string;
+  method: string;
+  status: string;
+  amount: string;
+  currency: string;
+}
+
+interface OpenproviderInvoice {
+  id: number;
+  invoiceNumber: string;
+  creationDate: string;
+  amount: string;
+  currency: string;
+  invoiceUrl: string | null; // 仅 http(s)，其他为 null
+  attachmentUrl: string | null;
+}
+
+interface OpenproviderBillingList<T> {
+  accountId: string;
+  provider: "openprovider";
+  resource: "transactions" | "payments" | "invoices";
+  items: T[];
+  total: number;
+  limit: number; // 1..100
+  offset: number; // 0..1000000
+  fetchedAt: string;
+}
+```
+
+### `GET /accounts/:id/billing/openprovider`
+
+调用 `GET /resellers?with_settings=true`，返回 `OpenproviderBillingSummary`；不返回名称、地址、联系方式等账户资料。
+
+- 账号不存在：`404 NOT_FOUND`。
+- `kind=mock` 或非 OpenProvider 账号：`422 BILLING_UNSUPPORTED`。
+- OpenProvider 认证失败（HTTP 401/403 或 `code=10005`）：`422 PROVIDER_AUTH`；限流（HTTP 429 或描述含 `limit`）：`422 PROVIDER_RATE_LIMITED`；HTTP 422：`422 PROVIDER_REJECTED`。
+- 上游 5xx/畸形响应：`502 PROVIDER_ERROR`；网络或超时：`502 PROVIDER_UNAVAILABLE`。错误不回显凭据。
+
+### `GET /accounts/:id/billing/openprovider/{transactions|payments|invoices}`
+
+校验账号资格后调用对应只读列表接口，查询参数 `limit`（默认 10，整数 1–100）与 `offset`（默认 0，整数 0–1000000）；非法值返回 `400 VALIDATION_ERROR` 且不请求上游。不发送 `order`/`order_by`，列表按上游返回顺序展示。
+
+- 返回 `OpenproviderBillingList<OpenproviderTransaction | OpenproviderPayment | OpenproviderInvoice>`。
+- 金额与币种优先取 `*.reseller`，缺失或无效回退 `*.product`；`results` 缺失且 `total=0` 视为空列表，`total>0` 却缺失或 `results` 非数组视为畸形响应 `502 PROVIDER_ERROR`。
+- 发票 URL 仅接受 `http:`/`https:` 且长度 ≤ 2048，其余为 `null`。
+- 错误分类、账号资格与 `no-store` 规则同上；`transactions`/`payments`/`invoices` 三个路由均不写日志账单值且不修改本地数据。
+
+字段规范化、机制图与表格/交互约定详见 [OpenProvider 账单查询](openprovider-billing.md)。
 
 ## 应用设置
 

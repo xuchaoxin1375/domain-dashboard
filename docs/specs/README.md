@@ -57,3 +57,4 @@
 | [SPEC-0006](0006-sync-scope-selection.md) | 按注册商与指定账号刷新域名 | Implemented | 2026-12-16 | [设计说明](../design/sync-scope-selection.md) |
 | [SPEC-0007](0007-namesilo-live.md) | NameSilo 真实接入 | Implemented | 2026-12-17 | [设计说明](../design/namesilo-live.md) |
 | [SPEC-0008](0008-namesilo-billing.md) | NameSilo 账单查询 | Implemented | 2026-12-17 | [设计说明](../design/namesilo-billing.md) |
+| [SPEC-0009](0009-openprovider-billing.md) | OpenProvider 账单查询 | Implemented | 2026-12-17 | [设计说明](../design/openprovider-billing.md) |

@@ -30,6 +30,7 @@ import { DisplayPanel } from "../components/DisplayPanel.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { NamesiloBillingDialog } from "../components/NamesiloBillingDialog.js";
+import { OpenproviderBillingDialog } from "../components/OpenproviderBillingDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { SyncActions } from "../components/SyncActions.js";
@@ -48,6 +49,7 @@ import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { supportsNamesiloBilling } from "../lib/namesilo-billing.js";
+import { supportsOpenproviderBilling } from "../lib/openprovider-billing.js";
 import { syncItemShortLabel } from "../lib/sync-runs.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import {
@@ -1057,7 +1059,8 @@ export function AccountsPage() {
                               "测试连接"
                             )}
                           </button>
-                          {supportsNamesiloBilling(account) ? (
+                          {supportsNamesiloBilling(account) ||
+                          supportsOpenproviderBilling(account) ? (
                             <button
                               className="btn btn-secondary btn-sm"
                               type="button"
@@ -1161,8 +1164,14 @@ export function AccountsPage() {
         凭据不会出现在前端响应、日志或导出文件中。新建账号默认可写；需要只读时可在编辑弹窗中切回只读。
       </p>
 
-      {billingAccount ? (
+      {billingAccount?.kind === "live" && billingAccount.provider === "namesilo" ? (
         <NamesiloBillingDialog account={billingAccount} onClose={() => setBillingAccount(null)} />
+      ) : null}
+      {billingAccount?.kind === "live" && billingAccount.provider === "openprovider" ? (
+        <OpenproviderBillingDialog
+          account={billingAccount}
+          onClose={() => setBillingAccount(null)}
+        />
       ) : null}
 
       <AccountRemoveDialog

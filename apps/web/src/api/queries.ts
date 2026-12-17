@@ -6,6 +6,10 @@ import type {
   NameserverApplyRequest,
   NameserverBatchCreateRequest,
   NameserverPreviewRequest,
+  OpenproviderBillingSummary,
+  OpenproviderInvoiceList,
+  OpenproviderPaymentList,
+  OpenproviderTransactionList,
   SettingsUpdate,
 } from "@domain-dashboard/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,6 +34,10 @@ import {
   getNameserverBatches,
   getNamesiloBilling,
   getNamesiloOrderDetail,
+  getOpenproviderBilling,
+  getOpenproviderBillingInvoices,
+  getOpenproviderBillingPayments,
+  getOpenproviderBillingTransactions,
   getOperation,
   getSettings,
   getStats,
@@ -95,6 +103,83 @@ export function useNamesiloOrderDetail(
     enabled: Boolean(accountId && orderNumber),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+export type OpenproviderBillingResource = "transactions" | "payments" | "invoices";
+
+export type OpenproviderBillingListFor<R extends OpenproviderBillingResource> =
+  R extends "transactions"
+    ? OpenproviderTransactionList
+    : R extends "payments"
+      ? OpenproviderPaymentList
+      : OpenproviderInvoiceList;
+
+export function openproviderBillingSummaryQueryKey(accountId: string | null, revision = 0) {
+  return ["openprovider-billing", accountId, "summary", revision] as const;
+}
+
+export function openproviderBillingListQueryKey(
+  accountId: string | null,
+  resource: OpenproviderBillingResource,
+  limit: number,
+  offset: number,
+  revision = 0,
+) {
+  return ["openprovider-billing", accountId, resource, limit, offset, revision] as const;
+}
+
+export function fetchOpenproviderBillingList<R extends OpenproviderBillingResource>(
+  accountId: string,
+  resource: R,
+  limit: number,
+  offset: number,
+): Promise<OpenproviderBillingListFor<R>> {
+  if (resource === "transactions") {
+    return getOpenproviderBillingTransactions(accountId, limit, offset) as Promise<
+      OpenproviderBillingListFor<R>
+    >;
+  }
+  if (resource === "payments") {
+    return getOpenproviderBillingPayments(accountId, limit, offset) as Promise<
+      OpenproviderBillingListFor<R>
+    >;
+  }
+  return getOpenproviderBillingInvoices(accountId, limit, offset) as Promise<
+    OpenproviderBillingListFor<R>
+  >;
+}
+
+export function useOpenproviderBillingSummary(accountId: string | null, revision = 0) {
+  return useQuery<OpenproviderBillingSummary>({
+    queryKey: openproviderBillingSummaryQueryKey(accountId, revision),
+    queryFn: () => getOpenproviderBilling(accountId as string),
+    enabled: Boolean(accountId),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 5 * 60 * 1000,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+export function useOpenproviderBillingList<R extends OpenproviderBillingResource>(
+  accountId: string | null,
+  resource: R,
+  limit: number,
+  offset: number,
+  revision = 0,
+  enabled = true,
+) {
+  return useQuery<OpenproviderBillingListFor<R>>({
+    queryKey: openproviderBillingListQueryKey(accountId, resource, limit, offset, revision),
+    queryFn: () => fetchOpenproviderBillingList(accountId as string, resource, limit, offset),
+    enabled: Boolean(accountId) && enabled,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 5 * 60 * 1000,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

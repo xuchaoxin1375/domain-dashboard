@@ -7764,8 +7764,20 @@ dialog.modal.modal-import {
   white-space: nowrap;
 }
 
-.billing-orders .table-card {
+.billing-orders .table-card,
+.billing-table-card {
   overflow: hidden;
+}
+
+.billing-list {
+  min-width: 0;
+}
+
+.billing-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .billing-empty {

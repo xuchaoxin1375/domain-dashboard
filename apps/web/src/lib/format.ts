@@ -16,6 +16,37 @@ export function formatUsdAmount(value: string | null | undefined): string {
   return Number.isFinite(amount) ? USD_FORMATTER.format(amount) : "—";
 }
 
+export function formatCurrencyValue(
+  value: string | null | undefined,
+  currency: string | null | undefined,
+): string {
+  if (value === null || value === undefined) return "—";
+  const text = value.trim();
+  if (!DECIMAL_RE.test(text)) return "—";
+  const amount = Number(text);
+  if (!Number.isFinite(amount)) return "—";
+  const code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+  if (!/^[A-Z]{3}$/.test(code)) return text;
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: code,
+    }).format(amount);
+  } catch {
+    return text;
+  }
+}
+
+export function formatCurrencyAmount(
+  value: string | null | undefined,
+  currency: string | null | undefined,
+): string {
+  const amount = formatCurrencyValue(value, currency);
+  if (amount === "—") return amount;
+  const code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+  return /^[A-Z]{3}$/.test(code) ? `${amount} ${code}` : amount;
+}
+
 export function formatDateShort(value: string | null): string {
   if (!value) return "—";
   const date = new Date(value);

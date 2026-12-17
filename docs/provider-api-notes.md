@@ -2,7 +2,7 @@
 
 这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项，也记录已调研但未接入平台的契约与阻塞点。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
 
-最后更新：2026-12-17。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
+最后更新：2026-12-17。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步，另提供只读账单查询（余额、交易、支付、发票）；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
 
 ## 当前状态快照
 
@@ -29,7 +29,7 @@
 |---|---|---|---|---|---|---|
 | Spaceship | live | 列表 + 详情字段一次返回 | 支持 custom hosts，写入后回读 | API 返回，已入库 | 数百域名约数秒 | 13 个账号、1,212 域名 |
 | Hostinger | live | 列表 + 活跃域名详情 | 支持最多 4 个 hosts，写入后回读 | API 不返回，显示 `—` | 35 域名约 35 秒 | 1 个账号、35 域名 |
-| OpenProvider | live | 列表一次返回状态、日期、自动续费、锁定、隐私和 NS；分页 `limit/offset`；详情 `GET /v1/domains/{id}` | 支持 `PUT /v1/domains/{id}` 的 `name_servers`，写入后回读；使用 `ns_group` 的域名先清空分组，该路径未实测 | API 返回 `autorenew`（on/off/default） | 21 域名一次同步，约数秒 | 1 个账号、21 域名；生产 token 同步，未执行写 |
+| OpenProvider | live | 列表一次返回状态、日期、自动续费、锁定、隐私和 NS；分页 `limit/offset`；详情 `GET /v1/domains/{id}`；只读账单 `GET /v1/resellers?with_settings=true`（余额/预留余额/币种）、`/v1/transactions`、`/v1/payments`、`/v1/invoices`（`limit`/`offset` 分页） | 支持 `PUT /v1/domains/{id}` 的 `name_servers`，写入后回读；使用 `ns_group` 的域名先清空分组，该路径未实测 | API 返回 `autorenew`（on/off/default） | 21 域名一次同步，约数秒；账单摘要与单页列表各 1 次只读请求 | 1 个账号、68 域名；真实只读同步与账单查询（余额/15 支付/73 交易/0 发票），未执行写 |
 | NameSilo | live | 分页 `listDomains?pageSize=1000` + 逐域名 `getDomainInfo`（默认 1000ms 间隔），补全状态、到期、NS、锁定、隐私、自动续费与注册日期；只读账单 `getAccountBalance`、`listOrders`、`orderDetails` | 支持 `changeNameServers` 的 `ns1..ns13`（应用层仍限 2–6 个），写入后等待节流并回读 `getDomainInfo` | API 返回 `auto_renew`（Yes/No） | 1 域名约 2 秒（1 次列表 + 1 次详情）；账单总览约 2 秒（余额 + 订单，各间隔 1 秒） | 1 个账号、1 域名；真实只读同步与账单查询，未执行写 |
 | 西部数码 | 未接入 | 无 | 无 | 无 | 无 | 账号页显示待接入 |
 | Truehost | 未接入（已调研） | 无全量列表端点；按域名 `POST /domains/{domain}/sync` | 官方文档：`GET/POST /domains/{domain}/nameservers`，最多 5 个 | 文档未提供，不能假设 | 未实测；每域名 sync 1 次，读 NS 再加 1 次 | 无真实账号；官方 Reseller API 文档 |
@@ -136,9 +136,9 @@
 | 自动续费显示 `—` | Hostinger 域名 API 不提供该字段，不是“关闭” |
 | NS 5–6 个执行失败 | Hostinger 最多 4 个；减少到 4 个以内 |
 
-## OpenProvider API（live，读写 NS）
+## OpenProvider API（live，读写 NS；只读账单）
 
-2026-12-14 完成真实接入：支持用户名/密码自动登录换 token，也支持直接填 API Token；连接测试、账号创建、手动同步、列表/详情/导出使用真实数据。NS 写入通过 `PUT /v1/domains/{id}` 实现，`OPENPROVIDER_CAPABILITIES.updateNameservers=true`；尚未用真实域名执行写入。设计说明见 [OpenProvider 真实接入](design/openprovider-live.md)。
+2026-12-14 完成真实接入：支持用户名/密码自动登录换 token，也支持直接填 API Token；连接测试、账号创建、手动同步、列表/详情/导出使用真实数据。NS 写入通过 `PUT /v1/domains/{id}` 实现，`OPENPROVIDER_CAPABILITIES.updateNameservers=true`；尚未用真实域名执行写入。2026-12-17 增加只读账单查询（余额、交易、支付、发票）。设计说明见 [OpenProvider 真实接入](design/openprovider-live.md) 与 [OpenProvider 账单查询](design/openprovider-billing.md)。
 
 ### 基础信息
 
@@ -152,6 +152,7 @@
 | 列表 | `GET /v1/domains?limit=100&offset=0`；响应 `data.results[]` 和 `data.total` |
 | 详情 | `GET /v1/domains/{id}`；本轮同步不逐域名请求 |
 | 更新域名 / NS | `PUT /v1/domains/{id}`；写 `name_servers`；原域名使用 `ns_group` 时同时发送 `ns_group: ""` 清空分组，再回读详情 |
+| 只读账单（已验证） | `GET /v1/resellers?with_settings=true`（`balance`/`reserved_balance`/`settings.currency`）；`GET /v1/transactions`、`/v1/payments`、`/v1/invoices` + `limit`/`offset` 分页；不发送 `order`/`order_by`（实测 `code=871`），`with_settings` 必须为 `true`（`1` 返回 `code=80`） |
 | 其他能力 | 注册、转入、续费、删除、DNS zone/record、SSL、billing、customers 等 |
 
 ### 限流
@@ -180,7 +181,8 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
   - `SCH` → `transferring`；`DEL` → `pending_delete`；未知 → `unknown`
 - `autorenew`：`on` → 开启，`off` → 关闭；`default` 暂按关闭保存，`flags.autoRenewRaw` 保留原值。
 - 授权码 `auth_code`、`internal_auth_code`、`trade_auth_code` 在入库前剔除；不在日志、前端或 CSV 中出现。
-- 实测 21 个域名：20 个 `ACT`，1 个 `REQ/TRANSFER`；全部 `autorenew=off`；一次同步约数秒。
+- 只读账单：`/resellers?with_settings=true` 返回 `balance`、`reserved_balance` 与 `settings.currency`；`transactions` 的 `total` 取 `total.reseller`（回退 `product`）；`payments` 的 `amount` 取 `amount.reseller`（回退 `product`）；`invoices` 当前账号为空，响应仅 `{ total: 0 }`（无 `results`），规范化为空列表；发票 `invoice_url`/`attachment_url` 仅保留 `http(s)` 链接；时间文本保留 `YYYY-MM-DD HH:mm:ss` 原文。账单结果不落库、不写日志值，响应 `Cache-Control: no-store`，不调用任何财务写操作。
+- 实测 68 个域名：全部按单次分页列表同步；账单摘要 `USD` 余额/预留余额、15 条支付、73 条交易、0 条发票。
 
 ### 限制与未覆盖
 
@@ -412,7 +414,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **Spaceship 续费日期**：API 不返回，界面保持 `—`。
 - **Hostinger 5–6 个 NS**：预览阶段不会提前阻断，只在执行阶段逐项失败；如经常使用，应在预览中按 provider 增加限制风险。
 - **Excel 批量导入**：当前只读取账号凭据目录中的 CSV；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
-- **OpenProvider**：NS 写入已实现并通过 fixture 测试，未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；自动续费/锁定/隐私等写操作未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。
+- **OpenProvider**：NS 写入已实现并通过 fixture 测试，未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；自动续费/锁定/隐私等写操作未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。只读账单查询已实现并真实只读验证（余额、交易、支付、发票空态），不调用财务写操作，不提供 PDF 下载代理或账单导出；有效账单链接仅以新标签页打开。
 - **NameSilo**：NS 写入（`changeNameServers`）与回读已实现并通过 fixture 测试，未用真实域名验证；逐域名详情串行 1000ms，大账号同步耗时线性增长；不返回续费日期，自动续费/锁定/隐私等写操作未实现；只读账单查询已实现并仅调用 GET，未提供充值/下单/续费等写操作；自动化必须使用 `/apibatch`，不回退 `/api`。
 - **Truehost**：未接入；没有全量域名列表端点、无沙箱、自动续费未知、NS 最多 5 个，且 WHMCS 准入条件在两份官方文档中不一致。接入前先解决域名清单来源与 reseller 资格。
 - **西部数码**：仍待接入；需要正式代理资格后才能评估域名管理 API。
@@ -429,7 +431,7 @@ pnpm start
 
 打开 `http://127.0.0.1:8765/`，重点走查：
 
-- 账号页：live 账号显示“真实”、域名数和“同步”；live NameSilo 行额外显示“账单”只读查询入口；mock 账号显示“Mock”；OpenProvider 表单可在用户名/密码与 API Token 之间切换；NameSilo 表单显示“API Key”，不要求 API Secret。
+- 账号页：live 账号显示“真实”、域名数和“同步”；live NameSilo 与 live OpenProvider 行额外显示“账单”只读查询入口；mock 账号显示“Mock”；OpenProvider 表单可在用户名/密码与 API Token 之间切换；NameSilo 表单显示“API Key”，不要求 API Secret。
 - 域名页：按账号筛选；Hostinger 自动续费列显示 `—`；pending 域名显示“待验证”且无到期/NS；OpenProvider `REQ/TRANSFER` 显示“转移中”；NameSilo 导出 `registration_date` 取注册日期。
 - 域名详情：真实账号显示 NS、锁定、隐私；只读账号的 NS 变更按钮禁用，OpenProvider/NameSilo 可写账号可用。
 - Mock：新增账号时勾选“创建 Mock 演示账号”，保存后导入 60 个演示域名，不访问真实 API。
@@ -444,6 +446,7 @@ pnpm start
 |---|---|---|
 | OpenProvider | [Developer Portal：Get started](https://developer.openprovider.com/get-started.html)、[Authentication](https://developer.openprovider.com/api-keys.html)、[REST API documentation](https://developer.openprovider.com/rest-api-documentation.html) | 认证、base URL、token 模型、API 开启方式 |
 | OpenProvider | [官方 Swagger 规范](https://developer.openprovider.com/data/swagger.spec.js)（`window.OP_API_SPEC`，路径 `/v1`） | 域名列表/详情/更新、NS 字段、状态与到期字段、分页 |
+| OpenProvider | [Billing API 文档](https://developer.openprovider.com/reference.html?group=Billing)、同一官方 Swagger 规范 | `/v1/resellers`、`/v1/invoices`、`/v1/payments`、`/v1/transactions` 字段与 `limit`/`offset` 分页；2026-12-17 真实只读探测 |
 | OpenProvider | [API calls limits](https://openprovider.help/books/api-integrations/page/what-are-openprovider-api-calls-limits) | 相同调用、登录、失败登录等限流 |
 | OpenProvider | [Token validity](https://openprovider.help/books/api-integrations/page/how-long-api-bearer-auth-token-is-valid-for) | 48 小时 token 有效期 |
 | OpenProvider | [Sandbox environment](https://openprovider.help/books/api-integrations/page/sandbox-testing-environment) | 沙箱控制面板、API 主机、`/v1beta` 旧地址 |
@@ -459,7 +462,7 @@ pnpm start
 需要注意的证据边界：
 
 - OpenProvider 的限流口径来自官方帮助页，不在 Swagger 规范里；相同参数调用的封禁可能需要手动解除。
-- OpenProvider 生产 `/v1` 的 `GET /domains` 已用 API Token 实测返回 21 个域名；用户名/密码登录路径由 fixture 覆盖，未用真实账号密码联调。
+- OpenProvider 生产 `/v1` 的 `GET /domains` 已用 API Token 实测返回 21 个域名；用户名/密码登录路径由 fixture 覆盖，未用真实账号密码联调。2026-12-17 用配置目录用户名/密码只读探测账单接口：`with_settings=true` 返回余额/预留余额/USD，`payments` 15 条、`transactions` 73 条、`invoices` 0 条（无 `results`）；`with_settings=1` 返回 `code=80`，`order_by=creation_date` 返回 `code=871`。
 - OpenProvider 沙箱的 `GET /v1/domains` 返回 401，说明 `/v1` 基址存在；旧帮助页仍写 `/v1beta`。沙箱登录未验证。
 - NameSilo 生产 `/apibatch` 已用配置目录 API Key 实测：`getAccountBalance`、`listDomains`、`getDomainInfo` 成功；无效 key 返回 HTTP 401 + 业务码 `110`；非本人域名返回业务码 `200`。`changeNameServers` 仅 fixture 验证，未对真实域名执行。
 - Truehost 没有公布数值限流，也没有沙箱；订单、余额、区域 TLD 和错误码均未实测。
@@ -471,6 +474,7 @@ pnpm start
 - [Hostinger 真实接入](design/hostinger-live.md)
 - [NameSilo 真实接入](design/namesilo-live.md)
 - [NameSilo 账单查询](design/namesilo-billing.md)
+- [OpenProvider 账单查询](design/openprovider-billing.md)
 - [名称服务器批量执行与服务端批次历史](design/nameserver-batch-execution.md)
 - [API 契约](design/api-contract.md)
 - [架构设计](architecture.md)

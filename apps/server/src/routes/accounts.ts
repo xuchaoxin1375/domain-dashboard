@@ -9,6 +9,10 @@ import {
   namesiloBillingOverviewSchema,
   namesiloOrderDetailSchema,
   namesiloOrderNumberSchema,
+  openproviderBillingSummarySchema,
+  openproviderInvoiceListSchema,
+  openproviderPaymentListSchema,
+  openproviderTransactionListSchema,
   PROVIDER_AVAILABILITY,
   PROVIDER_CREDENTIAL_KIND,
   PROVIDER_LABELS,
@@ -16,6 +20,7 @@ import {
 } from "@domain-dashboard/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import { accountSummary, createLiveAccount } from "../accounts/live.js";
 import { removeAccount } from "../accounts/remove.js";
 import { accountCredentials, getAccountRow, listAccountSummaries } from "../accounts/repository.js";
@@ -28,6 +33,13 @@ import { HttpError } from "../http/errors.js";
 import { createProvider, isLiveProvider } from "../providers/index.js";
 import { NamesiloApiError } from "../providers/namesilo/api.js";
 import { getBillingOverview, getOrderDetail } from "../providers/namesilo/billing.js";
+import { OpenProviderApiError } from "../providers/openprovider/api.js";
+import {
+  getBillingSummary,
+  listInvoices,
+  listPayments,
+  listTransactions,
+} from "../providers/openprovider/billing.js";
 import { encryptCredentials } from "../security/credentials.js";
 import { createMockAccount } from "../services/seed.js";
 
@@ -116,6 +128,70 @@ function billingAccount(
   }
 }
 
+function openproviderBillingHttpError(error: unknown): HttpError {
+  if (error instanceof OpenProviderApiError) {
+    if (
+      error.code === "PROVIDER_AUTH" ||
+      error.code === "PROVIDER_RATE_LIMITED" ||
+      error.code === "PROVIDER_REJECTED"
+    ) {
+      return new HttpError(422, error.code, error.message);
+    }
+    return new HttpError(
+      502,
+      error.code === "PROVIDER_UNAVAILABLE" ? "PROVIDER_UNAVAILABLE" : "PROVIDER_ERROR",
+      error.message,
+    );
+  }
+  return new HttpError(502, "PROVIDER_ERROR", "OpenProvider 账单查询失败，请稍后重试。");
+}
+
+function openproviderBillingAccount(
+  database: AppDatabase,
+  config: AppConfig,
+  id: string,
+): { credentials: { apiKey: string; apiSecret: string } } {
+  const row = getAccountRow(database, id);
+  if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
+  if (row.kind !== "live" || row.providerId !== "openprovider") {
+    throw new HttpError(422, "BILLING_UNSUPPORTED", "仅 OpenProvider 真实账号支持账单查询。");
+  }
+  try {
+    return { credentials: accountCredentials(row, config.masterKey) };
+  } catch {
+    throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
+  }
+}
+
+const openproviderBillingQuerySchema = z.object({
+  limit: z.preprocess(
+    (value) =>
+      value === undefined
+        ? 10
+        : typeof value === "string" && /^\d+$/.test(value)
+          ? Number(value)
+          : value,
+    z.number().int().min(1).max(100),
+  ),
+  offset: z.preprocess(
+    (value) =>
+      value === undefined
+        ? 0
+        : typeof value === "string" && /^\d+$/.test(value)
+          ? Number(value)
+          : value,
+    z.number().int().min(0).max(1_000_000),
+  ),
+});
+
+function openproviderBillingPage(query: unknown): { limit: number; offset: number } {
+  const parsed = openproviderBillingQuerySchema.safeParse(query);
+  if (!parsed.success) {
+    throw new HttpError(400, "VALIDATION_ERROR", "Invalid pagination parameters.");
+  }
+  return parsed.data;
+}
+
 export function registerAccountRoutes(
   app: FastifyInstance,
   database: AppDatabase,
@@ -192,6 +268,155 @@ export function registerAccountRoutes(
           durationMs: Date.now() - started,
         },
         "NameSilo billing order detail failed",
+      );
+      throw mapped;
+    }
+  });
+
+  app.get("/:id/billing/openprovider", { logLevel: "warn" }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const id = (request.params as { id: string }).id;
+    const { credentials } = openproviderBillingAccount(database, config, id);
+    const started = Date.now();
+    try {
+      const summary = await getBillingSummary(id, credentials);
+      request.server.log.info(
+        {
+          reqId: request.id,
+          accountId: id,
+          provider: "openprovider",
+          operation: "billing.summary",
+          durationMs: Date.now() - started,
+        },
+        "OpenProvider billing summary queried",
+      );
+      return reply.send(openproviderBillingSummarySchema.parse(summary));
+    } catch (error) {
+      const mapped = openproviderBillingHttpError(error);
+      request.log.warn(
+        {
+          accountId: id,
+          provider: "openprovider",
+          operation: "billing.summary",
+          errorCode: mapped.code,
+          durationMs: Date.now() - started,
+        },
+        "OpenProvider billing summary failed",
+      );
+      throw mapped;
+    }
+  });
+
+  app.get(
+    "/:id/billing/openprovider/transactions",
+    { logLevel: "warn" },
+    async (request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      const id = (request.params as { id: string }).id;
+      const { credentials } = openproviderBillingAccount(database, config, id);
+      const page = openproviderBillingPage(request.query);
+      const started = Date.now();
+      try {
+        const list = await listTransactions(id, credentials, page);
+        request.server.log.info(
+          {
+            reqId: request.id,
+            accountId: id,
+            provider: "openprovider",
+            operation: "billing.transactions",
+            itemCount: list.items.length,
+            total: list.total,
+            durationMs: Date.now() - started,
+          },
+          "OpenProvider billing transactions queried",
+        );
+        return reply.send(openproviderTransactionListSchema.parse(list));
+      } catch (error) {
+        const mapped = openproviderBillingHttpError(error);
+        request.log.warn(
+          {
+            accountId: id,
+            provider: "openprovider",
+            operation: "billing.transactions",
+            errorCode: mapped.code,
+            durationMs: Date.now() - started,
+          },
+          "OpenProvider billing transactions failed",
+        );
+        throw mapped;
+      }
+    },
+  );
+
+  app.get("/:id/billing/openprovider/payments", { logLevel: "warn" }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const id = (request.params as { id: string }).id;
+    const { credentials } = openproviderBillingAccount(database, config, id);
+    const page = openproviderBillingPage(request.query);
+    const started = Date.now();
+    try {
+      const list = await listPayments(id, credentials, page);
+      request.server.log.info(
+        {
+          reqId: request.id,
+          accountId: id,
+          provider: "openprovider",
+          operation: "billing.payments",
+          itemCount: list.items.length,
+          total: list.total,
+          durationMs: Date.now() - started,
+        },
+        "OpenProvider billing payments queried",
+      );
+      return reply.send(openproviderPaymentListSchema.parse(list));
+    } catch (error) {
+      const mapped = openproviderBillingHttpError(error);
+      request.log.warn(
+        {
+          accountId: id,
+          provider: "openprovider",
+          operation: "billing.payments",
+          errorCode: mapped.code,
+          durationMs: Date.now() - started,
+        },
+        "OpenProvider billing payments failed",
+      );
+      throw mapped;
+    }
+  });
+
+  app.get("/:id/billing/openprovider/invoices", { logLevel: "warn" }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const id = (request.params as { id: string }).id;
+    const { credentials } = openproviderBillingAccount(database, config, id);
+    const page = openproviderBillingPage(request.query);
+    const started = Date.now();
+    try {
+      const list = await listInvoices(id, credentials, page);
+      request.server.log.info(
+        {
+          reqId: request.id,
+          accountId: id,
+          provider: "openprovider",
+          operation: "billing.invoices",
+          itemCount: list.items.length,
+          total: list.total,
+          durationMs: Date.now() - started,
+        },
+        "OpenProvider billing invoices queried",
+      );
+      return reply.send(openproviderInvoiceListSchema.parse(list));
+    } catch (error) {
+      const mapped = openproviderBillingHttpError(error);
+      request.log.warn(
+        {
+          accountId: id,
+          provider: "openprovider",
+          operation: "billing.invoices",
+          errorCode: mapped.code,
+          durationMs: Date.now() - started,
+        },
+        "OpenProvider billing invoices failed",
       );
       throw mapped;
     }

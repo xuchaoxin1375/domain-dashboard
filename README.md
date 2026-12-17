@@ -98,6 +98,7 @@ pnpm start
 - OpenProvider 真实接入：用户名/密码或 API Token 两种凭据；用户名/密码自动换 48 小时 token 并在进程内缓存；同步全部域名、状态/到期/自动续费/NS/锁定/隐私；NS 变更通过 `PUT /v1/domains/{id}` 写入 `name_servers`，写入后回读；授权码不入库、不展示。
 - NameSilo 真实接入：单个 API Key（`apibatch` 批次端点、GET 查询参数）；分页拉取列表并按默认 1000ms 间隔逐域名补全详情，映射状态/到期/NS/锁定/隐私/自动续费与注册日期；NS 变更通过 `changeNameServers` 写入 `ns1..ns13`（应用层仍限制 2–6 个），写入后回读。
 - NameSilo 账单查询（只读）：live NameSilo 账号行提供“账单”入口，弹窗显示 USD 余额、历史订单列表与选中订单明细；服务端只调用 `/apibatch` 的 `getAccountBalance`、`listOrders`、`orderDetails`，进程内串行节流且不自动重试，响应 `Cache-Control: no-store`，账单结果不写 SQLite、日志或浏览器持久化存储；详见 [NameSilo 账单查询设计](docs/design/namesilo-billing.md)。
+- OpenProvider 账单查询（只读）：live OpenProvider 账号行提供“账单”入口，弹窗显示按账户币种格式化的余额与预留余额，并在“交易记录 / 支付记录 / 发票”三个视图间切换分页列表（10/20/50，默认 10）；服务端只调用 `/resellers?with_settings=true`、`/transactions`、`/payments`、`/invoices` 只读 GET（登录 token 复用既有认证），响应 `Cache-Control: no-store`，不自动重试，不调用财务写操作，账单结果不写 SQLite、日志值或浏览器持久化存储；详见 [OpenProvider 账单查询设计](docs/design/openprovider-billing.md)。
 - 2026-12-15 域名默认统计口径：默认分类“活跃账号”只排除账号认证失败（`PROVIDER_AUTH`）账号，计入非认证失败账号下的所有域名状态（含被停止解析、已过期、宽限/赎回等）；设置页“域名统计”分组提供“忽略认证失败账号”开关，默认开启，关闭后默认口径改为全部本地域名。域名页工具栏提供“活跃账号 / 账号认证失败 / 被停止解析 / 全部域名”分类下拉与全库计数；显式“账号认证失败”或“全部域名”始终可查看与导出被忽略账号；概览默认统计、侧栏域名徽标、域名列表、账号页摘要、默认导出与 NS 候选共用同一默认口径，详见 [域名默认统计口径与忽略认证失败账号设置](docs/design/domain-default-scope.md)。域名表拆分为“域名状态”与独立的“账号状态”两列：账号认证失败时，原标准状态为 `active` 的域名在域名状态列改显中性灰“数据过期”，账号状态列独立显示“认证失败”（其余为正常/需要处理/未检查）；域名状态表头 info 可查看判断标准；筛选器支持“账号状态”（正常 / 认证失败 / 需要处理 / 未检查）、“标准状态”与“到期时间”，口径详见 [域名状态判定与显示规则](docs/design/domain-status.md)。
 - 概览：状态指标、需要关注、账号健康、到期与注册商分布；页头“全量刷新”触发服务端同步任务，从所有真实账号拉取最新域名列表并展示进度，完成后自动重读本地数据；不修改 DNS 或名称服务器。
 - 域名：服务端分页/筛选/排序、底部批量条、详情抽屉（单击行或行内编辑按钮打开）、域名导出 Split Button（页头默认导出 XLSX，箭头菜单可选 CSV 并进入范围弹层；批量条默认导出已选 XLSX，菜单可直接导出已选 CSV）；支持按清单勾选（粘贴或导入 .txt/.csv/.tsv/.conf 等文本文件，不限制后缀；文件按首列提取，默认清理并可预览清理前后）始终匹配本地全部域名，不受当前分类、搜索或筛选影响；应用后清除当前分类/搜索/筛选并切到“全部域名”进入「仅看已选」，跨页查看全部已选项并直接导出已选 XLSX/CSV。域名表勾选范围包含只读账号域名；只读域名可参与 WHOIS 查询与导出，批量名称服务器变更仍跳过只读域名并在批量条提示。域名表“最后同步”列显示相对时间与精确同步时间（悬停显示完整时间），支持按最后同步排序并在显示选项中隐藏或调整顺序。XLSX 使用日期/布尔/数值原生单元格、加粗冻结表头与自动筛选；CSV/XLSX 固定 26 列，在既有 15 列后追加停用原因、EPP 状态、验证状态、注册日期、是否溢价、隐私级别、NS 提供商与 `is_expired`、`days_until_expiry`、`problems`、`exported_at` 派生字段，不支持的注册商留空；导出接口与验收见 [SPEC-0002](docs/specs/0002-domain-export-formats.md) 与 [SPEC-0003](docs/specs/0003-domain-export-detail-fields.md)。
@@ -119,7 +120,7 @@ pnpm start
 ### 本轮边界
 
 - Spaceship、Hostinger、OpenProvider、NameSilo 已接真实读取；四家 NS 写入路径已实现并有 fixture 测试，但尚未用真实域名执行变更与回读。OpenProvider 的 `ns_group` 清空路径同样未实测。
-- OpenProvider 已接真实同步（2026-12-14 实测 21 个域名）；NameSilo 已接真实同步（2026-12-17 只读验证连接与 1 个域名同步）与只读账单查询（余额、订单列表、订单明细）；NS 写入已实现，自动续费/锁定/隐私等写操作未实现，不提供充值、下单或续费入口。西部数码、Truehost 未接入。各注册商的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
+- OpenProvider 已接真实同步（2026-12-14 实测 21 个域名，当前账号 68 个域名）与只读账单查询（余额、预留余额、交易记录、支付记录、发票空态）；NameSilo 已接真实同步（2026-12-17 只读验证连接与 1 个域名同步）与只读账单查询（余额、订单列表、订单明细）；NS 写入已实现，自动续费/锁定/隐私等写操作未实现，不提供充值、下单或续费入口。西部数码、Truehost 未接入。各注册商的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
 - 2026-12-14 起新建账号与目录导入默认可写；已有 live 只读账号已通过数据库迁移改为可写。需要只读保护时在账号编辑弹窗切回只读，NS 向导会跳过只读账号的域名。
 - 域名详情抽屉已支持直接编辑 NS；DNS 记录（A/AAAA/CNAME/MX/TXT 等）仍未实现，记为后续缺口。
 - 批次执行不启动服务端后台自动推进：关闭页面后当前批继续执行，但不会自动开始下一批；需回到批次详情页继续。批次历史默认保留，暂不自动清理。
@@ -163,6 +164,8 @@ pnpm start
 - [NameSilo 真实接入（SPEC-0007）](docs/specs/0007-namesilo-live.md)
 - [NameSilo 账单查询设计](docs/design/namesilo-billing.md)
 - [NameSilo 账单查询（SPEC-0008）](docs/specs/0008-namesilo-billing.md)
+- [OpenProvider 账单查询设计](docs/design/openprovider-billing.md)
+- [OpenProvider 账单查询（SPEC-0009）](docs/specs/0009-openprovider-billing.md)
 - [账号目录导入与批量同步](docs/design/account-directory-import.md)
 - [账号配置文件目录选择与实时校验（SPEC-0004）](docs/specs/0004-account-directory-picker.md)
 - [账号配置同步与移除账号设计](docs/design/account-config-sync.md)
