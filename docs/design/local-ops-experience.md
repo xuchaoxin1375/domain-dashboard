@@ -1,9 +1,19 @@
 ## 本地 WebUI 运维体验与命令行控制
 
-- 状态：Proposed（仅设计记录，2026-12-16；尚未实现）
+- 状态：Proposed（部分实现：2026-12-17 实现 `ops restart` 基础形态，见“当前实现进度”；其余设计项尚未实现）
 - 日期：2026-12-16
 - 关联：[局域网访问](lan-access.md)、[应用运行形态与生命周期控制](app-lifecycle.md)、[端口自动退避与单实例运行控制](port-auto-fallback.md)、[Windows 普通用户分发包设计](windows-package.md)、[启动、配置与数据运维](../runbook.md)
 - 参考：对本地预览项目 `web-learn/frontend_design` 的生命周期脚本与服务模式进行比较后的可迁移结论；其无认证局域网权限模型、PowerShell 专属实现和 Web 进程自重启机制不纳入本方案。
+
+### 当前实现进度
+
+2026-12-17 已实现 `pnpm ops restart [--lan] [--host <地址>] [--port <端口>]` 的基础形态：
+
+- 停止前校验：运行记录 PID 存活、健康接口返回 `service=domain-dashboard`、实例锁 PID 与运行记录一致；校验失败只报错并保持旧实例运行，不杀进程。
+- 不传 `--lan`/`--host`/`--port` 时通过 `/api/v1/auth/status` 读取当前认证模式，并按运行记录的 host、port 与认证模式前台重启；读取或一致性校验失败时报错并要求显式传入启动选项。
+- 显式传入选项时沿用 `start` 的优先级与校验；选项非法在停止前以退出码 `2` 失败；`DD_PORT_AUTO=0` 且目标端口变化时在停止前检查目标端口。
+- 停止后等待进程退出（超时 10 秒，不自动强杀），清理旧 PID 对应的运行记录与实例锁残留；没有运行实例时等同 `start`。
+- 尚未实现：`ops stop`、`--no-lan`、忙碌任务检查与 `--force`、超时后显式强杀、优雅关闭通道（Windows 下当前使用 Node 信号终止进程）、`ops status --json` 与待重启提示。
 
 ### 目标与非目标
 

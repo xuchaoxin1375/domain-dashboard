@@ -34,6 +34,7 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   check       检查 Node.js/pnpm 版本、目录权限、构建状态与端口占用
   setup       如不存在则从 .env.example 创建 .env，然后安装依赖并构建
   start       以前台进程启动已构建的服务（支持 --lan、--host、--port）
+  restart     先停止当前本服务实例，再按本次选项以前台进程重新启动（支持 --lan、--host、--port）
   status      请求健康接口，输出服务状态、数据库状态、版本与运行时长
   backup      停止服务后备份数据目录（默认 data/）
   restore     停止服务后从备份恢复数据目录
@@ -46,17 +47,19 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   --safety-out <目录>      restore 覆盖当前数据前的安全备份根目录；当前数据存在时必填
   --backup-out <目录>      update 或 cleanup-mock --apply 的备份根目录；update 在数据目录存在时必填
   --apply                  cleanup-mock：实际删除 Mock 账号与域名（需要同时提供 --backup-out）
-  --lan                    start：以局域网模式启动（绑定 0.0.0.0 + password 认证）
-  --host <地址>            start：覆盖本次监听地址；非回环地址强制 password 认证
-  --port <端口>            start：覆盖本次首选端口（1-65535 的整数）
+  --lan                    start/restart：以局域网模式启动（绑定 0.0.0.0 + password 认证）
+  --host <地址>            start/restart：覆盖本次监听地址；非回环地址强制 password 认证
+  --port <端口>            start/restart：覆盖本次首选端口（1-65535 的整数）
   -h, --help               显示帮助
 
 说明
   - 脚本自动按自身位置定位仓库根目录，可在任意目录执行；相对选项路径按当前目录解析。
   - check 只读取配置和状态，不写入文件；.env 不存在时使用默认的回环免密配置。
   - setup 使用 pnpm install --frozen-lockfile 安装锁定依赖，再执行 pnpm build；不会覆盖已有 .env。
-  - start 要求已执行过 setup 或 pnpm build；使用当前 Node 进程启动服务，按 Ctrl+C 停止。
-  - start 的命令行选项只影响本次启动，不改写 .env；优先级：命令行 > 环境变量 > .env。
+  - start/restart 要求已执行过 setup 或 pnpm build；使用当前 Node 进程启动服务，按 Ctrl+C 停止。
+  - start/restart 的命令行选项只影响本次启动，不改写 .env；优先级：命令行 > 环境变量 > .env。
+  - restart 只在运行记录 PID 存活、健康接口确认属于本服务且实例锁 PID 一致时停止当前实例，等待退出后再启动；校验失败不会杀进程；没有运行实例时等同 start。
+  - restart 不传 --lan/--host/--port 时保持当前实例的监听地址、端口与认证模式；显式传入时按本次选项启动并覆盖环境与 .env 中的对应配置。
   - 默认启用端口自动退避（PORT 起最多 20 个端口）；DD_PORT_AUTO=0 可禁用，服务实际端口记录在数据的 runtime-port.json。
   - backup/restore/update 检测到本服务实例在运行（含退避端口或实例锁）时会拒绝执行，请先停止服务。
   - cleanup-mock 默认只读预览；--apply 要求服务已停止并提供仓库之外的备份目录，先备份再删除 kind=mock 的账号及其域名，真实账号不受影响。
@@ -70,6 +73,7 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   node scripts/ops.mjs start
   node scripts/ops.mjs start --lan
   node scripts/ops.mjs start --lan --port 9000
+  node scripts/ops.mjs restart --lan --host 192.168.1.22 --port 8765
   node scripts/ops.mjs status
   node scripts/ops.mjs backup --out /path/to/backup
   node scripts/ops.mjs restore --from /path/to/backup/domain-dashboard-20261215-103000 --safety-out /path/to/backup
@@ -85,14 +89,17 @@ export class UsageError extends Error {
   }
 }
 
+const START_MODE_OPTIONS = {
+  lan: { type: "boolean" },
+  host: { type: "string" },
+  port: { type: "string" },
+};
+
 const COMMAND_OPTIONS = {
   check: {},
   setup: {},
-  start: {
-    lan: { type: "boolean" },
-    host: { type: "string" },
-    port: { type: "string" },
-  },
+  start: START_MODE_OPTIONS,
+  restart: START_MODE_OPTIONS,
   status: {},
   backup: {
     out: { type: "string", short: "o" },
@@ -282,6 +289,34 @@ export function isProcessAlive(pid) {
   } catch (error) {
     return error?.code === "EPERM";
   }
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function stopServiceProcess(pid, timeoutMs = 10000, pollMs = 100) {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    throw new Error(`无效的进程 PID: ${pid}`);
+  }
+  if (pid === process.pid) {
+    throw new Error("拒绝停止 ops 自身进程");
+  }
+  if (!isProcessAlive(pid)) return true;
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch (error) {
+    if (error?.code === "ESRCH") return true;
+    throw new Error(
+      `无法停止实例 PID ${pid}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isProcessAlive(pid)) return true;
+    await delay(pollMs);
+  }
+  return !isProcessAlive(pid);
 }
 
 export function readRuntimeRecord(dataDir) {
@@ -581,6 +616,25 @@ export async function fetchHealth(config, timeoutMs = 3000) {
       body.database === "ok",
   );
   return { ok, status: response.status, body, url };
+}
+
+export async function fetchAuthStatus(config, timeoutMs = 3000) {
+  const url = `${localBaseUrl(config.host, config.port)}/api/v1/auth/status`;
+  const response = await fetch(url, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = null;
+  }
+  if (!response.ok || !body || (body.authMode !== "off" && body.authMode !== "password")) {
+    throw new Error(`无法读取认证状态（HTTP ${response.status}）`);
+  }
+  return { authMode: body.authMode, lanAccess: Boolean(body.lanAccess), url };
 }
 
 function isPortConnectable(host, port, timeoutMs = 400) {
@@ -904,28 +958,7 @@ async function commandSetup() {
   return 0;
 }
 
-async function commandStart(options = {}) {
-  const startOptions = parseStartOptions(options);
-  assertNodeSupported();
-  loadEnvOrThrow(REPO_ROOT);
-  const config = readRuntimeConfig(REPO_ROOT, process.env, startOptions.overrides);
-  if (!fs.existsSync(SERVER_ENTRY)) {
-    throw new Error(
-      "未找到构建产物 apps/server/dist/index.js，请先执行 node scripts/ops.mjs setup",
-    );
-  }
-  const activeService = await findActiveService(config);
-  if (activeService) {
-    throw new Error(`服务已在运行: ${activeService.health.url}`);
-  }
-  if (!config.portAuto) {
-    const portState = await checkPortAvailable(config.host, config.port);
-    if (!portState.available) {
-      throw new Error(
-        `监听地址 ${config.host}:${config.port} 不可用（${portState.code ?? "unknown"}），且已禁用自动退避`,
-      );
-    }
-  }
+function runServerProcess(config, args, env = process.env) {
   const baseUrl = localBaseUrl(config.host, config.port);
   process.stderr.write(
     config.portAuto
@@ -933,9 +966,9 @@ async function commandStart(options = {}) {
       : `ops: 启动服务 ${baseUrl}（Ctrl+C 停止）\n`,
   );
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [SERVER_ENTRY, ...startOptions.args], {
+    const child = spawn(process.execPath, [SERVER_ENTRY, ...args], {
       cwd: REPO_ROOT,
-      env: process.env,
+      env,
       stdio: "inherit",
       windowsHide: true,
     });
@@ -968,6 +1001,123 @@ async function commandStart(options = {}) {
       resolve(signal ? 1 : (code ?? 1));
     });
   });
+}
+
+async function commandStart(options = {}) {
+  const startOptions = parseStartOptions(options);
+  assertNodeSupported();
+  loadEnvOrThrow(REPO_ROOT);
+  const config = readRuntimeConfig(REPO_ROOT, process.env, startOptions.overrides);
+  if (!fs.existsSync(SERVER_ENTRY)) {
+    throw new Error(
+      "未找到构建产物 apps/server/dist/index.js，请先执行 node scripts/ops.mjs setup",
+    );
+  }
+  const activeService = await findActiveService(config);
+  if (activeService) {
+    throw new Error(`服务已在运行: ${activeService.health.url}`);
+  }
+  if (!config.portAuto) {
+    const portState = await checkPortAvailable(config.host, config.port);
+    if (!portState.available) {
+      throw new Error(
+        `监听地址 ${config.host}:${config.port} 不可用（${portState.code ?? "unknown"}），且已禁用自动退避`,
+      );
+    }
+  }
+  return runServerProcess(config, startOptions.args, process.env);
+}
+
+async function resolvePreservedRestartTarget(config, record) {
+  const lanByHost = !isLoopbackHost(record.host);
+  let authStatus;
+  try {
+    authStatus = await fetchAuthStatus(record, 3000);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `无法读取当前实例认证模式（${message}），未停止；请显式传入 --lan/--host/--port 后重试`,
+    );
+  }
+  if (Boolean(authStatus.lanAccess) !== lanByHost) {
+    throw new Error(
+      "当前实例的监听地址与认证状态不一致（运行记录与 /auth/status 不匹配），未停止；请先确认服务状态或显式传入启动选项",
+    );
+  }
+  if (lanByHost && authStatus.authMode !== "password") {
+    throw new Error(
+      `当前实例监听非回环地址 ${record.host}，但认证模式为 ${authStatus.authMode}，未停止；请显式传入启动选项`,
+    );
+  }
+  const args = ["--host", record.host, "--port", String(record.port)];
+  const env = lanByHost
+    ? process.env
+    : { ...process.env, DD_LAN_ACCESS: "0", DD_AUTH_MODE: authStatus.authMode };
+  return {
+    config: { ...config, host: record.host, port: record.port },
+    args,
+    env,
+  };
+}
+
+async function commandRestart(options = {}) {
+  const startOptions = parseStartOptions(options);
+  const hasExplicitOptions =
+    options.lan !== undefined || options.host !== undefined || options.port !== undefined;
+  assertNodeSupported();
+  loadEnvOrThrow(REPO_ROOT);
+  const config = readRuntimeConfig(REPO_ROOT, process.env, startOptions.overrides);
+  if (!fs.existsSync(SERVER_ENTRY)) {
+    throw new Error(
+      "未找到构建产物 apps/server/dist/index.js，请先执行 node scripts/ops.mjs setup",
+    );
+  }
+  const activeService = await findActiveService(config);
+  if (activeService) {
+    const record = activeService.record;
+    if (!record) {
+      throw new Error(
+        `检测到服务正在运行（${activeService.health.url}），但无法从 ${runtimePortPath(config.dataDir)} 确认 PID，未停止；请先手工停止服务`,
+      );
+    }
+    const lock = readInstanceLock(config.dataDir);
+    if (!lock || lock.pid !== record.pid) {
+      throw new Error(
+        `服务运行记录（PID ${record.pid}）与实例锁${lock ? `（PID ${lock.pid}）` : "缺失"}不一致，未停止；请先确认并手工停止服务`,
+      );
+    }
+    const preservedTarget = hasExplicitOptions
+      ? null
+      : await resolvePreservedRestartTarget(config, record);
+    if (!config.portAuto && config.port !== record.port) {
+      const portState = await checkPortAvailable(config.host, config.port);
+      if (!portState.available) {
+        throw new Error(
+          `目标监听地址 ${config.host}:${config.port} 不可用（${portState.code ?? "unknown"}），且已禁用自动退避；未停止当前实例`,
+        );
+      }
+    }
+    process.stderr.write(
+      `ops: 停止当前实例（PID ${record.pid}，${localBaseUrl(record.host, record.port)}）\n`,
+    );
+    const stopped = await stopServiceProcess(record.pid);
+    if (!stopped) {
+      throw new Error(`停止当前实例超时（PID ${record.pid}），未启动新实例；请确认进程状态后重试`);
+    }
+    clearRuntimeRecordForPid(config.dataDir, record.pid);
+    clearInstanceLockForPid(config.dataDir, record.pid);
+    if (preservedTarget) {
+      return runServerProcess(preservedTarget.config, preservedTarget.args, preservedTarget.env);
+    }
+    return commandStart(options);
+  }
+  const lock = readInstanceLock(config.dataDir);
+  if (lock && isProcessAlive(lock.pid)) {
+    throw new Error(
+      `检测到本服务实例仍在运行或启动中（PID ${lock.pid}），但健康检查未通过，未自动停止；请先确认服务状态`,
+    );
+  }
+  return commandStart(options);
 }
 
 async function commandStatus() {
@@ -1194,6 +1344,8 @@ export async function main(argv) {
       return commandSetup();
     case "start":
       return commandStart(options);
+    case "restart":
+      return commandRestart(options);
     case "status":
       return commandStatus();
     case "backup":

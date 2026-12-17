@@ -117,6 +117,7 @@ curl -s http://127.0.0.1:8765/api/v1/auth/status
 | `pnpm ops check` | 检查 Node/pnpm 版本、锁文件、仓库与数据目录权限、`.env`、构建产物、端口占用与已有实例 | 只读；已有本服务实例时通过并显示实际地址；首选端口被占用时提示将自动退避的首个可用端口 |
 | `pnpm ops setup` | 不存在 `.env` 时从 `.env.example` 创建，再执行 `pnpm install --frozen-lockfile`、`pnpm build` | 不覆盖已有 `.env`；要求 Node 24.x 与 pnpm 12.x |
 | `pnpm ops start` | 启动已构建的服务，`Ctrl+C` 停止；支持 `--lan`、`--host <地址>`、`--port <端口>` 覆盖本次启动 | 要求已执行 `setup` 或 `pnpm build`；已有实例则提示实际地址；默认自动退避端口，`DD_PORT_AUTO=0` 时要求精确 `PORT` |
+| `pnpm ops restart` | 先校验并停止当前实例，再按同一组 `--lan`、`--host <地址>`、`--port <端口>` 选项前台重启已构建服务；不传选项时保持当前实例的监听地址、端口与认证模式 | 要求已执行 `setup` 或 `pnpm build`；没有运行实例时等同 `start`；运行记录、健康身份或实例锁校验失败时拒绝停止且不杀进程；选项不改写 `.env` |
 | `pnpm ops status` | 读取运行时记录并请求 `/api/v1/health`，输出实际地址、状态、数据库、版本与运行时长 | 只读 |
 | `pnpm ops backup --out <目录>` | 停止服务后备份 `DD_DATA_DIR`（默认 `data/`） | 备份目录必须在仓库外；服务运行或实例仍在启动时拒绝；备份包含 `master.key` 与账号凭据 |
 | `pnpm ops restore --from <备份目录> --safety-out <目录>` | 停止服务后从备份恢复数据目录 | 当前数据目录存在时必须提供 `--safety-out` 先保存安全备份；服务运行或实例仍在启动时拒绝 |
@@ -135,11 +136,11 @@ pnpm ops start
 
 | 选项 | 作用 |
 | --- | --- |
-| `--lan` | 以局域网模式启动：绑定 `0.0.0.0` 并强制 `password` 认证，覆盖本轮 `.env`/环境变量中的 `HOST` 与 `DD_AUTH_MODE=off` |
-| `--host <地址>` | 覆盖本轮监听地址；指向非回环地址时强制 `password` 认证与局域网模式，与 `--lan` 组合时使用指定非回环地址 |
-| `--port <端口>` | 覆盖本轮首选端口，只接受 `1-65535` 之间的整数；非法值以用法错误退出 `2` |
+| `--lan` | `start`/`restart`：以局域网模式启动，绑定 `0.0.0.0` 并强制 `password` 认证，覆盖本轮 `.env`/环境变量中的 `HOST` 与 `DD_AUTH_MODE=off` |
+| `--host <地址>` | `start`/`restart`：覆盖本轮监听地址；指向非回环地址时强制 `password` 认证与局域网模式，与 `--lan` 组合时使用指定非回环地址 |
+| `--port <端口>` | `start`/`restart`：覆盖本轮首选端口，只接受 `1-65535` 之间的整数；非法值以用法错误退出 `2` |
 
-这些选项仅用于 `start`；`check`、`status`、`backup`、`restore`、`update` 仍只读取 `.env` 与进程环境变量。
+这些选项仅用于 `start` 与 `restart`；`check`、`status`、`backup`、`restore`、`update` 仍只读取 `.env` 与进程环境变量。
 
 另开终端验证服务状态：
 
@@ -238,7 +239,7 @@ pnpm package:electron
 
 - 仓库根目录的 `.env` 会被 `pnpm dev` 和 `pnpm start` 自动加载；示例见 [.env.example](../.env.example)。Windows 便携包与 Electron 桌面应用读取 `%LOCALAPPDATA%\domain-dashboard\.env`，Electron 同时强制覆盖 `DD_DATA_DIR`、`DD_APP_SHELL=electron` 与 `DD_LIFECYCLE_CONTROL=off`。
 - 已存在的进程环境变量优先于 `.env`；修改 `.env` 后需要重启服务。
-- 服务入口或 `pnpm ops start` 可传 `--lan`、`--host`、`--port` 临时覆盖本轮配置，优先级为命令行 > 进程环境变量 > `.env`；命令行选项不写入 `.env`，详见 [局域网访问设计](design/lan-access.md)。
+- 服务入口或 `pnpm ops start`/`pnpm ops restart` 可传 `--lan`、`--host`、`--port` 临时覆盖本轮配置，优先级为命令行 > 进程环境变量 > `.env`；命令行选项不写入 `.env`，详见 [局域网访问设计](design/lan-access.md)。`pnpm ops restart` 会先校验并停止当前实例再启动，不传选项时保持当前实例的监听地址、端口与认证模式。
 - `.env` 已被 `.gitignore` 排除，不会进入版本库。
 - 配置中的相对路径按仓库根目录解析，而不是按当前终端目录。
 
@@ -285,7 +286,7 @@ pnpm package:electron
 - **局域网 → 仅本机**：`.env` 注释或删除 `DD_LAN_ACCESS=1`，并设置 `HOST=127.0.0.1`，重启；需要免密时再把 `DD_AUTH_MODE` 设为 `off`（或删除该行）。只改其中一项（保留 `DD_LAN_ACCESS=1` 又设回环 `HOST`）会启动失败。
 - **仅本机 → 固定局域网 IP**：先按局域网模式完成首次设密，再把 `.env` 改为 `HOST=<局域网 IP>` 与 `DD_AUTH_MODE=password`、删除 `DD_LAN_ACCESS`，重启；此后只监听该 IP，本机回环入口不再可用。
 - **固定局域网 IP → 局域网或仅本机**：删除 `.env` 中的 `HOST=<局域网 IP>`，再按目标模式设置 `DD_LAN_ACCESS=1` 或 `HOST=127.0.0.1` 后重启。
-- **临时切换（不改写 `.env`）**：用 `pnpm start -- --lan`、`pnpm ops start --lan --port 9000`、`--host <地址>` 或 `--port <端口>` 覆盖本轮启动；`--lan` 与非回环 `--host` 强制 `password`，`--lan` 覆盖 `.env` 中的 `HOST` 与 `DD_AUTH_MODE=off`。若 `.env` 已持久化 `DD_LAN_ACCESS=1`，命令行传回环 `--host` 会因冲突启动失败；要临时回到仅本机，先从 `.env` 移除 `DD_LAN_ACCESS`（或在进程环境中把它覆盖为 `0`）。
+- **临时切换（不改写 `.env`）**：用 `pnpm start -- --lan`、`pnpm ops start --lan --port 9000`、`--host <地址>` 或 `--port <端口>` 覆盖本轮启动；`--lan` 与非回环 `--host` 强制 `password`，`--lan` 覆盖 `.env` 中的 `HOST` 与 `DD_AUTH_MODE=off`。已有实例需要直接替换时用 `pnpm ops restart --lan --host 192.168.1.22 --port 8765`（或 `pnpm ops restart --lan --port 9000`），它会先校验运行记录、健康身份与实例锁一致，再停止当前实例并以本次选项前台启动；不传选项时保持当前实例的监听地址、端口与认证模式。若 `.env` 已持久化 `DD_LAN_ACCESS=1`，命令行传回环 `--host` 会因冲突启动失败；要临时回到仅本机，先从 `.env` 移除 `DD_LAN_ACCESS`（或在进程环境中把它覆盖为 `0`）。
 - **会话与密码**：切到 `password` 模式后，旧的免密会话不能继续访问受保护 API；密码哈希跨模式保留，忘记密码的处理见[局域网访问设计](design/lan-access.md#失败与回退)。
 
 ### 组合规则
@@ -317,6 +318,12 @@ pnpm start -- --lan
 
 ```shell
 pnpm ops start --lan --port 9000
+```
+
+已有实例在运行时，可直接用 `restart` 一条命令完成安全停止与局域网启动（不传选项时保持当前模式）：
+
+```shell
+pnpm ops restart --lan --host 192.168.1.22 --port 8765
 ```
 
 `--lan` 在本轮强制绑定 `0.0.0.0` 与 `password` 模式，覆盖 `.env`/环境变量中的 `HOST` 和 `DD_AUTH_MODE=off`；`--host <地址>` 指定监听地址，指向非回环地址时同样强制 `password` 模式；`--port <端口>` 指定首选端口。选项只影响本次启动，不改写 `.env`，优先级见 [局域网访问设计](design/lan-access.md)。服务入口帮助可用 `node apps/server/dist/index.js --help` 或 `pnpm run start -- --help` 查看。
@@ -443,7 +450,8 @@ cp -R -p data "$backup_root/domain-dashboard-$(date +%Y%m%d-%H%M%S)"
 | --- | --- | --- |
 | 打开页面 404 或空白 | 访问端口是否为实际监听端口（默认 `8765`，退避后以日志或 `pnpm ops status` 为准）；服务是否已完成构建并开始监听 | 用 `pnpm ops status` 确认实际地址；用 `pnpm ops start` 验证生产模式；确认命令在仓库根执行；检查启动日志 |
 | 启动报端口占用 | 默认会自动退避；若仍失败或被 `DD_PORT_AUTO=0` 禁用，按“停止、重启与端口”中的对应系统命令确认占用进程 | 停止占用进程、换 `PORT` 或允许自动退避；不要同时运行多个实例 |
-| 提示“已有本服务实例在运行” | 同一数据目录是否已有存活实例 | 先停止旧实例；确认进程已退出后重试，残留的过期锁会在下次启动时清理 |
+| 提示“已有本服务实例在运行” | 同一数据目录是否已有存活实例 | 改用 `pnpm ops restart [--lan/--host/--port]` 一键校验并停止当前实例，或先停止旧实例；确认进程已退出后重试，残留的过期锁会在下次启动时清理 |
+| `ops restart` 报运行记录、实例锁或认证状态不一致，或健康检查未通过 | 是否手工改过 `data/runtime-port.json` / `server.lock`，旧实例是否启动中、异常或端口被其他进程占用 | `restart` 在身份未确认时拒绝停止且不杀进程；先用 `pnpm ops status` 并按端口确认进程，手工停止旧实例后再用 `pnpm ops start --lan ...` |
 | `DD_LAN_ACCESS=1 cannot be combined with a loopback HOST` | 环境或 `.env` 中的 `HOST` | 删除 `HOST` 或设为 `0.0.0.0` |
 | `DD_LAN_ACCESS=1 cannot be combined with a loopback --host` | 环境或 `.env` 中的 `DD_LAN_ACCESS=1` 与命令行回环 `--host` | 删除 `DD_LAN_ACCESS`，或改用非回环 `--host` |
 | `DD_AUTH_MODE=off only supports a loopback HOST` | `DD_AUTH_MODE` 与 `HOST` | 删除 `off` 配置，或改回 `127.0.0.1`；临时可传 `--lan` / 非回环 `--host` 强制密码模式 |

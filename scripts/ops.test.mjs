@@ -1,6 +1,6 @@
 // Tests for the deployment and operations CLI (run with `pnpm test:ops`).
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -15,8 +15,10 @@ import {
   copyDataDir,
   deleteMockData,
   findActiveService,
+  instanceLockPath,
   isInside,
   isLoopbackHost,
+  isProcessAlive,
   isSupportedNodeVersion,
   isSupportedPnpmVersion,
   listMockAccounts,
@@ -78,6 +80,11 @@ test("parseCliArgs parses commands, options and help", () => {
   assert.equal(start.options.lan, true);
   assert.equal(start.options.host, "192.168.1.30");
   assert.equal(start.options.port, "9000");
+  const restart = parseCliArgs(["restart", "--lan", "--host", "192.168.1.30", "--port", "9000"]);
+  assert.equal(restart.command, "restart");
+  assert.equal(restart.options.lan, true);
+  assert.equal(restart.options.host, "192.168.1.30");
+  assert.equal(restart.options.port, "9000");
   const cleanup = parseCliArgs(["cleanup-mock", "--apply", "--backup-out", "/tmp/backup"]);
   assert.equal(cleanup.command, "cleanup-mock");
   assert.equal(cleanup.options.apply, true);
@@ -580,15 +587,291 @@ test("CLI help and usage errors use the documented exit codes", () => {
   });
   assert.equal(badLan.status, 2);
   assert.match(badLan.stderr, /--lan/);
+
+  const badRestartPort = spawnSync(process.execPath, [script, "restart", "--port", "bad"], {
+    encoding: "utf8",
+  });
+  assert.equal(badRestartPort.status, 2);
+  assert.match(badRestartPort.stderr, /--port/);
+
+  const badRestartLan = spawnSync(
+    process.execPath,
+    [script, "restart", "--lan", "--host", "127.0.0.1"],
+    { encoding: "utf8" },
+  );
+  assert.equal(badRestartLan.status, 2);
+  assert.match(badRestartLan.stderr, /--lan/);
 });
 
-test("ops help documents start CLI options", () => {
+test("ops help documents start/restart CLI options", () => {
   const script = fileURLToPath(new URL("./ops.mjs", import.meta.url));
   const help = spawnSync(process.execPath, [script, "--help"], { encoding: "utf8" });
   assert.equal(help.status, 0);
+  assert.match(help.stdout, /restart/);
   assert.match(help.stdout, /--lan/);
   assert.match(help.stdout, /--host/);
   assert.match(help.stdout, /--port/);
   assert.match(help.stdout, /cleanup-mock/);
   assert.match(help.stdout, /--backup-out/);
+});
+
+function fakeServerSource() {
+  return `const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+function argValue(flag) {
+  const index = process.argv.indexOf(flag);
+  return index >= 0 && process.argv[index + 1] ? process.argv[index + 1] : undefined;
+}
+const lan = process.argv.includes("--lan");
+const host = argValue("--host") || process.env.HOST || (lan ? "0.0.0.0" : "127.0.0.1");
+const port = Number(argValue("--port") || process.env.PORT || "8765");
+const dataDir = path.resolve(process.cwd(), process.env.DD_DATA_DIR || "data");
+const lanAccess = !new Set(["127.0.0.1", "localhost", "::1", "[::1]"]).has(String(host).toLowerCase());
+const authMode = String(process.env.DD_AUTH_MODE || "off").toLowerCase() === "password" ? "password" : "off";
+fs.mkdirSync(dataDir, { recursive: true });
+const startedAt = new Date().toISOString();
+fs.writeFileSync(path.join(dataDir, "server.lock"), JSON.stringify({ pid: process.pid, startedAt }), "utf8");
+const server = http.createServer((request, response) => {
+  if (request.url === "/api/v1/health") {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ status: "ok", service: "domain-dashboard", database: "ok", version: "test", uptimeSeconds: 1 }));
+    return;
+  }
+  if (request.url === "/api/v1/auth/status") {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ authMode, lanAccess, setupRequired: false, setupAllowed: false, authenticated: authMode === "off" }));
+    return;
+  }
+  response.writeHead(404);
+  response.end();
+});
+server.listen(port, host, () => {
+  fs.writeFileSync(
+    path.join(dataDir, "runtime-port.json"),
+    JSON.stringify({ pid: process.pid, host, port, startedAt }),
+    "utf8",
+  );
+});
+process.on("SIGTERM", () => process.exit(0));
+process.on("SIGINT", () => process.exit(0));
+`;
+}
+
+async function waitForHealth(port, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/v1/health`);
+      if (response.ok) {
+        const body = await response.json();
+        if (body?.service === "domain-dashboard") return;
+      }
+    } catch {
+      // Keep waiting until the service is ready or the deadline expires.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`服务未在 ${port} 端口就绪`);
+}
+
+async function waitForProcessExit(pid, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isProcessAlive(pid)) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`进程 ${pid} 未在 ${timeoutMs}ms 内退出`);
+}
+
+function prepareFakeOpsRepo(repoRoot) {
+  const scriptsDir = path.join(repoRoot, "scripts");
+  const serverDir = path.join(repoRoot, "apps", "server", "dist");
+  fs.mkdirSync(scriptsDir, { recursive: true });
+  fs.mkdirSync(serverDir, { recursive: true });
+  const script = path.join(scriptsDir, "ops.mjs");
+  const fakeServer = path.join(serverDir, "index.js");
+  fs.copyFileSync(fileURLToPath(new URL("./ops.mjs", import.meta.url)), script);
+  fs.writeFileSync(fakeServer, fakeServerSource(), "utf8");
+  return { script, fakeServer };
+}
+
+test("CLI restart verifies and stops the current instance before starting with new options", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-restart-"));
+  const oldPort = await getFreePortForTest();
+  let newPort = await getFreePortForTest();
+  while (newPort === oldPort) {
+    newPort = await getFreePortForTest();
+  }
+  const repoRoot = path.join(temp, "repo");
+  const dataDir = path.join(repoRoot, "data");
+  const { script, fakeServer } = prepareFakeOpsRepo(repoRoot);
+  const env = {
+    ...process.env,
+    DD_DATA_DIR: "./data",
+    DD_PORT_AUTO: "0",
+    HOST: "127.0.0.1",
+    PORT: String(oldPort),
+  };
+  for (const key of ["DD_DB_PATH", "DD_LAN_ACCESS", "DD_AUTH_MODE"]) {
+    delete env[key];
+  }
+  let oldServer = null;
+  let restartProcess = null;
+  let newPid = null;
+  try {
+    oldServer = spawn(
+      process.execPath,
+      [fakeServer, "--host", "127.0.0.1", "--port", String(oldPort)],
+      { cwd: repoRoot, env, stdio: "ignore" },
+    );
+    await waitForHealth(oldPort);
+    const oldRecord = readRuntimeRecord(dataDir);
+    assert.equal(oldRecord?.pid, oldServer.pid);
+
+    const lockPath = instanceLockPath(dataDir);
+    const lockText = fs.readFileSync(lockPath, "utf8");
+    fs.writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: oldServer.pid + 999999, startedAt: new Date().toISOString() }),
+      "utf8",
+    );
+    const refused = spawnSync(
+      process.execPath,
+      [script, "restart", "--host", "127.0.0.1", "--port", String(newPort)],
+      { cwd: repoRoot, env, encoding: "utf8" },
+    );
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /实例锁/);
+    assert.equal(isProcessAlive(oldServer.pid), true);
+    fs.writeFileSync(lockPath, lockText, "utf8");
+
+    restartProcess = spawn(
+      process.execPath,
+      [script, "restart", "--host", "127.0.0.1", "--port", String(newPort)],
+      { cwd: repoRoot, env, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stderr = "";
+    restartProcess.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    await waitForHealth(newPort);
+    const newRecord = readRuntimeRecord(dataDir);
+    assert.ok(newRecord);
+    newPid = newRecord.pid;
+    assert.notEqual(newRecord.pid, oldServer.pid);
+    assert.equal(newRecord.host, "127.0.0.1");
+    assert.equal(newRecord.port, newPort);
+    await waitForProcessExit(oldServer.pid);
+    assert.match(stderr, /停止当前实例/);
+    assert.match(stderr, /启动服务/);
+    await assert.rejects(fetch(`http://127.0.0.1:${oldPort}/api/v1/health`));
+  } finally {
+    for (const child of [restartProcess, oldServer]) {
+      if (child && child.exitCode === null) {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // Process may have exited between the check and the signal.
+        }
+      }
+    }
+    if (newPid && isProcessAlive(newPid)) {
+      try {
+        process.kill(newPid, "SIGTERM");
+      } catch {
+        // Process may have exited already.
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("CLI restart without options preserves host, port and auth mode", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-restart-preserve-"));
+  let port = await getFreePortForTest();
+  while (port === 8765) {
+    port = await getFreePortForTest();
+  }
+  const repoRoot = path.join(temp, "repo");
+  const dataDir = path.join(repoRoot, "data");
+  const { script, fakeServer } = prepareFakeOpsRepo(repoRoot);
+  const env = {
+    ...process.env,
+    DD_DATA_DIR: "./data",
+    DD_PORT_AUTO: "0",
+    HOST: "127.0.0.1",
+    PORT: String(port),
+    DD_AUTH_MODE: "password",
+  };
+  for (const key of ["DD_DB_PATH", "DD_LAN_ACCESS"]) {
+    delete env[key];
+  }
+  let oldServer = null;
+  let restartProcess = null;
+  let newPid = null;
+  try {
+    oldServer = spawn(
+      process.execPath,
+      [fakeServer, "--host", "127.0.0.1", "--port", String(port)],
+      { cwd: repoRoot, env, stdio: "ignore" },
+    );
+    await waitForHealth(port);
+    restartProcess = spawn(process.execPath, [script, "restart"], {
+      cwd: repoRoot,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    restartProcess.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    let newRecord = null;
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const record = readRuntimeRecord(dataDir);
+      if (record && record.pid !== oldServer.pid) {
+        try {
+          const response = await fetch(`http://127.0.0.1:${port}/api/v1/auth/status`);
+          if (response.ok) {
+            const body = await response.json();
+            if (body.authMode === "password") {
+              newRecord = record;
+              break;
+            }
+          }
+        } catch {
+          // Wait for the replacement process to listen.
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(newRecord, stderr);
+    newPid = newRecord.pid;
+    assert.equal(newRecord.host, "127.0.0.1");
+    assert.equal(newRecord.port, port);
+    await waitForProcessExit(oldServer.pid);
+    assert.match(stderr, /停止当前实例/);
+    assert.match(stderr, /启动服务/);
+  } finally {
+    for (const child of [restartProcess, oldServer]) {
+      if (child && child.exitCode === null) {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // Process may have exited between the check and the signal.
+        }
+      }
+    }
+    if (newPid && isProcessAlive(newPid)) {
+      try {
+        process.kill(newPid, "SIGTERM");
+      } catch {
+        // Process may have exited already.
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 });

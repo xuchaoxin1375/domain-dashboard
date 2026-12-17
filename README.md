@@ -34,6 +34,7 @@ pnpm start
 
 - 恢复仅本机时同时移除 `DD_LAN_ACCESS` 并设置 `HOST=127.0.0.1`，需要免密再加 `DD_AUTH_MODE=off` 或删除该行；只改其中一项会启动失败。
 - 仅本机密码与免密之间只切换 `DD_AUTH_MODE`；密码哈希跨模式保留。
+- 已有实例需要直接替换时用 `pnpm ops restart --lan --host 192.168.1.22 --port 8765`：先校验运行记录、健康身份与实例锁一致，再停止当前实例并按本次选项前台启动；不传选项时保持当前实例的监听地址、端口与认证模式。
 - 完整切换步骤、固定 IP 前置条件、冲突规则与排障见 [runbook 的运行模式与切换](docs/runbook.md#运行模式与切换) 与 [局域网访问](docs/runbook.md#局域网访问)。
 
 ### 局域网访问
@@ -48,6 +49,12 @@ pnpm start -- --lan
 
 ```shell
 pnpm ops start --lan --port 9000
+```
+
+已有实例需要直接切换时，用 `pnpm ops restart` 一条命令完成校验、停止与重启：
+
+```shell
+pnpm ops restart --lan --host 192.168.1.22 --port 8765
 ```
 
 优先级为命令行 > 进程环境变量 > `.env`：`--lan` 覆盖 `.env`/环境变量中的 `HOST=127.0.0.1` 与 `DD_AUTH_MODE=off`，绑定 `0.0.0.0` 并强制 `password` 认证；`--host <地址>` 指定监听地址，非回环地址同样强制 `password`；`--port <端口>` 指定首选端口（`1-65535` 整数）。用 `node apps/server/dist/index.js --help`（或 `pnpm run start -- --help`）或 `pnpm ops --help` 查看选项；冲突或非法参数以用法错误退出 `2`。
