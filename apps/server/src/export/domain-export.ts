@@ -133,6 +133,13 @@ function registrationDateValue(record: DomainExportRecord): string | null {
   if (record.domain.provider === "openprovider") {
     return asString(record.flags.creationDate) ?? asString(record.raw.creation_date);
   }
+  if (record.domain.provider === "namesilo") {
+    return (
+      asString(record.flags.registrationDate) ??
+      asString(asObject(record.raw.list).created) ??
+      asString(record.raw.created)
+    );
+  }
   return null;
 }
 

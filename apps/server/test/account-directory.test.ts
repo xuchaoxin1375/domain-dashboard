@@ -83,7 +83,7 @@ describe("account directory import", () => {
     expect(publicImportFile(file).rows[0]).not.toHaveProperty("credentials");
   });
 
-  it("handles the hostiginer.csv typo and api_token column", () => {
+  it("maps the hostiginer.csv typo and api_token column", () => {
     write(
       "hostiginer.csv",
       "account,password,api_token\nuser@example.com,account-pass,token-123\n",
@@ -102,6 +102,24 @@ describe("account directory import", () => {
     expect(row.action).toBe("update");
     expect(row.credentialKind).toBe("token");
     expect(row.credentials).toEqual({ apiKey: "token-123", apiSecret: "" });
+  });
+
+  it("maps namesilo.csv api_key only and ignores login password", () => {
+    write("namesilo.csv", "account,password,api_key\nnamesilo-user,login-secret,api-key-123\n");
+    const files = readImportDirectory(directory, []);
+    const file = fileAt(files);
+    const row = rowAt(file);
+    expect(file.provider).toBe("namesilo");
+    expect(file.error).toBeNull();
+    expect(row.label).toBe("namesilo-user");
+    expect(row.action).toBe("create");
+    expect(row.credentialKind).toBe("token");
+    expect(row.credentials).toEqual({ apiKey: "api-key-123", apiSecret: "" });
+    const publicFile = publicImportFile(file);
+    expect(publicFile.preview.maskedColumns).toEqual([1, 2]);
+    const serialized = JSON.stringify(publicFile);
+    expect(serialized).not.toContain("api-key-123");
+    expect(serialized).not.toContain("login-secret");
   });
 
   it("maps Spaceship account/api_key/api_secret and ignores extra columns", () => {

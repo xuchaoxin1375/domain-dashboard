@@ -2,22 +2,22 @@
 
 这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项，也记录已调研但未接入平台的契约与阻塞点。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
 
-最后更新：2026-12-15。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步；NS 写入已实现但未真实执行；Truehost 部分为同日的官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
+最后更新：2026-12-17。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，两家 NS 写入均已实现但未真实执行；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
 
 ## 当前状态快照
 
-以下数量是 2026-12-14 本机实测快照，不是固定契约；同步、导入或删除账号后都会变化。
+以下数量是 2026-12-17 接入 NameSilo 后本机实测快照，不是固定契约；同步、导入或删除账号后都会变化。
 
 | 项目 | 当前值 |
 |---|---|
-| 账号总数 | 15 |
-| live 账号 | 15（Spaceship 13、Hostinger 1、OpenProvider 1） |
+| 账号总数 | 26 |
+| live 账号 | 26（Spaceship 23、Hostinger 1、OpenProvider 1、NameSilo 1） |
 | mock 账号 | 0（2026-12-14 已删除种子 Mock 账号） |
-| 域名总数 | 1,413 |
-| live 域名 | 1,413（Spaceship 1,366、Hostinger 26、OpenProvider 21） |
+| 域名总数 | 880 |
+| live 域名 | 880（Spaceship 785、Hostinger 26、OpenProvider 68、NameSilo 1） |
 | mock 域名 | 0 |
 | `pnpm check` | 通过，0 error；既有 Biome warning 仍在 |
-| 生产构建与实际入口 | 通过；页面无控制台错误 |
+| 生产构建与实际入口 | 通过；页面无控制台错误（仅已有 Origin-Agent-Cluster warning） |
 
 2026-12-14 已删除 3 个种子 Mock 账号（建站项目、投资组合、个人主账号）和 1,000 条演示域名；`mock.seed_version` 保留，现有数据库重启不会重新生成。Mock 账号仍可在账号页手动新增。
 
@@ -30,6 +30,7 @@
 | Spaceship | live | 列表 + 详情字段一次返回 | 支持 custom hosts，写入后回读 | API 返回，已入库 | 数百域名约数秒 | 13 个账号、1,212 域名 |
 | Hostinger | live | 列表 + 活跃域名详情 | 支持最多 4 个 hosts，写入后回读 | API 不返回，显示 `—` | 35 域名约 35 秒 | 1 个账号、35 域名 |
 | OpenProvider | live | 列表一次返回状态、日期、自动续费、锁定、隐私和 NS；分页 `limit/offset`；详情 `GET /v1/domains/{id}` | 支持 `PUT /v1/domains/{id}` 的 `name_servers`，写入后回读；使用 `ns_group` 的域名先清空分组，该路径未实测 | API 返回 `autorenew`（on/off/default） | 21 域名一次同步，约数秒 | 1 个账号、21 域名；生产 token 同步，未执行写 |
+| NameSilo | live | 分页 `listDomains?pageSize=1000` + 逐域名 `getDomainInfo`（默认 1000ms 间隔），补全状态、到期、NS、锁定、隐私、自动续费与注册日期 | 支持 `changeNameServers` 的 `ns1..ns13`（应用层仍限 2–6 个），写入后等待节流并回读 `getDomainInfo` | API 返回 `auto_renew`（Yes/No） | 1 域名约 2 秒（1 次列表 + 1 次详情） | 1 个账号、1 域名；真实只读同步，未执行写 |
 | 西部数码 | 未接入 | 无 | 无 | 无 | 无 | 账号页显示待接入 |
 | Truehost | 未接入（已调研） | 无全量列表端点；按域名 `POST /domains/{domain}/sync` | 官方文档：`GET/POST /domains/{domain}/nameservers`，最多 5 个 | 文档未提供，不能假设 | 未实测；每域名 sync 1 次，读 NS 再加 1 次 | 无真实账号；官方 Reseller API 文档 |
 
@@ -40,6 +41,7 @@
 - Spaceship 使用 **API Key + API Secret**，请求头为 `X-Api-Key` / `X-Api-Secret`。
 - Hostinger 使用 **单个 Bearer Token**，请求头为 `Authorization: Bearer <token>`。表单只显示 API Token，`apiSecret` 存空字符串。
 - OpenProvider 支持两种模式：用户名/密码存 `apiKey` / `apiSecret`，服务端登录换 48 小时 token 并在进程内缓存；API Token 模式把 token 存 `apiKey`，`apiSecret` 为空。表单可切换两种模式。
+- NameSilo 使用**单个 API Key**：`apiKey` 存 key，`apiSecret` 为空字符串；请求按协议以查询参数 `key=<API_KEY>` 传递。表单字段显示“API Key”，不要求 API Secret。
 - 凭据用 AES-256-GCM 加密后写入 SQLite；依赖 `data/master.key`。丢失该文件后旧凭据无法解密，需要重新录入；备份数据库时同时备份 `master.key`。
 - API Key / Secret / Token 不进入前端响应、导出文件或应用日志。服务端连接测试和同步都使用数据库中的密文。
 
@@ -210,6 +212,58 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 - 未执行 NS 变更或任何写操作。
 - 授权码字段已在入库前剔除；抽查 `raw_json` 不含 `auth_code` / `internal_auth_code`。
 
+## NameSilo API（live，读写 NS）
+
+2026-12-17 完成真实接入：单个 API Key、`/apibatch` 批量端点；连接测试、`namesilo.csv` 导入与真实只读同步 1 个域名已验证，NS 写入通过 fixture 验证，未对真实域名执行。设计说明见 [NameSilo 真实接入](design/namesilo-live.md)。
+
+### 基础信息
+
+| 项目 | 内容 |
+|---|---|
+| Base URL | `https://www.namesilo.com/apibatch`（自动化批量调用；测试用 `NAMESILO_API_BASE` 覆盖） |
+| 请求格式 | 全部 `GET`，带 `version=1&type=json&key=<API_KEY>` |
+| 认证 | 单个 API Key；`apiSecret` 为空字符串 |
+| 列表 | `listDomains`；支持 `pageSize`/`page`，同步固定 `pageSize=1000` |
+| 详情 | `getDomainInfo?domain=<name>`；返回状态、日期、NS、锁定、隐私、`auto_renew` 与流量类型 |
+| NS 写入 | `changeNameServers?domain=<name>&ns1=...&ns2=...`，可选 `ns3`–`ns13`；应用层仍限制 2–6 个 |
+| 节流 | 官方建议自动化每 IP 每秒最多 1 次请求；详情默认 1000ms 间隔，可用 `NAMESILO_DETAIL_DELAY_MS` 覆盖 |
+| 批量政策 | 自动化必须使用 `/apibatch`；在 `/api` 执行批量调用违反官方政策 |
+
+### 同步与字段映射
+
+- 先分页 `listDomains`（`pageSize=1000`），再逐域名 `getDomainInfo`；列表只返回 `domain/created/expires`，详情补全状态、NS、锁定、隐私与自动续费。
+- 详情请求默认每条间隔 1000ms；认证/限流/服务/网络错误终止同步，不降级为列表-only。域名级详情失败（业务码 `200` 或可容忍的 `108`/其他拒绝）保留列表字段，写入 `syncError` 与 `flags.detailMissing=true`，继续其他域名。
+- 成功业务码为 `300`；错误可能仍是 HTTP 200 或 401，客户端先解析 `reply.code`，错误消息只用业务 `detail` 或固定文案，不拼接带 key 的 URL。
+- 状态映射：`Active` 按到期日 → `active/expiring/expired`；`Expired (grace period)` → `grace`；`Expired (restore period)` → `redemption`；`Expired (pending delete)` → `pending_delete`；`Pending Outbound Transfer` → `transferring`；`Suspended...` → `suspended`；`Inactive` 到期日已过为 `expired`，否则 `unknown`；`External Domain`/未知 → `unknown`。
+- `expiresAt` 取 `expires`（UTC 零点），`renewalAt` 为空；`autoRenew` 取 `auto_renew === "Yes"`；`locked`/`privacy` 取 `locked`/`private` 的 `Yes`；`nameservers` 兼容对象/数组/单字符串并小写去尾点。
+- `flags` 保留 `status/emailVerificationRequired/trafficType/portfolio/forwardUrl/forwardType/registrationDate/autoRenewRaw/lockedRaw/privacyRaw/detailMissing`；`raw` 保存 `{ list, detail }`；导出 `registration_date` 优先 `flags.registrationDate`，回退 `raw.list.created`/`raw.created`。
+- 实测 1 个域名 `agrarhaustierde.com`：`Active`、到期 `2027-12-16`、`locked=Yes`、`private=Yes`、`auto_renew=No`、3 个 NS `ns1..ns3.dnsowl.com`、`registrationDate=2026-12-15`。
+
+### 限制与未覆盖
+
+- NS 写入（`changeNameServers`）与回读仅 fixture 验证；尚未对真实域名执行。
+- 不实现注册、续费、转移、删除、WHOIS 联系人、DNS 记录、转发、DNSSEC 或批量写操作。
+- 列表分页后逐域名详情是 N+1 模型；按 1000ms 间隔串行时，大账号同步耗时约等于域名数秒数，后续需要异步任务中心/断点续跑。
+- 仅使用 `/apibatch`；若该端点异常可用 `NAMESILO_API_BASE` 指测试替身，不默认回退 `/api`。
+- 自动续费、锁定、隐私等写操作未实现；刷新只更新本地域名数据。
+
+### 常见失败
+
+| 现象 | 判断与处理 |
+|---|---|
+| 业务码 `110` 或 HTTP 401/403 | API Key 无效或已失效；账号置 `error`，重新保存 key 后重试 |
+| HTTP 429 | 触发限流；记录失败事件，不自动重试，等待后手动重试 |
+| 业务码 `200` | 域名未激活或不属于该账号；详情降级为列表字段并标记 `detailMissing` |
+| 业务码 `108`/其他非 `300` | 缺少参数或请求被拒绝；透出业务 `detail`，不自动重试 |
+| HTTP 5xx/网络错误/超时 | 同步失败，保留旧缓存；检查网络后手动重试 |
+| NS 回读失败 | 写入请求已发出，结果返回空数组，上层标记 `unknown`；不自动重试 |
+
+### 接入结果
+
+- 2026-12-17 使用配置目录 `namesilo.csv` 的 API Key 导入账号；账号页显示 `N NameSilo` 徽标，凭据字段显示“API Key”。
+- 连接测试返回“凭据有效，账号下共 1 个域名”；手动同步刷新 1 个域名，列表/详情/CSV 与 XLSX 导出使用真实数据。
+- 抽查账号/域名/导出响应与服务端日志均不含 API Key；NS 变更未对真实域名执行。
+
 ## Truehost API（未接入）
 
 截至 2026-12-14，Truehost 未接入。Truehost 公开文档有两套，容易混淆，接入前必须先分清：
@@ -314,11 +368,11 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **长清单按批执行**：向导单次最多选择 500 个域名，确认后创建服务端批次，按每批 50 个推进；每批仍单独走“预览 → apply → 回读”，子批次 apply 使用确定性幂等键。批次进度、暂停原因和逐域名结果保存在服务端，关闭页面后当前批继续、未开始的批次停在待继续。同一时间只允许一个 `pending` / `running` 批次。
 - **写入节流**：live 账号按每域名 2 秒串行写入并回读，Mock 为 15ms。2 秒是保守估计，不是注册商承诺的配额；触发限流、认证失败或服务重启时批次置为 `paused`，等待或修复后从详情页继续，不自动重试。
 - **默认可写**：新账号和目录导入默认 `read_write`；需要保护时切回 `read_only`。只读账号的域名在列表中禁用选择。2026-12-14 的迁移已把原有 live 只读账号改为可写。
-- **自动续费**：`PROVIDER_AUTO_RENEW_KNOWN` 决定是否展示；Hostinger 未知显示 `—`，CSV 留空；Spaceship 使用 API 值；OpenProvider 的 `on/off` 直接映射，`default` 暂按关闭并保留 `flags.autoRenewRaw`；Truehost 文档未提供该字段，接入时按未知处理。
+- **自动续费**：`PROVIDER_AUTO_RENEW_KNOWN` 决定是否展示；Hostinger 未知显示 `—`，CSV 留空；Spaceship 与 NameSilo 使用 API 值；OpenProvider 的 `on/off` 直接映射，`default` 暂按关闭并保留 `flags.autoRenewRaw`；Truehost 文档未提供该字段，接入时按未知处理。
 - **连接测试必须用保存的密文**：`POST /accounts/:id/test` 解密数据库凭据；不要退回空凭据测试，否则真实账号会误报失败。
 - **IPv6 优先导致超时**：部分 Windows 网络会返回不可达 IPv6 地址，Node/undici 默认按系统顺序连接会超时；服务端入口统一设置 `dns.setDefaultResultOrder("ipv4first")`，有 A 记录时优先 IPv4，只有 AAAA 时仍回退 IPv6。
 - **Mock 账号同步**：`POST /accounts/:id/sync` 对 `kind=mock` 返回 `SYNC_NOT_SUPPORTED`，不重新生成域名。
-- **目录导入**：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖默认目录，也可在导入弹窗“更改目录”中由用户指定并持久化覆盖；按文件名或 `provider` 列识别注册商，支持 Spaceship、Hostinger、OpenProvider。账号凭据目录是唯一配置真源，不提供单文件或内置凭据配置入口。导入仅本地保存或更新账号与凭据，不调用注册商接口、不测试、不同步；同名 live 账号更新凭据后标记为未测试并保留已有域名与上次同步时间，后续由用户在账号页手动测试或同步；同名 Mock 或不同注册商会标记冲突。
+- **目录导入**：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖默认目录，也可在导入弹窗“更改目录”中由用户指定并持久化覆盖；按文件名或 `provider` 列识别注册商，支持 Spaceship、Hostinger、OpenProvider、NameSilo。账号凭据目录是唯一配置真源，不提供单文件或内置凭据配置入口。导入仅本地保存或更新账号与凭据，不调用注册商接口、不测试、不同步；同名 live 账号更新凭据后标记为未测试并保留已有域名与上次同步时间，后续由用户在账号页手动测试或同步；同名 Mock 或不同注册商会标记冲突。
 
 ## 导入与运维注意事项
 
@@ -327,7 +381,8 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
   - Spaceship：`account`、`api_key`、`api_secret`；`spaceship.csv` 的附加邮箱/电话列忽略。
   - Hostinger：`account` 或 `label`、`api_token`；文件名 `hostiginer.csv` 也可识别；`password` 是登录密码，不使用。
   - OpenProvider：`account`（登录邮箱）、`password`、可选 `endpoint`；`endpoint` 只允许 `api.openprovider.eu` / `api.sandbox.openprovider.nl`，归一为 `https://<host>/v1`。
-  - 同名 live 账号仅本地更新凭据并标记未测试，保留已有域名与上次同步时间；导入不测试、不同步；OpenProvider 支持可写与只读模式。
+  - NameSilo：`account` 或 `label`、`api_key`（也接受 `apiKey`/`key`/`api`）；`password` 是登录密码，不进入凭据；`account` 作为标签来源。
+  - 同名 live 账号仅本地更新凭据并标记未测试，保留已有域名与上次同步时间；导入不测试、不同步；OpenProvider 与 NameSilo 支持可写与只读模式。
   - 该目录是账号凭据的唯一配置真源，不再保留单文件或内置账号配置副本。
 - **环境变量**
   - `DD_ACCOUNTS_DIR`：覆盖账号凭据目录默认值（默认 `~/Desktop/deploy_configs/domain_accounts`）；导入弹窗中保存的目录优先。
@@ -335,17 +390,19 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
   - `HOSTINGER_API_BASE`：测试用，覆盖 Hostinger API 基址。
   - `HOSTINGER_DETAIL_DELAY_MS`：测试用，覆盖详情请求间隔，默认 800ms。
   - `OPENPROVIDER_API_BASE`：测试用，覆盖 OpenProvider API 基址。
+  - `NAMESILO_API_BASE`：测试用，覆盖 NameSilo `/apibatch` 基址。
+  - `NAMESILO_DETAIL_DELAY_MS`：测试用，覆盖 NameSilo 详情/列表与写入回读间隔，默认 1000ms。
 - **凭据安全**：不要把 CSV/Excel/Token 提交到仓库；`data/` 已被 `.gitignore` 排除。日志只记录账号 ID、行号、结果，不记录 Token 或授权码。
 - **备份**：备份 `data/domain-dashboard.sqlite` 时同时备份 `data/master.key`，否则恢复后无法解密旧凭据。
-- **限流**：Spaceship 列表 300/300s、Hostinger 90/min、OpenProvider 登录 30/60s 与相同参数 300/300s。服务端同步任务按注册商分独立 lane（Spaceship 最多 3 个账号并发、Hostinger 与 OpenProvider 各 1 个，整体安全上限 6 个）；Hostinger 详情仍按每条 800ms 节流。429 不自动重试，只记录失败事件；不要绕过应用另行并发放大请求。
-- **同步耗时**：Spaceship 数百域名约数秒；Hostinger 按 active 域名逐个详情，35 个约 35 秒；OpenProvider 21 个域名一次列表约数秒。
+- **限流**：Spaceship 列表 300/300s、Hostinger 90/min、OpenProvider 登录 30/60s 与相同参数 300/300s、NameSilo 自动化建议每 IP 每秒最多 1 次请求（详情默认 1000ms 间隔）。服务端同步任务按注册商分独立 lane（Spaceship 最多 3 个账号并发、Hostinger/OpenProvider/NameSilo 各 1 个，整体安全上限 6 个）；Hostinger 详情仍按每条 800ms 节流。429 不自动重试，只记录失败事件；不要绕过应用另行并发放大请求。
+- **同步耗时**：Spaceship 数百域名约数秒；Hostinger 按 active 域名逐个详情，35 个约 35 秒；OpenProvider 21 个域名一次列表约数秒；NameSilo 1 个域名约 2 秒（1 次列表 + 1 次详情）。
 - **同步全部**：概览页“全量刷新”与账号页“全量刷新/同步”走服务端同步任务，provider lane、分页/详情/失败统计与事件、耗时、取消、失败重试均可见，并可在离开后恢复；全量刷新支持 `skipFreshMinutes` 新鲜度阈值、账号级“跳过全量”与 401/403 自动跳过，显式账号同步与重试强制执行。2026-12-15 走查：5 个 lane 槽位同时启动，全量 15 个账号（13 成功、2 个 Spaceship 认证失败，移除 69 条陈旧记录）约 34 秒；设置 60 分钟阈值后不足 1 秒跳过 15 个账号；实现见 [账号同步任务与账号域名入口设计](design/sync-runs-and-account-domains.md)。
 - **失败重试**：账号状态为 `error` 时先看账号页提示或日志，再点“同步”；凭据错误需要编辑账号重新测试，限流/网络错误可直接稍后重试。
 - **服务验证**：生产构建后从实际入口 `http://127.0.0.1:8765/` 走查；健康检查为 `/api/v1/health`。只在临时端口通过不算完成。
 
 ## 已知缺口与后续验证
 
-- **真实 NS 写入验证**：Spaceship、Hostinger 和 OpenProvider 都需要一个明确测试域名、目标 NS、可写账号和相应权限；当前只做了 fixture 测试。OpenProvider 还需验证 `ns_group` 清空路径。批次执行同样只用 Mock 和 fixture 验证。
+- **真实 NS 写入验证**：Spaceship、Hostinger、OpenProvider 和 NameSilo 都需要一个明确测试域名、目标 NS、可写账号和相应权限；当前只做了 fixture 测试。OpenProvider 还需验证 `ns_group` 清空路径。批次执行同样只用 Mock 和 fixture 验证。
 - **批次后台推进**：关闭页面后当前 operation 继续，但不会自动开始下一批；需要回到批次详情页继续。500 个域名按 2 秒/域名串行写入约需 17 分钟，真实长清单的耗时与限流表现尚未实测。
 - **Hostinger 大账号同步**：详情请求是串行且节流的；账号规模增大后需要异步任务中心、断点续跑或详情懒加载。
 - **Hostinger 列表分页**：当前实测为数组；如果官方后续加分页，需要更新同步循环并补 fixture。
@@ -354,6 +411,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **Hostinger 5–6 个 NS**：预览阶段不会提前阻断，只在执行阶段逐项失败；如经常使用，应在预览中按 provider 增加限制风险。
 - **Excel 批量导入**：当前只读取账号凭据目录中的 CSV；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
 - **OpenProvider**：NS 写入已实现并通过 fixture 测试，未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；自动续费/锁定/隐私等写操作未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。
+- **NameSilo**：NS 写入（`changeNameServers`）与回读已实现并通过 fixture 测试，未用真实域名验证；逐域名详情串行 1000ms，大账号同步耗时线性增长；不返回续费日期，自动续费/锁定/隐私等写操作未实现；自动化必须使用 `/apibatch`，不回退 `/api`。
 - **Truehost**：未接入；没有全量域名列表端点、无沙箱、自动续费未知、NS 最多 5 个，且 WHMCS 准入条件在两份官方文档中不一致。接入前先解决域名清单来源与 reseller 资格。
 - **西部数码**：仍待接入；需要正式代理资格后才能评估域名管理 API。
 - **功能面**：独立同步任务中心/历史任务页、完整审计页、深色模式、DNS 记录、通知、续费/注册/转移/删除仍未实现；设置页当前提供同步跳过阈值，当前/最近一次账号同步进度与取消已提供。
@@ -369,16 +427,16 @@ pnpm start
 
 打开 `http://127.0.0.1:8765/`，重点走查：
 
-- 账号页：live 账号显示“真实”、域名数和“同步”；mock 账号显示“Mock”；OpenProvider 表单可在用户名/密码与 API Token 之间切换。
-- 域名页：按账号筛选；Hostinger 自动续费列显示 `—`；pending 域名显示“待验证”且无到期/NS；OpenProvider `REQ/TRANSFER` 显示“转移中”。
-- 域名详情：真实账号显示 NS、锁定、隐私；只读账号的 NS 变更按钮禁用，OpenProvider 可写账号可用。
+- 账号页：live 账号显示“真实”、域名数和“同步”；mock 账号显示“Mock”；OpenProvider 表单可在用户名/密码与 API Token 之间切换；NameSilo 表单显示“API Key”，不要求 API Secret。
+- 域名页：按账号筛选；Hostinger 自动续费列显示 `—`；pending 域名显示“待验证”且无到期/NS；OpenProvider `REQ/TRANSFER` 显示“转移中”；NameSilo 导出 `registration_date` 取注册日期。
+- 域名详情：真实账号显示 NS、锁定、隐私；只读账号的 NS 变更按钮禁用，OpenProvider/NameSilo 可写账号可用。
 - Mock：新增账号时勾选“创建 Mock 演示账号”，保存后导入 60 个演示域名，不访问真实 API。
 - 账号配置文件导入：打开“同步账号配置”，确认目录路径与原始 CSV 预览，使用行内“导入”或“导入全部/导入所选”直接导入；弹窗无测试入口与测试状态列，导入仅写本地凭据，不触发注册商请求或同步。CSV 中已不存在的配置来源账号在“待移除账号”标签页列出，确认后调用 `POST /accounts/:id/remove` 移除本地账号与域名缓存；面板移除配置来源账号时可同时删除对应 CSV 行。
 - 健康接口：`/api/v1/health` 返回 `status: ok`。
 
 ## 参考来源与核验状态
 
-以下信息在 2026-12-14 通过官方文档、官方 OpenAPI/Swagger 规范和公开帮助页核对。OpenProvider 已用生产 API Token 完成真实列表验证；**Truehost 没有使用真实账号调用生产 API**。
+以下信息在 2026-12-14 通过官方文档、官方 OpenAPI/Swagger 规范和公开帮助页核对；NameSilo 于 2026-12-17 核对官方 API Reference、自动化批量政策与真实只读响应。OpenProvider 已用生产 API Token 完成真实列表验证，NameSilo 已用配置目录 API Key 完成只读连接与同步；**Truehost 没有使用真实账号调用生产 API**。
 
 | 平台 | 来源 | 用途 |
 |---|---|---|
@@ -388,6 +446,9 @@ pnpm start
 | OpenProvider | [Token validity](https://openprovider.help/books/api-integrations/page/how-long-api-bearer-auth-token-is-valid-for) | 48 小时 token 有效期 |
 | OpenProvider | [Sandbox environment](https://openprovider.help/books/api-integrations/page/sandbox-testing-environment) | 沙箱控制面板、API 主机、`/v1beta` 旧地址 |
 | OpenProvider | [Domain status](https://openprovider.help/books/domains/page/what-is-the-status-of-my-domain-request)、[API format：domain status](https://doc.openprovider.eu/API_Format_Domain_status) | `ACT/REQ/SCH/FAI/DEL/PEN/RRQ` 等状态含义 |
+| NameSilo | [API Reference](https://www.namesilo.com/api-reference) | 请求格式、`listDomains`、`getDomainInfo`、`changeNameServers`、响应码 |
+| NameSilo | [API Automated Batch Processing](https://www.namesilo.com/support/v2/articles/account-options/api-automated-batch) | 自动化必须使用 `/apibatch`，批量调用 `/api` 违反服务条款 |
+| NameSilo | [NameSilo API Rate Limiting](https://www.namesilo.com/blog/en/api/namesilo-api-rate-limiting-avoiding-429-errors) | 自动化请求频率建议与 429 处理 |
 | Truehost | [Truehost Domains Reseller API v1.0](https://docs.truehost.com/docs/help-center/reseller-panel/truehost-domains-reseller-api) | base URL、HMAC 认证、端点、NS/DNS/联系人/订单行为 |
 | Truehost | [API Reference index](https://docs.truehost.com/docs/developers/api)、[Authentication](https://docs.truehost.com/docs/developers/api/authentication)、[Errors](https://docs.truehost.com/docs/developers/api/errors) | API key/Bearer 示例、错误格式、文档结构 |
 | Truehost | [API Reference：Domains](https://docs.truehost.com/api-reference/domains) | 确认内嵌规范标题为 `Truehost Domains API (sample)`，不是生产契约 |
@@ -398,6 +459,7 @@ pnpm start
 - OpenProvider 的限流口径来自官方帮助页，不在 Swagger 规范里；相同参数调用的封禁可能需要手动解除。
 - OpenProvider 生产 `/v1` 的 `GET /domains` 已用 API Token 实测返回 21 个域名；用户名/密码登录路径由 fixture 覆盖，未用真实账号密码联调。
 - OpenProvider 沙箱的 `GET /v1/domains` 返回 401，说明 `/v1` 基址存在；旧帮助页仍写 `/v1beta`。沙箱登录未验证。
+- NameSilo 生产 `/apibatch` 已用配置目录 API Key 实测：`getAccountBalance`、`listDomains`、`getDomainInfo` 成功；无效 key 返回 HTTP 401 + 业务码 `110`；非本人域名返回业务码 `200`。`changeNameServers` 仅 fixture 验证，未对真实域名执行。
 - Truehost 没有公布数值限流，也没有沙箱；订单、余额、区域 TLD 和错误码均未实测。
 - Truehost 的 WHMCS 准入要求在两份官方文档中不一致：旧版 Reseller API 页面要求 WHMCS 许可与模块，新版 1.0 参考文档说可以直接集成。接入前必须向官方确认。
 
@@ -405,6 +467,7 @@ pnpm start
 
 - [Spaceship 真实接入](design/spaceship-live.md)
 - [Hostinger 真实接入](design/hostinger-live.md)
+- [NameSilo 真实接入](design/namesilo-live.md)
 - [名称服务器批量执行与服务端批次历史](design/nameserver-batch-execution.md)
 - [API 契约](design/api-contract.md)
 - [架构设计](architecture.md)

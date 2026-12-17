@@ -55,3 +55,4 @@
 | [SPEC-0004](0004-account-directory-picker.md) | 账号配置文件目录选择与实时校验 | Implemented | 2026-12-16 | [设计说明](../design/account-directory-picker.md) |
 | [SPEC-0005](0005-account-config-reconcile.md) | 账号配置对齐闭环与全新导入 | Implemented | 2026-12-16 | [设计说明](../design/account-config-sync.md) |
 | [SPEC-0006](0006-sync-scope-selection.md) | 按注册商与指定账号刷新域名 | Implemented | 2026-12-16 | [设计说明](../design/sync-scope-selection.md) |
+| [SPEC-0007](0007-namesilo-live.md) | NameSilo 真实接入 | Implemented | 2026-12-17 | [设计说明](../design/namesilo-live.md) |

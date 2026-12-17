@@ -77,7 +77,12 @@ export class AccountImportError extends Error {
 
 type Columns = Record<string, number>;
 
-const SUPPORTED_PROVIDERS = new Set<ProviderId>(["spaceship", "hostinger", "openprovider"]);
+const SUPPORTED_PROVIDERS = new Set<ProviderId>([
+  "spaceship",
+  "hostinger",
+  "openprovider",
+  "namesilo",
+]);
 const PROVIDER_ALIASES = new Map<string, ProviderId>([
   ["spaceship", "spaceship"],
   ["hostinger", "hostinger"],
@@ -85,6 +90,7 @@ const PROVIDER_ALIASES = new Map<string, ProviderId>([
   ["hosting", "hostinger"],
   ["openprovider", "openprovider"],
   ["openprov", "openprovider"],
+  ["namesilo", "namesilo"],
 ]);
 const OPENPROVIDER_HOSTS = new Set(["api.openprovider.eu", "api.sandbox.openprovider.nl"]);
 const DEFAULT_OPENPROVIDER_BASE = "https://api.openprovider.eu/v1";
@@ -174,6 +180,16 @@ function credentialsFor(
       return { credentials: null, kind: "token", message: "缺少 api_token 或 token。" };
     }
     return { credentials: { apiKey: token, apiSecret: "" }, kind: "token", message: null };
+  }
+
+  if (provider === "namesilo") {
+    const apiKey =
+      cell(values, column(columns, "api_key", "apikey", "key", "api")) ||
+      cell(values, column(columns, "api_token", "apitoken", "token"));
+    if (!apiKey) {
+      return { credentials: null, kind: "token", message: "缺少 api_key。" };
+    }
+    return { credentials: { apiKey, apiSecret: "" }, kind: "token", message: null };
   }
 
   const username =
@@ -361,7 +377,7 @@ function parseFile(
       rows: [],
       preview,
       error:
-        "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider，或增加 provider 列。",
+        "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo，或增加 provider 列。",
       contentHash: hash,
     };
   }
@@ -383,7 +399,7 @@ function parseFile(
         rows: [],
         preview,
         error:
-          "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider，或增加 provider 列。",
+          "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo，或增加 provider 列。",
         contentHash: hash,
       };
     }

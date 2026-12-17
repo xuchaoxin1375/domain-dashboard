@@ -2775,6 +2775,10 @@ body.col-reordering * {
   background: #0f766e;
 }
 
+.provider-namesilo .provider-mark {
+  background: #1d4ed8;
+}
+
 .provider-westcn .provider-mark {
   background: #b45309;
 }

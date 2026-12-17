@@ -1,6 +1,7 @@
 import {
   HOSTINGER_CAPABILITIES,
   MOCK_CAPABILITIES,
+  NAMESILO_CAPABILITIES,
   OPENPROVIDER_CAPABILITIES,
   PROVIDER_AVAILABILITY,
   PROVIDER_INTEGRATIONS,
@@ -10,6 +11,7 @@ import {
 } from "@domain-dashboard/shared";
 import { HostingerProvider } from "./hostinger/hostinger.js";
 import { MockProvider } from "./mock/mock.js";
+import { NamesiloProvider } from "./namesilo/namesilo.js";
 import { OpenProviderProvider } from "./openprovider/openprovider.js";
 import { SpaceshipProvider } from "./spaceship/spaceship.js";
 import type { ProviderAdapter } from "./types.js";
@@ -28,6 +30,7 @@ export function providerCapabilities(provider: ProviderId): ProviderCapabilities
   if (!isLiveProvider(provider)) return MOCK_CAPABILITIES;
   if (provider === "hostinger") return HOSTINGER_CAPABILITIES;
   if (provider === "openprovider") return OPENPROVIDER_CAPABILITIES;
+  if (provider === "namesilo") return NAMESILO_CAPABILITIES;
   return SPACESHIP_CAPABILITIES;
 }
 
@@ -40,6 +43,7 @@ export function createProvider(
     if (provider === "spaceship") return new SpaceshipProvider();
     if (provider === "hostinger") return new HostingerProvider();
     if (provider === "openprovider") return new OpenProviderProvider();
+    if (provider === "namesilo") return new NamesiloProvider();
   }
   return new MockProvider(provider);
 }

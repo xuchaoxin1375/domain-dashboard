@@ -1,4 +1,11 @@
-export const PROVIDERS = ["spaceship", "hostinger", "openprovider", "westcn", "truehost"] as const;
+export const PROVIDERS = [
+  "spaceship",
+  "hostinger",
+  "openprovider",
+  "namesilo",
+  "westcn",
+  "truehost",
+] as const;
 
 export type ProviderId = (typeof PROVIDERS)[number];
 
@@ -6,6 +13,7 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
   spaceship: "Spaceship",
   hostinger: "Hostinger",
   openprovider: "OpenProvider",
+  namesilo: "NameSilo",
   westcn: "西部数码",
   truehost: "Truehost",
 };
@@ -14,6 +22,7 @@ export const PROVIDER_SHORT: Record<ProviderId, string> = {
   spaceship: "S",
   hostinger: "H",
   openprovider: "O",
+  namesilo: "N",
   westcn: "西",
   truehost: "T",
 };
@@ -25,6 +34,7 @@ export const PROVIDER_AVAILABILITY: Record<
   spaceship: { available: true, reason: null },
   hostinger: { available: true, reason: null },
   openprovider: { available: true, reason: null },
+  namesilo: { available: true, reason: null },
   westcn: {
     available: false,
     reason: "需要正式代理资格；本轮未接入。",
@@ -39,6 +49,7 @@ export const PROVIDER_INTEGRATIONS: Record<ProviderId, "live" | "mock" | "unavai
   spaceship: "live",
   hostinger: "live",
   openprovider: "live",
+  namesilo: "live",
   westcn: "unavailable",
   truehost: "unavailable",
 };
@@ -50,6 +61,8 @@ export const PROVIDER_CREDENTIAL_KIND: Record<ProviderId, ProviderCredentialKind
   hostinger: "token",
   // OpenProvider 用用户名/密码换 48 小时 token；也允许直接填 token（apiSecret 为空）。
   openprovider: "username-password-or-token",
+  // NameSilo 使用单个 API Key（查询参数 key），apiSecret 为空。
+  namesilo: "token",
   westcn: "key-secret",
   truehost: "key-secret",
 };
@@ -58,6 +71,7 @@ export const PROVIDER_AUTO_RENEW_KNOWN: Record<ProviderId, boolean> = {
   spaceship: true,
   hostinger: false,
   openprovider: true,
+  namesilo: true,
   westcn: false,
   truehost: false,
 };
@@ -251,6 +265,16 @@ export const OPENPROVIDER_CAPABILITIES: ProviderCapabilities = {
   getDomain: true,
   readNameservers: true,
   // 通过 PUT /v1/domains/{id} 写入 name_servers；尚未用真实域名做变更测试。
+  updateNameservers: true,
+  dnsRecords: false,
+  renew: false,
+};
+
+export const NAMESILO_CAPABILITIES: ProviderCapabilities = {
+  listDomains: true,
+  getDomain: true,
+  readNameservers: true,
+  // 通过 changeNameServers 写入 ns1..ns13；尚未用真实域名做变更测试。
   updateNameservers: true,
   dnsRecords: false,
   renew: false,

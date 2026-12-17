@@ -325,14 +325,15 @@ export function AccountsPage() {
     form.kind === "live" ? PROVIDER_CREDENTIAL_KIND[form.provider] : "key-secret";
   const openProviderModes = credentialKind === "username-password-or-token";
   const tokenMode = openProviderModes && form.credentialType === "token";
+  const tokenFieldLabel = form.provider === "namesilo" ? "API Key" : "API Token";
   const providerNeedsSecret = credentialKind === "key-secret" || (openProviderModes && !tokenMode);
   const credentialHint = tokenMode
-    ? "API Token"
+    ? tokenFieldLabel
     : credentialKind === "username-password-or-token"
       ? "用户名和密码"
       : credentialKind === "key-secret"
         ? "API Key 和 API Secret"
-        : "API Token";
+        : tokenFieldLabel;
   const credentialsChanged = form.apiKey.trim() !== "" || form.apiSecret.trim() !== "";
   const credentialsReady =
     !providerLive ||
@@ -594,7 +595,7 @@ export function AccountsPage() {
     <>
       <PageHeader
         title="账号"
-        description="Spaceship、Hostinger 和 OpenProvider 直连真实 API。凭据只存本地密文。"
+        description="Spaceship、Hostinger、OpenProvider 和 NameSilo 直连真实 API。凭据只存本地密文。"
         actions={
           <>
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
@@ -613,7 +614,7 @@ export function AccountsPage() {
               <i />
               {accountDataLabel(accounts)}
             </span>
-            <span>Spaceship + Hostinger + OpenProvider 已接真实 API</span>
+            <span>Spaceship + Hostinger + OpenProvider + NameSilo 已接真实 API</span>
           </>
         }
       />
@@ -649,10 +650,10 @@ export function AccountsPage() {
       <div className="alert alert-info" style={{ marginBottom: 16 }}>
         <Icon name="info" size={16} />
         <div>
-          <strong>真实接入</strong>：Spaceship、Hostinger 和 OpenProvider 账号会调用真实 API
-          同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行 NS 变更需要{" "}
+          <strong>真实接入</strong>：Spaceship、Hostinger、OpenProvider 和 NameSilo 账号会调用真实
+          API 同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行 NS 变更需要{" "}
           <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider 支持用户名/密码或 API
-          Token。
+          Token；NameSilo 使用 API Key。
         </div>
       </div>
 
@@ -761,8 +762,8 @@ export function AccountsPage() {
           <h3>还没有账号</h3>
           <p>
             {mockEnabled
-              ? "添加一个 Spaceship、Hostinger 或 OpenProvider 账号后会同步真实域名；Mock 模式已开启，也可创建演示账号。"
-              : "添加一个 Spaceship、Hostinger 或 OpenProvider 账号后会同步真实域名。"}
+              ? "添加一个 Spaceship、Hostinger、OpenProvider 或 NameSilo 账号后会同步真实域名；Mock 模式已开启，也可创建演示账号。"
+              : "添加一个 Spaceship、Hostinger、OpenProvider 或 NameSilo 账号后会同步真实域名。"}
           </p>
           <button className="btn btn-primary" type="button" onClick={openCreate}>
             <Icon name="plus" size={15} /> 添加账号
@@ -1332,12 +1333,12 @@ export function AccountsPage() {
             <div className="field">
               <label htmlFor="account-key">
                 {tokenMode
-                  ? "API Token"
+                  ? tokenFieldLabel
                   : providerNeedsSecret
                     ? openProviderModes
                       ? "用户名"
                       : "API Key"
-                    : "API Token"}
+                    : tokenFieldLabel}
               </label>
               <input
                 id="account-key"
@@ -1348,12 +1349,12 @@ export function AccountsPage() {
                     ? "留空表示不修改"
                     : providerLive
                       ? tokenMode
-                        ? "粘贴 OpenProvider API Token"
+                        ? `粘贴 ${PROVIDER_LABELS[form.provider]} ${tokenFieldLabel}`
                         : openProviderModes
                           ? "OpenProvider 用户名"
                           : providerNeedsSecret
                             ? "Spaceship API Key"
-                            : "Hostinger API Token"
+                            : `${PROVIDER_LABELS[form.provider]} ${tokenFieldLabel}`
                       : "Mock 环境可填任意非空值"
                 }
                 onChange={(event) =>

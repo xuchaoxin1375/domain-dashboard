@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { settingsSchema, settingsUpdateSchema } from "./settings.js";
+import { PROVIDERS } from "./status.js";
 import { syncRunCreateRequestSchema, syncRunSchema } from "./sync-runs.js";
 
 describe("shared settings contract", () => {
@@ -93,7 +94,7 @@ describe("shared settings contract", () => {
       { providerIds: [] },
       { providerIds: ["unknown-provider"] },
       {
-        providerIds: ["spaceship", "spaceship", "spaceship", "spaceship", "spaceship", "spaceship"],
+        providerIds: Array.from({ length: PROVIDERS.length + 1 }, () => "spaceship"),
       },
       { providerIds: "spaceship" },
       { accountIds: [] },

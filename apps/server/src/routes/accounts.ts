@@ -52,7 +52,11 @@ function assertMockEnabled(config: AppConfig): void {
 
 function credentialMessage(provider: ProviderId): string {
   const kind = PROVIDER_CREDENTIAL_KIND[provider];
-  if (kind === "token") return `${PROVIDER_LABELS[provider]} 需要 API Token。`;
+  if (kind === "token") {
+    return provider === "namesilo"
+      ? `${PROVIDER_LABELS[provider]} 需要 API Key。`
+      : `${PROVIDER_LABELS[provider]} 需要 API Token。`;
+  }
   if (kind === "username-password-or-token") {
     return `${PROVIDER_LABELS[provider]} 需要用户名和密码，或 API Token。`;
   }

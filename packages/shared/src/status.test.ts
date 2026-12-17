@@ -24,8 +24,15 @@ describe("shared status contract", () => {
     expect(DOMAIN_BUCKET_LABELS.account_blocked).toBe("账号认证失败");
   });
 
-  it("keeps the five target registrars", () => {
-    expect(PROVIDERS).toEqual(["spaceship", "hostinger", "openprovider", "westcn", "truehost"]);
+  it("keeps the six target registrars", () => {
+    expect(PROVIDERS).toEqual([
+      "spaceship",
+      "hostinger",
+      "openprovider",
+      "namesilo",
+      "westcn",
+      "truehost",
+    ]);
   });
 
   it("replaces active with data_stale only when the account is blocked", () => {

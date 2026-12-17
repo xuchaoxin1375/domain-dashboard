@@ -338,6 +338,24 @@ describe("domain export mapping", () => {
             {},
             { creation_date: "2017-02-03 00:00:00" },
           ),
+          record(
+            { name: "namesilo-flag.example", provider: "namesilo" },
+            { registrationDate: "2022-03-04" },
+            {},
+          ),
+          record(
+            {
+              name: "namesilo-raw.example",
+              provider: "namesilo",
+              autoRenew: false,
+              nameservers: [
+                { host: "ns1.dnsowl.com", provider: "namesilo" },
+                { host: "ns2.dnsowl.com", provider: "namesilo" },
+              ],
+            },
+            {},
+            { list: { created: "2020-05-06" }, detail: { created: "2020-05-06" } },
+          ),
         ],
         { exportedAt: EXPORTED_AT },
       ),
@@ -361,6 +379,13 @@ describe("domain export mapping", () => {
     expect(byName.get("openprovider-raw.example")?.[columnIndex("registration_date")]).toBe(
       "2017-02-03",
     );
+    expect(byName.get("namesilo-flag.example")?.[columnIndex("registration_date")]).toBe(
+      "2022-03-04",
+    );
+    const namesiloRaw = byName.get("namesilo-raw.example");
+    expect(namesiloRaw?.[columnIndex("registration_date")]).toBe("2020-05-06");
+    expect(namesiloRaw?.[columnIndex("auto_renew")]).toBe("false");
+    expect(namesiloRaw?.[columnIndex("ns_provider")]).toBe("namesilo");
   });
 
   it("does not leak contacts, handles, auth codes or unknown raw fields", () => {
