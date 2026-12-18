@@ -168,15 +168,20 @@ describe("account directory import", () => {
     ]);
   });
 
-  it("marks provider conflicts, mock conflicts and duplicate labels", () => {
-    write("openprovider.csv", "label,account,password\nOpenProvider,user,pass\n");
-    const providerConflict = firstRow(
-      readImportDirectory(directory, [existing({ providerId: "spaceship" })]),
+  it("allows the same label across providers but blocks mock and same-provider duplicates", () => {
+    write("openprovider.csv", "account,password\nuser@example.com,pass\n");
+    const crossProvider = firstRow(
+      readImportDirectory(directory, [
+        existing({ id: "wix-1", providerId: "wix", label: "user@example.com" }),
+      ]),
     );
-    expect(providerConflict.action).toBe("conflict");
-    expect(providerConflict.message).toContain("同名账号属于");
+    expect(crossProvider.label).toBe("user@example.com");
+    expect(crossProvider.action).toBe("create");
+    expect(crossProvider.existingAccountId).toBeNull();
 
-    const mockConflict = firstRow(readImportDirectory(directory, [existing({ kind: "mock" })]));
+    const mockConflict = firstRow(
+      readImportDirectory(directory, [existing({ kind: "mock", label: "user@example.com" })]),
+    );
     expect(mockConflict.action).toBe("conflict");
     expect(mockConflict.message).toContain("Mock");
 
@@ -504,12 +509,14 @@ describe("account directory import", () => {
     expect(emptyFile.removalBlockedReason).toContain("spaceship.csv");
   });
 
-  it("does not treat a different-provider conflict row as matching a config account", () => {
+  it("keeps same-label accounts from different providers independent", () => {
     write("openprovider.csv", "label,account,password\nMixed,user@example.com,pass\n");
     const files = readImportDirectory(directory, [
       existing({ id: "spaceship-1", providerId: "spaceship", label: "Mixed" }),
     ]);
-    expect(rowAt(fileAt(files)).existingAccountId).toBe("spaceship-1");
+    const row = rowAt(fileAt(files));
+    expect(row.action).toBe("create");
+    expect(row.existingAccountId).toBeNull();
     const result = findRemovedAccounts(files, [
       {
         id: "spaceship-1",
@@ -526,6 +533,29 @@ describe("account directory import", () => {
     ]);
     expect(result.removalBlockedReason).toBeNull();
     expect(result.removedAccounts.map((item) => item.accountId)).toEqual(["spaceship-1"]);
+  });
+
+  it("allows the same email in wix.csv and ultahost.csv without a label column", () => {
+    write(
+      "wix.csv",
+      "account,password,api_key,account_id,domains\nshared@example.com,pass,wix-key,11111111-2222-3333-4444-555555555555,example.com\n",
+    );
+    write("ultahost.csv", "account,password,api_key\nshared@example.com,pass,sk_live_key\n");
+    const files = readImportDirectory(directory, []);
+    const wix = files.find((file) => file.name === "wix.csv");
+    const ultahost = files.find((file) => file.name === "ultahost.csv");
+    if (!wix || !ultahost) throw new Error("Missing expected import files.");
+    expect(wix.rows[0]).toMatchObject({
+      label: "shared@example.com",
+      provider: "wix",
+      action: "create",
+    });
+    expect(ultahost.rows[0]).toMatchObject({
+      label: "shared@example.com",
+      provider: "ultahost",
+      action: "create",
+      credentialKind: "token",
+    });
   });
 
   it("removes a matched CSV row while preserving BOM, CRLF and untouched rows", () => {

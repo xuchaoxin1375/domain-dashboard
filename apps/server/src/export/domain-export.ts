@@ -150,6 +150,9 @@ function registrationDateValue(record: DomainExportRecord): string | null {
   if (record.domain.provider === "wix") {
     return asString(record.flags.registrationDate) ?? asString(record.raw.createdDate);
   }
+  if (record.domain.provider === "ultahost") {
+    return asString(record.flags.registrationDate) ?? asString(record.raw.registrationdate);
+  }
   return null;
 }
 
@@ -176,10 +179,16 @@ function normalizeDateOnly(value: string | null): string {
 }
 
 function premiumFlag(record: DomainExportRecord): boolean | null {
-  if (record.domain.provider !== "spaceship" && record.domain.provider !== "openprovider") {
+  if (
+    record.domain.provider !== "spaceship" &&
+    record.domain.provider !== "openprovider" &&
+    record.domain.provider !== "ultahost"
+  ) {
     return null;
   }
-  return asBoolean(record.flags.isPremium);
+  const value = record.flags.isPremium;
+  if (typeof value === "number") return value === 1 ? true : value === 0 ? false : null;
+  return asBoolean(value);
 }
 
 function privacyLevel(record: DomainExportRecord): string {

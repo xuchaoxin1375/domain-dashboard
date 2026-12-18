@@ -192,8 +192,14 @@ function BodyCell({
       </td>
     );
   if (column.key === "nameservers") {
+    const nameserverTitle =
+      domain.nameservers.length > 0
+        ? domain.nameservers.map((ns) => ns.host).join(", ")
+        : domain.provider === "ultahost"
+          ? "Ultahost API 不返回当前名称服务器"
+          : undefined;
     return (
-      <td className="ns-cell" title={domain.nameservers.map((ns) => ns.host).join(", ")}>
+      <td className="ns-cell" title={nameserverTitle}>
         {domain.nameservers[0]?.host ?? "—"}
         {domain.nameservers.length > 1 ? (
           <span className="subtle"> +{domain.nameservers.length - 1}</span>
@@ -296,7 +302,11 @@ export function DomainTable({
             for (const key of prefs.prefs.columnOrder) {
               if (key === "account" || !prefs.prefs.columns[key as OptionalColumnKey]) continue;
               if (key === "nameservers")
-                details.push(["名称服务器", domain.nameservers.map((ns) => ns.host).join(", ")]);
+                details.push([
+                  "名称服务器",
+                  domain.nameservers.map((ns) => ns.host).join(", ") ||
+                    (domain.provider === "ultahost" ? "未知（Ultahost API 不返回）" : ""),
+                ]);
               else if (key === "autoRenew")
                 details.push([
                   "自动续费",

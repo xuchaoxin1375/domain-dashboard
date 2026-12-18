@@ -337,7 +337,9 @@ export function AccountsPage() {
   const openProviderModes = credentialKind === "username-password-or-token";
   const tokenMode = openProviderModes && form.credentialType === "token";
   const tokenFieldLabel =
-    form.provider === "namesilo" || form.provider === "wix" ? "API Key" : "API Token";
+    form.provider === "namesilo" || form.provider === "wix" || form.provider === "ultahost"
+      ? "API Key"
+      : "API Token";
   const providerNeedsSecret = credentialKind === "key-secret" || (openProviderModes && !tokenMode);
   const credentialHint = tokenMode
     ? tokenFieldLabel
@@ -685,7 +687,7 @@ export function AccountsPage() {
     <>
       <PageHeader
         title="账号"
-        description="Spaceship、Hostinger、OpenProvider、NameSilo 和 Wix 直连真实 API。凭据只存本地密文。"
+        description="Spaceship、Hostinger、OpenProvider、NameSilo、Wix 和 Ultahost 直连真实 API。凭据只存本地密文。"
         actions={
           <>
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
@@ -704,7 +706,9 @@ export function AccountsPage() {
               <i />
               {accountDataLabel(accounts)}
             </span>
-            <span>Spaceship + Hostinger + OpenProvider + NameSilo + Wix 已接真实 API</span>
+            <span>
+              Spaceship + Hostinger + OpenProvider + NameSilo + Wix + Ultahost 已接真实 API
+            </span>
           </>
         }
       />
@@ -740,12 +744,16 @@ export function AccountsPage() {
       <div className="alert alert-info" style={{ marginBottom: 16 }}>
         <Icon name="info" size={16} />
         <div>
-          <strong>真实接入</strong>：Spaceship、Hostinger、OpenProvider、NameSilo 和 Wix
+          <strong>真实接入</strong>：Spaceship、Hostinger、OpenProvider、NameSilo、Wix 和 Ultahost
           账号会调用真实 API 同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行 NS
           变更需要 <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider
           支持用户名/密码或 API Token；NameSilo 使用 API Key；Wix 使用 Account ID + API
           Key，并需提供域名清单（Wix 公开 API
-          无全量列表，且不返回到期时间、自动续费、转移锁与生命周期状态）。
+          无全量列表，且不返回到期时间、自动续费、转移锁与生命周期状态）；Ultahost 使用 API Key（
+          <code>x-api-key</code>），官方 API 不返回当前名称服务器与转移锁，NS 变更支持 2–5
+          个但写入后无法回读确认。Ultahost 直连如被 Cloudflare 挑战，请在 <code>.env</code> 配置{" "}
+          <code>ULTAHOST_PROXY</code>（本机可用
+          <code>http://127.0.0.1:7897</code>）。
         </div>
       </div>
 
@@ -854,8 +862,8 @@ export function AccountsPage() {
           <h3>还没有账号</h3>
           <p>
             {mockEnabled
-              ? "添加一个 Spaceship、Hostinger、OpenProvider、NameSilo 或 Wix 账号后会同步真实域名；Mock 模式已开启，也可创建演示账号。"
-              : "添加一个 Spaceship、Hostinger、OpenProvider、NameSilo 或 Wix 账号后会同步真实域名。"}
+              ? "添加一个 Spaceship、Hostinger、OpenProvider、NameSilo、Wix 或 Ultahost 账号后会同步真实域名；Mock 模式已开启，也可创建演示账号。"
+              : "添加一个 Spaceship、Hostinger、OpenProvider、NameSilo、Wix 或 Ultahost 账号后会同步真实域名。"}
           </p>
           <button className="btn btn-primary" type="button" onClick={openCreate}>
             <Icon name="plus" size={15} /> 添加账号
@@ -1558,6 +1566,17 @@ export function AccountsPage() {
               {showWixInventoryError ? (
                 <span className="field-error">{wixInventoryError}</span>
               ) : null}
+            </div>
+          ) : null}
+          {form.provider === "ultahost" && form.kind === "live" ? (
+            <div className="callout" id="account-ultahost-help" style={{ marginTop: 2 }}>
+              <strong>Ultahost 接入说明</strong>
+              <br />
+              使用单个 API Key（<code>x-api-key</code>），无需 API Secret。官方 API
+              不返回当前名称服务器与转移锁；NS 变更支持 2–5
+              个，提交后无法回读确认，结果会标记为“未确认”。直连被 Cloudflare 挑战时，请在仓库根{" "}
+              <code>.env</code> 配置 <code>ULTAHOST_PROXY</code>（例如{" "}
+              <code>http://127.0.0.1:7897</code>）。
             </div>
           ) : null}
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

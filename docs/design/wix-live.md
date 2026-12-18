@@ -51,7 +51,7 @@ Wix 凭据由 `Account ID`（GUID，非密钥）与 `API Key`（密钥）组成�
 - 域名清单规范化：去首尾空白、转小写、去尾点、去重并保留顺序；校验为合法主机名；单账号上限 1000 个。不自动去掉 `www.` 或猜测后缀。
 - 存储：`provider_accounts` 新增 `domain_inventory_json TEXT NOT NULL DEFAULT '[]'`（新增迁移 `0006_account_domain_inventory.sql`）；`AccountSummary` 暴露 `domainInventory: string[]`（其他注册商为空数组）。
 - 手动新增/编辑：新增时必须测试连接成功后才能保存；编辑时凭据留空表示不修改，域名清单可单独修改并重新测试（`POST /accounts/:id/test` 支持传入新的 `domainInventory` 覆盖清单测试已保存凭据），PATCH 保存前服务端仍会再校验一次；凭据或清单变化后触发同步。
-- 导入：`createImportedLiveAccount` 保存清单；配置同步把 `account_id`/`api_key`/清单纳入一致性与更新判断；更新账号保留已有域名缓存与上次同步时间，仍不测试、不同步。同名 Mock/不同注册商冲突、标签改名配对沿用现有规则。
+- 导入：`createImportedLiveAccount` 保存清单；配置同步把 `account_id`/`api_key`/清单纳入一致性与更新判断；更新账号保留已有域名缓存与上次同步时间，仍不测试、不同步。同注册商同名 Mock 冲突、不同注册商同名标签允许（按注册商 + 标签区分）、标签改名配对沿用现有规则。
 
 配置目录已补 `account_id` 与 `domains` 列，并已填入 `brithomehardwareuk.com`；账号级 API Key 经 Wix 后台核对为 139 项权限全选（含 Manage Domains），但仍无法调用 `registered-domains`（403，缺 Wix 内部权限），详见验证结果。
 

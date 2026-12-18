@@ -81,7 +81,11 @@
 ## 枚举
 
 ```ts
-type ProviderId = "spaceship" | "hostinger" | "openprovider" | "namesilo" | "wix" | "westcn" | "truehost";
+export const PROVIDERS = [
+  "spaceship", "hostinger", "openprovider", "namesilo", "wix", "ultahost", "westcn", "truehost",
+] as const;
+
+type ProviderId = "spaceship" | "hostinger" | "openprovider" | "namesilo" | "wix" | "ultahost" | "westcn" | "truehost";
 
 type AccountMode = "read_only" | "read_write";
 
@@ -498,11 +502,13 @@ interface StatsSummary {
 - `kind=live` 的 OpenProvider 账号支持两种凭据：用户名 + 密码（`apiKey` / `apiSecret` 都非空），或直接 API Token（`apiKey` 为 token，`apiSecret` 为空）。服务端调用 `GET /v1/domains?limit=1` 校验；用户名/密码模式会先登录换 token。
 - `kind=live` 的 NameSilo 账号只提供单个 API Key（`apiKey`），`apiSecret` 传空字符串；服务端调用 `GET /apibatch/listDomains?pageSize=1&page=1` 校验。自动化请求统一走 `https://www.namesilo.com/apibatch`，以查询参数 `version=1&type=json&key=<API_KEY>` 传递凭据，错误消息与日志不回显 key。
 - `kind=live` 的 Wix 账号必须提供 `apiKey`（API Key）、`accountId`（Wix Account ID）与至少一个 `domainInventory` 域名；服务端以 `Authorization: <apiKey>` + `wix-account-id: <accountId>` 调用 `GET /domains/v1/registered-domains/{首个域名}` 校验（需要 Manage Domains 权限），错误不包含 API Key、Account ID 或联系人数据。
+- `kind=live` 的 Ultahost 账号只提供单个 API Key（`apiKey`），`apiSecret` 传空字符串；服务端以 `x-api-key` 调用 `GET /client-api/v1?action=get_domains&limit=1&offset=0` 校验，错误不包含 API Key 或代理凭据。如直连被 Cloudflare 挑战，返回提示配置 `ULTAHOST_PROXY` 的失败结果。
 - Spaceship 首次同步在创建请求内执行：拉取全部域名并写入本地 SQLite；同步失败时账号保留为 `error`，可调用 `POST /accounts/:id/sync` 重试。
 - Hostinger 首次同步同样在创建请求内执行：先拉列表，再补全活跃域名详情；详情请求按 90 次/分钟限流节流。
 - OpenProvider 首次同步只拉列表分页，不逐域名请求详情；授权码字段在入库前剔除。
 - NameSilo 首次同步先分页拉取 `listDomains`（`pageSize=1000`），再按默认 1000ms 间隔逐域名调用 `getDomainInfo` 补全状态、到期、NS、锁定、隐私与自动续费；详情失败保留列表字段并标记 `flags.detailMissing` 与 `syncError`，认证/限流/服务错误终止同步。
 - Wix 首次同步按 `domainInventory` 顺序逐域名调用 `GET /domains/v1/registered-domains/{domain}`（默认 1000ms 间隔，`WIX_DETAIL_DELAY_MS` 可覆盖），不请求不存在的集合端点；`icannVerification.status` 映射生命周期提示，NS、隐私/DNSSEC/保险与创建/更新时间入库；联系人、TLD 数据、待验证邮箱与 `subscriptionId` 在入库前剔除。到期日、自动续费、转移锁与生命周期状态不返回，`autoRenew`/`locked` 按未知展示与导出留空；域名级 404/拒绝保留占位记录并标记 `flags.detailMissing` 与 `syncError`，认证/限流/服务错误终止同步。
+- Ultahost 首次同步先分页读取 `get_domains`（`limit=100`，按 `meta.has_more`/`next_offset` 推进），再按默认 1000ms 间隔逐域名调用 `get_domain`（`ULTAHOST_DETAIL_DELAY_MS` 可覆盖）；同步 `status/registrationdate/expirydate/nextduedate/donotrenew/idprotection/is_premium` 等字段，`donotrenew=0` 映射自动续费开启、`idprotection=1` 映射隐私开启；官方 API 不返回当前名称服务器与转移锁，`nameservers=[]`、`locked=false` 且按未知展示；`userid/orderid/subscriptionid/additionalnotes/reminders` 与金额/支付方式在入库前剔除；详情级 404/拒绝保留列表占位并标记 `flags.detailMissing` 与 `syncError`，认证/限流/Cloudflare 挑战（`PROVIDER_EGRESS_BLOCKED`）/服务/网络错误终止同步。
 - `kind=mock` 的账号仍接受任意非空凭据，不访问真实网络，并立即生成演示域名。
 
 响应 `201`：`Account`。`domainCount` 为首次同步后的本地域名数。
@@ -530,13 +536,14 @@ interface StatsSummary {
 - Hostinger 凭据更新时只需传 `apiKey`，`apiSecret` 传空字符串。
 - OpenProvider 更新凭据时沿用创建时的两种模式：用户名/密码两个字段都非空，或 API Token 只传 `apiKey`、`apiSecret` 为空。
 - NameSilo 更新凭据时只传 `apiKey`，`apiSecret` 传空字符串。
+- Ultahost 更新凭据时只传 `apiKey`，`apiSecret` 传空字符串；写入或同步遇到 Cloudflare 挑战时返回 `PROVIDER_EGRESS_BLOCKED` 并提示配置 `ULTAHOST_PROXY`，不视为认证失败。
 - Wix 更新凭据时必须同时提供 `apiKey` 与 `accountId`；只修改 `domainInventory` 时可不传 `credentials`，服务端使用已保存凭据与新清单重新测试连接后保存并触发同步。凭据或清单校验失败返回 `422 PROVIDER_AUTH`；清单为空返回 `400 CREDENTIALS_REQUIRED`，非法域名返回 `400 VALIDATION_ERROR`。
 - 返回更新后的 `Account`，不返回凭据。
 - 账号不存在返回 `404 NOT_FOUND`。
 
 ### `POST /accounts/test-connection`
 
-测试尚未保存的账号连接。Spaceship、Hostinger、OpenProvider、NameSilo 和 Wix 会调用真实 API；`kind=mock` 不访问网络，用于表单内“测试连接”按钮。Hostinger 只需要 `apiKey`（Token），`apiSecret` 可传空字符串；OpenProvider 支持用户名/密码或 Token 两种模式；NameSilo 只需 `apiKey`（API Key），`apiSecret` 传空字符串；Wix 需要 `apiKey`、`accountId` 与 `domainInventory`（至少一个域名用于探测），可选 `domainInventory` 见 `AccountCreate`。
+测试尚未保存的账号连接。Spaceship、Hostinger、OpenProvider、NameSilo、Wix 和 Ultahost 会调用真实 API；`kind=mock` 不访问网络，用于表单内“测试连接”按钮。Hostinger 只需要 `apiKey`（Token），`apiSecret` 可传空字符串；OpenProvider 支持用户名/密码或 Token 两种模式；NameSilo 只需 `apiKey`（API Key），`apiSecret` 传空字符串；Wix 需要 `apiKey`、`accountId` 与 `domainInventory`（至少一个域名用于探测），可选 `domainInventory` 见 `AccountCreate`；Ultahost 只需 `apiKey`（API Key，`x-api-key`），`apiSecret` 传空字符串。
 
 请求：
 
@@ -972,7 +979,7 @@ interface OpenproviderBillingList<T> {
 
 响应包含文件名、注册商、解析动作、原始 CSV 预览、冲突信息、配置指纹、全新导入预览、本地账号统计，以及配置中已消失的待移除账号；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
 
-解析动作 `action` 取值：`create`（新建）、`update`（更新凭据、mode 或标签改名）、`unchanged`（凭据、标签与生效 mode 均与既有 live 账号一致）、`conflict`（同名不同注册商、同名 Mock 或重复标签）、`missing`（缺少凭据或 endpoint 非法）。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为原 `origin=config` live 账号的更新，其余情况按新增 + 待移除处理。
+解析动作 `action` 取值：`create`（新建）、`update`（更新凭据、mode 或标签改名）、`unchanged`（凭据、标签与生效 mode 均与既有 live 账号一致）、`conflict`（同注册商同名 Mock 或同注册商重复标签）、`missing`（缺少凭据或 endpoint 非法）。不同注册商允许同名标签（账号身份按注册商 + 标签区分）；缺少 `label` 列时导入以 `account`/`username`/`email` 隐式生成标签。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为原 `origin=config` live 账号的更新，其余情况按新增 + 待移除处理。
 
 `removedAccounts` 仅包含本地 `kind=live`、`origin=config` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号；手动账号与 Mock 账号不列入。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。`fingerprint` 由配置目录解析结果生成，文件增删或内容变化都会变化；`resetPreview` 返回按当前配置全部重建时的可导入/跳过行数与阻断原因；`localSummary` 返回本地账号总数、`configAccounts`、`manualAccounts`、`mockAccounts` 与本地域名缓存总数。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
 
@@ -1074,7 +1081,7 @@ interface OpenproviderBillingList<T> {
 }
 ```
 
-文件已变化返回 `409 CONFIG_CHANGED`；同名 Mock 账号、不同注册商、未变化的行或冲突/缺少凭据返回 `422 IMPORT_ROW_NOT_IMPORTABLE`，不覆盖现有账号。测试连接与域名同步由用户在账号页手动触发（`POST /accounts/:id/test`、`POST /accounts/:id/sync` 或 `POST /sync-runs`）。
+文件已变化返回 `409 CONFIG_CHANGED`；同注册商同名 Mock 账号、同注册商重复标签、未变化的行或冲突/缺少凭据返回 `422 IMPORT_ROW_NOT_IMPORTABLE`，不覆盖现有账号；不同注册商同名标签允许导入。测试连接与域名同步由用户在账号页手动触发（`POST /accounts/:id/test`、`POST /accounts/:id/sync` 或 `POST /sync-runs`）。
 
 ### `POST /import/accounts/reset`
 

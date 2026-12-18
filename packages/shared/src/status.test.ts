@@ -34,12 +34,16 @@ describe("shared status contract", () => {
       "openprovider",
       "namesilo",
       "wix",
+      "ultahost",
       "westcn",
       "truehost",
     ]);
     expect(PROVIDER_AUTO_RENEW_KNOWN.wix).toBe(false);
     expect(PROVIDER_LOCK_KNOWN.wix).toBe(false);
     expect(PROVIDER_NAMESERVER_LIMITS.wix).toEqual({ min: 2, max: 2 });
+    expect(PROVIDER_AUTO_RENEW_KNOWN.ultahost).toBe(true);
+    expect(PROVIDER_LOCK_KNOWN.ultahost).toBe(false);
+    expect(PROVIDER_NAMESERVER_LIMITS.ultahost).toEqual({ min: 2, max: 5 });
   });
 
   it("replaces active with data_stale only when the account is blocked", () => {

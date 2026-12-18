@@ -883,8 +883,9 @@ export function NameserverWizardPage() {
               <div className="wizard-card-head">
                 <h2 className="wizard-card-title">填写目标名称服务器</h2>
                 <p className="wizard-card-sub">
-                  2–6 个合法 FQDN；Hostinger 域名最多 4 个。小写、去重、不接受 IP。变更后 DNS
-                  托管将切换。
+                  2–6 个合法 FQDN；Hostinger 域名最多 4 个，Ultahost 域名最多 5 个，Wix 仅支持恰好 2
+                  个。小写、去重、不接受 IP。变更后 DNS 托管将切换。Ultahost
+                  不返回当前名称服务器，写入后也无法回读确认。
                 </p>
               </div>
               <div className="wizard-card-body">
@@ -1069,14 +1070,20 @@ export function NameserverWizardPage() {
                           </td>
                           <td>
                             <div className="diff-ns">
-                              {item.currentNameservers.map((host) => (
-                                <span
-                                  key={host}
-                                  className={item.targetNameservers.includes(host) ? "" : "remove"}
-                                >
-                                  {host}
-                                </span>
-                              ))}
+                              {item.currentNameservers.length === 0 ? (
+                                <span className="subtle">未知（API 不返回）</span>
+                              ) : (
+                                item.currentNameservers.map((host) => (
+                                  <span
+                                    key={host}
+                                    className={
+                                      item.targetNameservers.includes(host) ? "" : "remove"
+                                    }
+                                  >
+                                    {host}
+                                  </span>
+                                ))
+                              )}
                             </div>
                           </td>
                           <td>

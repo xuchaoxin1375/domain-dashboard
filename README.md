@@ -2,7 +2,7 @@
 
 本地单用户域名控制台，用 Cloudflare-inspired 面板统一管理多家注册商的域名资产、状态与 **NS(Name Server, 域名服务器) 委派变更**。
 
-当前版本已完成 Phase 0 的本地可验收链路，并接入 **Spaceship、Hostinger、OpenProvider、NameSilo 真实 API** 与 **Wix 受限接入**：前四家账号测试、域名同步、列表/详情/导出使用真实数据并已实测；Wix 为受限接入（需外部域名清单，无全量列表/到期/续费/锁/生命周期字段），当前因 Wix 平台 API Key 权限映射导致注册域名端点返回 403，真实读取尚未验证（详见 [SPEC-0011](docs/specs/0011-wix-live.md) 与 [API 接入状态](docs/provider-api-notes.md)）。五家注册商的 NS 变更走同一适配器；账号默认开放写权限，可在编辑弹窗切回只读；真实注册商写入路径已实现，但尚未用真实域名做变更测试。
+当前版本已完成 Phase 0 的本地可验收链路，并接入 **Spaceship、Hostinger、OpenProvider、NameSilo、Ultahost 真实 API** 与 **Wix 受限接入**：Spaceship、Hostinger、OpenProvider、NameSilo、Ultahost 账号测试、域名同步、列表/详情/导出使用真实数据；Ultahost 官方 API 不返回当前名称服务器与转移锁、NS 写后无法回读，且直连可能触发 Cloudflare 挑战（需配置 `ULTAHOST_PROXY`），界面与文档明确提示未知结果与限制（详见 [SPEC-0012](docs/specs/0012-ultahost-live.md) 与 [API 接入状态](docs/provider-api-notes.md)）。Wix 为受限接入（需外部域名清单，无全量列表/到期/续费/锁/生命周期字段），当前因 Wix 平台 API Key 权限映射导致注册域名端点返回 403，真实读取尚未验证（详见 [SPEC-0011](docs/specs/0011-wix-live.md) 与 [API 接入状态](docs/provider-api-notes.md)）。六家注册商的 NS 变更走同一适配器；账号默认开放写权限，可在编辑弹窗切回只读；真实注册商写入路径已实现，但尚未用真实域名做变更测试。
 
 ### 快速开始
 
@@ -99,6 +99,7 @@ pnpm start
 - NameSilo 真实接入：单个 API Key（`apibatch` 批次端点、GET 查询参数）；分页拉取列表并按默认 1000ms 间隔逐域名补全详情，映射状态/到期/NS/锁定/隐私/自动续费与注册日期；NS 变更通过 `changeNameServers` 写入 `ns1..ns13`（应用层仍限制 2–6 个），写入后回读。
 - NameSilo 账单查询（只读）：live NameSilo 账号行提供“账单”入口，弹窗显示 USD 余额、历史订单列表与选中订单明细；服务端只调用 `/apibatch` 的 `getAccountBalance`、`listOrders`、`orderDetails`，进程内串行节流且不自动重试，响应 `Cache-Control: no-store`，账单结果不写 SQLite、日志或浏览器持久化存储；详见 [NameSilo 账单查询设计](docs/design/namesilo-billing.md)。
 - Wix 真实接入（受限）：账号页可填写 `Account ID`、`API Key` 与域名清单，`wix.csv` 支持 `account,password,api_key,account_id,domains`；按清单逐域名读取 NS、ICANN 验证状态、隐私/DNSSEC/保险与创建/更新时间，联系人/TLD 敏感数据入库前剔除；到期/续费/自动续费/转移锁/生命周期不返回，界面显示 `—` 或未知、导出留空；Wix NS 变更只接受恰好 2 个不同 NS，写入后回读；当前真实 Wix 读取因 Wix 平台 API Key 权限映射返回 403 而阻塞，未完成真实同步与导出验证；详见 [Wix 真实接入（受限）](docs/design/wix-live.md) 与 [SPEC-0011](docs/specs/0011-wix-live.md)。
+- Ultahost 真实接入：账号页以单个 API Key（`x-api-key`）连接，`ultahost.csv` 支持 `account,password,api_key`（`password` 忽略，预览掩码）；分页 `get_domains` + 逐域名 `get_domain`（默认 1000ms 间隔）同步状态、注册/到期/续费日期、自动续费（`donotrenew`）与隐私（`idprotection`），列表/详情/导出使用真实字段；官方 API 不返回当前名称服务器与转移锁，界面显示未知/`—` 并带限制说明，`locked`/`nameservers`/`ns_provider` 导出留空，统计不把未知锁定计入未锁；NS 变更支持 2–5 个，预览提示当前 NS 未知，写入后因无回读接口将操作项标记为“未确认/未知”（`READBACK_UNVERIFIED`）；Cloudflare 挑战通过 `ULTAHOST_PROXY`（回退 `HTTPS_PROXY`/`HTTP_PROXY`）专用代理解决，挑战错误码 `PROVIDER_EGRESS_BLOCKED` 不当作认证失败；详见 [Ultahost 真实接入](docs/design/ultahost-live.md) 与 [SPEC-0012](docs/specs/0012-ultahost-live.md)。
 - OpenProvider 账单查询（只读）：live OpenProvider 账号行提供“账单”入口，弹窗显示按账户币种格式化的余额与预留余额，并在“交易记录 / 支付记录 / 发票”三个视图间切换分页列表（10/20/50，默认 10）；服务端只调用 `/resellers?with_settings=true`、`/transactions`、`/payments`、`/invoices` 只读 GET（登录 token 复用既有认证），响应 `Cache-Control: no-store`，不自动重试，不调用财务写操作，账单结果不写 SQLite、日志值或浏览器持久化存储；详见 [OpenProvider 账单查询设计](docs/design/openprovider-billing.md)。
 - 2026-12-15 域名默认统计口径：默认分类“活跃账号”只排除账号认证失败（`PROVIDER_AUTH`）账号，计入非认证失败账号下的所有域名状态（含被停止解析、已过期、宽限/赎回等）；设置页“域名统计”分组提供“忽略认证失败账号”开关，默认开启，关闭后默认口径改为全部本地域名。域名页工具栏提供“活跃账号 / 账号认证失败 / 被停止解析 / 全部域名”分类下拉与全库计数；显式“账号认证失败”或“全部域名”始终可查看与导出被忽略账号；概览默认统计、侧栏域名徽标、域名列表、账号页摘要、默认导出与 NS 候选共用同一默认口径，详见 [域名默认统计口径与忽略认证失败账号设置](docs/design/domain-default-scope.md)。域名表拆分为“域名状态”与独立的“账号状态”两列：账号认证失败时，原标准状态为 `active` 的域名在域名状态列改显中性灰“数据过期”，账号状态列独立显示“认证失败”（其余为正常/需要处理/未检查）；域名状态表头 info 可查看判断标准；筛选器支持“账号状态”（正常 / 认证失败 / 需要处理 / 未检查）、“标准状态”与“到期时间”，口径详见 [域名状态判定与显示规则](docs/design/domain-status.md)。
 - 概览：状态指标、需要关注、账号健康、到期与注册商分布；页头“全量刷新”触发服务端同步任务，从所有真实账号拉取最新域名列表并展示进度，完成后自动重读本地数据；不修改 DNS 或名称服务器。
@@ -121,7 +122,7 @@ pnpm start
 
 ### 本轮边界
 
-- Spaceship、Hostinger、OpenProvider、NameSilo 已接真实读取并验证；Wix 为受限接入（外部域名清单、无全量列表端点、无到期/自动续费/转移锁/生命周期字段、NS 仅支持恰好 2 个），本机 `wix.csv` 已补齐 `domains=brithomehardwareuk.com` 与全权限账号级 API Key，但 Wix 平台仍对 `registered-domains` 端点返回 403，要求公开文档与 API Keys Manager 均未列出的内部权限 `premium:domains:v1:registered_domain:get_registered_domain`（同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 均为 200），已导入的 Wix 账号同步失败、无域名入库，Wix 真实只读同步/导出与 NS 写入尚未验证（详见 [SPEC-0011](docs/specs/0011-wix-live.md) 与 [API 接入状态](docs/provider-api-notes.md)）；五家 NS 写入路径已实现并有 fixture 测试，但尚未用真实域名执行变更与回读。OpenProvider 的 `ns_group` 清空路径同样未实测。
+- Spaceship、Hostinger、OpenProvider、NameSilo 已接真实读取并验证；Ultahost 已接真实读取并完成真实只读验证，官方 API 不返回当前名称服务器与转移锁、NS 写入 2–5 个且写后无法回读（结果标记未知），直连被 Cloudflare 挑战时需配置 `ULTAHOST_PROXY`，NS 写入尚未用真实域名验证；Wix 为受限接入（外部域名清单、无全量列表端点、无到期/自动续费/转移锁/生命周期字段、NS 仅支持恰好 2 个），本机 `wix.csv` 已补齐 `domains=brithomehardwareuk.com` 与全权限账号级 API Key，但 Wix 平台仍对 `registered-domains` 端点返回 403，要求公开文档与 API Keys Manager 均未列出的内部权限 `premium:domains:v1:registered_domain:get_registered_domain`（同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 均为 200），已导入的 Wix 账号同步失败、无域名入库，Wix 真实只读同步/导出与 NS 写入尚未验证（详见 [SPEC-0011](docs/specs/0011-wix-live.md) 与 [API 接入状态](docs/provider-api-notes.md)）；六家 NS 写入路径已实现并有 fixture 测试，但尚未用真实域名执行变更与回读（Ultahost 无回读接口）。OpenProvider 的 `ns_group` 清空路径同样未实测。
 - OpenProvider 已接真实同步（2026-12-14 实测 21 个域名，当前账号 68 个域名）与只读账单查询（余额、预留余额、交易记录、支付记录、发票空态）；NameSilo 已接真实同步（2026-12-17 只读验证连接与 1 个域名同步）与只读账单查询（余额、订单列表、订单明细）；NS 写入已实现，自动续费/锁定/隐私等写操作未实现，不提供充值、下单或续费入口。西部数码、Truehost 未接入。各注册商的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
 - 2026-12-14 起新建账号与目录导入默认可写；已有 live 只读账号已通过数据库迁移改为可写。需要只读保护时在账号编辑弹窗切回只读，NS 向导会跳过只读账号的域名。
 - 域名详情抽屉已支持直接编辑 NS；DNS 记录（A/AAAA/CNAME/MX/TXT 等）仍未实现，记为后续缺口。
@@ -166,6 +167,8 @@ pnpm start
 - [NameSilo 真实接入（SPEC-0007）](docs/specs/0007-namesilo-live.md)
 - [Wix 真实接入（受限）](docs/design/wix-live.md)
 - [Wix 真实接入（受限）（SPEC-0011）](docs/specs/0011-wix-live.md)
+- [Ultahost 真实接入](docs/design/ultahost-live.md)
+- [Ultahost 真实接入（SPEC-0012）](docs/specs/0012-ultahost-live.md)
 - [NameSilo 账单查询设计](docs/design/namesilo-billing.md)
 - [NameSilo 账单查询（SPEC-0008）](docs/specs/0008-namesilo-billing.md)
 - [OpenProvider 账单查询设计](docs/design/openprovider-billing.md)

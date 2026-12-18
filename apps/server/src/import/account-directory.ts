@@ -100,6 +100,7 @@ const SUPPORTED_PROVIDERS = new Set<ProviderId>([
   "openprovider",
   "namesilo",
   "wix",
+  "ultahost",
 ]);
 const PROVIDER_ALIASES = new Map<string, ProviderId>([
   ["spaceship", "spaceship"],
@@ -110,6 +111,7 @@ const PROVIDER_ALIASES = new Map<string, ProviderId>([
   ["openprov", "openprovider"],
   ["namesilo", "namesilo"],
   ["wix", "wix"],
+  ["ultahost", "ultahost"],
 ]);
 const OPENPROVIDER_HOSTS = new Set(["api.openprovider.eu", "api.sandbox.openprovider.nl"]);
 const DEFAULT_OPENPROVIDER_BASE = "https://api.openprovider.eu/v1";
@@ -244,6 +246,26 @@ function credentialsFor(
     };
   }
 
+  if (provider === "ultahost") {
+    const apiKey =
+      cell(values, column(columns, "api_key", "apikey", "key", "api")) ||
+      cell(values, column(columns, "api_token", "apitoken", "token", "access_token"));
+    if (!apiKey) {
+      return {
+        credentials: null,
+        kind: "token",
+        message: "缺少 api_key。",
+        domainInventory: NO_INVENTORY,
+      };
+    }
+    return {
+      credentials: { apiKey, apiSecret: "" },
+      kind: "token",
+      message: null,
+      domainInventory: NO_INVENTORY,
+    };
+  }
+
   if (provider === "wix") {
     const apiKey =
       cell(values, column(columns, "api_key", "apikey", "key", "api")) ||
@@ -361,25 +383,21 @@ function resolveTarget(
   if (label.length > 80) {
     return { action: "conflict", existingAccountId: null, message: "账号标签超过 80 字符。" };
   }
-  if (seenLabels.has(label)) {
+  const seenKey = `${provider}:${label}`;
+  if (seenLabels.has(seenKey)) {
     return {
       action: "conflict",
       existingAccountId: null,
-      message: "同一批导入中标签重复，请保留第一行或增加 label 列。",
+      message: "同一批导入中同注册商标签重复，请保留第一行或增加 label 列。",
     };
   }
-  seenLabels.add(label);
+  seenLabels.add(seenKey);
 
-  const sameLabel = existingAccounts.filter((account) => account.label === label);
-  const live = sameLabel.find((account) => account.kind === "live");
-  const mock = sameLabel.find((account) => account.kind === "mock");
-  if (live && live.providerId !== provider) {
-    return {
-      action: "conflict",
-      existingAccountId: live.id,
-      message: `同名账号属于 ${PROVIDER_LABELS[live.providerId as ProviderId] ?? live.providerId}。`,
-    };
-  }
+  // 账号身份按“注册商 + 标签”区分：同一登录邮箱可在多个注册商平台注册，
+  // 配置文件/注册商不同即视为不同账号，跨注册商同名不构成冲突。
+  const sameProvider = existingAccounts.filter((account) => account.providerId === provider);
+  const live = sameProvider.find((account) => account.kind === "live" && account.label === label);
+  const mock = sameProvider.find((account) => account.kind === "mock" && account.label === label);
   if (live) {
     return { action: "update", existingAccountId: live.id, message: null };
   }
@@ -466,7 +484,7 @@ function parseFile(
       rows: [],
       preview,
       error:
-        "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix，或增加 provider 列。",
+        "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix/ultahost，或增加 provider 列。",
       contentHash: hash,
     };
   }
@@ -488,7 +506,7 @@ function parseFile(
         rows: [],
         preview,
         error:
-          "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix，或增加 provider 列。",
+          "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix/ultahost，或增加 provider 列。",
         contentHash: hash,
       };
     }

@@ -4,6 +4,7 @@ export const PROVIDERS = [
   "openprovider",
   "namesilo",
   "wix",
+  "ultahost",
   "westcn",
   "truehost",
 ] as const;
@@ -16,6 +17,7 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
   openprovider: "OpenProvider",
   namesilo: "NameSilo",
   wix: "Wix",
+  ultahost: "Ultahost",
   westcn: "西部数码",
   truehost: "Truehost",
 };
@@ -26,6 +28,7 @@ export const PROVIDER_SHORT: Record<ProviderId, string> = {
   openprovider: "O",
   namesilo: "N",
   wix: "W",
+  ultahost: "U",
   westcn: "西",
   truehost: "T",
 };
@@ -39,6 +42,7 @@ export const PROVIDER_AVAILABILITY: Record<
   openprovider: { available: true, reason: null },
   namesilo: { available: true, reason: null },
   wix: { available: true, reason: null },
+  ultahost: { available: true, reason: null },
   westcn: {
     available: false,
     reason: "需要正式代理资格；本轮未接入。",
@@ -55,6 +59,7 @@ export const PROVIDER_INTEGRATIONS: Record<ProviderId, "live" | "mock" | "unavai
   openprovider: "live",
   namesilo: "live",
   wix: "live",
+  ultahost: "live",
   westcn: "unavailable",
   truehost: "unavailable",
 };
@@ -71,6 +76,8 @@ export const PROVIDER_CREDENTIAL_KIND: Record<ProviderId, ProviderCredentialKind
   namesilo: "token",
   // Wix 使用 Account ID + API Key，并依赖外部提供的域名清单。
   wix: "account-id-token",
+  // Ultahost 使用单个 API Key（x-api-key），apiSecret 为空。
+  ultahost: "token",
   westcn: "key-secret",
   truehost: "key-secret",
 };
@@ -81,6 +88,7 @@ export const PROVIDER_AUTO_RENEW_KNOWN: Record<ProviderId, boolean> = {
   openprovider: true,
   namesilo: true,
   wix: false,
+  ultahost: true,
   westcn: false,
   truehost: false,
 };
@@ -91,6 +99,7 @@ export const PROVIDER_LOCK_KNOWN: Record<ProviderId, boolean> = {
   openprovider: true,
   namesilo: true,
   wix: false,
+  ultahost: false,
   westcn: false,
   truehost: false,
 };
@@ -102,6 +111,8 @@ export const PROVIDER_NAMESERVER_LIMITS: Record<ProviderId, { min: number; max: 
   namesilo: { min: 2, max: 6 },
   // Wix Update Registered Domain 只接受恰好 2 个不同名称服务器。
   wix: { min: 2, max: 2 },
+  // Ultahost update_nameservers 接受 ns1/ns2 必填、ns3..ns5 可选。
+  ultahost: { min: 2, max: 5 },
   westcn: { min: 2, max: 6 },
   truehost: { min: 2, max: 6 },
 };
@@ -316,6 +327,17 @@ export const WIX_CAPABILITIES: ProviderCapabilities = {
   getDomain: true,
   readNameservers: true,
   // 通过 PATCH registered-domain 的 nameServers 写入；仅支持恰好 2 个 NS。
+  updateNameservers: true,
+  dnsRecords: false,
+  renew: false,
+};
+
+export const ULTAHOST_CAPABILITIES: ProviderCapabilities = {
+  listDomains: true,
+  getDomain: true,
+  // 官方 API 不返回当前名称服务器；读取能力为 false。
+  readNameservers: false,
+  // 通过 update_nameservers 写入 2–5 个 NS；写后无法回读验证。
   updateNameservers: true,
   dnsRecords: false,
   renew: false,

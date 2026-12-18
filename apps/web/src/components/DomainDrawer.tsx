@@ -2,7 +2,9 @@ import {
   type DomainDetail,
   type NameserverPreview,
   PROVIDER_AUTO_RENEW_KNOWN,
+  PROVIDER_LABELS,
   PROVIDER_LOCK_KNOWN,
+  PROVIDER_NAMESERVER_LIMITS,
   type WhoisLookupResult,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -66,7 +68,13 @@ export function DomainDrawer({
   const queryClient = useQueryClient();
   const domain = detail.data;
   const writable = domain?.accountMode === "read_write";
-  const maxNameservers = domain?.provider === "hostinger" ? 4 : 6;
+  const maxNameservers =
+    domain?.provider === "hostinger"
+      ? 4
+      : domain
+        ? (PROVIDER_NAMESERVER_LIMITS[domain.provider]?.max ?? 6)
+        : 6;
+  const nameserversKnown = domain?.flags.nameserversKnown !== false;
   const [nsMode, setNsMode] = useState<NsMode>("view");
   const [nsValues, setNsValues] = useState<string[]>([]);
   const [nsErrors, setNsErrors] = useState<Record<number, string>>({});
@@ -261,7 +269,8 @@ export function DomainDrawer({
         return;
       }
       if (item.riskCodes.includes("PROVIDER_NAMESERVER_LIMIT")) {
-        setNsGeneralError("Wix 仅支持恰好 2 个名称服务器。");
+        const providerName = domain.provider ? PROVIDER_LABELS[domain.provider] : "";
+        setNsGeneralError(`${providerName} 最多支持 ${maxNameservers} 个名称服务器。`);
         return;
       }
       if (!item.eligible) {
@@ -377,6 +386,18 @@ export function DomainDrawer({
                   </div>
                 </div>
               ) : null}
+              {domain.provider === "ultahost" ? (
+                <div className="alert alert-info" style={{ marginBottom: 16 }}>
+                  <Icon name="info" size={16} />
+                  <div>
+                    <strong>Ultahost API 限制</strong>
+                    <br />
+                    官方 API 不返回当前名称服务器与转移锁（锁定显示为未知）；NS
+                    预览无法比较旧值，提交后也无法回读验证，操作结果会标记为“未确认”。最多支持 5
+                    个名称服务器。
+                  </div>
+                </div>
+              ) : null}
               <section className="drawer-section">
                 <div className="drawer-section-title">关键信息</div>
                 <dl className="fact-grid">
@@ -421,21 +442,29 @@ export function DomainDrawer({
                   </span>
                 </div>
                 {nsMode === "view" || nsMode === "done" ? (
-                  <div className="ns-list">
-                    {domain.nameservers.map((ns) => (
-                      <div className="ns-row" key={ns.host}>
-                        <code>{ns.host}</code>
-                        <button
-                          className="icon-btn icon-btn-sm"
-                          type="button"
-                          aria-label={`复制 ${ns.host}`}
-                          onClick={() => void copy(ns.host)}
-                        >
-                          <Icon name="copy" size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                  domain.nameservers.length === 0 ? (
+                    <div className="callout">
+                      {nameserversKnown
+                        ? "暂无名称服务器数据。"
+                        : "当前名称服务器未知（Ultahost API 不返回）。"}
+                    </div>
+                  ) : (
+                    <div className="ns-list">
+                      {domain.nameservers.map((ns) => (
+                        <div className="ns-row" key={ns.host}>
+                          <code>{ns.host}</code>
+                          <button
+                            className="icon-btn icon-btn-sm"
+                            type="button"
+                            aria-label={`复制 ${ns.host}`}
+                            onClick={() => void copy(ns.host)}
+                          >
+                            <Icon name="copy" size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )
                 ) : null}
                 {nsMode === "edit" ? (
                   <>
@@ -504,7 +533,9 @@ export function DomainDrawer({
                       </div>
                     ) : null}
                     <p className="field-help" style={{ marginTop: 8 }}>
-                      保存后会先显示一次确认；确认后才写入注册商并回读。
+                      {nameserversKnown
+                        ? "保存后会先显示一次确认；确认后才写入注册商并回读。"
+                        : "保存后会先显示一次确认；确认后提交到注册商。Ultahost 不提供回读接口，结果会标记为“未确认”。"}
                     </p>
                   </>
                 ) : null}
@@ -516,13 +547,21 @@ export function DomainDrawer({
                     <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
                       <div className="field">
                         <span className="field-label">当前</span>
-                        <div className="ns-list">
-                          {(preview.items[0]?.currentNameservers ?? []).map((host) => (
-                            <div className="ns-row" key={host}>
-                              <code>{host}</code>
-                            </div>
-                          ))}
-                        </div>
+                        {(preview.items[0]?.currentNameservers ?? []).length === 0 ? (
+                          <div className="callout">
+                            {nameserversKnown
+                              ? "当前名称服务器为空。"
+                              : "当前名称服务器未知（Ultahost API 不返回）。"}
+                          </div>
+                        ) : (
+                          <div className="ns-list">
+                            {(preview.items[0]?.currentNameservers ?? []).map((host) => (
+                              <div className="ns-row" key={host}>
+                                <code>{host}</code>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       <div className="field">
                         <span className="field-label">目标</span>
@@ -553,7 +592,10 @@ export function DomainDrawer({
                   <div style={{ marginTop: nsMode === "done" ? 12 : 0 }}>
                     {nsMode === "running" || !operation.data ? (
                       <div className="callout">
-                        <Icon name="loader" size={14} className="spin" /> 正在写入并回读，请稍候…
+                        <Icon name="loader" size={14} className="spin" />{" "}
+                        {nameserversKnown
+                          ? "正在写入并回读，请稍候…"
+                          : "正在提交名称服务器变更，请稍候…"}
                       </div>
                     ) : (
                       <div

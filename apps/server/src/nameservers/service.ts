@@ -147,6 +147,7 @@ function buildPreview(
     if (account.mode !== "read_write") riskCodes.push("READ_ONLY_ACCOUNT");
     if (ABNORMAL_STATUSES.has(domain.statusNorm)) riskCodes.push("ABNORMAL_STATUS");
     if (added.length === 0 && removed.length === 0) riskCodes.push("ALREADY_MATCHING");
+    if (flags.nameserversKnown === false) riskCodes.push("CURRENT_NAMESERVERS_UNKNOWN");
     if (
       domain.providerId === "openprovider" &&
       typeof flags.nsGroup === "string" &&
@@ -186,6 +187,9 @@ function buildPreview(
   const abnormal = items.filter((item) => item.riskCodes.includes("ABNORMAL_STATUS"));
   const matching = items.filter((item) => item.riskCodes.includes("ALREADY_MATCHING"));
   const groupReset = items.filter((item) => item.riskCodes.includes("NS_GROUP_RESET"));
+  const unknownCurrent = items.filter((item) =>
+    item.riskCodes.includes("CURRENT_NAMESERVERS_UNKNOWN"),
+  );
   const limitItems = items.filter((item) => item.riskCodes.includes("PROVIDER_NAMESERVER_LIMIT"));
   const risks: NameserverPreview["risks"] = [];
   if (readOnly.length > 0) {
@@ -216,10 +220,33 @@ function buildPreview(
       domainIds: groupReset.map((item) => item.domainId),
     });
   }
+  if (unknownCurrent.length > 0) {
+    risks.push({
+      code: "CURRENT_NAMESERVERS_UNKNOWN",
+      message: `${unknownCurrent.length} 个域名（Ultahost）当前名称服务器未知：API 不返回当前 NS，无法比较差异；写入后无法回读确认，结果将标记为未知。`,
+      domainIds: unknownCurrent.map((item) => item.domainId),
+    });
+  }
   if (limitItems.length > 0) {
+    const details = [
+      ...new Set(
+        limitItems.map((item) => {
+          const limit = PROVIDER_NAMESERVER_LIMITS[item.provider] ?? { min: 2, max: 6 };
+          const name =
+            item.provider === "ultahost"
+              ? "Ultahost"
+              : item.provider === "wix"
+                ? "Wix"
+                : item.provider;
+          return limit.min === limit.max
+            ? `${name} 仅支持恰好 ${limit.max} 个名称服务器`
+            : `${name} 支持 ${limit.min}–${limit.max} 个名称服务器`;
+        }),
+      ),
+    ];
     risks.push({
       code: "PROVIDER_NAMESERVER_LIMIT",
-      message: `${limitItems.length} 个域名的目标名称服务器数量不满足注册商限制（Wix 仅支持恰好 2 个名称服务器）。`,
+      message: `${limitItems.length} 个域名的目标名称服务器数量不满足注册商限制（${details.join("；")}）。`,
       domainIds: limitItems.map((item) => item.domainId),
     });
   }
@@ -506,7 +533,11 @@ async function processOperation(
             afterJson: JSON.stringify({ nameservers: readback }),
             providerRequestId: result.providerRequestId ?? null,
             errorCode: verified ? null : "READBACK_UNVERIFIED",
-            errorMessage: verified ? null : "Readback did not match the requested nameservers.",
+            errorMessage: verified
+              ? null
+              : readback.length === 0
+                ? "注册商未返回回读结果，无法确认名称服务器是否生效。"
+                : "Readback did not match the requested nameservers.",
           })
           .where(eq(operationItems.id, item.id))
           .run();

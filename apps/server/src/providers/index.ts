@@ -8,6 +8,7 @@ import {
   type ProviderCapabilities,
   type ProviderId,
   SPACESHIP_CAPABILITIES,
+  ULTAHOST_CAPABILITIES,
   WIX_CAPABILITIES,
 } from "@domain-dashboard/shared";
 import { HostingerProvider } from "./hostinger/hostinger.js";
@@ -16,6 +17,7 @@ import { NamesiloProvider } from "./namesilo/namesilo.js";
 import { OpenProviderProvider } from "./openprovider/openprovider.js";
 import { SpaceshipProvider } from "./spaceship/spaceship.js";
 import type { ProviderAdapter } from "./types.js";
+import { UltahostProvider } from "./ultahost/ultahost.js";
 import { WixProvider } from "./wix/wix.js";
 
 export function assertProviderAvailable(provider: ProviderId): void {
@@ -34,6 +36,7 @@ export function providerCapabilities(provider: ProviderId): ProviderCapabilities
   if (provider === "openprovider") return OPENPROVIDER_CAPABILITIES;
   if (provider === "namesilo") return NAMESILO_CAPABILITIES;
   if (provider === "wix") return WIX_CAPABILITIES;
+  if (provider === "ultahost") return ULTAHOST_CAPABILITIES;
   return SPACESHIP_CAPABILITIES;
 }
 
@@ -48,6 +51,7 @@ export function createProvider(
     if (provider === "openprovider") return new OpenProviderProvider();
     if (provider === "namesilo") return new NamesiloProvider();
     if (provider === "wix") return new WixProvider();
+    if (provider === "ultahost") return new UltahostProvider();
   }
   return new MockProvider(provider);
 }

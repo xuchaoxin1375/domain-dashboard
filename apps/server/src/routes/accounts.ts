@@ -79,7 +79,7 @@ type CredentialInput = { apiKey: string; apiSecret: string; accountId?: string }
 function credentialMessage(provider: ProviderId): string {
   const kind = PROVIDER_CREDENTIAL_KIND[provider];
   if (kind === "token") {
-    return provider === "namesilo"
+    return provider === "namesilo" || provider === "ultahost"
       ? `${PROVIDER_LABELS[provider]} 需要 API Key。`
       : `${PROVIDER_LABELS[provider]} 需要 API Token。`;
   }

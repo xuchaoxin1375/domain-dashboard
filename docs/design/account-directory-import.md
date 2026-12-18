@@ -9,7 +9,7 @@
 
 - 配置文件目录是账号凭据的唯一真源；默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，不保留单文件或内置账号配置副本。
 - 每个文件可代表一个注册商；也允许用 `provider` 列在一个文件里混合多家。
-- 支持 Spaceship、Hostinger、OpenProvider、NameSilo、Wix；按列名映射各自的凭据与 Wix 域名清单。
+- 支持 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；按列名映射各自的凭据与 Wix 域名清单。
 - 同名 live 账号仅本地更新凭据、mode 或标签改名并标记为未测试，保留账号 ID、已有域名和上次同步时间；凭据、标签与生效 mode 均一致的既有账号标记为 `unchanged`（未变化），不进入待导入范围；导入不测试、不同步，由用户自行在账号页测试连接或同步。
 - 账号页提供“同步全部”，由服务端同步任务批量拉取并显示进度。
 - 配置文件中已不存在的配置来源账号在同步弹窗中列为待移除，确认后移除本地账号与域名缓存；弹窗可一次确认按“先导入、后移除”应用配置变更，也可切换“全新导入”模式清空全部本地账号与域名缓存后按配置重建；面板移除配置来源账号时可同时删除对应 CSV 行，细节见[账号配置同步与移除账号设计](account-config-sync.md)。
@@ -50,6 +50,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 | OpenProvider | `account`、`password`，可选 `endpoint` | `account` 是登录邮箱/用户名；也接受 `username`/`email`；`endpoint` 只允许 `api.openprovider.eu` 或 `api.sandbox.openprovider.nl` |
 | NameSilo | `account` 或 `label`、`api_key` | `account` 仅作账号标签；`api_key` 也接受 `apiKey`/`key`/`api`（归一列名后匹配）；`password` 是登录密码，不进入凭据 |
 | Wix | `account` 或 `label`、`api_key`、`account_id`、`domains` | `api_key` 为 API Key、`account_id` 为 Wix Account ID；`domains` 为同步清单（`;`、`,`、`\|` 或空白分隔，CSV 内逗号需引号），缺少三者任一或含无效域名时标记为 `missing`；`password` 忽略 |
+| Ultahost | `account` 或 `label`、`api_key` | `api_key` 为 API Key（`x-api-key`）；`password` 是登录密码，不进入凭据；`account` 作为标签来源；缺少 `api_key` 时标记为 `missing` |
 
 - OpenProvider 也接受 `api_token`/`token` 列；如果同时有 `password`，优先用户名/密码。
 - `mode` 接受 `read_only` / `read_write`；OpenProvider 同样支持两种模式，未显式指定时新账号默认 `read_write`。
@@ -59,6 +60,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
   - `spaceship.csv` 的 `account,api_key,api_secret` 及附加列按 Spaceship 处理。
   - `namesilo.csv` 的 `account,password,api_key` 只取 `api_key` 作为单个 API Key，`password` 忽略，`account` 作为标签来源。
   - `wix.csv` 的 `account,password,api_key,account_id,domains` 只取 `api_key`、`account_id` 与规范化后的 `domains` 清单；`password` 忽略；`domains` 变化或 `account_id` 变化会被识别为 `update` 并保留已有域名缓存。
+  - `ultahost.csv` 的 `account,password,api_key` 只取 `api_key` 作为单个 API Key，`password` 忽略，`account` 作为标签来源；`api_key` 变化会被识别为 `update` 并保留已有域名缓存。
 
 ## CSV 预览
 
@@ -73,19 +75,20 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 
 - CSV 的 `label` 列。
 - 文件内该注册商只有一行，且数据库里该注册商只有一个 live 账号时，沿用现有账号标签（用于把当前 OpenProvider token 账号直接换成用户名/密码）。
-- 否则使用 `account`/`username`/`email`。
+- 否则使用 `account`/`username`/`email` 隐式生成账号标签（不需要在 CSV 中增加 `label` 列）。
 - 仍为空时使用 `<注册商> 账号 N`。
+- 账号身份按“注册商 + 标签”区分：同一登录邮箱在不同注册商平台很常见，由配置文件/`provider` 区分；不同注册商可以同名，不构成冲突。
 
 动作判定：
 
 | 情况 | 动作 |
 |---|---|
-| 同名 live 账号、同 provider | `update`：仅本地更新密文/mode，标记未测试并保留已有域名和上次同步时间 |
-| 同名 live 账号、不同 provider | `conflict`：不覆盖 |
-| 同名 Mock 账号 | `conflict`：不覆盖 |
-| 无同名账号 | `create`：仅本地创建 live 可写账号，状态为未检查/未同步 |
+| 同 provider、同标签 live 账号 | `update`：仅本地更新密文/mode，标记未测试并保留已有域名和上次同步时间 |
+| 不同 provider、同标签 live 账号 | 不冲突：按“注册商 + 标签”独立判定，可 `create` 或更新各自 provider 的账号 |
+| 同 provider、同标签 Mock 账号 | `conflict`：不覆盖 |
+| 无同 provider 同标签账号 | `create`：仅本地创建 live 可写账号，状态为未检查/未同步 |
 | 缺少凭据或 endpoint 非法 | `missing`：不可导入 |
-| 同一批导入中标签重复 | 后出现的行为 `conflict` |
+| 同一批导入中同 provider 标签重复 | 后出现的行为 `conflict` |
 
 导入只更新 live 账号；Mock 账号保留在本地，不会被真实凭据覆盖。
 

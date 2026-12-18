@@ -2783,6 +2783,10 @@ body.col-reordering * {
   background: #0f172a;
 }
 
+.provider-ultahost .provider-mark {
+  background: #c2410c;
+}
+
 .provider-westcn .provider-mark {
   background: #b45309;
 }
