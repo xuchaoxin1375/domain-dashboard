@@ -64,6 +64,8 @@ export interface ProviderDomain {
 export interface WriteResult {
   ok: boolean;
   nameservers?: string[];
+  /** Safe message when the provider accepted a write but no readback can verify it. */
+  unverifiedMessage?: string;
   errorCode?: string;
   errorMessage?: string;
   providerRequestId?: string;

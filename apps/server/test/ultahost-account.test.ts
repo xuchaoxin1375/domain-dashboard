@@ -198,15 +198,15 @@ beforeAll(async () => {
     if (request.method === "POST" && action === "update_nameservers") {
       lastWriteBody = JSON.parse(rawBody || "{}");
       const body = lastWriteBody as Record<string, unknown>;
+      const echo: Record<string, unknown> = { domainid: body.domainid };
+      for (let index = 1; index <= 5; index += 1) {
+        if (body[`ns${index}`] !== undefined) echo[`ns${index}`] = body[`ns${index}`];
+      }
       response.end(
         JSON.stringify({
           status: 200,
           message: "Nameservers updated successfully at the registrar.",
-          data: {
-            domainid: body.domainid,
-            ns1: body.ns1,
-            ns2: body.ns2,
-          },
+          data: echo,
         }),
       );
       return;
@@ -510,7 +510,8 @@ describe("Ultahost account integration", () => {
     expect(operation.items[0]).toMatchObject({
       status: "unknown",
       errorCode: "READBACK_UNVERIFIED",
-      errorMessage: "注册商未返回回读结果，无法确认名称服务器是否生效。",
+      errorMessage:
+        "Ultahost API 已接受名称服务器更新请求（响应回显与目标一致），但无回读接口；是否生效需到 Ultahost 控制台核对。",
       readback: { verified: false, nameservers: [] },
     });
     expect(operation.summary).toMatchObject({ succeeded: 0, failed: 0, unknown: 1, total: 1 });

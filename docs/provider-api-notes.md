@@ -32,7 +32,7 @@
 | OpenProvider | live | 列表一次返回状态、日期、自动续费、锁定、隐私和 NS；分页 `limit/offset`；详情 `GET /v1/domains/{id}`；只读账单 `GET /v1/resellers?with_settings=true`（余额/预留余额/币种）、`/v1/transactions`、`/v1/payments`、`/v1/invoices`（`limit`/`offset` 分页） | 支持 `PUT /v1/domains/{id}` 的 `name_servers`，写入后回读；使用 `ns_group` 的域名先清空分组，该路径未实测 | API 返回 `autorenew`（on/off/default） | 21 域名一次同步，约数秒；账单摘要与单页列表各 1 次只读请求 | 1 个账号、68 域名；真实只读同步与账单查询（余额/15 支付/73 交易/0 发票），未执行写 |
 | NameSilo | live | 分页 `listDomains?pageSize=1000` + 逐域名 `getDomainInfo`（默认 1000ms 间隔），补全状态、到期、NS、锁定、隐私、自动续费与注册日期；只读账单 `getAccountBalance`、`listOrders`、`orderDetails` | 支持 `changeNameServers` 的 `ns1..ns13`（应用层仍限 2–6 个），写入后等待节流并回读 `getDomainInfo` | API 返回 `auto_renew`（Yes/No） | 1 域名约 2 秒（1 次列表 + 1 次详情）；账单总览约 2 秒（余额 + 订单，各间隔 1 秒） | 1 个账号、1 域名；真实只读同步与账单查询，未执行写 |
 | Wix | live（受限） | **无全量列表端点**；按外部域名清单逐域名 `GET /domains/v1/registered-domains/{domain}`（默认 1000ms 间隔），读取 NS、ICANN 验证状态、隐私/DNSSEC/保险、创建/更新时间 | `PATCH /domains/v1/registered-domains/{domain}` 更新 `nameServers`，**恰好 2 个不同 NS**，写入后回读 | API 不返回，显示 `—` | 清单域名数 × 约 1 秒（每域名 1 次详情） | 1 个 Wix 账号已导入（`domains=brithomehardwareuk.com`，凭据与清单已保存）但同步 403 失败，无真实域名数据；fixture 覆盖读取/映射/NS 写入与回读；全权限 API Key（139 项含 Manage Domains）仍缺 Wix 内部权限 `premium:domains:v1:registered_domain:get_registered_domain` |
-| Ultahost | live（NS 写后无回读） | 分页 `GET ?action=get_domains&limit=100&offset=N`（按 `meta.has_more`/`next_offset` 推进）+ 逐域名 `GET ?action=get_domain&domainid=<id>`（默认 1000ms 间隔）读取状态、注册/到期/续费日期、`donotrenew` 自动续费、`idprotection` 隐私、`is_premium`、`registrar`；**不返回 NS 与锁定** | `POST {action:"update_nameservers", domainid, ns1..ns5}`，支持 2–5 个 NS；**无当前 NS 读取端点、写后无法回读**，操作项标记 `unknown` | API 返回 `donotrenew`（0 开启自动续费、1 关闭） | 1 域名约 2 秒（1 次列表 + 1 次详情） | 1 个账号、1 域名（`entryhardware24us.com`，id `117404`）；浏览器与代理只读验证；实际入口经 `.env` 的 `ULTAHOST_PROXY` 完成连接测试与真实只读同步（耗时约 4 秒）；直连被 Cloudflare 挑战；NS 写入仅 fixture 验证，未真实执行 |
+| Ultahost | live（NS 写后无回读） | 分页 `GET ?action=get_domains&limit=100&offset=N`（按 `meta.has_more`/`next_offset` 推进）+ 逐域名 `GET ?action=get_domain&domainid=<id>`（默认 1000ms 间隔）读取状态、注册/到期/续费日期、`donotrenew` 自动续费、`idprotection` 隐私、`is_premium`、`registrar`；**不返回 NS 与锁定** | `POST {action:"update_nameservers", domainid, ns1..ns5}`，支持 2–5 个 NS；**无当前 NS 读取端点、写后无法回读**，操作项标记 `unknown`；HTTP/业务成功校验收货响应 `domainid`/`ns1..ns5` 回显（仅受理确认，非回读） | API 返回 `donotrenew`（0 开启自动续费、1 关闭） | 1 域名约 2 秒（1 次列表 + 1 次详情） | 1 个账号、1 域名（`entryhardware24us.com`，id `117404`）；浏览器与代理只读验证；实际入口经 `.env` 的 `ULTAHOST_PROXY` 完成连接测试与真实只读同步（耗时约 4 秒）；直连被 Cloudflare 挑战；NS 写入仅 fixture 验证，未真实执行 |
 | 西部数码 | 未接入 | 无 | 无 | 无 | 无 | 账号页显示待接入 |
 | Truehost | 未接入（已调研） | 无全量列表端点；按域名 `POST /domains/{domain}/sync` | 官方文档：`GET/POST /domains/{domain}/nameservers`，最多 5 个 | 文档未提供，不能假设 | 未实测；每域名 sync 1 次，读 NS 再加 1 次 | 无真实账号；官方 Reseller API 文档 |
 
@@ -327,7 +327,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 
 ## Ultahost Client API（live，可写 NS 但无回读）
 
-2026-12-18 完成接入：单个 API Key（`x-api-key`）、分页 `get_domains` + 逐域名 `get_domain`、`update_nameservers` 写入 2–5 个 NS；官方 API 不返回当前名称服务器与转移锁，写入后无法回读，操作项按 `unknown` 收尾。设计说明见 [Ultahost 真实接入](design/ultahost-live.md) 与 [SPEC-0012](../specs/0012-ultahost-live.md)。
+2026-12-18 完成接入：单个 API Key（`x-api-key`）、分页 `get_domains` + 逐域名 `get_domain`、`update_nameservers` 写入 2–5 个 NS；官方 API 不返回当前名称服务器与转移锁，写入后无法回读，操作项按 `unknown` 收尾；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显与目标一致，匹配时提示 API 已接受请求但无回读需控制台核对，回显不作为回读。设计说明见 [Ultahost 真实接入](design/ultahost-live.md) 与 [SPEC-0012](../specs/0012-ultahost-live.md)。
 
 ### 基础信息
 
@@ -359,7 +359,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 
 - `PROVIDER_NAMESERVER_LIMITS.ultahost = { min: 2, max: 5 }`；预览/计划超过 5 或少于 2 标记 `PROVIDER_NAMESERVER_LIMIT` 不可执行；适配器再次校验 2–5 个不同 FQDN。
 - 当前 NS 未知：预览/计划附加风险 `CURRENT_NAMESERVERS_UNKNOWN`（不阻止 2–5 个目标的可写账号执行），`currentNameservers=[]`，无法比较旧值/新值。
-- 适配器从 `flags.ultahostDomainId`（回退 `raw.id`）取 `domainid`，缺失时返回 `PROVIDER_REJECTED`；成功后返回 `{ ok: true, nameservers: [] }`，上层把操作项标记为 `unknown`（`READBACK_UNVERIFIED`，提示“注册商未返回回读结果，无法确认名称服务器是否生效。”），不伪报成功；写入失败标记 `failed`，不自动重试。
+- 适配器从 `flags.ultahostDomainId`（回退 `raw.id`）取 `domainid`，缺失时返回 `PROVIDER_REJECTED`；HTTP/业务成功时校验收货响应 `data.domainid` 与 `ns1..ns5` 回显是否与目标一致，随后返回 `{ ok: true, nameservers: [], unverifiedMessage }`。上层把操作项标记为 `unknown`（`READBACK_UNVERIFIED`），不伪报成功；回显匹配时消息为“Ultahost API 已接受名称服务器更新请求（响应回显与目标一致），但无回读接口；是否生效需到 Ultahost 控制台核对。”，回显不一致时为“Ultahost API 返回成功，但响应回显与目标不一致，无法确认是否已提交目标名称服务器；请到 Ultahost 控制台核对。”；响应回显仅确认请求已被接受，不写入 `nameservers`、不作为回读验证；写入失败标记 `failed`，不自动重试。
 - 写入路径仅 fixture 验证，**尚未对真实 Ultahost 域名执行**；真实写入前需用户指定测试域名、目标 NS 与可写确认，并在 Ultahost 控制台人工核对结果。
 
 ### 限制与未覆盖
@@ -377,7 +377,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 | HTTP 401/403 JSON | API Key 无效、只读 Key 无写权限或无权访问；检查 Key 权限后重试 |
 | HTTP 429 / 业务限流 | 每分钟 60 次限制；等待 `retry_after` 秒后手动重试，不并发重试 |
 | HTTP 404 / 业务拒绝 | 域名不存在或不属于该账号；详情失败保留列表占位，单域名查询失败 |
-| NS 写入后显示“未确认/未知” | 官方 API 无回读端点，写入已提交但无法确认；到 Ultahost 控制台核对实际名称服务器 |
+| NS 写入后显示“未确认/未知” | 官方 API 无回读端点，写入已提交但无法确认；若回显与目标一致表示 API 已接受请求，仍需到 Ultahost 控制台核对实际名称服务器 |
 | 转移锁/名称服务器显示 `—` 或未知 | 官方 API 不返回这些字段，不是“未锁/空值”异常 |
 | `ULTAHOST_PROXY` 无效 | 配置需为 `http://` 或 `https://` URL；检查 `.env`，错误不回显代理地址凭据 |
 
@@ -537,7 +537,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **OpenProvider**：NS 写入已实现并通过 fixture 测试，未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；自动续费/锁定/隐私等写操作未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。只读账单查询已实现并真实只读验证（余额、交易、支付、发票空态），不调用财务写操作，不提供 PDF 下载代理或账单导出；有效账单链接仅以新标签页打开。
 - **NameSilo**：NS 写入（`changeNameServers`）与回读已实现并通过 fixture 测试，未用真实域名验证；逐域名详情串行 1000ms，大账号同步耗时线性增长；不返回续费日期，自动续费/锁定/隐私等写操作未实现；只读账单查询已实现并仅调用 GET，未提供充值/下单/续费等写操作；自动化必须使用 `/apibatch`，不回退 `/api`。
 - **Wix**：受限接入；公开 API 无全量已注册域名列表，需外部域名清单；不返回到期/续费/自动续费/转移锁/生命周期；NS 仅支持恰好 2 个。2026-12-18 实测全权限账号级 API Key（含 Manage Domains）调用 `registered-domains` 仍 403，要求内部权限 `premium:domains:v1:registered_domain:get_registered_domain`（公开文档与 API Keys Manager 无此项）；同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；Wix Domains skills 文档声明这些调用运行在用户上下文、不可用 API key。需 Wix 支持修复/确认后才能完成真实只读同步、连接测试与导出走查；真实 NS 写入未执行。不调用 `manage.wix.com/_api/my-domains`、`premium-assets` 等内部接口。
-- **Ultahost**：官方 API 不返回当前名称服务器与转移锁，无读取 NS/锁定端点；NS 写入（`update_nameservers`，2–5 个）仅 fixture 验证，未用真实域名执行，写后无法回读，操作项固定为 `unknown`/`READBACK_UNVERIFIED`；不实现自动续费/锁定/EPP/联系人/DNS 写操作；直连被 Cloudflare 挑战时需要配置 `ULTAHOST_PROXY`；`donotrenew` 按 WHMCS Do Not Renew 语义映射自动续费（0 开启/1 关闭），未通过真实账号双状态样本核对；`idprotection` 映射隐私；`get_domains` 实测 limit=1000 可用但同步固定 limit=100 分页。
+- **Ultahost**：官方 API 不返回当前名称服务器与转移锁，无读取 NS/锁定端点；NS 写入（`update_nameservers`，2–5 个）仅 fixture 验证，未用真实域名执行，写后无法回读，操作项固定为 `unknown`/`READBACK_UNVERIFIED`；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显是否与目标一致，回显只用于确认 API 已受理，不作为回读结果，匹配/不一致均保持 `unknown` 并给出对应安全提示；不实现自动续费/锁定/EPP/联系人/DNS 写操作；直连被 Cloudflare 挑战时需要配置 `ULTAHOST_PROXY`；`donotrenew` 按 WHMCS Do Not Renew 语义映射自动续费（0 开启/1 关闭），未通过真实账号双状态样本核对；`idprotection` 映射隐私；`get_domains` 实测 limit=1000 可用但同步固定 limit=100 分页。
 - **Truehost**：未接入；没有全量域名列表端点、无沙箱、自动续费未知、NS 最多 5 个，且 WHMCS 准入条件在两份官方文档中不一致。接入前先解决域名清单来源与 reseller 资格。
 - **西部数码**：仍待接入；需要正式代理资格后才能评估域名管理 API。
 - **功能面**：独立同步任务中心/历史任务页、完整审计页、深色模式、DNS 记录、通知、续费/注册/转移/删除仍未实现；设置页当前提供同步跳过阈值，当前/最近一次账号同步进度与取消已提供。

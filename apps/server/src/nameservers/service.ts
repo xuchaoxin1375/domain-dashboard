@@ -513,6 +513,11 @@ async function processOperation(
         const verified =
           actual.size === expected.size && [...expected].every((host) => actual.has(host));
         const now = new Date();
+        const unverifiedMessage =
+          result.unverifiedMessage ??
+          (readback.length === 0
+            ? "注册商未返回回读结果，无法确认名称服务器是否生效。"
+            : "Readback did not match the requested nameservers.");
         database.db
           .update(domains)
           .set({
@@ -533,11 +538,7 @@ async function processOperation(
             afterJson: JSON.stringify({ nameservers: readback }),
             providerRequestId: result.providerRequestId ?? null,
             errorCode: verified ? null : "READBACK_UNVERIFIED",
-            errorMessage: verified
-              ? null
-              : readback.length === 0
-                ? "注册商未返回回读结果，无法确认名称服务器是否生效。"
-                : "Readback did not match the requested nameservers.",
+            errorMessage: verified ? null : unverifiedMessage,
           })
           .where(eq(operationItems.id, item.id))
           .run();

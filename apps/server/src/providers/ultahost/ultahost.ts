@@ -12,6 +12,7 @@ import {
   listUltahostDomains,
   UltahostApiError,
   type UltahostDomainListItem,
+  type UltahostNameserversData,
   updateUltahostNameservers,
 } from "./api.js";
 import { mapUltahostDomain, normalizeUltahostHost, normalizeUltahostStatus } from "./map.js";
@@ -20,6 +21,10 @@ const DEFAULT_DETAIL_DELAY_MS = 1000;
 const LIST_PAGE_SIZE = 100;
 const MIN_NAMESERVERS = 2;
 const MAX_NAMESERVERS = 5;
+const ACCEPTED_NAMESERVER_MESSAGE =
+  "Ultahost API 已接受名称服务器更新请求（响应回显与目标一致），但无回读接口；是否生效需到 Ultahost 控制台核对。";
+const MISMATCHED_NAMESERVER_MESSAGE =
+  "Ultahost API 返回成功，但响应回显与目标不一致，无法确认是否已提交目标名称服务器；请到 Ultahost 控制台核对。";
 
 function detailDelayMs(): number {
   const value = Number(process.env.ULTAHOST_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
@@ -85,6 +90,26 @@ function asPositiveInteger(value: unknown): number | null {
 
 function domainIdOf(domain: ProviderDomain): number | null {
   return asPositiveInteger(domain.flags.ultahostDomainId) ?? asPositiveInteger(domain.raw.id);
+}
+
+function echoedNameserversMatch(
+  data: UltahostNameserversData,
+  domainId: number,
+  target: string[],
+): boolean {
+  if (asPositiveInteger(data.domainid) !== domainId) return false;
+  const echoed: string[] = [];
+  for (let index = 1; index <= MAX_NAMESERVERS; index += 1) {
+    const value = data[`ns${index}`];
+    if (value === undefined || value === null || value === "") continue;
+    if (typeof value !== "string") return false;
+    const normalized = normalizeUltahostHost(value);
+    if (!normalized) return false;
+    echoed.push(normalized);
+  }
+  if (echoed.length !== target.length) return false;
+  const expected = new Set(target);
+  return echoed.every((host) => expected.has(host)) && new Set(echoed).size === expected.size;
 }
 
 export class UltahostProvider implements ProviderAdapter {
@@ -278,8 +303,9 @@ export class UltahostProvider implements ProviderAdapter {
       };
     }
 
+    let data: UltahostNameserversData;
     try {
-      await updateUltahostNameservers(ctx.credentials, domainId, normalized, {
+      data = await updateUltahostNameservers(ctx.credentials, domainId, normalized, {
         signal: ctx.signal,
       });
     } catch (error) {
@@ -287,7 +313,14 @@ export class UltahostProvider implements ProviderAdapter {
     }
 
     // Ultahost Client API 没有读取名称服务器的端点，无法回读验证。
-    return { ok: true, nameservers: [] };
+    // 响应回显只用于确认“请求已被接受且回显与目标一致”，不能当作回读结果。
+    return {
+      ok: true,
+      nameservers: [],
+      unverifiedMessage: echoedNameserversMatch(data, domainId, normalized)
+        ? ACCEPTED_NAMESERVER_MESSAGE
+        : MISMATCHED_NAMESERVER_MESSAGE,
+    };
   }
 }
 

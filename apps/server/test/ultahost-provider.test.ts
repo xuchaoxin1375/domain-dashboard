@@ -459,7 +459,12 @@ describe("Ultahost nameserver writes and proxy resolution", () => {
       "ns5.example.net",
     ];
     const result = await provider.updateNameservers(context(), domain(), target);
-    expect(result).toEqual({ ok: true, nameservers: [] });
+    expect(result).toEqual({
+      ok: true,
+      nameservers: [],
+      unverifiedMessage:
+        "Ultahost API 已接受名称服务器更新请求（响应回显与目标一致），但无回读接口；是否生效需到 Ultahost 控制台核对。",
+    });
     const write = state.calls.find((call) => call.action === "update_nameservers");
     expect(write).toMatchObject({
       method: "POST",
@@ -476,6 +481,50 @@ describe("Ultahost nameserver writes and proxy resolution", () => {
       },
     });
     expect(state.calls.some((call) => call.action === "get_domain")).toBe(false);
+  });
+
+  it("keeps writes unverified when the success response echo does not match the target", async () => {
+    const provider = new UltahostProvider();
+    const target = ["ns1.example.net", "ns2.example.net"];
+    const mismatchMessage =
+      "Ultahost API 返回成功，但响应回显与目标不一致，无法确认是否已提交目标名称服务器；请到 Ultahost 控制台核对。";
+
+    state.writeResult = {
+      status: 200,
+      body: {
+        status: 200,
+        data: {
+          domainid: 117404,
+          ns1: "ns1.example.net",
+          ns2: "ns9.example.net",
+        },
+      },
+    };
+    const nsMismatch = await provider.updateNameservers(context(), domain(), target);
+    expect(nsMismatch).toEqual({
+      ok: true,
+      nameservers: [],
+      unverifiedMessage: mismatchMessage,
+    });
+
+    state.writeResult = {
+      status: 200,
+      body: {
+        status: 200,
+        data: {
+          domainid: 999,
+          ns1: "ns1.example.net",
+          ns2: "ns2.example.net",
+        },
+      },
+    };
+    const idMismatch = await provider.updateNameservers(context(), domain(), target);
+    expect(idMismatch).toEqual({
+      ok: true,
+      nameservers: [],
+      unverifiedMessage: mismatchMessage,
+    });
+    expect(state.calls.filter((call) => call.action === "update_nameservers")).toHaveLength(2);
   });
 
   it("validates 2–5 unique nameservers and domain id before calling the API", async () => {

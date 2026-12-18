@@ -1,6 +1,6 @@
 ## SPEC-0012：Ultahost 真实接入
 
-- 状态：Implemented（2026-12-18 用户确认规格并实现；AC-01–AC-09 已实现并验证，真实只读同步经过实际入口与 `ULTAHOST_PROXY` 验证通过；真实 NS 写入未执行，按 AC-09 条件仅 fixture 验证）
+- 状态：Implemented（2026-12-18 用户确认规格并实现；AC-01–AC-09 已实现并验证，真实只读同步经过实际入口与 `ULTAHOST_PROXY` 验证通过；后续补充 HTTP/业务成功回显校验与“API 已受理/待确认”操作项消息；真实 NS 写入未执行，按 AC-09 条件仅 fixture 验证）
 - 日期：2026-12-18
 - 关联：[设计说明（兼任机制图）](../design/ultahost-live.md)、[API 契约](../design/api-contract.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[账号目录导入与批量同步](../design/account-directory-import.md)
 
@@ -38,7 +38,7 @@
   - 状态映射：`Active` 按 `expiresAt` 与 30 天窗口映射 `active/expiring/expired/unknown`；`Pending`/`Pending Registration` → `pending_verification`；`Pending Transfer` → `transferring`；`Grace` → `grace`；`Redemption` → `redemption`；`Expired` → `expired`；`Fraud` → `suspended`；其余/未知 → `unknown`。
   - 自动续费：`donotrenew === 0` → `true`，`1` → `false`，`PROVIDER_AUTO_RENEW_KNOWN.ultahost=true`；隐私：`idprotection === 1` → `true`，否则 `false`；`expiresAt` 取有效 `expirydate` 回退 `nextduedate`，`renewalAt` 取有效 `nextduedate`。
   - NS 写入只接受 2–5 个去重合法 FQDN；预览/计划与适配器双重校验；缺失 `ultahostDomainId` 不发起请求。
-  - 无回读接口：写入成功返回 `ok=true` 且 `nameservers=[]`，上层必须把操作项记为 `unknown`（`READBACK_UNVERIFIED`），不得记为 `succeeded`；写入失败记为 `failed`。
+  - 无回读接口：写入成功返回 `ok=true` 且 `nameservers=[]`，上层必须把操作项记为 `unknown`（`READBACK_UNVERIFIED`），不得记为 `succeeded`；写入失败记为 `failed`。HTTP/业务成功需校验收货响应 `data.domainid` 与 `ns1..ns5` 回显是否与目标一致，响应回显只用于确认请求已受理/回显，不得作为回读或写入 `nameservers`；回显匹配时操作项消息说明“API 已接受请求（回显一致）但无回读需控制台核对”，不一致时说明“API 返回成功但回显与目标不一致”，两者状态均保持 `unknown`。
   - Cloudflare 挑战必须映射为 `PROVIDER_EGRESS_BLOCKED`，不得映射为 `PROVIDER_AUTH`（避免被全量刷新当认证失败跳过）；挑战时不自动重试。
 - 错误与恢复：
   - 401/403（非挑战页）→ `PROVIDER_AUTH`；429 → `PROVIDER_RATE_LIMITED` 且不自动重试；5xx → `PROVIDER_ERROR`；网络/超时 → `PROVIDER_UNAVAILABLE`；400/业务拒绝 → `PROVIDER_REJECTED`；无效 JSON → `PROVIDER_ERROR`。
@@ -56,7 +56,7 @@
 - AC-04 [MUST]：Given 账号下有多个域名，When 同步，Then `get_domains` 按 `meta.has_more`/`next_offset` 分页读取且不重复/死循环，随后按顺序串行调用 `get_domain`（默认 1000ms 间隔，可被 `ULTAHOST_DETAIL_DELAY_MS` 覆盖）；进度统计正确；详情级 404/拒绝生成带 `syncError` 与 `detailMissing` 的列表占位并继续；认证/限流/Cloudflare/5xx/网络错误终止并置账号 `error`；陈旧域名被删除；同步 lane 并发为 1。
 - AC-05 [MUST]：Given `get_domain` 返回域名对象，When 映射并入库，Then 状态、日期、自动续费、隐私、注册日期、premium 按设计表映射；`nameservers=[]`、`nameserversKnown=false`、`locked=false` 且锁定未知；`raw_json`/`flags_json` 不含禁止字段；日志与响应不含 API Key；`registration_date`、`auto_renew`、`privacy`、`expires_at`、`renewal_at`、`is_premium` 等字段在原/导出中符合设计。
 - AC-06 [MUST]：Given Ultahost 域名出现在域名表、移动卡片、详情抽屉与导出中，When 展示自动续费、转移锁、隐私与名称服务器，Then 自动续费显示开启/关闭并计入统计，转移锁显示 `—` 且不计入 `lockOff`，名称服务器显示 `—`/空列表并带“API 不返回当前名称服务器”说明，导出 `locked`/`nameservers`/`ns_provider` 留空；详情抽屉显示限制说明。
-- AC-07 [MUST]：Given 可写 Ultahost 账号域名与目标 NS，When 预览/计划，Then 2–5 个合法 NS 可执行，<2 或 >5 标记 `PROVIDER_NAMESERVER_LIMIT` 不可执行；预览显示当前 NS 未知风险（`CURRENT_NAMESERVERS_UNKNOWN`）且不标记 `ALREADY_MATCHING`；When 执行 apply，Then 适配器校验后 POST `update_nameservers` body 含 `domainid` 与 `ns1..ns5`；成功时操作项状态为 `unknown` 且 `errorCode=READBACK_UNVERIFIED`，不显示成功；4xx/429/5xx/挑战/缺 domainid 返回失败且不自动重试；只读账号不可执行。
+- AC-07 [MUST]：Given 可写 Ultahost 账号域名与目标 NS，When 预览/计划，Then 2–5 个合法 NS 可执行，<2 或 >5 标记 `PROVIDER_NAMESERVER_LIMIT` 不可执行；预览显示当前 NS 未知风险（`CURRENT_NAMESERVERS_UNKNOWN`）且不标记 `ALREADY_MATCHING`；When 执行 apply，Then 适配器校验后 POST `update_nameservers` body 含 `domainid` 与 `ns1..ns5`；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显与目标一致，匹配时返回 `ok=true`、`nameservers=[]` 与“API 已接受请求但无回读需控制台核对”消息，不一致时返回 `ok=true`、`nameservers=[]` 与“响应回显与目标不一致”消息；两种情况下操作项状态均为 `unknown` 且 `errorCode=READBACK_UNVERIFIED`，不显示成功、不把回显作为回读；4xx/429/5xx/挑战/缺 domainid 返回失败且不自动重试；只读账号不可执行。
 - AC-08 [MUST]：Given 设置 `ULTAHOST_PROXY`（或回退 `HTTPS_PROXY`/`HTTP_PROXY`）指向可用 HTTP(S) 代理，When 同步 Ultahost，Then 仅 Ultahost 请求经代理成功返回 JSON；Given 未设置代理且返回 Cloudflare 挑战，Then 错误码 `PROVIDER_EGRESS_BLOCKED` 且账号不标记为认证失败；代理 URL 无效时不发请求并返回安全错误；其他注册商请求不使用该代理。
 - AC-09 [MUST]：Given 实现完成，When 运行 `pnpm check` 与 `pnpm build`，Then 类型检查、lint、shared/server/desktop/web/脚本测试与首屏预算通过；实际入口重启加载最新构建并配置代理后，完成配置导入、连接测试、真实只读同步（1 个域名）、页面/导出走查；浏览器控制台与服务端日志无错误且不含 API Key/代理凭据/禁止字段；真实 NS 写入仅在用户指定测试域名、目标 NS 与确认后执行，否则只做 fixture 验证并明确标注未执行。
 
@@ -88,7 +88,7 @@
   - 范围：`apps/server/src/import/account-directory.ts`、`apps/server/src/routes/accounts.ts`、`apps/server/src/export/domain-export.ts`、`apps/server/src/nameservers/service.ts`、`apps/web/src/pages/AccountsPage.tsx`、`apps/web/src/pages/NameserverWizardPage.tsx`、`apps/web/src/components/DomainTable.tsx`、`apps/web/src/components/DomainDrawer.tsx`、`apps/web/src/styles.css` 及测试
   - 完成：导入解析/掩码、账号表单与徽标、导出/统计、NS 2–5 限制/未知风险/unknown 结果与信息文案生效
   - 验证：`pnpm check`、`pnpm build`、实际入口走查
-  - 证据：E1、E2（`pnpm check`/`pnpm build` 通过，首屏预算通过；实际入口账号页 28 账号/887 域名、Ultahost 连接测试与真实同步成功、域名表/抽屉/导出演示与 1280 表格量测通过）
+  - 证据：E1、E2、E4（`pnpm check`/`pnpm build` 通过，首屏预算通过；实际入口账号页 28 账号/887 域名、Ultahost 连接测试与真实同步成功、域名表/抽屉/导出演示与 1280 表格量测通过；写入回执校验与消息由 E4 fixture 覆盖）
   - 状态：VERIFIED
   - 下一步：无
   - 阻塞：无
@@ -98,7 +98,7 @@
   - 范围：`docs/design/ultahost-live.md`、`docs/specs/0012-ultahost-live.md`、`docs/provider-api-notes.md`、`docs/design/api-contract.md`、`docs/design/account-directory-import.md`、`docs/specs/README.md`、`README.md`、`.env.example` 及真实入口走查
   - 完成：文档与实现一致；实际入口重启加载最新构建并验证真实只读同步、导出、页面文案与日志；真实 NS 写入未执行项明确标注
   - 验证：`pnpm check`、`pnpm build`、浏览器实际入口走查
-  - 证据：E1、E2、E3（实际入口 `http://192.168.1.22:8765/` 经 `.env` 的 `ULTAHOST_PROXY` 完成真实只读同步 `entryhardware24us.com`，连接测试、列表、抽屉限制文案、NS 预览未知风险、CSV 导出、1280 表格量测、控制台与服务端日志检查通过；未执行真实 NS 写入）
+  - 证据：E1、E2、E3、E4（实际入口 `http://192.168.1.22:8765/` 经 `.env` 的 `ULTAHOST_PROXY` 完成真实只读同步 `entryhardware24us.com`，连接测试、列表、抽屉限制文案、NS 预览未知风险、CSV 导出、1280 表格量测、控制台与服务端日志检查通过；写入回执优化由 server 362 测试通过覆盖；未执行真实 NS 写入）
   - 状态：VERIFIED
   - 下一步：如需真实验证 NS 写入，请提供 Ultahost 测试域名、目标 NS 与可写确认
   - 阻塞：无（真实 NS 写入需用户确认测试域名与目标 NS）
@@ -113,7 +113,7 @@
 | AC-04 | Ultahost get_domains/get_domain 文档 | `providers/ultahost/ultahost.ts`、`accounts/sync-runs.ts` | test | E1（分页 offset、详情串行、404 占位、429 终止、lane=1）；E2（真实同步 4 秒写入 1 个域名） | PASS |
 | AC-05 | Ultahost Domain 对象 Schema；脱敏约束 | `providers/ultahost/map.ts`、`export/domain-export.ts` | test | E1（`ultahost-map.test.ts`、`ultahost-account.test.ts` 覆盖状态/日期/自动续费/隐私/脱敏/占位/导出）；E2（真实域名详情与原始字段不含禁止字段） | PASS |
 | AC-06 | 未知字段不猜测约束；现有列表/导出/统计契约 | `status.ts`、`DomainTable.tsx`、`DomainDrawer.tsx`、`domain-export.ts`、`domains/query.ts` | test/manual | E1（`ultahost-export.test.ts`、`ultahost-account.test.ts` 验证 locked/nameservers/ns_provider 留空、autoRenewOff 计入、lockOff=0）；E2（实际列表 NS/锁定 `—`、自动续费开启、详情限制信息条、CSV 导出字段通过） | PASS |
-| AC-07 | Ultahost update_nameservers 文档（2–5 NS、无读接口） | `providers/ultahost/ultahost.ts`、`nameservers/service.ts`、`DomainDrawer.tsx` | test/manual | E1（6 个 NS 预览不可执行/apply 409；POST body ns1..ns3、2–5 校验、无 domainid 拒绝、成功后 `unknown/READBACK_UNVERIFIED`；只读账号阻断）；E2（抽屉预览显示当前 NS 未知与风险说明，未执行真实写入） | PASS |
+| AC-07 | Ultahost update_nameservers 文档（2–5 NS、无读接口、成功响应回显 domainid/ns1..） | `providers/ultahost/ultahost.ts`、`providers/types.ts`、`nameservers/service.ts`、`DomainDrawer.tsx` | test/manual | E1（6 个 NS 预览不可执行/apply 409；POST body ns1..ns3、2–5 校验、无 domainid 拒绝、成功后 `unknown/READBACK_UNVERIFIED`、空回读不改写主 NS；只读账号阻断）；E2（抽屉预览显示当前 NS 未知与风险说明，未执行真实写入）；E4（回显匹配返回 API 已受理待确认消息，domainid/NS 回显不一致返回对应核对消息且仍为 `ok=true`/`nameservers=[]`，apply 操作项状态 `unknown`） | PASS |
 | AC-08 | Cloudflare 挑战与代理实测；Node/undici 代理能力 | `providers/ultahost/api.ts`、`.env.example`、文档 | test + real | E1（代理优先级/无效 URL 不泄露、挑战错误码 `PROVIDER_EGRESS_BLOCKED`、同步失败不标认证失败并可恢复）；E2（本机直连 403 challenge；`.env` 的 `ULTAHOST_PROXY=http://127.0.0.1:7897` 下实际入口真实只读同步成功） | PASS |
 | AC-09 | 项目交付门禁 | 全量检查、实际入口、文档 | test/build/manual | E1（`pnpm check` 退出码 0，shared 25、server 361+2 skip、desktop 21、web 29、ops 25、windows 5、electron 6；Biome 0 error）；E2（`pnpm build` 退出码 0，首屏预算通过；实际入口 `http://192.168.1.22:8765/` 重启后走查通过，控制台/服务端日志无错误与凭据）；真实 NS 写入未执行（按条件仅 fixture） | PASS |
 
@@ -122,9 +122,11 @@
 - 2026-12-18：新建 SPEC-0012（Ultahost 真实接入）；确认范围为同步并允许写 NS（写后无法回读、结果标记未知）、Ultahost 专用可配置代理、以界面信息文案与文档说明厂商限制。
 - 2026-12-18：实现并验证；补充 `ultahost.csv` 无 `label` 列场景：账号身份改为按“注册商 + 标签”区分，同一邮箱跨注册商不冲突（通过配置文件/`provider` 区分，导入时隐式生成账号标签）；E1/E2/E3 记录见设计文档。
 - 2026-12-18：证据回写：E1 `pnpm check` 退出码 0（共享 25、server 361 通过 + 2 跳过、desktop 21、web 29、ops 25、windows 5、electron 6，Biome 0 error）；E2 `pnpm build` 退出码 0（`assets/index-6-39XXK2.js` 357.13 kB minified / 110.30 kB gzip）；E3 实际入口 `http://192.168.1.22:8765/` 经 `.env` 的 `ULTAHOST_PROXY=http://127.0.0.1:7897` 完成真实只读同步、连接测试、页面/详情/导出/1280 量测与日志检查；真实 NS 写入未执行。
+- 2026-12-18：写入回执优化：保持操作项 `unknown`/`READBACK_UNVERIFIED`，增加 HTTP/业务成功响应的 `domainid`/`ns1..ns5` 回显校验与 `unverifiedMessage`，明确“API 已接受请求 / 回显不一致，需控制台核对”提示；回显仅作受理确认，不作回读，不改变 `nameservers=[]` 与未执行真实写入边界；E4 记录回显匹配/不一致、apply 消息测试通过。
 
 ### 验证证据
 
 - E1（测试与检查）：`pnpm check` 退出码 0（2026-12-18）。shared 7 文件/25 测试；server 48 文件/361 通过 + 2 跳过；desktop 21；web 29；ops 25；package-windows 5；package-electron 6；Biome 0 error（222 条既有 warning）。新增测试文件：`ultahost-map.test.ts`、`ultahost-provider.test.ts`、`ultahost-import.test.ts`、`ultahost-export.test.ts`、`ultahost-account.test.ts`；更新 `status.test.ts` 与 `account-directory.test.ts`（不同注册商同名标签允许、同注册商 Mock/重复标签冲突、同邮箱无 label 列并存）。
 - E2（构建）：`pnpm build` 退出码 0（2026-12-18），首屏预算通过：`assets/index-6-39XXK2.js` 为 357.13 kB minified / 110.30 kB gzip。
 - E3（实际入口与真实只读验证）：`http://192.168.1.22:8765/`（`pnpm ops restart --lan --host 192.168.1.22 --port 8765`，`startedAt=2026-12-18T10:15:47.342Z`，健康 200，`buildChanged=false`）。本机 `.env` 配置 `ULTAHOST_PROXY=http://127.0.0.1:7897`；直连 Node/curl 被 Cloudflare `403 cf-mitigated: challenge` 拦截，经代理返回 200。账号页 28 账号/887 域名；实际入口 `ultahost.csv` 预览（原表头 `account,password,api_key`，无 `label`）显示掩码与“未变化”，无待移除账号；Ultahost 账号 `Ultahost` 连接测试 toast“连接正常 / 凭据有效，账号下共 1 个域名。”；同步结果“强制同步完成：成功 1 · 共 1 个账号 · 成功账号刷新 1 个域名 · 耗时 4 秒”；域名页 `entryhardware24us.com` 显示正常/正常、到期 2027-12-18（365 天后）、`U Ultahost`、自动续费开启、锁定 `—`、NS `—`；详情抽屉显示 Ultahost API 限制信息与“未确认”提示，预览 `ns1.example.net`/`ns2.example.net` 得到 `CURRENT_NAMESERVERS_UNKNOWN` 风险且未执行写入；CSV 导出字段验证（`auto_renew=true`、`locked` 空、`privacy=false`、`registration_date=2026-12-18`、`is_premium=false`、`nameservers` 空、`ns_provider` 空）；1280 视口 `clientWidth=scrollWidth=1270`，表头宽度 200/130/90/120/100/196/112/0/280 且无单元格溢出；浏览器控制台 0 错误；服务端日志无 warn/error/4xx/5xx 且无 API Key。真实 NS 写入未执行（需用户提供 Ultahost 测试域名、目标 NS 与可写确认）。
+- E4（写入回执优化验证）：`pnpm check` 退出码 0（2026-12-18；shared 25、server 362 通过 + 2 跳过、desktop 21、web 34、ops 25、windows 5、electron 6，Biome 0 error/222 warning）；`pnpm build` 退出码 0（首屏预算 `assets/index-BRyamv25.js` 357.13 kB/110.30 kB gzip）。`ultahost-provider.test.ts` 覆盖完整 NS 回显返回 `ok=true`、`nameservers=[]` 与受理确认消息，以及 `ns` 不一致、`domainid` 不一致时仍返回 `ok=true`/空回读但提示回显不一致且不自动重试；`ultahost-account.test.ts` 通过 fake server 回显全部提交 NS，验证 apply 操作项仍为 `unknown`/`READBACK_UNVERIFIED`、消息为“Ultahost API 已接受名称服务器更新请求（响应回显与目标一致），但无回读接口；是否生效需到 Ultahost 控制台核对。”、域名 NS 缓存保持为空。未执行真实 NS 写入；实际入口重启加载最新构建并验证健康/页面仍正常（见 SPEC-0013 E3 验证阶段）。
