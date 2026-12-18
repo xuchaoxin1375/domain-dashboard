@@ -25,6 +25,7 @@ const PROVIDER_CONCURRENCY: Partial<Record<ProviderId, number>> = {
   hostinger: 1,
   openprovider: 1,
   namesilo: 1,
+  wix: 1,
 };
 const MAX_RETAINED_RUNS = 20;
 const MAX_ITEM_EVENTS = 12;

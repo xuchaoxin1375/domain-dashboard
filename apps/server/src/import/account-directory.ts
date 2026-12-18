@@ -10,6 +10,7 @@ import {
   type AccountMode,
   type AccountRemovalCandidate,
   type AccountStatus,
+  normalizeDomainInventory,
   PROVIDER_LABELS,
   type ProviderId,
 } from "@domain-dashboard/shared";
@@ -24,6 +25,7 @@ export interface ExistingImportAccount {
   label: string;
   mode: string;
   credentials?: Credentials | null;
+  domainInventory?: string[];
 }
 
 export interface ExistingImportAccountSource {
@@ -34,6 +36,19 @@ export interface ExistingImportAccountSource {
   label: string;
   mode: string;
   credentialsCiphertext: string;
+  domainInventoryJson?: string;
+}
+
+function parseInventoryJson(value: string | undefined): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string" && item.trim() !== "")
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 export function existingImportAccountsFromRows(
@@ -48,12 +63,14 @@ export function existingImportAccountsFromRows(
     label: row.label,
     mode: row.mode,
     credentials: decryptCredentials(row.credentialsCiphertext, masterKey),
+    domainInventory: parseInventoryJson(row.domainInventoryJson),
   }));
 }
 
 export interface ParsedImportRow extends AccountImportRow {
   credentials: Credentials | null;
   modeExplicit: boolean;
+  domainInventory: string[];
 }
 
 export interface ParsedImportFile {
@@ -82,6 +99,7 @@ const SUPPORTED_PROVIDERS = new Set<ProviderId>([
   "hostinger",
   "openprovider",
   "namesilo",
+  "wix",
 ]);
 const PROVIDER_ALIASES = new Map<string, ProviderId>([
   ["spaceship", "spaceship"],
@@ -91,6 +109,7 @@ const PROVIDER_ALIASES = new Map<string, ProviderId>([
   ["openprovider", "openprovider"],
   ["openprov", "openprovider"],
   ["namesilo", "namesilo"],
+  ["wix", "wix"],
 ]);
 const OPENPROVIDER_HOSTS = new Set(["api.openprovider.eu", "api.sandbox.openprovider.nl"]);
 const DEFAULT_OPENPROVIDER_BASE = "https://api.openprovider.eu/v1";
@@ -156,7 +175,10 @@ interface CredentialResult {
   credentials: Credentials | null;
   kind: AccountImportCredentialKind;
   message: string | null;
+  domainInventory: string[];
 }
+
+const NO_INVENTORY: string[] = [];
 
 function credentialsFor(
   provider: ProviderId,
@@ -167,9 +189,19 @@ function credentialsFor(
     const apiKey = cell(values, column(columns, "api_key", "apikey", "key"));
     const apiSecret = cell(values, column(columns, "api_secret", "apisecret", "secret"));
     if (!apiKey || !apiSecret) {
-      return { credentials: null, kind: "key-secret", message: "缺少 api_key 或 api_secret。" };
+      return {
+        credentials: null,
+        kind: "key-secret",
+        message: "缺少 api_key 或 api_secret。",
+        domainInventory: NO_INVENTORY,
+      };
     }
-    return { credentials: { apiKey, apiSecret }, kind: "key-secret", message: null };
+    return {
+      credentials: { apiKey, apiSecret },
+      kind: "key-secret",
+      message: null,
+      domainInventory: NO_INVENTORY,
+    };
   }
 
   if (provider === "hostinger") {
@@ -177,9 +209,19 @@ function credentialsFor(
       cell(values, column(columns, "api_token", "apitoken", "token", "access_token")) ||
       cell(values, column(columns, "api_key", "apikey", "key"));
     if (!token) {
-      return { credentials: null, kind: "token", message: "缺少 api_token 或 token。" };
+      return {
+        credentials: null,
+        kind: "token",
+        message: "缺少 api_token 或 token。",
+        domainInventory: NO_INVENTORY,
+      };
     }
-    return { credentials: { apiKey: token, apiSecret: "" }, kind: "token", message: null };
+    return {
+      credentials: { apiKey: token, apiSecret: "" },
+      kind: "token",
+      message: null,
+      domainInventory: NO_INVENTORY,
+    };
   }
 
   if (provider === "namesilo") {
@@ -187,9 +229,52 @@ function credentialsFor(
       cell(values, column(columns, "api_key", "apikey", "key", "api")) ||
       cell(values, column(columns, "api_token", "apitoken", "token"));
     if (!apiKey) {
-      return { credentials: null, kind: "token", message: "缺少 api_key。" };
+      return {
+        credentials: null,
+        kind: "token",
+        message: "缺少 api_key。",
+        domainInventory: NO_INVENTORY,
+      };
     }
-    return { credentials: { apiKey, apiSecret: "" }, kind: "token", message: null };
+    return {
+      credentials: { apiKey, apiSecret: "" },
+      kind: "token",
+      message: null,
+      domainInventory: NO_INVENTORY,
+    };
+  }
+
+  if (provider === "wix") {
+    const apiKey =
+      cell(values, column(columns, "api_key", "apikey", "key", "api")) ||
+      cell(values, column(columns, "api_token", "apitoken", "token"));
+    const accountId = cell(values, column(columns, "account_id", "accountid", "wix_account_id"));
+    const rawDomains = cell(
+      values,
+      column(columns, "domains", "domain_list", "domainlist", "domain_inventory"),
+    );
+    const { domains: domainInventory, invalid } = normalizeDomainInventory(
+      rawDomains.split(/[\s,;|]+/).filter(Boolean),
+    );
+    let message: string | null = null;
+    if (!apiKey) message = "缺少 api_key。";
+    else if (!accountId) message = "缺少 account_id（Wix Account ID）。";
+    else if (invalid.length > 0) {
+      message = `domains 含无效域名：${invalid.slice(0, 5).join("、")}。`;
+    } else if (domainInventory.length === 0) {
+      message = "缺少 domains（Wix 需要至少一个域名清单）。";
+    } else if (domainInventory.length > 1000) {
+      message = "domains 最多支持 1000 个域名。";
+    }
+    if (message) {
+      return { credentials: null, kind: "account-id-token", message, domainInventory };
+    }
+    return {
+      credentials: { apiKey, apiSecret: "", accountId },
+      kind: "account-id-token",
+      message: null,
+      domainInventory,
+    };
   }
 
   const username =
@@ -203,6 +288,7 @@ function credentialsFor(
       credentials: null,
       kind: password ? "username-password" : "token",
       message: endpoint.error,
+      domainInventory: NO_INVENTORY,
     };
   }
   if (!token && username && password) {
@@ -214,6 +300,7 @@ function credentialsFor(
       },
       kind: "username-password",
       message: null,
+      domainInventory: NO_INVENTORY,
     };
   }
   if (token && !password) {
@@ -225,12 +312,14 @@ function credentialsFor(
       },
       kind: "token",
       message: null,
+      domainInventory: NO_INVENTORY,
     };
   }
   return {
     credentials: null,
     kind: "username-password",
     message: "缺少 OpenProvider 用户名/密码或 API Token。",
+    domainInventory: NO_INVENTORY,
   };
 }
 
@@ -377,7 +466,7 @@ function parseFile(
       rows: [],
       preview,
       error:
-        "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo，或增加 provider 列。",
+        "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix，或增加 provider 列。",
       contentHash: hash,
     };
   }
@@ -399,7 +488,7 @@ function parseFile(
         rows: [],
         preview,
         error:
-          "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo，或增加 provider 列。",
+          "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix，或增加 provider 列。",
         contentHash: hash,
       };
     }
@@ -451,7 +540,13 @@ function parseFile(
       live.mode === mode &&
       live.credentials != null &&
       item.credentials.credentials != null &&
-      credentialsEqual(item.provider, live.credentials, item.credentials.credentials);
+      credentialsEqual(
+        item.provider,
+        live.credentials,
+        item.credentials.credentials,
+        live.domainInventory ?? [],
+        item.credentials.domainInventory,
+      );
     const action = missing ? "missing" : unchanged ? "unchanged" : target.action;
     const messages = [
       target.message,
@@ -474,20 +569,41 @@ function parseFile(
       message: messages.length > 0 ? messages.join(" ") : null,
       credentials: item.credentials.credentials,
       modeExplicit: item.mode.explicit,
+      domainInventory: item.credentials.domainInventory,
     });
   }
 
   return { name, provider, rows: publicRows, preview, error: null, contentHash: hash };
 }
 
-function credentialKey(provider: ProviderId, credentials: Credentials): string {
+function credentialKey(
+  provider: ProviderId,
+  credentials: Credentials,
+  domainInventory: string[] = [],
+): string {
   const endpoint =
     provider === "openprovider" ? (credentials.endpoint ?? DEFAULT_OPENPROVIDER_BASE) : "";
-  return JSON.stringify([credentials.apiKey, credentials.apiSecret, endpoint]);
+  const wixAccountId = provider === "wix" ? (credentials.accountId ?? "") : "";
+  const inventory = provider === "wix" ? domainInventory : [];
+  return JSON.stringify([
+    credentials.apiKey,
+    credentials.apiSecret,
+    endpoint,
+    wixAccountId,
+    inventory,
+  ]);
 }
 
-function credentialsEqual(provider: ProviderId, left: Credentials, right: Credentials): boolean {
-  return credentialKey(provider, left) === credentialKey(provider, right);
+function credentialsEqual(
+  provider: ProviderId,
+  left: Credentials,
+  right: Credentials,
+  leftInventory: string[] = [],
+  rightInventory: string[] = [],
+): boolean {
+  return (
+    credentialKey(provider, left, leftInventory) === credentialKey(provider, right, rightInventory)
+  );
 }
 
 /**
@@ -509,7 +625,7 @@ function applyRenameCandidates(
   for (const file of files) {
     for (const row of file.rows) {
       if (row.action !== "create" || !row.credentials) continue;
-      const key = `${row.provider}:${credentialKey(row.provider, row.credentials)}`;
+      const key = `${row.provider}:${credentialKey(row.provider, row.credentials, row.domainInventory)}`;
       const list = createRows.get(key) ?? [];
       list.push(row);
       createRows.set(key, list);
@@ -523,7 +639,7 @@ function applyRenameCandidates(
     const provider = account.providerId as ProviderId;
     if (!SUPPORTED_PROVIDERS.has(provider)) continue;
     if (matched.has(`${provider}:${account.id}`)) continue;
-    const key = `${provider}:${credentialKey(provider, account.credentials)}`;
+    const key = `${provider}:${credentialKey(provider, account.credentials, account.domainInventory ?? [])}`;
     const list = unmatchedAccounts.get(key) ?? [];
     list.push(account);
     unmatchedAccounts.set(key, list);
@@ -645,7 +761,12 @@ export function publicImportFile(file: ParsedImportFile): AccountImportFile {
     error: file.error,
     preview: file.preview,
     rows: file.rows.map((row) => {
-      const { credentials: _credentials, modeExplicit: _modeExplicit, ...publicRow } = row;
+      const {
+        credentials: _credentials,
+        modeExplicit: _modeExplicit,
+        domainInventory: _domainInventory,
+        ...publicRow
+      } = row;
       return publicRow;
     }),
   };

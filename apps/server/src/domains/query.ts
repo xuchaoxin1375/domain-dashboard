@@ -5,6 +5,8 @@ import {
   type DomainSummary,
   type Nameserver,
   normalizeDomainName,
+  PROVIDER_AUTO_RENEW_KNOWN,
+  PROVIDER_LOCK_KNOWN,
   STATUS_ORDER,
   type StatsSummary,
 } from "@domain-dashboard/shared";
@@ -483,8 +485,9 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
     providerCounts.set(row.provider, (providerCounts.get(row.provider) ?? 0) + 1);
     accountCounts.set(row.accountId, (accountCounts.get(row.accountId) ?? 0) + 1);
     tldCounts.set(row.tld, (tldCounts.get(row.tld) ?? 0) + 1);
-    if (!row.autoRenew) autoRenewOff += 1;
-    if (!row.locked) lockOff += 1;
+    const providerKey = row.provider as keyof typeof PROVIDER_AUTO_RENEW_KNOWN;
+    if (PROVIDER_AUTO_RENEW_KNOWN[providerKey] && !row.autoRenew) autoRenewOff += 1;
+    if (PROVIDER_LOCK_KNOWN[providerKey] && !row.locked) lockOff += 1;
     if (!row.privacy) privacyOff += 1;
     if (!latestSyncedAt || row.lastSyncedAt > latestSyncedAt) latestSyncedAt = row.lastSyncedAt;
 

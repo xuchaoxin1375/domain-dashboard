@@ -21,6 +21,7 @@ export const providerAccounts = sqliteTable("provider_accounts", {
   mode: text("mode").notNull(),
   credentialsCiphertext: text("credentials_ciphertext").notNull(),
   capabilitiesJson: text("capabilities_json").notNull().default("{}"),
+  domainInventoryJson: text("domain_inventory_json").notNull().default("[]"),
   status: text("status").notNull().default("unknown"),
   syncPaused: integer("sync_paused", { mode: "boolean" }).notNull().default(false),
   lastErrorCode: text("last_error_code"),

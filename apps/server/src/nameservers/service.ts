@@ -10,6 +10,7 @@ import {
   type Operation,
   type OperationItem,
   type OperationStatus,
+  PROVIDER_NAMESERVER_LIMITS,
   type ProviderId,
 } from "@domain-dashboard/shared";
 import { and, eq, inArray } from "drizzle-orm";
@@ -153,12 +154,16 @@ function buildPreview(
     ) {
       riskCodes.push("NS_GROUP_RESET");
     }
+    const provider = domain.providerId as ProviderId;
+    const limit = PROVIDER_NAMESERVER_LIMITS[provider] ?? { min: 2, max: 6 };
+    const withinProviderLimit = targets.length >= limit.min && targets.length <= limit.max;
+    if (!withinProviderLimit) riskCodes.push("PROVIDER_NAMESERVER_LIMIT");
     return {
       domainId: domain.id,
       name: domain.name,
       accountId: account.id,
       accountLabel: account.label,
-      provider: domain.providerId as ProviderId,
+      provider,
       accountMode: account.mode as AccountMode,
       accountStatus: account.status as NameserverPreview["items"][number]["accountStatus"],
       accountBlocked: account.status === "error" && account.lastErrorCode === "PROVIDER_AUTH",
@@ -170,7 +175,7 @@ function buildPreview(
         removed: removed.length,
         unchanged: current.filter((host) => targetSet.has(host)).length,
       },
-      eligible: account.mode === "read_write",
+      eligible: account.mode === "read_write" && withinProviderLimit,
       riskCodes,
       added,
       removed,
@@ -181,6 +186,7 @@ function buildPreview(
   const abnormal = items.filter((item) => item.riskCodes.includes("ABNORMAL_STATUS"));
   const matching = items.filter((item) => item.riskCodes.includes("ALREADY_MATCHING"));
   const groupReset = items.filter((item) => item.riskCodes.includes("NS_GROUP_RESET"));
+  const limitItems = items.filter((item) => item.riskCodes.includes("PROVIDER_NAMESERVER_LIMIT"));
   const risks: NameserverPreview["risks"] = [];
   if (readOnly.length > 0) {
     risks.push({
@@ -210,13 +216,20 @@ function buildPreview(
       domainIds: groupReset.map((item) => item.domainId),
     });
   }
+  if (limitItems.length > 0) {
+    risks.push({
+      code: "PROVIDER_NAMESERVER_LIMIT",
+      message: `${limitItems.length} 个域名的目标名称服务器数量不满足注册商限制（Wix 仅支持恰好 2 个名称服务器）。`,
+      domainIds: limitItems.map((item) => item.domainId),
+    });
+  }
 
   const preview: Omit<NameserverPreview, "id" | "expiresAt"> = {
     targetNameservers: targets,
     summary: {
       requested: items.length,
       eligible: items.filter((item) => item.eligible).length,
-      ineligible: readOnly.length,
+      ineligible: items.filter((item) => !item.eligible).length,
       alreadyMatching: matching.length,
       riskCount: risks.length,
     },
@@ -301,10 +314,16 @@ export function applyPreview(
     storedItems.map((item) => item.domainId),
   );
   const byId = new Map(rows.map((row) => [row.domain.id, row]));
+  const targetNameservers = parseJson<string[]>(preview.targetNameserversJson, []);
   const ineligible = storedItems
     .filter((item) => {
       const row = byId.get(item.domainId);
-      return !row || row.account.mode !== "read_write";
+      if (row?.account.mode !== "read_write") return true;
+      const limit = PROVIDER_NAMESERVER_LIMITS[row.domain.providerId as ProviderId] ?? {
+        min: 2,
+        max: 6,
+      };
+      return targetNameservers.length < limit.min || targetNameservers.length > limit.max;
     })
     .map((item) => item.domainId);
   if (ineligible.length > 0) {
@@ -315,7 +334,6 @@ export function applyPreview(
 
   const now = new Date();
   const operationId = randomUUID();
-  const targetNameservers = parseJson<string[]>(preview.targetNameserversJson, []);
   database.sqlite.transaction(() => {
     database.db
       .insert(operations)

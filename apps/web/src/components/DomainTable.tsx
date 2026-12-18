@@ -2,6 +2,7 @@ import {
   type DomainSort,
   type DomainSummary,
   PROVIDER_AUTO_RENEW_KNOWN,
+  PROVIDER_LOCK_KNOWN,
   type SortOrder,
 } from "@domain-dashboard/shared";
 import { useState } from "react";
@@ -210,14 +211,16 @@ function BodyCell({
       </td>
     );
   }
-  if (column.key === "locked")
+  if (column.key === "locked") {
+    const known = PROVIDER_LOCK_KNOWN[domain.provider];
     return (
       <td>
-        <span className={`bool-cell ${domain.locked ? "" : "off"}`}>
-          {domain.locked ? "已锁" : "未锁"}
+        <span className={`bool-cell ${known && !domain.locked ? "off" : ""}`}>
+          {known ? (domain.locked ? "已锁" : "未锁") : "—"}
         </span>
       </td>
     );
+  }
   if (column.key === "privacy")
     return (
       <td>
@@ -295,8 +298,19 @@ export function DomainTable({
               if (key === "nameservers")
                 details.push(["名称服务器", domain.nameservers.map((ns) => ns.host).join(", ")]);
               else if (key === "autoRenew")
-                details.push(["自动续费", domain.autoRenew ? "开启" : "关闭"]);
-              else if (key === "locked") details.push(["转移锁", domain.locked ? "已锁" : "未锁"]);
+                details.push([
+                  "自动续费",
+                  PROVIDER_AUTO_RENEW_KNOWN[domain.provider]
+                    ? domain.autoRenew
+                      ? "开启"
+                      : "关闭"
+                    : "—",
+                ]);
+              else if (key === "locked")
+                details.push([
+                  "转移锁",
+                  PROVIDER_LOCK_KNOWN[domain.provider] ? (domain.locked ? "已锁" : "未锁") : "—",
+                ]);
               else if (key === "privacy")
                 details.push(["隐私保护", domain.privacy ? "开启" : "关闭"]);
               else if (key === "lastSync")

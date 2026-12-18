@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { ProviderId } from "@domain-dashboard/shared";
 import { eq } from "drizzle-orm";
-import { accountCredentials, getAccountRow } from "../accounts/repository.js";
+import {
+  accountCredentials,
+  accountDomainInventory,
+  getAccountRow,
+} from "../accounts/repository.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { providerAccounts } from "../db/schema.js";
@@ -136,6 +140,7 @@ export async function syncAccountDomains(
     provider,
     mode: account.mode as "read_only" | "read_write",
     credentials: accountCredentials(account, config.masterKey),
+    domainInventory: accountDomainInventory(account),
     now: new Date(),
     signal: options.signal,
     onProgress: options.onProgress,

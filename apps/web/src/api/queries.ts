@@ -1,5 +1,6 @@
 import type {
   AccountCreate,
+  AccountTestRequest,
   AccountUpdate,
   DomainListQuery,
   DomainMatchRequest,
@@ -248,7 +249,8 @@ export function useUpdateAccount() {
 export function useTestAccount() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => testAccount(id),
+    mutationFn: ({ id, input }: { id: string; input?: AccountTestRequest }) =>
+      testAccount(id, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },

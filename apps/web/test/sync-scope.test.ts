@@ -39,6 +39,7 @@ function account(
       renew: false,
     },
     domainCount: 0,
+    domainInventory: [],
     syncPaused: false,
     lastErrorCode: null,
     lastErrorMessage: null,

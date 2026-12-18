@@ -59,3 +59,4 @@
 | [SPEC-0008](0008-namesilo-billing.md) | NameSilo 账单查询 | Implemented | 2026-12-17 | [设计说明](../design/namesilo-billing.md) |
 | [SPEC-0009](0009-openprovider-billing.md) | OpenProvider 账单查询 | Implemented | 2026-12-17 | [设计说明](../design/openprovider-billing.md) |
 | [SPEC-0010](0010-local-ops-completion.md) | 本地运维命令收尾 | Implemented | 2026-12-17 | [设计说明](../design/local-ops-experience.md) |
+| [SPEC-0011](0011-wix-live.md) | Wix 真实接入（受限） | Accepted | 2026-12-18 | [设计说明](../design/wix-live.md) |

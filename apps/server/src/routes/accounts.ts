@@ -4,11 +4,13 @@ import {
   accountCreateSchema,
   accountRemoveRequestSchema,
   accountRemoveResultSchema,
+  accountTestRequestSchema,
   accountTestResultSchema,
   accountUpdateSchema,
   namesiloBillingOverviewSchema,
   namesiloOrderDetailSchema,
   namesiloOrderNumberSchema,
+  normalizeDomainInventory,
   openproviderBillingSummarySchema,
   openproviderInvoiceListSchema,
   openproviderPaymentListSchema,
@@ -23,7 +25,12 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { accountSummary, createLiveAccount } from "../accounts/live.js";
 import { removeAccount } from "../accounts/remove.js";
-import { accountCredentials, getAccountRow, listAccountSummaries } from "../accounts/repository.js";
+import {
+  accountCredentials,
+  accountDomainInventory,
+  getAccountRow,
+  listAccountSummaries,
+} from "../accounts/repository.js";
 import type { SyncRunManager } from "../accounts/sync-runs.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
@@ -67,12 +74,17 @@ function assertMockEnabled(config: AppConfig): void {
   }
 }
 
+type CredentialInput = { apiKey: string; apiSecret: string; accountId?: string };
+
 function credentialMessage(provider: ProviderId): string {
   const kind = PROVIDER_CREDENTIAL_KIND[provider];
   if (kind === "token") {
     return provider === "namesilo"
       ? `${PROVIDER_LABELS[provider]} 需要 API Key。`
       : `${PROVIDER_LABELS[provider]} 需要 API Token。`;
+  }
+  if (kind === "account-id-token") {
+    return `${PROVIDER_LABELS[provider]} 需要 Account ID 和 API Key。`;
   }
   if (kind === "username-password-or-token") {
     return `${PROVIDER_LABELS[provider]} 需要用户名和密码，或 API Token。`;
@@ -82,15 +94,40 @@ function credentialMessage(provider: ProviderId): string {
 
 function hasRequiredCredentials(
   provider: ProviderId,
-  credentials: { apiKey: string; apiSecret: string } | undefined,
-): credentials is { apiKey: string; apiSecret: string } {
+  credentials: CredentialInput | undefined,
+): credentials is CredentialInput {
   if (!credentials) return false;
   const kind = PROVIDER_CREDENTIAL_KIND[provider];
   // apiSecret 为空表示 OpenProvider 直接使用 API Token；非空表示用户名/密码。
   if (kind === "username-password-or-token") return Boolean(credentials.apiKey);
-  return kind === "token"
-    ? Boolean(credentials.apiKey)
-    : Boolean(credentials.apiKey && credentials.apiSecret);
+  if (kind === "token") return Boolean(credentials.apiKey);
+  if (kind === "account-id-token") {
+    return Boolean(credentials.apiKey && credentials.accountId?.trim());
+  }
+  return Boolean(credentials.apiKey && credentials.apiSecret);
+}
+
+function parseWixInventory(values: string[] | undefined): {
+  domains: string[];
+  error: string | null;
+} {
+  if (!values || values.length === 0) {
+    return { domains: [], error: "Wix 需要至少一个域名作为同步清单。" };
+  }
+  const { domains, invalid } = normalizeDomainInventory(values);
+  if (invalid.length > 0) {
+    return {
+      domains,
+      error: `Wix 域名清单包含无效域名：${invalid.slice(0, 5).join("、")}。`,
+    };
+  }
+  if (domains.length === 0) {
+    return { domains: [], error: "Wix 需要至少一个域名作为同步清单。" };
+  }
+  if (domains.length > 1000) {
+    return { domains, error: "Wix 域名清单最多支持 1000 个域名。" };
+  }
+  return { domains, error: null };
 }
 
 function billingHttpError(error: unknown): HttpError {
@@ -446,11 +483,26 @@ export function registerAccountRoutes(
       if (!hasRequiredCredentials(data.provider, data.credentials)) {
         throw new HttpError(400, "CREDENTIALS_REQUIRED", credentialMessage(data.provider));
       }
+      let domainInventory: string[] = [];
+      if (data.provider === "wix") {
+        const inventory = parseWixInventory(data.domainInventory);
+        if (inventory.error) {
+          throw new HttpError(
+            400,
+            data.domainInventory && data.domainInventory.length > 0
+              ? "VALIDATION_ERROR"
+              : "CREDENTIALS_REQUIRED",
+            inventory.error,
+          );
+        }
+        domainInventory = inventory.domains;
+      }
       const result = await createLiveAccount(database, config, {
         provider: data.provider,
         label: data.label,
         mode: data.mode,
         credentials: data.credentials,
+        domainInventory,
       });
       if (result.syncError) {
         request.log.warn(
@@ -482,28 +534,53 @@ export function registerAccountRoutes(
     }
     const row = getAccountRow(database, id);
     if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
-
-    if (parsed.data.credentials && isLiveProvider(row.providerId as ProviderId)) {
-      if (!hasRequiredCredentials(row.providerId as ProviderId, parsed.data.credentials)) {
+    const provider = row.providerId as ProviderId;
+    const live = isLiveProvider(provider);
+    const hasNewCredentials = Boolean(parsed.data.credentials);
+    const hasWixInventoryUpdate = provider === "wix" && parsed.data.domainInventory !== undefined;
+    let nextInventory: string[] | undefined;
+    if (live && hasWixInventoryUpdate) {
+      const inventory = parseWixInventory(parsed.data.domainInventory);
+      if (inventory.error) {
         throw new HttpError(
           400,
-          "CREDENTIALS_REQUIRED",
-          credentialMessage(row.providerId as ProviderId),
+          parsed.data.domainInventory && parsed.data.domainInventory.length > 0
+            ? "VALIDATION_ERROR"
+            : "CREDENTIALS_REQUIRED",
+          inventory.error,
         );
       }
-      const adapter = createProvider(row.providerId as ProviderId, row.kind as "live" | "mock");
+      nextInventory = inventory.domains;
+    }
+
+    if (live && (hasNewCredentials || hasWixInventoryUpdate)) {
+      if (hasNewCredentials && !hasRequiredCredentials(provider, parsed.data.credentials)) {
+        throw new HttpError(400, "CREDENTIALS_REQUIRED", credentialMessage(provider));
+      }
+      const adapter = createProvider(provider, row.kind as "live" | "mock");
+      let credentials = parsed.data.credentials;
+      if (!credentials && hasWixInventoryUpdate) {
+        try {
+          credentials = accountCredentials(row, config.masterKey);
+        } catch {
+          throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
+        }
+      }
+      const inventoryForProbe =
+        provider === "wix" ? (nextInventory ?? accountDomainInventory(row)) : undefined;
       const probe = await adapter.testConnection({
         accountId: row.id,
-        provider: row.providerId as ProviderId,
+        provider,
         mode: (parsed.data.mode ?? row.mode) as AccountSummary["mode"],
-        credentials: parsed.data.credentials,
+        credentials: credentials as CredentialInput,
+        ...(inventoryForProbe ? { domainInventory: inventoryForProbe } : {}),
         now: new Date(),
       });
       if (!probe.ok) {
         throw new HttpError(
           422,
           "PROVIDER_AUTH",
-          probe.message ?? `${PROVIDER_LABELS[row.providerId as ProviderId]} 凭据校验失败。`,
+          probe.message ?? `${PROVIDER_LABELS[provider]} 凭据校验失败。`,
         );
       }
     }
@@ -525,18 +602,28 @@ export function registerAccountRoutes(
       update.lastErrorCode = null;
       update.lastErrorMessage = null;
       update.lastErrorAt = null;
-      if (isLiveProvider(row.providerId as ProviderId)) {
+      if (live) {
         update.status = "connected";
         update.lastCheckedAt = now;
       }
     }
+    if (nextInventory !== undefined) {
+      update.domainInventoryJson = JSON.stringify(nextInventory);
+      if (live) {
+        update.status = "connected";
+        update.lastCheckedAt = now;
+        update.lastErrorCode = null;
+        update.lastErrorMessage = null;
+        update.lastErrorAt = null;
+      }
+    }
     database.db.update(providerAccounts).set(update).where(eq(providerAccounts.id, id)).run();
 
-    if (parsed.data.credentials && isLiveProvider(row.providerId as ProviderId)) {
+    if (live && (hasNewCredentials || hasWixInventoryUpdate)) {
       try {
         await syncAccountDomains(database, config, id);
       } catch (error) {
-        request.log.warn({ err: error, accountId: id }, "Sync after credential update failed");
+        request.log.warn({ err: error, accountId: id }, "Sync after account update failed");
       }
     }
 
@@ -565,6 +652,13 @@ export function registerAccountRoutes(
     }
     if (kind === "mock") assertMockEnabled(config);
 
+    let domainInventory: string[] | undefined;
+    if (kind === "live" && parsed.data.provider === "wix") {
+      const inventory = parseWixInventory(parsed.data.domainInventory);
+      if (inventory.error) return testResult(false, 0, inventory.error);
+      domainInventory = inventory.domains;
+    }
+
     const adapter = createProvider(parsed.data.provider, kind);
     const started = Date.now();
     const result = await adapter.testConnection({
@@ -572,6 +666,7 @@ export function registerAccountRoutes(
       provider: parsed.data.provider,
       mode: "read_only",
       credentials: parsed.data.credentials ?? { apiKey: "", apiSecret: "" },
+      ...(domainInventory ? { domainInventory } : {}),
       now: new Date(),
     });
     return testResult(result.ok, Date.now() - started, result.message);
@@ -581,9 +676,31 @@ export function registerAccountRoutes(
     const id = (request.params as { id: string }).id;
     const row = getAccountRow(database, id);
     if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
-    const adapter = createProvider(row.providerId as ProviderId, row.kind as "live" | "mock");
+    const parsedBody = accountTestRequestSchema.safeParse(request.body ?? {});
+    if (!parsedBody.success) {
+      throw new HttpError(
+        400,
+        "VALIDATION_ERROR",
+        "Invalid account test request.",
+        parsedBody.error.issues,
+      );
+    }
+    const provider = row.providerId as ProviderId;
+    let domainInventory: string[] | undefined;
+    if (provider === "wix") {
+      if (parsedBody.data.domainInventory !== undefined) {
+        const inventory = parseWixInventory(parsedBody.data.domainInventory);
+        if (inventory.error) {
+          throw new HttpError(400, "VALIDATION_ERROR", inventory.error);
+        }
+        domainInventory = inventory.domains;
+      } else {
+        domainInventory = accountDomainInventory(row);
+      }
+    }
+    const adapter = createProvider(provider, row.kind as "live" | "mock");
     const started = Date.now();
-    let credentials: { apiKey: string; apiSecret: string };
+    let credentials: CredentialInput;
     try {
       credentials = accountCredentials(row, config.masterKey);
     } catch {
@@ -591,9 +708,10 @@ export function registerAccountRoutes(
     }
     const result = await adapter.testConnection({
       accountId: row.id,
-      provider: row.providerId as ProviderId,
+      provider,
       mode: row.mode as AccountSummary["mode"],
       credentials,
+      ...(domainInventory ? { domainInventory } : {}),
       now: new Date(),
     });
     const checkedAt = new Date();

@@ -2,6 +2,7 @@ import {
   type DomainDetail,
   type NameserverPreview,
   PROVIDER_AUTO_RENEW_KNOWN,
+  PROVIDER_LOCK_KNOWN,
   type WhoisLookupResult,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -259,6 +260,10 @@ export function DomainDrawer({
         setNsGeneralError("当前名称服务器已经是目标值，无需变更。");
         return;
       }
+      if (item.riskCodes.includes("PROVIDER_NAMESERVER_LIMIT")) {
+        setNsGeneralError("Wix 仅支持恰好 2 个名称服务器。");
+        return;
+      }
       if (!item.eligible) {
         setNsGeneralError("该域名当前不可变更，请检查账号模式或域名状态。");
         return;
@@ -386,7 +391,14 @@ export function DomainDrawer({
                           : "关闭"
                         : "—",
                     ],
-                    ["转移锁", domain.locked ? "已锁" : "未锁"],
+                    [
+                      "转移锁",
+                      PROVIDER_LOCK_KNOWN[domain.provider]
+                        ? domain.locked
+                          ? "已锁"
+                          : "未锁"
+                        : "—",
+                    ],
                     ["隐私保护", domain.privacy ? "开启" : "关闭"],
                     ["生命周期", domain.lifecycle ?? "—"],
                     ["原始状态", domain.rawStatus],

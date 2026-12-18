@@ -2779,6 +2779,10 @@ body.col-reordering * {
   background: #1d4ed8;
 }
 
+.provider-wix .provider-mark {
+  background: #0f172a;
+}
+
 .provider-westcn .provider-mark {
   background: #b45309;
 }

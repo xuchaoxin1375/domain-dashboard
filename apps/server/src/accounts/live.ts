@@ -15,13 +15,14 @@ import { HttpError } from "../http/errors.js";
 import { createProvider, providerCapabilities } from "../providers/index.js";
 import type { Credentials } from "../security/credentials.js";
 import { encryptCredentials } from "../security/credentials.js";
-import { getAccountRow, toAccountSummary } from "./repository.js";
+import { getAccountRow, parseDomainInventoryJson, toAccountSummary } from "./repository.js";
 
 export interface LiveAccountInput {
   provider: ProviderId;
   label: string;
   mode: AccountMode;
   credentials: Credentials;
+  domainInventory?: string[];
 }
 
 export interface LiveAccountResult {
@@ -47,6 +48,7 @@ export async function createLiveAccount(
     provider: input.provider,
     mode: input.mode,
     credentials: input.credentials,
+    domainInventory: input.domainInventory ?? [],
     now: new Date(),
   });
   if (!probe.ok) {
@@ -70,6 +72,7 @@ export async function createLiveAccount(
       mode: input.mode,
       credentialsCiphertext: encryptCredentials(input.credentials, config.masterKey),
       capabilitiesJson: JSON.stringify(adapter.capabilities),
+      domainInventoryJson: JSON.stringify(input.domainInventory ?? []),
       status: "connected",
       lastCheckedAt: now,
       createdAt: now,
@@ -106,6 +109,7 @@ export function createImportedLiveAccount(
       mode: input.mode,
       credentialsCiphertext: encryptCredentials(input.credentials, config.masterKey),
       capabilitiesJson: JSON.stringify(providerCapabilities(input.provider)),
+      domainInventoryJson: JSON.stringify(input.domainInventory ?? []),
       status: "unknown",
       createdAt: now,
       updatedAt: now,
@@ -123,6 +127,7 @@ export function updateImportedLiveAccountCredentials(
   credentials: Credentials,
   mode?: AccountMode,
   label?: string,
+  domainInventory?: string[],
 ): AccountSummary {
   const row = getAccountRow(database, accountId);
   if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
@@ -143,6 +148,7 @@ export function updateImportedLiveAccountCredentials(
       updatedAt: now,
       ...(mode ? { mode } : {}),
       ...(label ? { label } : {}),
+      ...(domainInventory ? { domainInventoryJson: JSON.stringify(domainInventory) } : {}),
     })
     .where(eq(providerAccounts.id, accountId))
     .run();
@@ -156,6 +162,7 @@ export async function updateLiveAccountCredentials(
   accountId: string,
   credentials: Credentials,
   mode?: AccountMode,
+  domainInventory?: string[],
 ): Promise<LiveAccountResult> {
   const row = getAccountRow(database, accountId);
   if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
@@ -170,6 +177,7 @@ export async function updateLiveAccountCredentials(
     provider,
     mode: mode ?? (row.mode as AccountMode),
     credentials,
+    domainInventory: domainInventory ?? parseDomainInventoryJson(row.domainInventoryJson),
     now: new Date(),
   });
   if (!probe.ok) {
@@ -189,6 +197,7 @@ export async function updateLiveAccountCredentials(
       lastCheckedAt: now,
       updatedAt: now,
       ...(mode ? { mode } : {}),
+      ...(domainInventory ? { domainInventoryJson: JSON.stringify(domainInventory) } : {}),
     })
     .where(eq(providerAccounts.id, accountId))
     .run();

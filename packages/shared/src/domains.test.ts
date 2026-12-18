@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDomainName } from "./domains.js";
+import {
+  normalizeDomainInventory,
+  normalizeDomainName,
+  parseDomainInventoryText,
+} from "./domains.js";
 
 describe("normalizeDomainName", () => {
   it("normalizes common pasted and imported forms", () => {
@@ -23,5 +27,31 @@ describe("normalizeDomainName", () => {
     expect(normalizeDomainName("https://")).toBeNull();
     expect(normalizeDomainName("two words")).toBeNull();
     expect(normalizeDomainName(`${"a".repeat(254)}.com`)).toBeNull();
+  });
+});
+
+describe("normalizeDomainInventory", () => {
+  it("normalizes, deduplicates and reports invalid inventory entries", () => {
+    expect(normalizeDomainInventory([" Example.COM. ", "example.com", "shop.example.net"])).toEqual(
+      {
+        domains: ["example.com", "shop.example.net"],
+        invalid: [],
+      },
+    );
+    expect(
+      normalizeDomainInventory([
+        "https://example.com",
+        "singlelabel",
+        "-bad.example.com",
+        "ok.org",
+      ]),
+    ).toEqual({
+      domains: ["ok.org"],
+      invalid: ["https://example.com", "singlelabel", "-bad.example.com"],
+    });
+    expect(parseDomainInventoryText("A.com; b.com, c.com\nA.com | d.com")).toEqual({
+      domains: ["a.com", "b.com", "c.com", "d.com"],
+      invalid: [],
+    });
   });
 });

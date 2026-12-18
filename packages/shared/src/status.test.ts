@@ -6,6 +6,9 @@ import {
   DOMAIN_BUCKET_LABELS,
   DOMAIN_DISPLAY_STATUS_LABELS,
   NORMALIZED_STATUSES,
+  PROVIDER_AUTO_RENEW_KNOWN,
+  PROVIDER_LOCK_KNOWN,
+  PROVIDER_NAMESERVER_LIMITS,
   PROVIDERS,
   resolveDomainAccountDisplayStatus,
   resolveDomainDisplayStatus,
@@ -24,15 +27,19 @@ describe("shared status contract", () => {
     expect(DOMAIN_BUCKET_LABELS.account_blocked).toBe("账号认证失败");
   });
 
-  it("keeps the six target registrars", () => {
+  it("keeps the target registrars and Wix field constraints", () => {
     expect(PROVIDERS).toEqual([
       "spaceship",
       "hostinger",
       "openprovider",
       "namesilo",
+      "wix",
       "westcn",
       "truehost",
     ]);
+    expect(PROVIDER_AUTO_RENEW_KNOWN.wix).toBe(false);
+    expect(PROVIDER_LOCK_KNOWN.wix).toBe(false);
+    expect(PROVIDER_NAMESERVER_LIMITS.wix).toEqual({ min: 2, max: 2 });
   });
 
   it("replaces active with data_stale only when the account is blocked", () => {

@@ -164,6 +164,7 @@ export function registerImportRoutes(
           credentials,
           row.modeExplicit ? row.mode : undefined,
           row.renamedFrom ? row.label : undefined,
+          row.domainInventory,
         );
         request.log.info(
           {
@@ -188,6 +189,7 @@ export function registerImportRoutes(
         label: row.label,
         mode: row.mode,
         credentials,
+        domainInventory: row.domainInventory,
       });
       request.log.info(
         {

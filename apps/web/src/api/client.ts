@@ -9,6 +9,7 @@ import type {
   AccountRemoveRequest,
   AccountRemoveResult,
   AccountSummary,
+  AccountTestRequest,
   AccountTestResult,
   AccountUpdate,
   AuthSession,
@@ -231,8 +232,14 @@ export function updateAccount(id: string, input: AccountUpdate): Promise<Account
   });
 }
 
-export function testAccount(id: string): Promise<AccountTestResult> {
-  return apiFetch(`/accounts/${encodeURIComponent(id)}/test`, { method: "POST" });
+export function testAccount(
+  id: string,
+  input: AccountTestRequest = {},
+): Promise<AccountTestResult> {
+  return apiFetch(`/accounts/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export function syncAccount(id: string): Promise<AccountSummary> {

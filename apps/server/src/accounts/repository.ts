@@ -24,6 +24,21 @@ function parseCapabilities(value: string): ProviderCapabilities {
   }
 }
 
+export function parseDomainInventoryJson(value: string): string[] {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string" && item.trim() !== "")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function accountDomainInventory(row: AccountRow): string[] {
+  return parseDomainInventoryJson(row.domainInventoryJson);
+}
+
 export function getAccountRow(database: AppDatabase, id: string): AccountRow | null {
   return (
     database.db.select().from(providerAccounts).where(eq(providerAccounts.id, id)).get() ?? null
@@ -49,6 +64,7 @@ export function toAccountSummary(row: AccountRow, domainCount: number): AccountS
     status: row.status as AccountStatus,
     capabilities: parseCapabilities(row.capabilitiesJson),
     domainCount,
+    domainInventory: parseDomainInventoryJson(row.domainInventoryJson),
     syncPaused: row.syncPaused,
     lastErrorCode: row.lastErrorCode ?? null,
     lastErrorMessage: row.lastErrorMessage ?? null,

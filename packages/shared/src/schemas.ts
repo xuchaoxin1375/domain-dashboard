@@ -50,6 +50,7 @@ export const accountSummarySchema = z.object({
   status: z.enum(ACCOUNT_STATUSES),
   capabilities: providerCapabilitiesSchema,
   domainCount: z.number().int().nonnegative(),
+  domainInventory: z.array(z.string().min(1).max(253)),
   syncPaused: z.boolean(),
   lastErrorCode: z.string().nullable(),
   lastErrorMessage: z.string().nullable(),
@@ -467,6 +468,15 @@ export const metaSchema = z.object({
 });
 export type Meta = z.infer<typeof metaSchema>;
 
+const accountCredentialsInputSchema = z.object({
+  // Wix API Key 可超过 500 字符（实测 721 字符），统一放宽上限。
+  apiKey: z.string().min(1).max(4096),
+  apiSecret: z.string().max(4096),
+  accountId: z.string().trim().min(1).max(80).optional(),
+});
+
+const domainInventoryInputSchema = z.array(z.string().min(1).max(253)).max(1000);
+
 export const accountCreateSchema = z.object({
   provider: z.enum(PROVIDERS),
   label: z.string().trim().min(1).max(80),
@@ -474,12 +484,8 @@ export const accountCreateSchema = z.object({
   mode: z.enum(ACCOUNT_MODES).default("read_write"),
   // 不传时沿用旧行为：支持真实 API 的注册商创建 live，其余创建 mock。
   kind: z.enum(["live", "mock"]).optional(),
-  credentials: z
-    .object({
-      apiKey: z.string().min(1).max(500),
-      apiSecret: z.string().max(500),
-    })
-    .optional(),
+  credentials: accountCredentialsInputSchema.optional(),
+  domainInventory: domainInventoryInputSchema.optional(),
 });
 export type AccountCreate = z.infer<typeof accountCreateSchema>;
 
@@ -488,12 +494,8 @@ export const accountUpdateSchema = z
     label: z.string().trim().min(1).max(80).optional(),
     mode: z.enum(ACCOUNT_MODES).optional(),
     syncPaused: z.boolean().optional(),
-    credentials: z
-      .object({
-        apiKey: z.string().min(1).max(500),
-        apiSecret: z.string().max(500),
-      })
-      .optional(),
+    credentials: accountCredentialsInputSchema.optional(),
+    domainInventory: domainInventoryInputSchema.optional(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: "At least one field is required.",
@@ -530,14 +532,15 @@ export type AccountRemoveResult = z.infer<typeof accountRemoveResultSchema>;
 export const accountConnectionTestSchema = z.object({
   provider: z.enum(PROVIDERS),
   kind: z.enum(["live", "mock"]).optional(),
-  credentials: z
-    .object({
-      apiKey: z.string().min(1).max(500),
-      apiSecret: z.string().max(500),
-    })
-    .optional(),
+  credentials: accountCredentialsInputSchema.optional(),
+  domainInventory: domainInventoryInputSchema.optional(),
 });
 export type AccountConnectionTest = z.infer<typeof accountConnectionTestSchema>;
+
+export const accountTestRequestSchema = z.object({
+  domainInventory: domainInventoryInputSchema.optional(),
+});
+export type AccountTestRequest = z.infer<typeof accountTestRequestSchema>;
 
 export const accountTestResultSchema = z.object({
   ok: z.boolean(),
@@ -560,6 +563,7 @@ export type AccountImportAction = (typeof ACCOUNT_IMPORT_ACTIONS)[number];
 export const ACCOUNT_IMPORT_CREDENTIAL_KINDS = [
   "key-secret",
   "token",
+  "account-id-token",
   "username-password",
 ] as const;
 export type AccountImportCredentialKind = (typeof ACCOUNT_IMPORT_CREDENTIAL_KINDS)[number];

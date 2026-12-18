@@ -3,6 +3,7 @@ export const PROVIDERS = [
   "hostinger",
   "openprovider",
   "namesilo",
+  "wix",
   "westcn",
   "truehost",
 ] as const;
@@ -14,6 +15,7 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
   hostinger: "Hostinger",
   openprovider: "OpenProvider",
   namesilo: "NameSilo",
+  wix: "Wix",
   westcn: "西部数码",
   truehost: "Truehost",
 };
@@ -23,6 +25,7 @@ export const PROVIDER_SHORT: Record<ProviderId, string> = {
   hostinger: "H",
   openprovider: "O",
   namesilo: "N",
+  wix: "W",
   westcn: "西",
   truehost: "T",
 };
@@ -35,6 +38,7 @@ export const PROVIDER_AVAILABILITY: Record<
   hostinger: { available: true, reason: null },
   openprovider: { available: true, reason: null },
   namesilo: { available: true, reason: null },
+  wix: { available: true, reason: null },
   westcn: {
     available: false,
     reason: "需要正式代理资格；本轮未接入。",
@@ -50,11 +54,13 @@ export const PROVIDER_INTEGRATIONS: Record<ProviderId, "live" | "mock" | "unavai
   hostinger: "live",
   openprovider: "live",
   namesilo: "live",
+  wix: "live",
   westcn: "unavailable",
   truehost: "unavailable",
 };
 
-export type ProviderCredentialKind = "key-secret" | "token" | "username-password-or-token";
+export type ProviderCredentialKind =
+  "key-secret" | "token" | "account-id-token" | "username-password-or-token";
 
 export const PROVIDER_CREDENTIAL_KIND: Record<ProviderId, ProviderCredentialKind> = {
   spaceship: "key-secret",
@@ -63,6 +69,8 @@ export const PROVIDER_CREDENTIAL_KIND: Record<ProviderId, ProviderCredentialKind
   openprovider: "username-password-or-token",
   // NameSilo 使用单个 API Key（查询参数 key），apiSecret 为空。
   namesilo: "token",
+  // Wix 使用 Account ID + API Key，并依赖外部提供的域名清单。
+  wix: "account-id-token",
   westcn: "key-secret",
   truehost: "key-secret",
 };
@@ -72,8 +80,30 @@ export const PROVIDER_AUTO_RENEW_KNOWN: Record<ProviderId, boolean> = {
   hostinger: false,
   openprovider: true,
   namesilo: true,
+  wix: false,
   westcn: false,
   truehost: false,
+};
+
+export const PROVIDER_LOCK_KNOWN: Record<ProviderId, boolean> = {
+  spaceship: true,
+  hostinger: true,
+  openprovider: true,
+  namesilo: true,
+  wix: false,
+  westcn: false,
+  truehost: false,
+};
+
+export const PROVIDER_NAMESERVER_LIMITS: Record<ProviderId, { min: number; max: number }> = {
+  spaceship: { min: 2, max: 6 },
+  hostinger: { min: 2, max: 6 },
+  openprovider: { min: 2, max: 6 },
+  namesilo: { min: 2, max: 6 },
+  // Wix Update Registered Domain 只接受恰好 2 个不同名称服务器。
+  wix: { min: 2, max: 2 },
+  westcn: { min: 2, max: 6 },
+  truehost: { min: 2, max: 6 },
 };
 
 export const NORMALIZED_STATUSES = [
@@ -275,6 +305,17 @@ export const NAMESILO_CAPABILITIES: ProviderCapabilities = {
   getDomain: true,
   readNameservers: true,
   // 通过 changeNameServers 写入 ns1..ns13；尚未用真实域名做变更测试。
+  updateNameservers: true,
+  dnsRecords: false,
+  renew: false,
+};
+
+export const WIX_CAPABILITIES: ProviderCapabilities = {
+  // 无全量列表端点；listDomains 遍历本地域名清单并逐域名读取详情。
+  listDomains: true,
+  getDomain: true,
+  readNameservers: true,
+  // 通过 PATCH registered-domain 的 nameServers 写入；仅支持恰好 2 个 NS。
   updateNameservers: true,
   dnsRecords: false,
   renew: false,

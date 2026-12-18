@@ -81,7 +81,7 @@
 ## 枚举
 
 ```ts
-type ProviderId = "spaceship" | "hostinger" | "openprovider" | "namesilo" | "westcn" | "truehost";
+type ProviderId = "spaceship" | "hostinger" | "openprovider" | "namesilo" | "wix" | "westcn" | "truehost";
 
 type AccountMode = "read_only" | "read_write";
 
@@ -175,6 +175,7 @@ interface Account {
   status: AccountStatus;
   capabilities: ProviderCapabilities;
   domainCount: number;
+  domainInventory: string[];
   syncPaused: boolean;
   lastErrorCode: string | null;
   lastErrorMessage: string | null;
@@ -188,6 +189,7 @@ interface Account {
 
 凭据、密文、密钥 ID 永远不出现在响应中。
 
+- `domainInventory`：外部提供的域名清单（规范化、去重后）；当前仅 Wix 使用，其他注册商与 Mock 账号为空数组。Wix 无全量域名列表端点，同步按该清单逐域名读取。
 - `syncPaused`：用户勾选的“跳过全量刷新”；不影响单账号同步。
 - `origin`：账号来源；`config` 表示配置文件导入的 live 账号，`manual` 表示手动添加或 Mock 账号。配置同步只推断 `config` 来源账号的待移除状态；既有 live 账号由迁移 `0005_account_origin.sql` 回填为 `config`。
 - `lastErrorCode` / `lastErrorMessage` / `lastErrorAt`：最近一次同步失败信息；`PROVIDER_AUTH`（401/403）会让账号在下一次全量刷新时自动标记为 `auth_blocked` 跳过。更新凭据、连接测试成功、取消跳过或成功同步后清空。
@@ -489,15 +491,18 @@ interface StatsSummary {
 - `label` 1–80 字符。
 - 手动通过本接口创建的账号 `origin=manual`；通过账号配置导入创建的账号 `origin=config`。
 - 新增账号默认 `read_write`；需要只读保护时显式传 `read_only`。`mode` 只影响应用层写保护，不代表注册商凭据权限。
-- 凭据用 AES-256-GCM 加密后存储；响应不回传。
+- 凭据用 AES-256-GCM 加密后存储；响应不回传。`credentials` 可选 `accountId`（Wix Account ID），`apiKey` 上限 4096 字符。
+- 顶层可选 `domainInventory: string[]`（最多 1000 个合法主机名）；当前仅 Wix live 账号要求至少一个域名，保存前会规范化（小写、去尾点、去重），其他 provider 忽略。
 - `kind=live` 的 Spaceship 账号必须提供 `apiKey` 和 `apiSecret`；服务端再次调用 `GET /v1/domains` 校验凭据后才创建账号。
 - `kind=live` 的 Hostinger 账号只提供 `apiKey`（API Token），`apiSecret` 传空字符串；服务端调用 `GET /api/domains/v1/portfolio` 校验。
 - `kind=live` 的 OpenProvider 账号支持两种凭据：用户名 + 密码（`apiKey` / `apiSecret` 都非空），或直接 API Token（`apiKey` 为 token，`apiSecret` 为空）。服务端调用 `GET /v1/domains?limit=1` 校验；用户名/密码模式会先登录换 token。
 - `kind=live` 的 NameSilo 账号只提供单个 API Key（`apiKey`），`apiSecret` 传空字符串；服务端调用 `GET /apibatch/listDomains?pageSize=1&page=1` 校验。自动化请求统一走 `https://www.namesilo.com/apibatch`，以查询参数 `version=1&type=json&key=<API_KEY>` 传递凭据，错误消息与日志不回显 key。
+- `kind=live` 的 Wix 账号必须提供 `apiKey`（API Key）、`accountId`（Wix Account ID）与至少一个 `domainInventory` 域名；服务端以 `Authorization: <apiKey>` + `wix-account-id: <accountId>` 调用 `GET /domains/v1/registered-domains/{首个域名}` 校验（需要 Manage Domains 权限），错误不包含 API Key、Account ID 或联系人数据。
 - Spaceship 首次同步在创建请求内执行：拉取全部域名并写入本地 SQLite；同步失败时账号保留为 `error`，可调用 `POST /accounts/:id/sync` 重试。
 - Hostinger 首次同步同样在创建请求内执行：先拉列表，再补全活跃域名详情；详情请求按 90 次/分钟限流节流。
 - OpenProvider 首次同步只拉列表分页，不逐域名请求详情；授权码字段在入库前剔除。
 - NameSilo 首次同步先分页拉取 `listDomains`（`pageSize=1000`），再按默认 1000ms 间隔逐域名调用 `getDomainInfo` 补全状态、到期、NS、锁定、隐私与自动续费；详情失败保留列表字段并标记 `flags.detailMissing` 与 `syncError`，认证/限流/服务错误终止同步。
+- Wix 首次同步按 `domainInventory` 顺序逐域名调用 `GET /domains/v1/registered-domains/{domain}`（默认 1000ms 间隔，`WIX_DETAIL_DELAY_MS` 可覆盖），不请求不存在的集合端点；`icannVerification.status` 映射生命周期提示，NS、隐私/DNSSEC/保险与创建/更新时间入库；联系人、TLD 数据、待验证邮箱与 `subscriptionId` 在入库前剔除。到期日、自动续费、转移锁与生命周期状态不返回，`autoRenew`/`locked` 按未知展示与导出留空；域名级 404/拒绝保留占位记录并标记 `flags.detailMissing` 与 `syncError`，认证/限流/服务错误终止同步。
 - `kind=mock` 的账号仍接受任意非空凭据，不访问真实网络，并立即生成演示域名。
 
 响应 `201`：`Account`。`domainCount` 为首次同步后的本地域名数。
@@ -511,7 +516,8 @@ interface StatsSummary {
   "label": "新标签",
   "mode": "read_write",
   "syncPaused": true,
-  "credentials": { "apiKey": "…", "apiSecret": "…" }
+  "credentials": { "apiKey": "…", "apiSecret": "…", "accountId": "…" },
+  "domainInventory": ["example.com"]
 }
 ```
 
@@ -524,12 +530,13 @@ interface StatsSummary {
 - Hostinger 凭据更新时只需传 `apiKey`，`apiSecret` 传空字符串。
 - OpenProvider 更新凭据时沿用创建时的两种模式：用户名/密码两个字段都非空，或 API Token 只传 `apiKey`、`apiSecret` 为空。
 - NameSilo 更新凭据时只传 `apiKey`，`apiSecret` 传空字符串。
+- Wix 更新凭据时必须同时提供 `apiKey` 与 `accountId`；只修改 `domainInventory` 时可不传 `credentials`，服务端使用已保存凭据与新清单重新测试连接后保存并触发同步。凭据或清单校验失败返回 `422 PROVIDER_AUTH`；清单为空返回 `400 CREDENTIALS_REQUIRED`，非法域名返回 `400 VALIDATION_ERROR`。
 - 返回更新后的 `Account`，不返回凭据。
 - 账号不存在返回 `404 NOT_FOUND`。
 
 ### `POST /accounts/test-connection`
 
-测试尚未保存的账号连接。Spaceship、Hostinger、OpenProvider 和 NameSilo 会调用真实 API；`kind=mock` 不访问网络，用于表单内“测试连接”按钮。Hostinger 只需要 `apiKey`（Token），`apiSecret` 可传空字符串；OpenProvider 支持用户名/密码或 Token 两种模式；NameSilo 只需 `apiKey`（API Key），`apiSecret` 传空字符串。
+测试尚未保存的账号连接。Spaceship、Hostinger、OpenProvider、NameSilo 和 Wix 会调用真实 API；`kind=mock` 不访问网络，用于表单内“测试连接”按钮。Hostinger 只需要 `apiKey`（Token），`apiSecret` 可传空字符串；OpenProvider 支持用户名/密码或 Token 两种模式；NameSilo 只需 `apiKey`（API Key），`apiSecret` 传空字符串；Wix 需要 `apiKey`、`accountId` 与 `domainInventory`（至少一个域名用于探测），可选 `domainInventory` 见 `AccountCreate`。
 
 请求：
 
@@ -545,7 +552,9 @@ interface StatsSummary {
 
 ### `POST /accounts/:id/test`
 
-请求：无 body。
+请求 body 可选。Wix 可传 `{ "domainInventory": ["example.com"] }` 使用已保存凭据测试新清单；其他 provider 忽略。不传时使用账号已保存清单。
+
+响应：
 
 响应：
 
@@ -855,7 +864,7 @@ interface OpenproviderBillingList<T> {
 - `force=true`：忽略手动跳过、认证失败阻断与新鲜度阈值，有效 `skipFreshMinutes=0`，所选账号全部进入尝试同步。`force=false`：启用跳过资格；有效阈值取请求 `skipFreshMinutes` 或 `GET /settings` 的 `sync.skipFreshMinutes`（缺失或非法回退 `0`）。
 - `skipFreshMinutes`：可选的 `0–1440` 整数，仅 `force=false` 时生效；显式传入时覆盖已保存设置，省略时读取服务端设置。`SyncRun.skipFreshMinutes` 回显本次任务实际使用的有效阈值。
 - 已有运行中任务返回 `409 SYNC_RUN_ACTIVE`，`details.runId` 为当前任务 ID。
-- 注册商 lane 与并发：Spaceship 最多 3 个账号并发，Hostinger、OpenProvider 与 NameSilo 各最多 1 个；lane 独立排队，整体安全上限 6 个账号并发。Hostinger 详情节流由 provider 保持 800ms/域名，NameSilo 详情默认 1000ms/域名（`NAMESILO_DETAIL_DELAY_MS` 可覆盖）；本轮不做 429 自动重试。
+- 注册商 lane 与并发：Spaceship 最多 3 个账号并发，Hostinger、OpenProvider、NameSilo 与 Wix 各最多 1 个；lane 独立排队，整体安全上限 6 个账号并发。Hostinger 详情节流由 provider 保持 800ms/域名，NameSilo 详情默认 1000ms/域名（`NAMESILO_DETAIL_DELAY_MS` 可覆盖），Wix 按清单默认 1000ms/域名（`WIX_DETAIL_DELAY_MS` 可覆盖）；本轮不做 429 自动重试。
 - 跳过资格仅在 `force=false` 时按顺序判断：账号 `syncPaused` → `paused`；`lastErrorCode=PROVIDER_AUTH`（401/403）→ `auth_blocked`；`lastListSyncAt` 在阈值内且账号非 `error` → `fresh`。被跳过的条项不访问注册商，状态为 `skipped` 并保留 `skipReason`。
 - 响应 `202`：`SyncRun`。全部账号被跳过时任务立即以 `completed` 结束，`summary.skipped=total`。
 
@@ -957,7 +966,7 @@ interface OpenproviderBillingList<T> {
 
 ## 账号目录导入
 
-账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo；列映射见[账号目录导入与批量同步](account-directory-import.md)与[账号配置同步与移除账号设计](account-config-sync.md)。导入仅在本地保存或更新账号与凭据，不调用注册商 API、不测试连接、不同步域名。
+账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix；列映射见[账号目录导入与批量同步](account-directory-import.md)与[账号配置同步与移除账号设计](account-config-sync.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名。
 
 ### `GET /import/accounts`
 

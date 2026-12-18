@@ -27,3 +27,53 @@ export function normalizeDomainName(value: string): string | null {
   if (!name || name.length > 253 || /\s/.test(name)) return null;
   return name;
 }
+
+const INVENTORY_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+
+/**
+ * Normalize a hostname used in an explicit provider inventory (for example Wix).
+ *
+ * Unlike normalizeDomainName, this never strips `www.` or URL parts: inventory
+ * entries must be domain names already, so a pasted URL or subdomain is rejected
+ * instead of silently becoming a different domain.
+ */
+export function normalizeInventoryDomain(value: string): string | null {
+  const name = value.trim().toLowerCase().replace(/\.$/, "");
+  if (!name || name.length > 253) return null;
+  const labels = name.split(".");
+  if (labels.length < 2 || !labels.every((label) => INVENTORY_LABEL.test(label))) return null;
+  return name;
+}
+
+export function normalizeDomainInventory(values: string[]): {
+  domains: string[];
+  invalid: string[];
+} {
+  const domains: string[] = [];
+  const invalid: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of values) {
+    const token = raw.trim();
+    if (!token) continue;
+    const normalized = normalizeInventoryDomain(token);
+    if (!normalized) {
+      invalid.push(token);
+      continue;
+    }
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    domains.push(normalized);
+  }
+  return { domains, invalid };
+}
+
+export function parseDomainInventoryText(text: string): {
+  domains: string[];
+  invalid: string[];
+} {
+  const tokens = text
+    .split(/[\s,;|]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+  return normalizeDomainInventory(tokens);
+}

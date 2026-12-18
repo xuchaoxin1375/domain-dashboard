@@ -9,6 +9,7 @@ import {
   PROVIDER_INTEGRATIONS,
   PROVIDER_LABELS,
   PROVIDERS,
+  parseDomainInventoryText,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -67,6 +68,8 @@ interface AccountForm {
   credentialType: "username-password" | "token";
   apiKey: string;
   apiSecret: string;
+  accountId: string;
+  domainsText: string;
   testStatus: "idle" | "testing" | "ok" | "error";
   test: AccountTestResult | null;
 }
@@ -80,6 +83,8 @@ function emptyForm(): AccountForm {
     credentialType: "username-password",
     apiKey: "",
     apiSecret: "",
+    accountId: "",
+    domainsText: "",
     testStatus: "idle",
     test: null,
   };
@@ -328,35 +333,67 @@ export function AccountsPage() {
   const providerLive = PROVIDER_INTEGRATIONS[form.provider] === "live" && form.kind === "live";
   const credentialKind =
     form.kind === "live" ? PROVIDER_CREDENTIAL_KIND[form.provider] : "key-secret";
+  const accountIdTokenMode = credentialKind === "account-id-token";
   const openProviderModes = credentialKind === "username-password-or-token";
   const tokenMode = openProviderModes && form.credentialType === "token";
-  const tokenFieldLabel = form.provider === "namesilo" ? "API Key" : "API Token";
+  const tokenFieldLabel =
+    form.provider === "namesilo" || form.provider === "wix" ? "API Key" : "API Token";
   const providerNeedsSecret = credentialKind === "key-secret" || (openProviderModes && !tokenMode);
   const credentialHint = tokenMode
     ? tokenFieldLabel
-    : credentialKind === "username-password-or-token"
-      ? "用户名和密码"
-      : credentialKind === "key-secret"
-        ? "API Key 和 API Secret"
-        : tokenFieldLabel;
-  const credentialsChanged = form.apiKey.trim() !== "" || form.apiSecret.trim() !== "";
+    : accountIdTokenMode
+      ? "Account ID、API Key 和至少一个域名"
+      : credentialKind === "username-password-or-token"
+        ? "用户名和密码"
+        : credentialKind === "key-secret"
+          ? "API Key 和 API Secret"
+          : tokenFieldLabel;
+  const parsedInventory = parseDomainInventoryText(form.domainsText);
+  const wixInventoryDomains = parsedInventory.domains;
+  const wixInventoryError =
+    accountIdTokenMode && parsedInventory.invalid.length > 0
+      ? `域名清单包含无效域名：${parsedInventory.invalid.slice(0, 3).join("、")}。`
+      : accountIdTokenMode && wixInventoryDomains.length === 0
+        ? "请至少填写一个域名作为 Wix 同步清单。"
+        : "";
+  const showWixInventoryError =
+    Boolean(wixInventoryError) &&
+    (parsedInventory.invalid.length > 0 ||
+      form.domainsText.trim() !== "" ||
+      form.testStatus === "error");
+  const credentialsChanged =
+    form.apiKey.trim() !== "" ||
+    form.apiSecret.trim() !== "" ||
+    (accountIdTokenMode && form.accountId.trim() !== "");
+  const wixInventoryChanged =
+    Boolean(editing) &&
+    accountIdTokenMode &&
+    (wixInventoryDomains.join("\n") !== (editing?.domainInventory ?? []).join("\n") ||
+      parsedInventory.invalid.length > 0);
   const credentialsReady =
     !providerLive ||
-    (form.apiKey.trim() !== "" && (!providerNeedsSecret || form.apiSecret.trim() !== ""));
+    (accountIdTokenMode
+      ? form.apiKey.trim() !== "" && form.accountId.trim() !== "" && !wixInventoryError
+      : form.apiKey.trim() !== "" && (!providerNeedsSecret || form.apiSecret.trim() !== ""));
   const saveDisabled =
     !form.label.trim() ||
     (!editingMode && form.testStatus !== "ok") ||
-    (editingMode && credentialsChanged && form.testStatus !== "ok") ||
-    (!editingMode && providerLive && !credentialsReady);
+    (editingMode && (credentialsChanged || wixInventoryChanged) && form.testStatus !== "ok") ||
+    (!editingMode && providerLive && !credentialsReady) ||
+    (accountIdTokenMode && Boolean(wixInventoryError));
   const saveReason = !form.label.trim()
     ? "请填写账号标签。"
-    : !editingMode && providerLive && !credentialsReady
-      ? `请填写 ${credentialHint}。`
-      : !editingMode && form.testStatus !== "ok"
-        ? "请先测试连接。"
-        : editingMode && credentialsChanged && form.testStatus !== "ok"
-          ? "凭据已修改，请重新测试连接。"
-          : "";
+    : accountIdTokenMode && wixInventoryError
+      ? wixInventoryError
+      : !editingMode && providerLive && !credentialsReady
+        ? `请填写 ${credentialHint}。`
+        : !editingMode && form.testStatus !== "ok"
+          ? "请先测试连接。"
+          : editingMode && credentialsChanged && form.testStatus !== "ok"
+            ? "凭据已修改，请重新测试连接。"
+            : editingMode && wixInventoryChanged && form.testStatus !== "ok"
+              ? "域名清单已修改，请重新测试连接。"
+              : "";
 
   function handleImported() {
     void queryClient.invalidateQueries({ queryKey: ["accounts"] });
@@ -412,6 +449,8 @@ export function AccountsPage() {
       credentialType: "username-password",
       apiKey: "",
       apiSecret: "",
+      accountId: "",
+      domainsText: account.provider === "wix" ? (account.domainInventory ?? []).join("\n") : "",
       testStatus: "idle",
       test: null,
     });
@@ -460,7 +499,11 @@ export function AccountsPage() {
   }
 
   function liveCredentials() {
-    return { apiKey: form.apiKey, apiSecret: providerNeedsSecret ? form.apiSecret : "" };
+    return {
+      apiKey: form.apiKey,
+      apiSecret: providerNeedsSecret ? form.apiSecret : "",
+      ...(accountIdTokenMode ? { accountId: form.accountId.trim() } : {}),
+    };
   }
 
   function setCredentialType(credentialType: AccountForm["credentialType"]) {
@@ -469,6 +512,7 @@ export function AccountsPage() {
       credentialType,
       apiKey: "",
       apiSecret: "",
+      accountId: "",
       testStatus: "idle",
       test: null,
     }));
@@ -481,7 +525,13 @@ export function AccountsPage() {
   }
 
   async function runTest() {
-    if (providerLive && !credentialsReady && (!editing || credentialsChanged)) {
+    const onlyInventoryChanged = Boolean(editing) && !credentialsChanged;
+    const requiredMessage = accountIdTokenMode
+      ? wixInventoryError
+        ? wixInventoryError
+        : `请填写 ${credentialHint}。`
+      : `请填写 ${credentialHint}。`;
+    if (providerLive && !credentialsReady && !onlyInventoryChanged) {
       setForm((current) => ({
         ...current,
         testStatus: "error",
@@ -490,7 +540,21 @@ export function AccountsPage() {
           status: "error",
           latencyMs: 0,
           checkedAt: new Date().toISOString(),
-          message: `请填写 ${credentialHint}。`,
+          message: requiredMessage,
+        },
+      }));
+      return;
+    }
+    if (onlyInventoryChanged && accountIdTokenMode && wixInventoryError) {
+      setForm((current) => ({
+        ...current,
+        testStatus: "error",
+        test: {
+          ok: false,
+          status: "error",
+          latencyMs: 0,
+          checkedAt: new Date().toISOString(),
+          message: wixInventoryError,
         },
       }));
       return;
@@ -499,7 +563,10 @@ export function AccountsPage() {
     try {
       const result =
         editing && !credentialsChanged
-          ? await testAccount.mutateAsync(editing.id)
+          ? await testAccount.mutateAsync({
+              id: editing.id,
+              input: accountIdTokenMode ? { domainInventory: wixInventoryDomains } : undefined,
+            })
           : await testConnection({
               provider: form.provider,
               kind: form.kind,
@@ -508,6 +575,7 @@ export function AccountsPage() {
                 : form.apiKey.trim() || form.apiSecret.trim()
                   ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
                   : undefined,
+              ...(accountIdTokenMode ? { domainInventory: wixInventoryDomains } : {}),
             });
       setForm((current) => ({
         ...current,
@@ -533,12 +601,24 @@ export function AccountsPage() {
     const nextErrors: Record<string, string> = {};
     if (!form.label.trim()) nextErrors.label = "请填写账号标签。";
     if (!PROVIDER_AVAILABILITY[form.provider].available) nextErrors.form = "该注册商尚未接入。";
-    if (!editingMode && form.testStatus !== "ok") nextErrors.form = "请先测试连接。";
-    if (!editingMode && providerLive && !credentialsReady) {
+    if (accountIdTokenMode && wixInventoryError) nextErrors.form = wixInventoryError;
+    if (!nextErrors.form && !editingMode && form.testStatus !== "ok") {
+      nextErrors.form = "请先测试连接。";
+    }
+    if (!nextErrors.form && !editingMode && providerLive && !credentialsReady) {
       nextErrors.form = `请填写 ${credentialHint}。`;
     }
-    if (editingMode && credentialsChanged && form.testStatus !== "ok") {
+    if (!nextErrors.form && editingMode && credentialsChanged && form.testStatus !== "ok") {
       nextErrors.form = "凭据已修改，请重新测试连接。";
+    }
+    if (
+      !nextErrors.form &&
+      editingMode &&
+      !credentialsChanged &&
+      wixInventoryChanged &&
+      form.testStatus !== "ok"
+    ) {
+      nextErrors.form = "域名清单已修改，请重新测试连接。";
     }
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
@@ -549,6 +629,7 @@ export function AccountsPage() {
       : credentialsChanged
         ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
         : undefined;
+    const reloadChanged = credentialsChanged || wixInventoryChanged;
     try {
       if (editing) {
         const updated = await updateAccount.mutateAsync({
@@ -557,13 +638,16 @@ export function AccountsPage() {
             label: form.label.trim(),
             mode: form.mode,
             ...(credentials && credentialsChanged ? { credentials } : {}),
+            ...(accountIdTokenMode && wixInventoryChanged
+              ? { domainInventory: wixInventoryDomains }
+              : {}),
           },
         });
-        if (updated.kind === "live" && credentialsChanged) {
+        if (updated.kind === "live" && reloadChanged) {
           if (updated.status === "error") {
             notify("bad", "账号已更新，但同步失败", "请到账号列表点“同步”重试。");
           } else {
-            notify("ok", "账号已更新", "已用新凭据重新同步域名。");
+            notify("ok", "账号已更新", "已用新配置重新同步域名。");
           }
         } else {
           notify(
@@ -579,6 +663,7 @@ export function AccountsPage() {
           label: form.label.trim(),
           mode: form.mode,
           ...(credentials ? { credentials } : {}),
+          ...(accountIdTokenMode ? { domainInventory: wixInventoryDomains } : {}),
         });
         if (created.kind === "live") {
           if (created.status === "error") {
@@ -600,7 +685,7 @@ export function AccountsPage() {
     <>
       <PageHeader
         title="账号"
-        description="Spaceship、Hostinger、OpenProvider 和 NameSilo 直连真实 API。凭据只存本地密文。"
+        description="Spaceship、Hostinger、OpenProvider、NameSilo 和 Wix 直连真实 API。凭据只存本地密文。"
         actions={
           <>
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
@@ -619,7 +704,7 @@ export function AccountsPage() {
               <i />
               {accountDataLabel(accounts)}
             </span>
-            <span>Spaceship + Hostinger + OpenProvider + NameSilo 已接真实 API</span>
+            <span>Spaceship + Hostinger + OpenProvider + NameSilo + Wix 已接真实 API</span>
           </>
         }
       />
@@ -655,10 +740,12 @@ export function AccountsPage() {
       <div className="alert alert-info" style={{ marginBottom: 16 }}>
         <Icon name="info" size={16} />
         <div>
-          <strong>真实接入</strong>：Spaceship、Hostinger、OpenProvider 和 NameSilo 账号会调用真实
-          API 同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行 NS 变更需要{" "}
-          <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider 支持用户名/密码或 API
-          Token；NameSilo 使用 API Key。
+          <strong>真实接入</strong>：Spaceship、Hostinger、OpenProvider、NameSilo 和 Wix
+          账号会调用真实 API 同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行 NS
+          变更需要 <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider
+          支持用户名/密码或 API Token；NameSilo 使用 API Key；Wix 使用 Account ID + API
+          Key，并需提供域名清单（Wix 公开 API
+          无全量列表，且不返回到期时间、自动续费、转移锁与生命周期状态）。
         </div>
       </div>
 
@@ -767,8 +854,8 @@ export function AccountsPage() {
           <h3>还没有账号</h3>
           <p>
             {mockEnabled
-              ? "添加一个 Spaceship、Hostinger、OpenProvider 或 NameSilo 账号后会同步真实域名；Mock 模式已开启，也可创建演示账号。"
-              : "添加一个 Spaceship、Hostinger、OpenProvider 或 NameSilo 账号后会同步真实域名。"}
+              ? "添加一个 Spaceship、Hostinger、OpenProvider、NameSilo 或 Wix 账号后会同步真实域名；Mock 模式已开启，也可创建演示账号。"
+              : "添加一个 Spaceship、Hostinger、OpenProvider、NameSilo 或 Wix 账号后会同步真实域名。"}
           </p>
           <button className="btn btn-primary" type="button" onClick={openCreate}>
             <Icon name="plus" size={15} /> 添加账号
@@ -868,7 +955,7 @@ export function AccountsPage() {
               </thead>
               <tbody>
                 {pageAccounts.map((account) => {
-                  const testing = testAccount.isPending && testAccount.variables === account.id;
+                  const testing = testAccount.isPending && testAccount.variables?.id === account.id;
                   const runItem = runItemByAccount.get(account.id);
                   const itemPending = runItem?.status === "running" || runItem?.status === "queued";
                   const syncBusy = Boolean(activeRun) || starting;
@@ -1034,7 +1121,7 @@ export function AccountsPage() {
                             disabled={testing}
                             onClick={() => {
                               void testAccount
-                                .mutateAsync(account.id)
+                                .mutateAsync({ id: account.id })
                                 .then((result) =>
                                   notify(
                                     result.ok ? "ok" : "bad",
@@ -1244,6 +1331,8 @@ export function AccountsPage() {
                     ...form,
                     provider: event.target.value as AccountForm["provider"],
                     credentialType: "username-password",
+                    accountId: "",
+                    domainsText: "",
                     testStatus: "idle",
                     test: null,
                   })
@@ -1289,6 +1378,8 @@ export function AccountsPage() {
                     credentialType: "username-password",
                     apiKey: "",
                     apiSecret: "",
+                    accountId: "",
+                    domainsText: "",
                     testStatus: "idle",
                     test: null,
                   })
@@ -1355,6 +1446,25 @@ export function AccountsPage() {
             </div>
           ) : null}
           <div className="form-grid">
+            {accountIdTokenMode ? (
+              <div className="field">
+                <label htmlFor="account-tenant-id">Account ID</label>
+                <input
+                  id="account-tenant-id"
+                  value={form.accountId}
+                  placeholder={editingMode ? "留空表示不修改" : "Wix Account ID（GUID）"}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      accountId: event.target.value,
+                      testStatus: "idle",
+                      test: null,
+                    })
+                  }
+                  autoComplete="off"
+                />
+              </div>
+            ) : null}
             <div className="field">
               <label htmlFor="account-key">
                 {tokenMode
@@ -1417,6 +1527,39 @@ export function AccountsPage() {
               </div>
             ) : null}
           </div>
+          {accountIdTokenMode ? (
+            <div className="field">
+              <label htmlFor="account-wix-domains">域名清单</label>
+              <textarea
+                id="account-wix-domains"
+                rows={4}
+                value={form.domainsText}
+                placeholder={"example.com\nshop.example.com"}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    domainsText: event.target.value,
+                    testStatus: "idle",
+                    test: null,
+                  })
+                }
+                aria-invalid={showWixInventoryError}
+                aria-describedby="account-wix-domains-help"
+              />
+              <span className="field-help" id="account-wix-domains-help">
+                Wix 公开 API
+                不提供全量域名列表，也不返回到期时间、自动续费、转移锁或生命周期状态。每行一个域名（或用逗号/分号分隔），API
+                Key 需具备 Manage Domains 权限。当前识别 {wixInventoryDomains.length} 个域名
+                {parsedInventory.invalid.length > 0
+                  ? `，${parsedInventory.invalid.length} 个无效：${parsedInventory.invalid.slice(0, 3).join("、")}`
+                  : ""}
+                。
+              </span>
+              {showWixInventoryError ? (
+                <span className="field-error">{wixInventoryError}</span>
+              ) : null}
+            </div>
+          ) : null}
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <button
               className="btn btn-secondary"
@@ -1434,7 +1577,7 @@ export function AccountsPage() {
             </button>
             <span className="field-help">
               {editingMode
-                ? "修改凭据后需要重新测试才能保存。"
+                ? "修改凭据或域名清单后需要重新测试才能保存。"
                 : providerLive
                   ? `将调用 ${PROVIDER_LABELS[form.provider]} API 校验凭据；新增账号必须测试成功后才能保存。`
                   : "新增账号必须测试成功后才能保存。"}

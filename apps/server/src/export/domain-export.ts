@@ -1,4 +1,8 @@
-import { type DomainSummary, PROVIDER_AUTO_RENEW_KNOWN } from "@domain-dashboard/shared";
+import {
+  type DomainSummary,
+  PROVIDER_AUTO_RENEW_KNOWN,
+  PROVIDER_LOCK_KNOWN,
+} from "@domain-dashboard/shared";
 import type { DomainExportRecord } from "../domains/query.js";
 import { buildXlsx, type XlsxColumn } from "./xlsx.js";
 
@@ -118,6 +122,9 @@ function verificationStatus(record: DomainExportRecord): string {
   if (record.domain.provider === "openprovider") {
     return asString(record.flags.verificationEmailStatus) ?? "";
   }
+  if (record.domain.provider === "wix") {
+    return asString(record.flags.icannVerificationStatus) ?? "";
+  }
   return "";
 }
 
@@ -139,6 +146,9 @@ function registrationDateValue(record: DomainExportRecord): string | null {
       asString(asObject(record.raw.list).created) ??
       asString(record.raw.created)
     );
+  }
+  if (record.domain.provider === "wix") {
+    return asString(record.flags.registrationDate) ?? asString(record.raw.createdDate);
   }
   return null;
 }
@@ -229,7 +239,9 @@ function domainExportRows(
       PROVIDER_AUTO_RENEW_KNOWN[domain.provider as keyof typeof PROVIDER_AUTO_RENEW_KNOWN]
         ? domain.autoRenew
         : null,
-      domain.locked,
+      PROVIDER_LOCK_KNOWN[domain.provider as keyof typeof PROVIDER_LOCK_KNOWN]
+        ? domain.locked
+        : null,
       domain.privacy,
       domain.nameservers.map((ns) => ns.host).join("; "),
       domain.lastSyncedAt,

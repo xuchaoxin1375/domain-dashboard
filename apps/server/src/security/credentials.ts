@@ -5,6 +5,8 @@ export interface Credentials {
   apiSecret: string;
   // 可选：OpenProvider 适配器据此使用生产/沙箱 API 基址；其他注册商忽略。
   endpoint?: string;
+  // 可选：Wix 账号级 API 需要的 Account ID（GUID），其他注册商忽略。
+  accountId?: string;
 }
 
 const ALGORITHM = "aes-256-gcm";
@@ -33,6 +35,7 @@ export function decryptCredentials(payload: string, key: Buffer): Credentials | 
     const parsed = JSON.parse(plaintext) as Credentials;
     if (typeof parsed.apiKey !== "string" || typeof parsed.apiSecret !== "string") return null;
     if (parsed.endpoint !== undefined && typeof parsed.endpoint !== "string") return null;
+    if (parsed.accountId !== undefined && typeof parsed.accountId !== "string") return null;
     return parsed;
   } catch {
     return null;

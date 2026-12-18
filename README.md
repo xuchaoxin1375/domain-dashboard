@@ -2,7 +2,7 @@
 
 本地单用户域名控制台，用 Cloudflare-inspired 面板统一管理多家注册商的域名资产、状态与 **NS(Name Server, 域名服务器) 委派变更**。
 
-当前版本已完成 Phase 0 的本地可验收链路，并接入 **Spaceship、Hostinger、OpenProvider 与 NameSilo 真实 API**：账号测试、域名同步、列表/详情/导出使用真实数据；四家注册商的 NS 变更走同一适配器。账号默认开放写权限，可在编辑弹窗切回只读；真实注册商写入路径已实现，但尚未用真实域名做变更测试。
+当前版本已完成 Phase 0 的本地可验收链路，并接入 **Spaceship、Hostinger、OpenProvider、NameSilo 真实 API** 与 **Wix 受限接入**：前四家账号测试、域名同步、列表/详情/导出使用真实数据并已实测；Wix 为受限接入（需外部域名清单，无全量列表/到期/续费/锁/生命周期字段），当前因 Wix 平台 API Key 权限映射导致注册域名端点返回 403，真实读取尚未验证（详见 [SPEC-0011](docs/specs/0011-wix-live.md) 与 [API 接入状态](docs/provider-api-notes.md)）。五家注册商的 NS 变更走同一适配器；账号默认开放写权限，可在编辑弹窗切回只读；真实注册商写入路径已实现，但尚未用真实域名做变更测试。
 
 ### 快速开始
 
@@ -98,6 +98,7 @@ pnpm start
 - OpenProvider 真实接入：用户名/密码或 API Token 两种凭据；用户名/密码自动换 48 小时 token 并在进程内缓存；同步全部域名、状态/到期/自动续费/NS/锁定/隐私；NS 变更通过 `PUT /v1/domains/{id}` 写入 `name_servers`，写入后回读；授权码不入库、不展示。
 - NameSilo 真实接入：单个 API Key（`apibatch` 批次端点、GET 查询参数）；分页拉取列表并按默认 1000ms 间隔逐域名补全详情，映射状态/到期/NS/锁定/隐私/自动续费与注册日期；NS 变更通过 `changeNameServers` 写入 `ns1..ns13`（应用层仍限制 2–6 个），写入后回读。
 - NameSilo 账单查询（只读）：live NameSilo 账号行提供“账单”入口，弹窗显示 USD 余额、历史订单列表与选中订单明细；服务端只调用 `/apibatch` 的 `getAccountBalance`、`listOrders`、`orderDetails`，进程内串行节流且不自动重试，响应 `Cache-Control: no-store`，账单结果不写 SQLite、日志或浏览器持久化存储；详见 [NameSilo 账单查询设计](docs/design/namesilo-billing.md)。
+- Wix 真实接入（受限）：账号页可填写 `Account ID`、`API Key` 与域名清单，`wix.csv` 支持 `account,password,api_key,account_id,domains`；按清单逐域名读取 NS、ICANN 验证状态、隐私/DNSSEC/保险与创建/更新时间，联系人/TLD 敏感数据入库前剔除；到期/续费/自动续费/转移锁/生命周期不返回，界面显示 `—` 或未知、导出留空；Wix NS 变更只接受恰好 2 个不同 NS，写入后回读；当前真实 Wix 读取因 Wix 平台 API Key 权限映射返回 403 而阻塞，未完成真实同步与导出验证；详见 [Wix 真实接入（受限）](docs/design/wix-live.md) 与 [SPEC-0011](docs/specs/0011-wix-live.md)。
 - OpenProvider 账单查询（只读）：live OpenProvider 账号行提供“账单”入口，弹窗显示按账户币种格式化的余额与预留余额，并在“交易记录 / 支付记录 / 发票”三个视图间切换分页列表（10/20/50，默认 10）；服务端只调用 `/resellers?with_settings=true`、`/transactions`、`/payments`、`/invoices` 只读 GET（登录 token 复用既有认证），响应 `Cache-Control: no-store`，不自动重试，不调用财务写操作，账单结果不写 SQLite、日志值或浏览器持久化存储；详见 [OpenProvider 账单查询设计](docs/design/openprovider-billing.md)。
 - 2026-12-15 域名默认统计口径：默认分类“活跃账号”只排除账号认证失败（`PROVIDER_AUTH`）账号，计入非认证失败账号下的所有域名状态（含被停止解析、已过期、宽限/赎回等）；设置页“域名统计”分组提供“忽略认证失败账号”开关，默认开启，关闭后默认口径改为全部本地域名。域名页工具栏提供“活跃账号 / 账号认证失败 / 被停止解析 / 全部域名”分类下拉与全库计数；显式“账号认证失败”或“全部域名”始终可查看与导出被忽略账号；概览默认统计、侧栏域名徽标、域名列表、账号页摘要、默认导出与 NS 候选共用同一默认口径，详见 [域名默认统计口径与忽略认证失败账号设置](docs/design/domain-default-scope.md)。域名表拆分为“域名状态”与独立的“账号状态”两列：账号认证失败时，原标准状态为 `active` 的域名在域名状态列改显中性灰“数据过期”，账号状态列独立显示“认证失败”（其余为正常/需要处理/未检查）；域名状态表头 info 可查看判断标准；筛选器支持“账号状态”（正常 / 认证失败 / 需要处理 / 未检查）、“标准状态”与“到期时间”，口径详见 [域名状态判定与显示规则](docs/design/domain-status.md)。
 - 概览：状态指标、需要关注、账号健康、到期与注册商分布；页头“全量刷新”触发服务端同步任务，从所有真实账号拉取最新域名列表并展示进度，完成后自动重读本地数据；不修改 DNS 或名称服务器。
@@ -109,8 +110,8 @@ pnpm start
 - 应用生命周期：宿主可通过 `DD_APP_SHELL`、`DD_LIFECYCLE_CONTROL` 或 Electron preload 桥 `window.ddDesktop` 注入能力；顶栏本地管理员菜单按能力显示退出应用、停止服务与重启服务，默认普通浏览器与局域网全部隐藏。停止/重启接口仅限回环地址，沿用认证、CSRF 与回环 `Host` 校验；存在运行中任务时二次确认 `force`；重启由宿主 supervisor 消费退出码 `75`，服务进程不自重启；详见 [应用运行形态与生命周期控制](docs/design/app-lifecycle.md)。
 - 本地运维命令与待重启提示：`pnpm ops stop` 校验运行记录、健康身份、实例锁与本机运维令牌后优雅停止，存在运行中任务时默认拒绝、`--force` 才继续；`pnpm ops restart` 复用同一停止流程并保持或显式覆盖监听模式（新增 `--no-lan` 临时强制仅回环）；`pnpm ops status --json` 输出模式、入口、认证、启动时间与构建状态，并区分未运行/记录过期/损坏/不可达/不可验证；健康接口新增 `startedAt` 与 `buildChanged`，构建产物更新后 WebUI 在顶栏下方显示待重启通知条，具备重启能力时提供“重启服务”按钮，否则提示运行 `pnpm ops restart`；详见 [本地 WebUI 运维体验与命令行控制](docs/design/local-ops-experience.md) 与 [SPEC-0010](docs/specs/0010-local-ops-completion.md)。
 - Electron Windows 桌面应用：独立桌面窗口通过 `utilityProcess` 使用 Electron 内置 Node（45.7.0 内置 Node 24.23.0）运行同一 Fastify 服务，复用现有前端、SQLite 与 `%LOCALAPPDATA%\domain-dashboard\{data,logs,.env}`；`pnpm package:electron` 生成单个 NSIS 每用户安装器 `domain-dashboard-<version>-win-x64-setup.exe`（无需管理员，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，开始菜单/桌面快捷方式与卸载器，卸载保留数据）。发布升级时递增根 `package.json` 版本并重新生成安装器，用户关闭应用后运行新安装器即可同目录覆盖升级并保留数据，卸载登记只保留一项，不会并列安装；首版不含自动更新。顶栏管理员菜单显示“退出应用”“重启服务”（首版不暴露“停止服务”），运行中任务展示计数并二次确认，重启返回实际地址后自动刷新；关闭窗口走优雅停止，启动失败或服务异常退出显示本地错误页并可重新启动或退出；前端/主进程提供单实例锁与同数据目录已有外部服务提示，图标复用现有品牌标记；详见 [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)。
-- 账号：新增/编辑、移除账号（确认本地域名缓存删除影响；配置来源账号可同时删除对应 CSV 行）、默认可写（可切回只读）、连接测试、Spaceship/Hostinger/OpenProvider/NameSilo 真实同步、Mock 演示账号（默认关闭，需显式开启）、同步账号配置（默认 `~/Desktop/deploy_configs/domain_accounts`，按文件名或 `provider` 列识别注册商；导入仅本地保存或更新账号与凭据，不测试、不同步，测试与同步由用户在账号页手动触发；差异总览区分新建、更新（含标签改名并保留原账号与域名缓存）、未变化、冲突/缺少凭据与待移除账号；“应用配置变更”在同一弹窗确认后先导入再移除并复核配置；CSV 中已不存在的配置来源 live 账号在待移除账号标签页列出并确认后移除本地缓存；另有“全新导入”模式确认后清空全部本地账号与域名缓存并按当前配置重建，不影响注册商后台、设置与名称服务器操作审计）。
-- 批量刷新：概览页“全量刷新”与账号页“全量刷新/同步”共用服务端同步任务；按注册商分独立队列（Spaceship 3、Hostinger 1、OpenProvider 1、NameSilo 1 并发），面板按注册商分组显示阶段、分页/详情进度、当前域名、耗时、取消、失败重试与最近结果，账号可展开查看统计和事件；顶栏显示进度，离开页面或刷新后可恢复；概览数据随完成项自动刷新。两页页头“全量刷新”为 Split Button，箭头菜单“选择同步范围…”打开范围弹层，使用共享表格展示 live 账号（账号/注册商/账号状态/本地域名/上次同步/跳过预览），支持搜索标签或 ID、按注册商、账号状态、跳过预览四类 AND 筛选与重置，跨筛选保留已选，表头三态选择与摘要“全选/取消当前结果”“清空已选”配合选择任意注册商或指定账号混合刷新；默认全选并沿用跳过规则（表格预览跳过原因与预计跳过摘要），可显式开启“强制同步”忽略手动跳过、认证失败阻断与新鲜度阈值；`POST /sync-runs` 支持 `providerIds`/`accountIds`/`force` 并回显 `force`，详见 [SPEC-0006](docs/specs/0006-sync-scope-selection.md)。
+- 账号：新增/编辑、移除账号（确认本地域名缓存删除影响；配置来源账号可同时删除对应 CSV 行）、默认可写（可切回只读）、连接测试、Spaceship/Hostinger/OpenProvider/NameSilo/Wix 真实同步、Mock 演示账号（默认关闭，需显式开启）、同步账号配置（默认 `~/Desktop/deploy_configs/domain_accounts`，按文件名或 `provider` 列识别注册商；导入仅本地保存或更新账号与凭据，不测试、不同步，测试与同步由用户在账号页手动触发；差异总览区分新建、更新（含标签改名并保留原账号与域名缓存）、未变化、冲突/缺少凭据与待移除账号；“应用配置变更”在同一弹窗确认后先导入再移除并复核配置；CSV 中已不存在的配置来源 live 账号在待移除账号标签页列出并确认后移除本地缓存；另有“全新导入”模式确认后清空全部本地账号与域名缓存并按当前配置重建，不影响注册商后台、设置与名称服务器操作审计）。
+- 批量刷新：概览页“全量刷新”与账号页“全量刷新/同步”共用服务端同步任务；按注册商分独立队列（Spaceship 3、Hostinger 1、OpenProvider 1、NameSilo 1、Wix 1 并发），面板按注册商分组显示阶段、分页/详情进度、当前域名、耗时、取消、失败重试与最近结果，账号可展开查看统计和事件；顶栏显示进度，离开页面或刷新后可恢复；概览数据随完成项自动刷新。两页页头“全量刷新”为 Split Button，箭头菜单“选择同步范围…”打开范围弹层，使用共享表格展示 live 账号（账号/注册商/账号状态/本地域名/上次同步/跳过预览），支持搜索标签或 ID、按注册商、账号状态、跳过预览四类 AND 筛选与重置，跨筛选保留已选，表头三态选择与摘要“全选/取消当前结果”“清空已选”配合选择任意注册商或指定账号混合刷新；默认全选并沿用跳过规则（表格预览跳过原因与预计跳过摘要），可显式开启“强制同步”忽略手动跳过、认证失败阻断与新鲜度阈值；`POST /sync-runs` 支持 `providerIds`/`accountIds`/`force` 并回显 `force`，详见 [SPEC-0006](docs/specs/0006-sync-scope-selection.md)。
 - 跳过与阈值：新增“系统 → 设置”页面（`/settings`），左侧分组导航包含“同步”与“域名统计”两组：“同步”提供“全量刷新跳过最近 N 分钟内已同步的账号（0–1440 分钟）”，“域名统计”提供默认开启的“忽略认证失败账号”开关；设置保存在服务端 SQLite，对所有设备生效；概览与账号页页头快捷输入与设置页共用同一份同步阈值，不再使用 `localStorage`。按规则刷新（全量或范围弹层强制关闭）生效；范围弹层开启“强制同步”时忽略这些规则且有效阈值为 0；账号表“跳过全量”可持久标记账号，401/403 认证失败会在下次按规则刷新自动跳过；跳过项保留在结果中并显示原因与上次同步时间，单账号同步/重试/刷新跳过项始终强制执行。账号表“最后同步”显示相对时间与精确时间 tooltip。修改域名统计开关后概览、侧栏、域名页与账号页查询自动刷新。
 - 账号域名：账号表“域名数”列带箭头直链到 `/domains?accountId=<id>`；域名页显示账号作用域条与可回退面包屑，并修复单独按账号筛选时筛选 chip 与清除入口不显示的问题。
 - NS 变更：域名详情抽屉打开即进入 NS 编辑态（可写账号），保存前展示一次确认与风险；批量仍走三步向导，选择域名支持注册商/账号/状态筛选与清单选择（粘贴或文件导入，可切换清理）。两种入口都复用预览 diff、幂等键、逐域名回读、部分失败与重试入口；Spaceship、Hostinger、OpenProvider 与 NameSilo 写入后都调用详情接口回读。OpenProvider 使用 NS 分组的域名会先清空分组再写入自定义 NS。
@@ -120,7 +121,7 @@ pnpm start
 
 ### 本轮边界
 
-- Spaceship、Hostinger、OpenProvider、NameSilo 已接真实读取；四家 NS 写入路径已实现并有 fixture 测试，但尚未用真实域名执行变更与回读。OpenProvider 的 `ns_group` 清空路径同样未实测。
+- Spaceship、Hostinger、OpenProvider、NameSilo 已接真实读取并验证；Wix 为受限接入（外部域名清单、无全量列表端点、无到期/自动续费/转移锁/生命周期字段、NS 仅支持恰好 2 个），本机 `wix.csv` 已补齐 `domains=brithomehardwareuk.com` 与全权限账号级 API Key，但 Wix 平台仍对 `registered-domains` 端点返回 403，要求公开文档与 API Keys Manager 均未列出的内部权限 `premium:domains:v1:registered_domain:get_registered_domain`（同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 均为 200），已导入的 Wix 账号同步失败、无域名入库，Wix 真实只读同步/导出与 NS 写入尚未验证（详见 [SPEC-0011](docs/specs/0011-wix-live.md) 与 [API 接入状态](docs/provider-api-notes.md)）；五家 NS 写入路径已实现并有 fixture 测试，但尚未用真实域名执行变更与回读。OpenProvider 的 `ns_group` 清空路径同样未实测。
 - OpenProvider 已接真实同步（2026-12-14 实测 21 个域名，当前账号 68 个域名）与只读账单查询（余额、预留余额、交易记录、支付记录、发票空态）；NameSilo 已接真实同步（2026-12-17 只读验证连接与 1 个域名同步）与只读账单查询（余额、订单列表、订单明细）；NS 写入已实现，自动续费/锁定/隐私等写操作未实现，不提供充值、下单或续费入口。西部数码、Truehost 未接入。各注册商的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
 - 2026-12-14 起新建账号与目录导入默认可写；已有 live 只读账号已通过数据库迁移改为可写。需要只读保护时在账号编辑弹窗切回只读，NS 向导会跳过只读账号的域名。
 - 域名详情抽屉已支持直接编辑 NS；DNS 记录（A/AAAA/CNAME/MX/TXT 等）仍未实现，记为后续缺口。
@@ -163,6 +164,8 @@ pnpm start
 - [OpenProvider 真实接入](docs/design/openprovider-live.md)
 - [NameSilo 真实接入](docs/design/namesilo-live.md)
 - [NameSilo 真实接入（SPEC-0007）](docs/specs/0007-namesilo-live.md)
+- [Wix 真实接入（受限）](docs/design/wix-live.md)
+- [Wix 真实接入（受限）（SPEC-0011）](docs/specs/0011-wix-live.md)
 - [NameSilo 账单查询设计](docs/design/namesilo-billing.md)
 - [NameSilo 账单查询（SPEC-0008）](docs/specs/0008-namesilo-billing.md)
 - [OpenProvider 账单查询设计](docs/design/openprovider-billing.md)
