@@ -61,3 +61,4 @@
 | [SPEC-0010](0010-local-ops-completion.md) | 本地运维命令收尾 | Implemented | 2026-12-17 | [设计说明](../design/local-ops-experience.md) |
 | [SPEC-0011](0011-wix-live.md) | Wix 真实接入（受限） | Accepted | 2026-12-18 | [设计说明](../design/wix-live.md) |
 | [SPEC-0012](0012-ultahost-live.md) | Ultahost 真实接入 | Accepted | 2026-12-18 | [设计说明](../design/ultahost-live.md) |
+| [SPEC-0013](0013-registry-ns-reference.md) | 注册局名称服务器参考 | Implemented | 2026-12-18 | [设计说明](../design/registry-ns-reference.md) |

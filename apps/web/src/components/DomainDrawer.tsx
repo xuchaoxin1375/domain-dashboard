@@ -8,7 +8,7 @@ import {
   type WhoisLookupResult,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../api/client.js";
 import {
@@ -22,6 +22,11 @@ import { formatDateLong, formatDateTime, splitDomain } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { createIdempotencyKey } from "../lib/ids.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
+import {
+  describeRegistryNameserverReference,
+  needsRegistryNameserverReference,
+  type RegistryNameserverReference,
+} from "../lib/registry-ns.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
 import { ProviderBadge } from "./ProviderBadge.js";
@@ -47,6 +52,153 @@ function editableNameservers(domain: DomainDetail, max: number): string[] {
   const values = domain.nameservers.map((ns) => ns.host).slice(0, max);
   while (values.length < 2) values.push("");
   return values;
+}
+
+function RegistryNameserverReferenceBlock({
+  reference,
+  pending,
+  refreshError,
+  onRefresh,
+  onCopy,
+}: {
+  reference: RegistryNameserverReference | null;
+  pending: boolean;
+  refreshError: string;
+  onRefresh: () => void;
+  onCopy: (value: string) => void;
+}) {
+  const unavailable = reference?.kind === "unavailable";
+  const refreshing = pending && Boolean(reference);
+  const buttonDisabled = pending || !reference;
+  return (
+    <div
+      className={unavailable ? "alert alert-warning" : "callout"}
+      style={{
+        marginTop: 12,
+        display: "grid",
+        gap: 8,
+        alignItems: "stretch",
+        fontSize: "var(--text-xs)",
+      }}
+      role={unavailable ? "alert" : undefined}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            flexWrap: "wrap",
+            minWidth: 0,
+          }}
+        >
+          <Icon name={unavailable ? "alert" : "info"} size={14} />
+          <strong>{unavailable ? "注册局参考不可用" : "注册局参考"}</strong>
+          {reference?.source ? (
+            <span className="kind-badge">{reference.source === "rdap" ? "RDAP" : "WHOIS"}</span>
+          ) : null}
+          {reference?.cached ? <span className="kind-badge">缓存命中</span> : null}
+          <span className="field-help">可能有延迟</span>
+        </span>
+        <button
+          className="btn btn-secondary btn-sm"
+          type="button"
+          style={{ marginLeft: "auto" }}
+          disabled={buttonDisabled}
+          onClick={onRefresh}
+        >
+          <Icon
+            name={pending ? "loader" : reference ? "refresh" : "loader"}
+            size={13}
+            className={pending || !reference ? "spin" : undefined}
+          />
+          {pending
+            ? reference
+              ? "刷新中…"
+              : "查询中…"
+            : reference
+              ? reference.kind === "unavailable"
+                ? "重新查询"
+                : "刷新参考"
+              : "查询中…"}
+        </button>
+      </div>
+      {!reference ? (
+        <div role="status" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <Icon name="loader" size={14} className="spin" /> 正在查询注册局参考…
+        </div>
+      ) : null}
+      {reference?.fetchedAt ? (
+        <div className="meta-line">
+          <span>查询于 {formatDateTime(reference.fetchedAt)}</span>
+          {refreshing ? (
+            <span role="status" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <Icon name="loader" size={12} className="spin" /> 正在刷新参考…
+            </span>
+          ) : null}
+        </div>
+      ) : refreshing ? (
+        <div className="meta-line" role="status">
+          <Icon name="loader" size={12} className="spin" /> 正在刷新参考…
+        </div>
+      ) : null}
+      {reference?.kind === "available" ? (
+        <div className="ns-list">
+          {reference.hosts.map((host) => (
+            <div className="ns-row" key={host}>
+              <code title={host}>{host}</code>
+              <button
+                className="icon-btn icon-btn-sm"
+                type="button"
+                aria-label={`复制注册局参考 ${host}`}
+                onClick={() => onCopy(host)}
+              >
+                <Icon name="copy" size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {reference?.kind === "empty" ? <div>注册局参考未返回名称服务器。</div> : null}
+      {reference?.kind === "not_registered" ? (
+        <div>注册局返回未注册，无法提供名称服务器参考。</div>
+      ) : null}
+      {unavailable && reference ? (
+        <div>
+          {reference.message}
+          {reference.errorCode ? (
+            <>
+              <br />
+              <span className="mono">错误码：{reference.errorCode}</span>
+            </>
+          ) : null}
+          {refreshError ? (
+            <>
+              <br />
+              本次刷新失败：{refreshError}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      {!unavailable && refreshError ? (
+        <div
+          className="alert alert-warning"
+          role="alert"
+          style={{ padding: "8px 10px", fontSize: "var(--text-xs)" }}
+        >
+          <Icon name="alert" size={14} />
+          <div>
+            <strong>刷新失败</strong>
+            <br />
+            {refreshError}
+          </div>
+        </div>
+      ) : null}
+      <div className="field-help">
+        来自注册局 WHOIS/RDAP，可能有延迟，不能替代注册商回读或作为写入确认依据。
+      </div>
+    </div>
+  );
 }
 
 export function DomainDrawer({
@@ -89,6 +241,7 @@ export function DomainDrawer({
   const [whoisError, setWhoisError] = useState("");
   const [whoisPending, setWhoisPending] = useState(false);
   const whoisRequestRef = useRef(0);
+  const autoWhoisRef = useRef<string | null>(null);
   const completedOperationRef = useRef<string | null>(null);
   const lastDomainIdRef = useRef<string | null>(null);
   const autoEditRef = useRef<string | null>(null);
@@ -160,6 +313,7 @@ export function DomainDrawer({
     completedOperationRef.current = null;
     autoEditRef.current = null;
     whoisRequestRef.current += 1;
+    autoWhoisRef.current = null;
     setWhoisResult(null);
     setWhoisError("");
     setWhoisPending(false);
@@ -202,23 +356,33 @@ export function DomainDrawer({
     }
   }
 
-  async function queryWhois(refresh: boolean) {
-    if (!domain) return;
-    const requestedId = domain.id;
-    const requestId = ++whoisRequestRef.current;
-    setWhoisPending(true);
-    setWhoisError("");
-    try {
-      const result = await whoisLookup.mutateAsync({ id: requestedId, refresh });
-      if (whoisRequestRef.current !== requestId) return;
-      setWhoisResult(result);
-    } catch (error) {
-      if (whoisRequestRef.current !== requestId) return;
-      setWhoisError(error instanceof ApiError ? error.message : "查询失败，请稍后重试。");
-    } finally {
-      if (whoisRequestRef.current === requestId) setWhoisPending(false);
-    }
-  }
+  const queryWhois = useCallback(
+    async (refresh: boolean) => {
+      if (!domain) return;
+      const requestedId = domain.id;
+      const requestId = ++whoisRequestRef.current;
+      setWhoisPending(true);
+      setWhoisError("");
+      try {
+        const result = await whoisLookup.mutateAsync({ id: requestedId, refresh });
+        if (whoisRequestRef.current !== requestId) return;
+        setWhoisResult(result);
+      } catch (error) {
+        if (whoisRequestRef.current !== requestId) return;
+        setWhoisError(error instanceof ApiError ? error.message : "查询失败，请稍后重试。");
+      } finally {
+        if (whoisRequestRef.current === requestId) setWhoisPending(false);
+      }
+    },
+    [domain, whoisLookup],
+  );
+
+  useEffect(() => {
+    if (!domain || !needsRegistryNameserverReference(domain.flags)) return;
+    if (autoWhoisRef.current === domain.id) return;
+    autoWhoisRef.current = domain.id;
+    void queryWhois(false);
+  }, [domain, queryWhois]);
 
   function resetNameservers() {
     if (!domain) return;
@@ -308,6 +472,12 @@ export function DomainDrawer({
   }
 
   const split = domain ? splitDomain(domain.name, domain.tld) : null;
+  const showRegistryReference = domain ? needsRegistryNameserverReference(domain.flags) : false;
+  const registryReference = describeRegistryNameserverReference(
+    whoisResult,
+    whoisResult ? "" : whoisError,
+  );
+  const registryRefreshError = whoisResult && whoisError ? whoisError : "";
 
   return (
     <dialog
@@ -628,6 +798,15 @@ export function DomainDrawer({
                       </div>
                     )}
                   </div>
+                ) : null}
+                {showRegistryReference ? (
+                  <RegistryNameserverReferenceBlock
+                    reference={registryReference}
+                    pending={whoisPending}
+                    refreshError={registryRefreshError}
+                    onRefresh={() => void queryWhois(Boolean(whoisResult))}
+                    onCopy={(value) => void copy(value)}
+                  />
                 ) : null}
               </section>
               <section className="drawer-section">

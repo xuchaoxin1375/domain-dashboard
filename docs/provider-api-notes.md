@@ -364,7 +364,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 
 ### 限制与未覆盖
 
-- 官方 API 不提供读取当前名称服务器、锁定状态的端点；界面与文档明确显示未知，不用猜测补齐。
+- 官方 API 不提供读取当前名称服务器、锁定状态的端点；界面与文档明确显示未知，不用猜测补齐。Ultahost 域名详情抽屉在缺少注册商 NS 时自动查询注册局 WHOIS/RDAP，并在 NS 区块显示带来源/查询时间与“可能有延迟”说明的只读参考（可手动刷新）；主 NS、导出、统计与写入 `unknown` 语义不变，详见 [注册局名称服务器参考](design/registry-ns-reference.md)。
 - 不实现自动续费/锁定/EPP 码/联系人/DNS 记录写操作；不调用 `manage_domain_lock`、`toggle_autorenew`、`get_epp_code`。
 - 限流 60 次/分钟按 Key 共享；同步按默认 1000ms 请求间隔串行且 lane 并发 1；大账号同步耗时随域名数线性增长。
 - Cloudflare 挑战无法在服务端直连时自动解决；需配置 `ULTAHOST_PROXY`（或回退 `HTTPS_PROXY`/`HTTP_PROXY`），本机实测 `http://127.0.0.1:7897` 可用；代理 URL 无效时不发请求且不回显代理凭据。
