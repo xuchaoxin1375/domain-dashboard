@@ -39,7 +39,7 @@
 
 - `ops status` 正常时输出当前运行模式（仅本机/局域网）、监听 `host:port`、本机与局域网入口 URL、认证模式（免密/密码）、版本、健康与数据库状态、运行时长、启动时间 `startedAt` 与构建状态（当前/待重启）；固定非回环监听地址不虚构不存在的回环入口。
 - `ops status --json` 输出单个稳定 JSON 对象，stdout 不混入人类文本：`{ running: true, status, database, version, uptimeSeconds, startedAt, buildChanged, mode: "local" | "lan", bindHost, port, localUrl, lanUrls, authMode, healthUrl }`。`localUrl` 在固定非回环地址时为 `null`；`lanUrls` 对 `0.0.0.0` 按非内部 IPv4 接口生成，对固定非回环地址为该地址入口，对仅回环实例为空数组。
-- `ops status` 异常时明确区分“未运行”“运行记录过期（PID 不存在或不再匹配）”“健康检查不可达”“运行记录损坏”“发现健康服务但缺少可验证运行记录”，不把缺失状态伪装成健康。`--json` 异常时仍向 stdout 输出单个 `{ running: false, reason: "not_running" | "stale_record" | "unreachable" | "unverifiable" | "invalid_record", message }` 并以退出码 `1` 结束；人类输出把原因写入 stderr。该命令只读，不修改数据库、配置、运行记录或实例锁。
+- `ops status` 异常时明确区分“未运行”“运行记录过期（PID 不存在或不再匹配）”“健康检查不可达”“运行记录损坏”“发现健康服务但缺少可验证运行记录”，不把缺失状态伪装成健康。`--json` 异常时仍向 stdout 输出单个 `{ running: false, reason: "not_running" | "stale_record" | "unreachable" | "unverifiable" | "invalid_record" | "host_changed", message }` 并以退出码 `1` 结束；人类输出把原因写入 stderr。`host_changed`（2026-12-19 增加，详见 [SPEC-0014](lan-host-stability.md)）表示运行记录的固定监听 IP 已不属于本机，状态命令不向该地址发起健康请求。该命令只读，不修改数据库、配置、运行记录或实例锁。
 - `GET /api/v1/health` 仅补充低敏感字段：`startedAt`（ISO 时间，与服务启动时间及 `runtime-port.json` 的 `startedAt` 一致）与 `buildChanged`（读取 `apps/server/dist` 下文件的最新 mtime，晚于进程启动时间时为 `true`）；不加入 IP、路径或配置细节。
 - `pnpm ops start --lan` 与 `pnpm ops status` 展示局域网入口时同时提示：HTTP 不加密、需要密码登录、首次设密只能本机完成、防火墙需按实际端口放行且限制本地子网。服务端启动日志继续打印实际 `local` 与 `lan` 地址。
 

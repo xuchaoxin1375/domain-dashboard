@@ -12,15 +12,19 @@ import { fileURLToPath } from "node:url";
 import {
   backupTimestamp,
   checkPortAvailable,
+  classifyListenHost,
   copyDataDir,
   deleteMockData,
   findActiveService,
+  hostBindErrorMessage,
   instanceLockPath,
   isInside,
   isLoopbackHost,
+  isNonLocalFixedHost,
   isProcessAlive,
   isSupportedNodeVersion,
   isSupportedPnpmVersion,
+  listLocalIPv4Addresses,
   listMockAccounts,
   localBaseUrl,
   parseCliArgs,
@@ -299,6 +303,35 @@ test("findActiveService ignores foreign services on the preferred port", async (
     await new Promise((resolve) => server.close(() => resolve()));
     fs.rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test("listen host classification requires fixed IPs to belong to local interfaces", () => {
+  const interfaces = {
+    lo: [
+      { address: "127.0.0.1", family: "IPv4", internal: true },
+      { address: "::1", family: "IPv6", internal: true },
+    ],
+    eth0: [
+      { address: "192.168.1.23", family: "IPv4", internal: false },
+      { address: "fe80::1234", family: "IPv6", internal: false },
+    ],
+  };
+  assert.equal(classifyListenHost("0.0.0.0", interfaces), "wildcard");
+  assert.equal(classifyListenHost("::", interfaces), "wildcard");
+  assert.equal(classifyListenHost("[::]", interfaces), "wildcard");
+  assert.equal(classifyListenHost("127.0.0.1", interfaces), "loopback");
+  assert.equal(classifyListenHost("localhost", interfaces), "loopback");
+  assert.equal(classifyListenHost("panel.local", interfaces), "hostname");
+  assert.equal(classifyListenHost("192.168.1.23", interfaces), "local");
+  assert.equal(classifyListenHost("FE80::1234", interfaces), "local");
+  assert.equal(classifyListenHost("fe80::1234%3", interfaces), "local");
+  assert.equal(classifyListenHost("192.168.1.22", interfaces), "nonlocal");
+  assert.equal(isNonLocalFixedHost("192.168.1.22", interfaces), true);
+  assert.deepEqual(listLocalIPv4Addresses(interfaces), ["192.168.1.23"]);
+  const message = hostBindErrorMessage("192.168.1.22", interfaces);
+  assert.match(message, /192\.168\.1\.22/);
+  assert.match(message, /192\.168\.1\.23/);
+  assert.match(message, /--lan/);
 });
 
 test("URL and path helpers handle loopback, wildcard and containment cases", () => {
@@ -1037,6 +1070,168 @@ function startFakeInstance(repoRoot, env, port) {
   );
 }
 
+test("CLI stop --force recovers a stale-host instance only when records match", async () => {
+  const script = fileURLToPath(new URL("./ops.mjs", import.meta.url));
+  const staleHost = unusedLocalAddressForTest();
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-stale-stop-"));
+  const port = await getFreePortForTest();
+  const dataDir = path.join(temp, "data");
+  const env = { ...process.env, DD_DATA_DIR: dataDir, HOST: "127.0.0.1", PORT: String(port) };
+  for (const key of ["DD_DB_PATH", "DD_LAN_ACCESS", "DD_AUTH_MODE"]) delete env[key];
+  let dummy = null;
+  let mismatch = null;
+  try {
+    dummy = startIdleProcess();
+    writeStaleHostState(dataDir, dummy.pid, staleHost, port);
+    assert.equal(isProcessAlive(dummy.pid), true);
+
+    const refused = spawnSync(process.execPath, [script, "stop"], { env, encoding: "utf8" });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /--force/);
+    assert.equal(isProcessAlive(dummy.pid), true);
+    assert.equal(fs.existsSync(runtimePortPath(dataDir)), true);
+
+    const forced = spawnSync(process.execPath, [script, "stop", "--force"], {
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(forced.status, 0, forced.stderr);
+    assert.match(forced.stderr, /警告/);
+    assert.match(forced.stderr, /--force/);
+    assert.match(forced.stdout, /服务已停止/);
+    await waitForProcessExit(dummy.pid);
+    assert.equal(fs.existsSync(runtimePortPath(dataDir)), false);
+    assert.equal(fs.existsSync(instanceLockPath(dataDir)), false);
+    assert.equal(fs.existsSync(path.join(dataDir, "ops-control.json")), false);
+
+    mismatch = startIdleProcess();
+    writeStaleHostState(dataDir, mismatch.pid, staleHost, port);
+    fs.writeFileSync(
+      path.join(dataDir, "ops-control.json"),
+      JSON.stringify({
+        pid: mismatch.pid + 999999,
+        token: "stale-host-ops-token-0123456789abcdef",
+      }),
+      "utf8",
+    );
+    const mismatchResult = spawnSync(process.execPath, [script, "stop", "--force"], {
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(mismatchResult.status, 1);
+    assert.match(mismatchResult.stderr, /不一致/);
+    assert.equal(isProcessAlive(mismatch.pid), true);
+    assert.equal(fs.existsSync(runtimePortPath(dataDir)), true);
+    assert.equal(fs.existsSync(instanceLockPath(dataDir)), true);
+  } finally {
+    if (dummy && isProcessAlive(dummy.pid)) {
+      try {
+        dummy.kill();
+      } catch {
+        // Ignore races.
+      }
+    }
+    if (mismatch && isProcessAlive(mismatch.pid)) {
+      try {
+        mismatch.kill();
+      } catch {
+        // Ignore races.
+      }
+    }
+    if (dummy) await waitForProcessExit(dummy.pid, 3000).catch(() => undefined);
+    if (mismatch) await waitForProcessExit(mismatch.pid, 3000).catch(() => undefined);
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("CLI restart requires --force and an explicit target for a stale-host instance", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-stale-restart-"));
+  let port = await getFreePortForTest();
+  while (port === 8765) {
+    port = await getFreePortForTest();
+  }
+  const repoRoot = path.join(temp, "repo");
+  const dataDir = path.join(repoRoot, "data");
+  const { script } = prepareFakeOpsRepo(repoRoot);
+  const env = makeOpsTestEnv(port);
+  delete env.HOST;
+  const staleHost = unusedLocalAddressForTest();
+  let dummy = null;
+  let restartProcess = null;
+  let newPid = null;
+  try {
+    dummy = startIdleProcess();
+    writeStaleHostState(dataDir, dummy.pid, staleHost, port);
+
+    const noOptions = spawnSync(process.execPath, [script, "restart"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(noOptions.status, 1);
+    assert.match(noOptions.stderr, /已不属于本机/);
+    assert.match(noOptions.stderr, /--lan --force/);
+    assert.equal(isProcessAlive(dummy.pid), true);
+
+    const noForce = spawnSync(process.execPath, [script, "restart", "--lan"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(noForce.status, 1);
+    assert.match(noForce.stderr, /--force/);
+    assert.equal(isProcessAlive(dummy.pid), true);
+
+    const badTarget = spawnSync(
+      process.execPath,
+      [script, "restart", "--lan", "--host", staleHost, "--force"],
+      { cwd: repoRoot, env, encoding: "utf8" },
+    );
+    assert.equal(badTarget.status, 2);
+    assert.match(badTarget.stderr, /不属于本机/);
+    assert.equal(isProcessAlive(dummy.pid), true);
+
+    restartProcess = spawn(process.execPath, [script, "restart", "--lan", "--force"], {
+      cwd: repoRoot,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    restartProcess.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    await waitForHealth(port);
+    const newRecord = readRuntimeRecord(dataDir);
+    assert.ok(newRecord);
+    newPid = newRecord.pid;
+    assert.notEqual(newRecord.pid, dummy.pid);
+    assert.equal(newRecord.host, "0.0.0.0");
+    assert.equal(newRecord.port, port);
+    await waitForProcessExit(dummy.pid);
+    assert.match(stderr, /已不属于本机/);
+    assert.match(stderr, /启动服务/);
+  } finally {
+    await stopChild(restartProcess);
+    if (newPid && isProcessAlive(newPid)) {
+      try {
+        process.kill(newPid, "SIGTERM");
+      } catch {
+        // Ignore races.
+      }
+    }
+    if (dummy && isProcessAlive(dummy.pid)) {
+      try {
+        dummy.kill();
+      } catch {
+        // Ignore races.
+      }
+    }
+    await waitForProcessExit(dummy.pid, 3000).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
 test("CLI stop safely stops a managed instance, cleans state and is idempotent", async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-stop-"));
   const port = await getFreePortForTest();
@@ -1415,6 +1610,121 @@ test("CLI status reports healthy metadata and stable failure reasons", async () 
     assert.equal(JSON.parse(unreachable.stdout).reason, "unreachable");
   } finally {
     await stopChild(server);
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+function unusedLocalAddressForTest() {
+  const assigned = new Set(
+    Object.values(os.networkInterfaces())
+      .flatMap((entries) => entries ?? [])
+      .map((entry) => entry.address),
+  );
+  for (const candidate of ["198.51.100.10", "203.0.113.10", "192.0.2.10"]) {
+    if (!assigned.has(candidate)) return candidate;
+  }
+  throw new Error("Unable to find an unassigned test address");
+}
+
+function writeStaleHostState(dataDir, pid, host, port) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const startedAt = new Date().toISOString();
+  fs.writeFileSync(
+    runtimePortPath(dataDir),
+    JSON.stringify({ pid, host, port, startedAt }),
+    "utf8",
+  );
+  fs.writeFileSync(instanceLockPath(dataDir), JSON.stringify({ pid, startedAt }), "utf8");
+  fs.writeFileSync(
+    path.join(dataDir, "ops-control.json"),
+    JSON.stringify({ pid, token: "stale-host-ops-token-0123456789abcdef" }),
+    "utf8",
+  );
+}
+
+function startIdleProcess() {
+  return spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+}
+
+test("CLI rejects non-local fixed listener addresses before starting", () => {
+  const script = fileURLToPath(new URL("./ops.mjs", import.meta.url));
+  const staleHost = unusedLocalAddressForTest();
+  const baseEnv = { ...process.env };
+  for (const key of ["HOST", "DD_LAN_ACCESS", "DD_AUTH_MODE", "DD_DATA_DIR", "DD_DB_PATH"]) {
+    delete baseEnv[key];
+  }
+
+  const badCliHost = spawnSync(process.execPath, [script, "start", "--lan", "--host", staleHost], {
+    env: baseEnv,
+    encoding: "utf8",
+  });
+  assert.equal(badCliHost.status, 2);
+  assert.match(badCliHost.stderr, /不属于本机/);
+  assert.match(badCliHost.stderr, /--lan/);
+  assert.match(badCliHost.stderr, /当前本机 IPv4/);
+
+  const badRestartHost = spawnSync(
+    process.execPath,
+    [script, "restart", "--lan", "--host", staleHost],
+    { env: baseEnv, encoding: "utf8" },
+  );
+  assert.equal(badRestartHost.status, 2);
+  assert.match(badRestartHost.stderr, /不属于本机/);
+
+  const badCheck = spawnSync(process.execPath, [script, "check"], {
+    env: { ...baseEnv, HOST: staleHost, DD_AUTH_MODE: "password" },
+    encoding: "utf8",
+  });
+  assert.equal(badCheck.status, 1);
+  assert.match(badCheck.stdout, /\[fail\].*不属于本机/);
+  assert.match(badCheck.stdout, /当前本机 IPv4/);
+});
+
+test("CLI status reports host_changed and check flags stale records", async () => {
+  const script = fileURLToPath(new URL("./ops.mjs", import.meta.url));
+  const staleHost = unusedLocalAddressForTest();
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dd-ops-host-changed-"));
+  const port = await getFreePortForTest();
+  const dataDir = path.join(temp, "data");
+  fs.mkdirSync(dataDir, { recursive: true });
+  const env = { ...process.env, DD_DATA_DIR: dataDir, HOST: "127.0.0.1", PORT: String(port) };
+  for (const key of ["DD_DB_PATH", "DD_LAN_ACCESS", "DD_AUTH_MODE"]) delete env[key];
+  try {
+    writeStaleHostState(dataDir, process.pid, staleHost, port);
+
+    const jsonResult = spawnSync(process.execPath, [script, "status", "--json"], {
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(jsonResult.status, 1);
+    const payload = JSON.parse(jsonResult.stdout);
+    assert.deepEqual(Object.keys(payload).sort(), ["message", "reason", "running"]);
+    assert.equal(payload.running, false);
+    assert.equal(payload.reason, "host_changed");
+    assert.match(payload.message, new RegExp(staleHost.replaceAll(".", "\\.")));
+    assert.match(payload.message, /当前本机 IPv4/);
+    assert.match(payload.message, /--lan --force/);
+
+    const human = spawnSync(process.execPath, [script, "status"], { env, encoding: "utf8" });
+    assert.equal(human.status, 1);
+    assert.match(human.stderr, /已不属于本机/);
+
+    const check = spawnSync(process.execPath, [script, "check"], {
+      env: { ...env, HOST: "127.0.0.1" },
+      encoding: "utf8",
+    });
+    assert.equal(check.status, 1);
+    assert.match(check.stdout, /\[fail\].*运行记录 PID/);
+    assert.match(check.stdout, /已不属于本机/);
+
+    writeStaleHostState(dataDir, 2147483647, staleHost, port);
+    const deadPid = spawnSync(process.execPath, [script, "status", "--json"], {
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(deadPid.status, 1);
+    assert.equal(JSON.parse(deadPid.stdout).reason, "stale_record");
+  } finally {
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

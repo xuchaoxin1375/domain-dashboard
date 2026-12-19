@@ -2,8 +2,8 @@
 
 - 状态：Accepted
 - 日期：2026-12-14
-- 更新：2026-12-16（新增启动命令行选项 `--lan`、`--host`、`--port`）；2026-12-17（补齐运行模式切换与默认口径、`--no-lan` 与 `ops stop/restart` 安全运维）
-- 关联：[本地认证模式](auth-mode.md)、[API 契约](api-contract.md)、[架构设计](../architecture.md)、[启动、配置与数据运维](../runbook.md)
+- 更新：2026-12-16（新增启动命令行选项 `--lan`、`--host`、`--port`）；2026-12-17（补齐运行模式切换与默认口径、`--no-lan` 与 `ops stop/restart` 安全运维）；2026-12-19（固定监听地址本机接口预检、`host_changed` 诊断与失效实例 `--force` 回收）
+- 关联：[本地认证模式](auth-mode.md)、[API 契约](api-contract.md)、[架构设计](../architecture.md)、[启动、配置与数据运维](../runbook.md)、[局域网固定监听地址校验与失效恢复（SPEC-0014）](lan-host-stability.md)
 
 ## 目标与非目标
 
@@ -14,6 +14,7 @@
 ## 决策
 
 - `DD_LAN_ACCESS=1` 时绑定 `0.0.0.0`；如果显式设置 `HOST`，优先使用 `HOST`，但不能是回环地址。`HOST` 指向具体非回环地址时，服务不会监听回环，因此只适用于已经设置密码的实例；首次启用局域网应使用 `DD_LAN_ACCESS=1` 绑定 `0.0.0.0`。
+- 固定监听地址稳定性（SPEC-0014）：非回环、非通配的 IP 字面量必须属于本机当前 `os.networkInterfaces()` 接口地址，否则服务入口与 `ops start/restart/check` 在监听、写运行记录或停止实例前失败并列出当前本机 IPv4；通配地址、回环地址与主机名保持原行为。长期局域网运行优先绑定 `0.0.0.0`（IP 变更后仍可通过新地址访问）；固定 `HOST`/`--host` 只用于静态地址或 DHCP 保留实例。运行记录的固定监听 IP 不再属于本机时，`ops status` 返回 `host_changed` 而不请求该地址，`ops check` 报失败；PID、实例锁与运维控制记录一致且显式 `--force` 时 `ops stop/restart` 回退操作系统信号回收并清理状态，记录不一致时继续拒绝。
 - 非回环绑定必须使用 `password` 模式。`DD_LAN_ACCESS=1` 且未显式设置 `DD_AUTH_MODE` 时自动启用 `password`；显式设置 `off` 会在启动阶段失败。
 - 首次设密只允许从回环地址完成。`/auth/status` 返回 `setupAllowed`；局域网请求为 `false`，`POST /auth/setup` 从非回环地址返回 `403 SETUP_LOCAL_ONLY`，避免局域网内其他人抢先设置管理员密码。
 - 侧边栏访问状态由 `/auth/status` 的 `lanAccess` 决定，而不是由浏览器当前访问的主机名决定：局域网模式下无论从服务器本机 `127.0.0.1` 还是其他设备打开，都显示“密码模式 · 局域网”。
@@ -55,7 +56,8 @@ flowchart TD
 - 命令行启动报 `DD_LAN_ACCESS=1 cannot be combined with a loopback --host`：删除环境或 `.env` 中的 `DD_LAN_ACCESS=1`，或改用非回环 `--host`。
 - 想恢复仅本机：停止服务，从 `.env` 和当前进程环境中移除 `DD_LAN_ACCESS`，并设置 `HOST=127.0.0.1` 后重启；两项必须同时处理，只移除一项或只改 `HOST` 会启动失败。命令行启动时不再传 `--lan` 与非回环 `--host`。
 - 想恢复免密：在仅本机配置基础上把 `DD_AUTH_MODE` 设为 `off`（或删除该行）；非回环地址不允许免密。仅本机密码与仅本机免密之间只切换 `DD_AUTH_MODE` 后重启。
-- 想切换为固定局域网 IP：先以 `DD_LAN_ACCESS=1` 或 `--lan` 完成首次设密，再把 `.env` 改为 `HOST=<局域网 IP>` 与 `DD_AUTH_MODE=password`、移除 `DD_LAN_ACCESS` 后重启；固定 IP 不监听回环。切回局域网或仅本机时删除固定 `HOST` 并按目标模式设置。
+- 想切换为固定局域网 IP：先以 `DD_LAN_ACCESS=1` 或 `--lan` 完成首次设密，再把 `.env` 改为 `HOST=<局域网 IP>` 与 `DD_AUTH_MODE=password`、移除 `DD_LAN_ACCESS` 后重启；固定 IP 不监听回环，且必须是本机当前接口地址。切回局域网或仅本机时删除固定 `HOST` 并按目标模式设置。内网 IP 易变时不建议固定 IP，优先保持 `0.0.0.0` 并配合 DHCP 保留或稳定主机名。
+- 内网 IP 意外变更导致固定地址失效：`ops status` 报 `host_changed`，`ops check` 失败；确认无运行中任务后执行 `pnpm ops restart --lan --force`（或 `pnpm ops restart --lan --host <当前本机IP> --force`）回收旧 PID 并以可达地址重启；记录不一致时需按端口与 PID 手工核对。Windows 可能允许绑定非本机 IP 并显示 `LISTENING`，但请求会发往局域网中持有该地址的其他设备，不能以启动成功判断地址可用。
 - 忘记密码：当前没有改密界面；停止服务后删除 settings 中的 `auth.password_hash` 并清空 `sessions` 表，再启动。只删除密码哈希不会让旧会话失效。
 
 ## 验证
@@ -71,6 +73,7 @@ flowchart TD
 - 2026-12-14 补充实测：`HOST=<局域网 IP>` + `DD_AUTH_MODE=password` 首次启动时 `127.0.0.1` 拒绝连接，LAN 地址 `setupAllowed=false`；首次启用必须使用 `DD_LAN_ACCESS=1`。
 - 2026-12-16 实测：具体命令与结果见下方“命令行选项实测”小节。
 - 2026-12-17 实测：`pnpm test:ops` 覆盖 `ops restart` 的实例锁不一致拒绝停止、显式选项重启与无选项保持模式；在临时数据目录与临时端口上用真实构建验证 `ops restart --host 127.0.0.1 --port <新端口>` 停止旧实例、清理旧记录/锁并在新端口健康启动。
+- 2026-12-19 实测：`pnpm test:ops` 新增覆盖固定监听地址分类与预检、`ops status` 的 `host_changed`、`ops check` 对失效配置/运行记录的失败、失效实例 `ops stop --force` 回收与记录不一致拒绝、`ops restart --lan --force` 回收重启；服务端 `host-bind` 测试覆盖通配/回环/主机名/本机 IPv4/IPv6/非本机地址与监听前拒绝。详细命令与证据见 [SPEC-0014](lan-host-stability.md)。
 
 ### 命令行选项实测
 

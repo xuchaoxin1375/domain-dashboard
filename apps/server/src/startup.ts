@@ -2,6 +2,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
+import { assertHostBindable } from "./network/host-bind.js";
 
 export const PORT_AUTO_MAX_ATTEMPTS = 20;
 export const RUNTIME_PORT_FILE = "runtime-port.json";
@@ -309,6 +310,7 @@ export async function listenWithFallback(
   app: FastifyInstance,
   options: ListenOptions,
 ): Promise<number> {
+  assertHostBindable(options.host);
   const candidates = portCandidates(
     options.preferredPort,
     options.auto,

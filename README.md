@@ -30,11 +30,11 @@ pnpm start
 | 仅本机免密（默认） | `HOST=127.0.0.1`、`DD_AUTH_MODE=off`（两者均可省略），不设置 `DD_LAN_ACCESS` | `127.0.0.1` | 免密 |
 | 仅本机密码 | `HOST=127.0.0.1`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | `127.0.0.1` | 首次设密或登录 |
 | 局域网 | `DD_LAN_ACCESS=1`，不设置回环 `HOST` 与 `DD_AUTH_MODE=off` | `0.0.0.0` | 自动 `password`，首次设密仅限服务器本机 |
-| 固定局域网 IP | `HOST=<局域网 IP>`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | 仅该 IP | `password`，仅适用于已设密实例 |
+| 固定局域网 IP | `HOST=<局域网 IP>`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | 仅该 IP（必须属于本机当前接口） | `password`，仅适用于已设密且地址稳定的实例 |
 
 - 恢复仅本机时同时移除 `DD_LAN_ACCESS` 并设置 `HOST=127.0.0.1`，需要免密再加 `DD_AUTH_MODE=off` 或删除该行；只改其中一项会启动失败。
 - 仅本机密码与免密之间只切换 `DD_AUTH_MODE`；密码哈希跨模式保留。
-- 已有实例需要直接替换时用 `pnpm ops restart --lan --host 192.168.1.22 --port 8765`：先校验运行记录、健康身份与实例锁一致，再停止当前实例并按本次选项前台启动；不传选项时保持当前实例的监听地址、端口与认证模式。
+- 已有实例需要直接替换时用 `pnpm ops restart --lan --port 8765`：先校验运行记录、健康身份与实例锁一致，再停止当前实例并按本次选项前台启动；不传选项时保持当前实例的监听地址、端口与认证模式。长期局域网访问优先用 `--lan` / `DD_LAN_ACCESS=1` 绑定 `0.0.0.0`；固定 `--host` / `HOST` 必须属于本机当前接口，只用于地址稳定的实例，内网 IP 变更后旧地址不可用，需要按 [SPEC-0014](docs/design/lan-host-stability.md) 的恢复流程重启。
 - 完整切换步骤、固定 IP 前置条件、冲突规则与排障见 [runbook 的运行模式与切换](docs/runbook.md#运行模式与切换) 与 [局域网访问](docs/runbook.md#局域网访问)。
 
 ### 局域网访问
@@ -54,7 +54,7 @@ pnpm ops start --lan --port 9000
 已有实例需要直接切换时，用 `pnpm ops restart` 一条命令完成校验、停止与重启：
 
 ```shell
-pnpm ops restart --lan --host 192.168.1.22 --port 8765
+pnpm ops restart --lan --port 8765
 ```
 
 优先级为命令行 > 进程环境变量 > `.env`：`--lan` 覆盖 `.env`/环境变量中的 `HOST=127.0.0.1` 与 `DD_AUTH_MODE=off`，绑定 `0.0.0.0` 并强制 `password` 认证；`--host <地址>` 指定监听地址，非回环地址同样强制 `password`；`--port <端口>` 指定首选端口（`1-65535` 整数）。用 `node apps/server/dist/index.js --help`（或 `pnpm run start -- --help`）或 `pnpm ops --help` 查看选项；冲突或非法参数以用法错误退出 `2`。
@@ -83,7 +83,7 @@ export DD_LAN_ACCESS=1
 pnpm start
 ```
 
-`DD_LAN_ACCESS=1` 会绑定 `0.0.0.0`；只有未显式设置 `DD_AUTH_MODE` 时才自动切换到密码模式，显式设置 `off` 会导致启动失败。首次设密只允许从回环地址完成；不要用固定 `HOST=<局域网 IP>` 或 `--host <局域网 IP>` 做首次启动，该用法只适用于已经设置密码的实例。
+`DD_LAN_ACCESS=1` 会绑定 `0.0.0.0`；只有未显式设置 `DD_AUTH_MODE` 时才自动切换到密码模式，显式设置 `off` 会导致启动失败。首次设密只允许从回环地址完成；不要用固定 `HOST=<局域网 IP>` 或 `--host <局域网 IP>` 做首次启动，该用法只适用于已经设置密码且地址稳定的实例。固定 IP 不属于本机当前接口时启动/预检会直接失败并列出当前本机 IPv4；内网 IP 意外变更后，旧实例由 `pnpm ops status` 报 `host_changed`，确认无运行中任务后用 `pnpm ops restart --lan --force` 恢复为 `0.0.0.0`。其他成员访问地址稳定建议在路由器配置 DHCP 保留或使用主机名，详见 [SPEC-0014](docs/design/lan-host-stability.md)。
 
 - 其他设备连不上时，先确认防火墙允许 TCP 8765 且只限本地子网；完整规则和排障步骤见 [runbook 的故障排查](docs/runbook.md#故障排查)。
 - 局域网模式使用 HTTP，密码和会话在传输中不加密。只在可信局域网使用，不要做端口转发或暴露到公网。
@@ -109,7 +109,7 @@ pnpm start
 - 账号域名下钻：账号表“域名数”列链接到 `/domains?accountId=<id>`；域名页保留账号作用域条、可回退面包屑与服务端分页筛选，可返回账号列表或查看全部域名。
 - 外壳：展开 248/图标轨 56，本地实例与实例地址显示在顶栏状态区，悬停/聚焦 peek 只覆盖内容不推挤；底部固定/收起按钮与 `[` 快捷键，Esc 收起；收起态仅在分组之间显示分隔线（第一组不画线）。
 - 应用生命周期：宿主可通过 `DD_APP_SHELL`、`DD_LIFECYCLE_CONTROL` 或 Electron preload 桥 `window.ddDesktop` 注入能力；顶栏本地管理员菜单按能力显示退出应用、停止服务与重启服务，默认普通浏览器与局域网全部隐藏。停止/重启接口仅限回环地址，沿用认证、CSRF 与回环 `Host` 校验；存在运行中任务时二次确认 `force`；重启由宿主 supervisor 消费退出码 `75`，服务进程不自重启；详见 [应用运行形态与生命周期控制](docs/design/app-lifecycle.md)。
-- 本地运维命令与待重启提示：`pnpm ops stop` 校验运行记录、健康身份、实例锁与本机运维令牌后优雅停止，存在运行中任务时默认拒绝、`--force` 才继续；`pnpm ops restart` 复用同一停止流程并保持或显式覆盖监听模式（新增 `--no-lan` 临时强制仅回环）；`pnpm ops status --json` 输出模式、入口、认证、启动时间与构建状态，并区分未运行/记录过期/损坏/不可达/不可验证；健康接口新增 `startedAt` 与 `buildChanged`，构建产物更新后 WebUI 在顶栏下方显示待重启通知条，具备重启能力时提供“重启服务”按钮，否则提示运行 `pnpm ops restart`；详见 [本地 WebUI 运维体验与命令行控制](docs/design/local-ops-experience.md) 与 [SPEC-0010](docs/specs/0010-local-ops-completion.md)。
+- 本地运维命令与待重启提示：`pnpm ops stop` 校验运行记录、健康身份、实例锁与本机运维令牌后优雅停止，存在运行中任务时默认拒绝、`--force` 才继续；`pnpm ops restart` 复用同一停止流程并保持或显式覆盖监听模式（新增 `--no-lan` 临时强制仅回环）；`pnpm ops status --json` 输出模式、入口、认证、启动时间与构建状态，并区分未运行/记录过期/损坏/不可达/不可验证；健康接口新增 `startedAt` 与 `buildChanged`，构建产物更新后 WebUI 在顶栏下方显示待重启通知条，具备重启能力时提供“重启服务”按钮，否则提示运行 `pnpm ops restart`；详见 [本地 WebUI 运维体验与命令行控制](docs/design/local-ops-experience.md) 与 [SPEC-0010](docs/specs/0010-local-ops-completion.md)。固定监听地址预检、`host_changed` 诊断与失效实例 `--force` 回收见 [SPEC-0014](docs/design/lan-host-stability.md)。
 - Electron Windows 桌面应用：独立桌面窗口通过 `utilityProcess` 使用 Electron 内置 Node（45.7.0 内置 Node 24.23.0）运行同一 Fastify 服务，复用现有前端、SQLite 与 `%LOCALAPPDATA%\domain-dashboard\{data,logs,.env}`；`pnpm package:electron` 生成单个 NSIS 每用户安装器 `domain-dashboard-<version>-win-x64-setup.exe`（无需管理员，安装到 `%LOCALAPPDATA%\Programs\domain-dashboard`，开始菜单/桌面快捷方式与卸载器，卸载保留数据）。发布升级时递增根 `package.json` 版本并重新生成安装器，用户关闭应用后运行新安装器即可同目录覆盖升级并保留数据，卸载登记只保留一项，不会并列安装；首版不含自动更新。顶栏管理员菜单显示“退出应用”“重启服务”（首版不暴露“停止服务”），运行中任务展示计数并二次确认，重启返回实际地址后自动刷新；关闭窗口走优雅停止，启动失败或服务异常退出显示本地错误页并可重新启动或退出；前端/主进程提供单实例锁与同数据目录已有外部服务提示，图标复用现有品牌标记；详见 [Electron Windows 桌面应用设计](docs/design/electron-desktop.md)。
 - 账号：新增/编辑、移除账号（确认本地域名缓存删除影响；配置来源账号可同时删除对应 CSV 行）、默认可写（可切回只读）、连接测试、Spaceship/Hostinger/OpenProvider/NameSilo/Wix 真实同步、Mock 演示账号（默认关闭，需显式开启）、同步账号配置（默认 `~/Desktop/deploy_configs/domain_accounts`，按文件名或 `provider` 列识别注册商；导入仅本地保存或更新账号与凭据，不测试、不同步，测试与同步由用户在账号页手动触发；差异总览区分新建、更新（含标签改名并保留原账号与域名缓存）、未变化、冲突/缺少凭据与待移除账号；“应用配置变更”在同一弹窗确认后先导入再移除并复核配置；CSV 中已不存在的配置来源 live 账号在待移除账号标签页列出并确认后移除本地缓存；另有“全新导入”模式确认后清空全部本地账号与域名缓存并按当前配置重建，不影响注册商后台、设置与名称服务器操作审计）。
 - 批量刷新：概览页“全量刷新”与账号页“全量刷新/同步”共用服务端同步任务；按注册商分独立队列（Spaceship 3、Hostinger 1、OpenProvider 1、NameSilo 1、Wix 1 并发），面板按注册商分组显示阶段、分页/详情进度、当前域名、耗时、取消、失败重试与最近结果，账号可展开查看统计和事件；顶栏显示进度，离开页面或刷新后可恢复；概览数据随完成项自动刷新。两页页头“全量刷新”为 Split Button，箭头菜单“选择同步范围…”打开范围弹层，使用共享表格展示 live 账号（账号/注册商/账号状态/本地域名/上次同步/跳过预览），支持搜索标签或 ID、按注册商、账号状态、跳过预览四类 AND 筛选与重置，跨筛选保留已选，表头三态选择与摘要“全选/取消当前结果”“清空已选”配合选择任意注册商或指定账号混合刷新；默认全选并沿用跳过规则（表格预览跳过原因与预计跳过摘要），可显式开启“强制同步”忽略手动跳过、认证失败阻断与新鲜度阈值；`POST /sync-runs` 支持 `providerIds`/`accountIds`/`force` 并回显 `force`，详见 [SPEC-0006](docs/specs/0006-sync-scope-selection.md)。
@@ -193,6 +193,7 @@ pnpm start
 - [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)
 - [本地认证模式](docs/design/auth-mode.md)
 - [局域网访问](docs/design/lan-access.md)
+- [局域网固定监听地址校验与失效恢复（SPEC-0014）](docs/design/lan-host-stability.md)
 - [API 契约](docs/design/api-contract.md)
 - [设计令牌与组件规则](DESIGN.md)
 - [表格组件复用说明](apps/web/src/components/table/README.md)

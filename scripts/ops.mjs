@@ -55,7 +55,7 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   --no-lan                 start/restart：临时强制仅回环地址（127.0.0.1），忽略环境/.env 的 DD_LAN_ACCESS 与 HOST
   --host <地址>            start/restart：覆盖本次监听地址；非回环地址强制 password 认证
   --port <端口>            start/restart：覆盖本次首选端口（1-65535 的整数）
-  --force                  stop/restart：忽略运行中任务保护，并允许在优雅关闭超时后强制结束进程
+  --force                  stop/restart：忽略运行中任务保护，允许优雅关闭超时后强制结束进程；失效固定地址实例需 --force 才按记录信号回收
   --json                   status：仅输出单个稳定 JSON 对象
   -h, --help               显示帮助
 
@@ -66,10 +66,12 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   - start/restart 要求已执行过 setup 或 pnpm build；使用当前 Node 进程启动服务，按 Ctrl+C 停止。
   - start/restart 的命令行选项只影响本次启动，不改写 .env；优先级：命令行 > 环境变量 > .env。
   - --lan 与 --no-lan 互斥；--no-lan 也不能与非回环 --host 组合，非法组合在停止旧实例前以退出码 2 失败。
+  - 固定监听地址预检：非回环、非通配的字面 IP 必须属于本机当前接口，否则 start/restart/check 失败并列出当前本机 IPv4；长期局域网运行建议用 --lan 绑定 0.0.0.0（IP 变更后仍可访问）。
   - stop/restart 只在运行记录 PID 存活、健康接口确认属于本服务且实例锁 PID 一致时执行；通过本机运维控制通道优雅关闭；存在运行中任务时默认拒绝，显式 --force 才继续并可能中断任务。
+  - 运行记录的固定监听地址已不属于本机时，仅当 PID、实例锁与运维控制记录一致且显式 --force 时回退操作系统信号并清理状态；不一致时拒绝且不结束进程。
   - 旧实例没有本机运维控制通道时默认拒绝；显式 --force 才回退操作系统信号并提示未确认优雅关闭。
   - restart 不传 --lan/--no-lan/--host/--port 时保持当前实例的监听地址、端口与认证模式；显式传入时按本次选项启动并覆盖环境与 .env 中的对应配置；没有运行实例时等同 start。
-  - status 读取运行记录、健康与认证状态；未运行、记录过期/损坏、不可达或缺少可验证记录时退出码为 1，--json 仍输出带 reason 的单个对象。
+  - status 读取运行记录、健康与认证状态；未运行、记录过期/损坏、固定监听地址失效（host_changed）、不可达或缺少可验证记录时退出码为 1，--json 仍输出带 reason 的单个对象。
   - 默认启用端口自动退避（PORT 起最多 20 个端口）；DD_PORT_AUTO=0 可禁用，服务实际端口记录在数据的 runtime-port.json。
   - backup/restore/update 检测到本服务实例在运行（含退避端口或实例锁）时会拒绝执行，请先停止服务。
   - cleanup-mock 默认只读预览；--apply 要求服务已停止并提供仓库之外的备份目录，先备份再删除 kind=mock 的账号及其域名，真实账号不受影响。
@@ -85,7 +87,7 @@ export const HELP = `ops.mjs - domain-dashboard 本地部署与运维脚本
   node scripts/ops.mjs start --no-lan --port 9000
   node scripts/ops.mjs stop
   node scripts/ops.mjs stop --force
-  node scripts/ops.mjs restart --lan --host 192.168.1.22 --port 8765
+  node scripts/ops.mjs restart --lan --port 8765
   node scripts/ops.mjs status
   node scripts/ops.mjs status --json
   node scripts/ops.mjs backup --out /path/to/backup
@@ -193,9 +195,72 @@ function parseBooleanEnv(value, name, defaultValue) {
 }
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const WILDCARD_HOSTS = new Set(["0.0.0.0", "::", "[::]"]);
 
 export function isLoopbackHost(host) {
   return LOOPBACK_HOSTS.has(String(host).trim().toLowerCase());
+}
+
+function normalizeHostIp(host) {
+  const trimmed = String(host)
+    .trim()
+    .replace(/^\[|\]$/g, "")
+    .toLowerCase();
+  const zoneIndex = trimmed.indexOf("%");
+  return zoneIndex >= 0 ? trimmed.slice(0, zoneIndex) : trimmed;
+}
+
+export function listLocalIPv4Addresses(interfaces = os.networkInterfaces()) {
+  const addresses = new Set();
+  for (const entries of Object.values(interfaces)) {
+    for (const entry of entries ?? []) {
+      if (entry.family !== "IPv4" || entry.internal) continue;
+      if (entry.address.startsWith("169.254.")) continue;
+      addresses.add(entry.address);
+    }
+  }
+  return [...addresses].sort();
+}
+
+export function classifyListenHost(host, interfaces = os.networkInterfaces()) {
+  const trimmed = String(host).trim();
+  const normalized = normalizeHostIp(trimmed);
+  if (
+    WILDCARD_HOSTS.has(trimmed.toLowerCase()) ||
+    normalized === "0.0.0.0" ||
+    normalized === "::"
+  ) {
+    return "wildcard";
+  }
+  if (isLoopbackHost(trimmed)) return "loopback";
+  if (net.isIP(normalized) === 0) return "hostname";
+  const addresses = new Set();
+  for (const entries of Object.values(interfaces)) {
+    for (const entry of entries ?? []) {
+      const address = normalizeHostIp(entry.address);
+      if (!address) continue;
+      addresses.add(address);
+      if (address.startsWith("::ffff:")) addresses.add(address.slice(7));
+    }
+  }
+  return addresses.has(normalized) ? "local" : "nonlocal";
+}
+
+export function isNonLocalFixedHost(host, interfaces = os.networkInterfaces()) {
+  return classifyListenHost(host, interfaces) === "nonlocal";
+}
+
+export function hostBindErrorMessage(host, interfaces = os.networkInterfaces()) {
+  const current = listLocalIPv4Addresses(interfaces);
+  const currentText = current.length > 0 ? current.join("、") : "无";
+  return `监听地址 ${String(host).trim()} 不属于本机任何网络接口（当前本机 IPv4: ${currentText}）。Windows 可能允许绑定非本机地址，但请求会发往局域网中持有该地址的设备；请改用 --lan 或 DD_LAN_ACCESS=1 绑定 0.0.0.0（IP 变更后仍可访问），或改用当前本机 IP。`;
+}
+
+function assertStartHostBindable(config, hostFromCli) {
+  if (!isNonLocalFixedHost(config.host)) return;
+  const message = hostBindErrorMessage(config.host);
+  if (hostFromCli) throw new UsageError(message);
+  throw new Error(message);
 }
 
 export function parseStartOptions(options = {}) {
@@ -486,13 +551,15 @@ export function clearRuntimeStateForPid(dataDir, pid) {
 export async function findActiveService(config, timeoutMs = 1500) {
   const candidates = [];
   const record = readRuntimeRecord(config.dataDir);
-  if (record && isProcessAlive(record.pid)) {
+  if (record && isProcessAlive(record.pid) && !isNonLocalFixedHost(record.host)) {
     candidates.push({
       config: { ...config, host: record.host, port: record.port },
       record,
     });
   }
-  candidates.push({ config: { ...config }, record: null });
+  if (!isNonLocalFixedHost(config.host)) {
+    candidates.push({ config: { ...config }, record: null });
+  }
   const seen = new Set();
   for (const candidate of candidates) {
     const key = `${candidate.config.host}:${candidate.config.port}`;
@@ -748,8 +815,6 @@ export async function fetchAuthStatus(config, timeoutMs = 3000) {
   }
   return { authMode: body.authMode, lanAccess: Boolean(body.lanAccess), url };
 }
-
-const WILDCARD_HOSTS = new Set(["0.0.0.0", "::", "[::]"]);
 
 function statusLocalUrl(host, port) {
   if (isLoopbackHost(host) || WILDCARD_HOSTS.has(host.trim())) {
@@ -1100,10 +1165,34 @@ async function commandCheck() {
     printCheck("[info]", "构建产物尚未生成（运行 setup 或 pnpm build）");
   }
 
-  const activeService = await findActiveService(config);
+  const configHostBindable = !isNonLocalFixedHost(config.host);
+  if (!configHostBindable) {
+    printCheck("[fail]", hostBindErrorMessage(config.host));
+    failures += 1;
+  }
+
+  const recordInfo = inspectRuntimeRecord(config.dataDir);
+  const staleRecord =
+    recordInfo.state === "valid" &&
+    recordInfo.record &&
+    isProcessAlive(recordInfo.record.pid) &&
+    isNonLocalFixedHost(recordInfo.record.host)
+      ? recordInfo.record
+      : null;
+  if (staleRecord) {
+    const current = listLocalIPv4Addresses();
+    const currentText = current.length > 0 ? current.join("、") : "无";
+    printCheck(
+      "[fail]",
+      `运行记录 PID ${staleRecord.pid} 的固定监听地址 ${staleRecord.host} 已不属于本机（当前本机 IPv4: ${currentText}）；请确认状态后用 pnpm ops restart --lan --force 恢复`,
+    );
+    failures += 1;
+  }
+
+  const activeService = configHostBindable ? await findActiveService(config) : null;
   if (activeService) {
     printCheck("[ok]", `已有本服务在运行: ${activeService.health.url}`);
-  } else {
+  } else if (configHostBindable && !staleRecord) {
     const portState = await checkPortAvailable(config.host, config.port);
     if (portState.available) {
       printCheck("[ok]", `端口 ${config.host}:${config.port} 可用`);
@@ -1218,6 +1307,7 @@ async function commandStart(options = {}) {
   assertNodeSupported();
   loadEnvOrThrow(REPO_ROOT);
   const config = readRuntimeConfig(REPO_ROOT, process.env, startOptions.overrides);
+  assertStartHostBindable(config, startOptions.overrides.host !== undefined);
   if (!fs.existsSync(SERVER_ENTRY)) {
     throw new Error(
       "未找到构建产物 apps/server/dist/index.js，请先执行 node scripts/ops.mjs setup",
@@ -1239,6 +1329,13 @@ async function commandStart(options = {}) {
 }
 
 async function resolvePreservedRestartTarget(config, record) {
+  if (isNonLocalFixedHost(record.host)) {
+    const current = listLocalIPv4Addresses();
+    const currentText = current.length > 0 ? current.join("、") : "无";
+    throw new Error(
+      `当前实例运行记录中的监听地址 ${record.host} 已不属于本机（当前本机 IPv4: ${currentText}），未停止；请显式传入 --lan --force 或 --lan --host <当前本机IP> --force 后重试`,
+    );
+  }
   const lanByHost = !isLoopbackHost(record.host);
   let authStatus;
   try {
@@ -1270,9 +1367,44 @@ async function resolvePreservedRestartTarget(config, record) {
   };
 }
 
+function inspectStaleHostRecord(config) {
+  const recordInfo = inspectRuntimeRecord(config.dataDir);
+  if (recordInfo.state !== "valid" || !recordInfo.record) return null;
+  const record = recordInfo.record;
+  if (!isProcessAlive(record.pid) || !isNonLocalFixedHost(record.host)) return null;
+  const lock = readInstanceLock(config.dataDir);
+  const control = readOpsControlRecord(config.dataDir);
+  return {
+    record,
+    lock,
+    control,
+    identityMatches: Boolean(
+      lock && control && lock.pid === record.pid && control.pid === record.pid,
+    ),
+  };
+}
+
 async function resolveStoppableInstance(config) {
   const active = await findActiveService(config);
   if (!active) {
+    const stale = inspectStaleHostRecord(config);
+    if (stale) {
+      if (!stale.identityMatches) {
+        throw new Error(
+          `运行记录 PID ${stale.record.pid} 的监听地址 ${stale.record.host} 已不属于本机，但实例锁或本机运维控制记录不一致，未停止；请先确认并手工停止服务`,
+        );
+      }
+      return {
+        instance: {
+          record: stale.record,
+          lock: stale.lock,
+          health: null,
+          legacy: false,
+          staleHost: true,
+          config: { ...config, host: stale.record.host, port: stale.record.port },
+        },
+      };
+    }
     return { instance: null };
   }
   const record = active.record;
@@ -1342,9 +1474,32 @@ function cleanupInactiveState(config) {
   return { staleCleaned: false, stalePid: null };
 }
 
+async function stopStaleHostInstance(instance, { force = false } = {}) {
+  const { record, config: instanceConfig } = instance;
+  if (!force) {
+    throw new Error(
+      `当前实例运行记录中的监听地址 ${record.host} 已不属于本机，无法通过健康接口确认身份；未停止。确认无运行中任务后可加 --force 结束 PID ${record.pid} 并清理运行记录`,
+    );
+  }
+  process.stderr.write(
+    `ops: 警告：当前实例监听地址 ${record.host} 已不属于本机，无法确认优雅关闭；已使用 --force，将结束进程 PID ${record.pid} 并清理运行记录\n`,
+  );
+  const signaled = await stopServiceProcess(record.pid, 10000);
+  if (!signaled) {
+    const killed = await forceKillProcess(record.pid, 5000);
+    if (!killed) {
+      throw new Error(`无法结束进程 PID ${record.pid}；请确认进程状态后重试`);
+    }
+  }
+  clearRuntimeStateForPid(instanceConfig.dataDir, record.pid);
+}
+
 async function stopVerifiedInstance(instance, { force = false } = {}) {
   const { record, legacy, config: instanceConfig } = instance;
   const dataDir = instanceConfig.dataDir;
+  if (instance.staleHost) {
+    return stopStaleHostInstance(instance, { force });
+  }
   if (legacy) {
     if (!force) {
       throw new Error(
@@ -1446,6 +1601,7 @@ async function commandRestart(options = {}) {
   assertNodeSupported();
   loadEnvOrThrow(REPO_ROOT);
   const config = readRuntimeConfig(REPO_ROOT, process.env, startOptions.overrides);
+  assertStartHostBindable(config, startOptions.overrides.host !== undefined);
   if (!fs.existsSync(SERVER_ENTRY)) {
     throw new Error(
       "未找到构建产物 apps/server/dist/index.js，请先执行 node scripts/ops.mjs setup",
@@ -1525,6 +1681,19 @@ async function commandStatus(options = {}) {
   const record = recordInfo.record;
   if (!isProcessAlive(record.pid)) {
     return finishStatusFailure(json, "stale_record", `运行记录已过期（PID ${record.pid} 未运行）`);
+  }
+  if (isNonLocalFixedHost(record.host)) {
+    const current = listLocalIPv4Addresses();
+    const currentText = current.length > 0 ? current.join("、") : "无";
+    const hint =
+      current.length > 0
+        ? `pnpm ops restart --lan --force（或 --lan --host ${current[0]} --force）`
+        : "pnpm ops restart --lan --force";
+    return finishStatusFailure(
+      json,
+      "host_changed",
+      `运行记录中的监听地址 ${record.host} 已不属于本机（当前本机 IPv4: ${currentText}）；服务进程 PID ${record.pid} 仍在运行但无法通过该地址访问。请确认无运行中任务后执行 ${hint} 重新启动。`,
+    );
   }
   const targetConfig = { ...config, host: record.host, port: record.port };
   let health;

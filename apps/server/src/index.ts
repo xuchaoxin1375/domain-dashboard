@@ -7,6 +7,7 @@ import { CliUsageError, parseServerArgs, SERVER_HELP } from "./cli.js";
 import { loadConfig, repoRoot } from "./config.js";
 import { installParentPortShutdownHandler, type ParentPortLike } from "./lifecycle-ipc.js";
 import "./network/dns.js";
+import { assertHostBindable } from "./network/host-bind.js";
 import { lanUrls } from "./network/lan.js";
 import type { LifecycleHooks } from "./routes/lifecycle.js";
 import {
@@ -51,6 +52,12 @@ if (fs.existsSync(envPath)) {
 }
 
 const config = loadConfig(cli.overrides);
+try {
+  assertHostBindable(config.host);
+} catch (error) {
+  console.error(`domain-dashboard: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+}
 const opsToken = randomBytes(32).toString("base64url");
 const instanceLock = await acquireInstanceLock(config.dataDir).catch((error: unknown) => {
   console.error(`无法启动服务: ${error instanceof Error ? error.message : String(error)}`);

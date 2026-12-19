@@ -114,12 +114,12 @@ curl -s http://127.0.0.1:8765/api/v1/auth/status
 
 | 命令 | 作用 | 写入行为与前置 |
 | --- | --- | --- |
-| `pnpm ops check` | 检查 Node/pnpm 版本、锁文件、仓库与数据目录权限、`.env`、构建产物、端口占用与已有实例 | 只读；已有本服务实例时通过并显示实际地址；首选端口被占用时提示将自动退避的首个可用端口 |
+| `pnpm ops check` | 检查 Node/pnpm 版本、锁文件、仓库与数据目录权限、`.env`、构建产物、端口占用、配置与运行记录中的固定监听地址及已有实例 | 只读；已有本服务实例时通过并显示实际地址；固定监听地址不属于本机或运行记录地址失效时失败；首选端口被占用时提示将自动退避的首个可用端口 |
 | `pnpm ops setup` | 不存在 `.env` 时从 `.env.example` 创建，再执行 `pnpm install --frozen-lockfile`、`pnpm build` | 不覆盖已有 `.env`；要求 Node 24.x 与 pnpm 12.x |
-| `pnpm ops start` | 启动已构建的服务，`Ctrl+C` 停止；支持 `--lan`、`--no-lan`、`--host <地址>`、`--port <端口>` 覆盖本次启动 | 要求已执行 `setup` 或 `pnpm build`；已有实例则提示实际地址；默认自动退避端口，`DD_PORT_AUTO=0` 时要求精确 `PORT` |
-| `pnpm ops stop` | 校验运行记录、健康身份与实例锁后，通过本机运维控制通道优雅停止当前实例并清理运行文件；已停止时退出 `0`；支持 `--force` | 运行记录、PID、锁或令牌校验失败时拒绝且不杀进程；存在运行中任务时默认拒绝，`--force` 才跳过保护并可能中断任务；无控制通道的旧实例需 `--force` 回退信号并提示未确认优雅关闭 |
-| `pnpm ops restart` | 先按 `stop` 同一安全流程停止当前实例，再按同一组 `--lan`、`--no-lan`、`--host <地址>`、`--port <端口>` 选项前台重启已构建服务；支持 `--force`；不传选项时保持当前实例的监听地址、端口与认证模式 | 要求已执行 `setup` 或 `pnpm build`；没有运行实例时等同 `start`；运行记录、健康身份、实例锁或控制令牌校验失败时拒绝且不杀进程；忙碌任务默认拒绝；选项不改写 `.env` |
-| `pnpm ops status` | 读取运行时记录并请求 `/api/v1/health` 与 `/api/v1/auth/status`，输出状态、模式、监听地址、入口 URL、认证模式、版本、运行时长、`startedAt` 与 `buildChanged`；支持 `--json` | 只读；未运行、记录过期/损坏、健康不可达或发现健康服务但无法验证记录时退出 `1`，`--json` 输出带 `reason` 的单个 JSON 对象 |
+| `pnpm ops start` | 启动已构建的服务，`Ctrl+C` 停止；支持 `--lan`、`--no-lan`、`--host <地址>`、`--port <端口>` 覆盖本次启动 | 要求已执行 `setup` 或 `pnpm build`；非回环、非通配的字面 IP 必须属于本机当前接口，否则启动前失败并列出当前本机 IPv4；已有实例则提示实际地址；默认自动退避端口，`DD_PORT_AUTO=0` 时要求精确 `PORT` |
+| `pnpm ops stop` | 校验运行记录、健康身份与实例锁后，通过本机运维控制通道优雅停止当前实例并清理运行文件；已停止时退出 `0`；支持 `--force` | 运行记录、PID、锁或令牌校验失败时拒绝且不杀进程；存在运行中任务时默认拒绝，`--force` 才跳过保护并可能中断任务；无控制通道的旧实例需 `--force` 回退信号并提示未确认优雅关闭；固定监听地址已非本机时，仅 PID、实例锁与运维控制记录一致且显式 `--force` 才回退信号并清理状态 |
+| `pnpm ops restart` | 先按 `stop` 同一安全流程停止当前实例，再按同一组 `--lan`、`--no-lan`、`--host <地址>`、`--port <端口>` 选项前台重启已构建服务；支持 `--force`；不传选项时保持当前实例的监听地址、端口与认证模式 | 要求已执行 `setup` 或 `pnpm build`；没有运行实例时等同 `start`；目标监听地址预检在停止旧实例前执行；运行记录、健康身份、实例锁或控制令牌校验失败时拒绝且不杀进程；忙碌任务默认拒绝；选项不改写 `.env` |
+| `pnpm ops status` | 读取运行时记录并请求 `/api/v1/health` 与 `/api/v1/auth/status`，输出状态、模式、监听地址、入口 URL、认证模式、版本、运行时长、`startedAt` 与 `buildChanged`；支持 `--json` | 只读；未运行、记录过期/损坏、固定监听地址已不属于本机、健康不可达或发现健康服务但无法验证记录时退出 `1`，`--json` 输出带 `reason` 的单个 JSON 对象 |
 | `pnpm ops backup --out <目录>` | 停止服务后备份 `DD_DATA_DIR`（默认 `data/`） | 备份目录必须在仓库外；服务运行或实例仍在启动时拒绝；备份包含 `master.key` 与账号凭据 |
 | `pnpm ops restore --from <备份目录> --safety-out <目录>` | 停止服务后从备份恢复数据目录 | 当前数据目录存在时必须提供 `--safety-out` 先保存安全备份；服务运行或实例仍在启动时拒绝 |
 | `pnpm ops cleanup-mock` | 预览数据目录中的 Mock 账号及其域名数量 | 只读，不修改数据库；`--apply --backup-out <目录>` 会先要求服务停止并在仓库外完整备份数据目录，再在事务中删除 `kind=mock` 账号及其域名，真实账号不受影响 |
@@ -139,12 +139,14 @@ pnpm ops start
 | --- | --- |
 | `--lan` | `start`/`restart`：以局域网模式启动，绑定 `0.0.0.0` 并强制 `password` 认证，覆盖本轮 `.env`/环境变量中的 `HOST` 与 `DD_AUTH_MODE=off` |
 | `--no-lan` | `start`/`restart`：临时强制仅回环地址，忽略环境与 `.env` 中的 `DD_LAN_ACCESS` 与 `HOST`，绑定 `127.0.0.1`；不改写 `DD_AUTH_MODE`；与 `--lan` 或非回环 `--host` 互斥（退出码 `2`） |
-| `--host <地址>` | `start`/`restart`：覆盖本轮监听地址；指向非回环地址时强制 `password` 认证与局域网模式，与 `--lan` 组合时使用指定非回环地址 |
+| `--host <地址>` | `start`/`restart`：覆盖本轮监听地址；指向非回环地址时强制 `password` 认证与局域网模式，与 `--lan` 组合时使用指定非回环地址；字面 IP 必须是本机当前接口地址，否则用法错误退出 `2` |
 | `--port <端口>` | `start`/`restart`：覆盖本轮首选端口，只接受 `1-65535` 之间的整数；非法值以用法错误退出 `2` |
-| `--force` | `stop`/`restart`：跳过运行中任务保护；优雅关闭超时后允许强制结束进程并提示任务中断风险 |
+| `--force` | `stop`/`restart`：跳过运行中任务保护；优雅关闭超时后允许强制结束进程并提示任务中断风险；固定监听地址已非本机时，在 PID、实例锁与运维控制记录一致前提下允许回退信号结束进程并清理运行记录 |
 | `--json` | `status`：stdout 只输出单个 JSON 对象，失败时同样输出 `{ running: false, reason, message }` 并以退出码 `1` 结束 |
 
 这些模式选项仅用于 `start`、`stop` 与 `restart`；`check`、`status`、`backup`、`restore`、`update` 仍只读取 `.env` 与进程环境变量。`ops stop/restart` 通过数据目录的 `ops-control.json` 向当前实例的本机运维控制接口鉴权并确认忙碌任务；控制令牌不会显示在命令输出、日志或状态中。旧版本实例没有该控制接口时默认拒绝停止/重启，显式 `--force` 才会回退操作系统信号并提示未确认优雅关闭。
+
+启动与预检会校验生效的监听地址：通配地址（`0.0.0.0`、`::`）、回环地址与主机名保持原行为；非回环、非通配的字面 IP 必须属于本机当前 `os.networkInterfaces()` 中的接口地址，否则服务入口与 `ops start/restart/check` 在监听、写运行记录或停止实例前失败并列出当前本机 IPv4。Windows 可能允许进程绑定不属于本机的 IP 仍显示 `LISTENING`，但请求会发往局域网中持有该地址的其他设备，因此不能用“启动成功”判断地址有效。长期局域网运行优先使用 `--lan` 或 `DD_LAN_ACCESS=1` 绑定 `0.0.0.0`，内网 IP 变更后仍可通过新地址访问；固定 `HOST`/`--host` 只用于地址稳定的实例，其他成员访问地址稳定可配合 DHCP 保留或主机名。完整机制与恢复流程见 [SPEC-0014](design/lan-host-stability.md)。
 
 另开终端验证服务状态：
 
@@ -153,7 +155,7 @@ pnpm ops status
 pnpm ops status --json
 ```
 
-`ops status` 输出地址（健康接口）、状态、数据库、版本、运行时长、运行模式、监听地址、适用的本机/局域网入口、认证模式、启动时间与构建状态；固定非回环地址不显示不存在的回环入口。`--json` 成功时字段为 `running`、`status`、`database`、`version`、`uptimeSeconds`、`startedAt`、`buildChanged`、`mode`、`bindHost`、`port`、`localUrl`、`lanUrls`、`authMode`、`healthUrl`；失败时输出 `{ running: false, reason, message }`（`reason` 为 `not_running`、`stale_record`、`invalid_record`、`unreachable` 或 `unverifiable`）并退出 `1`。
+`ops status` 输出地址（健康接口）、状态、数据库、版本、运行时长、运行模式、监听地址、适用的本机/局域网入口、认证模式、启动时间与构建状态；固定非回环地址不显示不存在的回环入口。`--json` 成功时字段为 `running`、`status`、`database`、`version`、`uptimeSeconds`、`startedAt`、`buildChanged`、`mode`、`bindHost`、`port`、`localUrl`、`lanUrls`、`authMode`、`healthUrl`；失败时输出 `{ running: false, reason, message }`（`reason` 为 `not_running`、`stale_record`、`invalid_record`、`host_changed`、`unreachable` 或 `unverifiable`）并退出 `1`。`host_changed` 表示运行记录的固定监听 IP 已不属于本机，`message` 会列出当前本机 IPv4 与恢复命令，`ops status` 不会向该失效地址发起健康请求。确认无运行中任务后执行 `pnpm ops restart --lan --force` 或 `pnpm ops restart --lan --host <当前本机IP> --force` 重新启动；存在身份不一致时即使 `--force` 也拒绝停止，需要按端口和 PID 手工核对。
 
 停止服务后的备份、恢复与更新示例：
 
@@ -276,7 +278,9 @@ pnpm package:electron
 | 仅本机免密（默认） | `HOST=127.0.0.1`（或缺省）、`DD_AUTH_MODE=off`（或缺省），不设置 `DD_LAN_ACCESS` | `127.0.0.1` | 免密，自动本地会话；写请求仍校验 CSRF | 单机日常使用 |
 | 仅本机密码 | `HOST=127.0.0.1`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | `127.0.0.1` | 首次设密或登录 | 共享机器或需要登录门禁 |
 | 局域网 | `DD_LAN_ACCESS=1`，不设置回环 `HOST`；`DD_AUTH_MODE` 留空或 `password` | `0.0.0.0` | 自动 `password`；首次设密仅限服务器本机 | 可信局域网内其他设备访问；HTTP 不加密 |
-| 固定局域网 IP | `HOST=<局域网 IP>`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | 仅该 IP，不监听回环 | `password` | 只适用于已设密实例；无法通过回环地址首次设密 |
+| 固定局域网 IP | `HOST=<局域网 IP>`、`DD_AUTH_MODE=password`，不设置 `DD_LAN_ACCESS` | 仅该 IP，不监听回环（必须属于本机当前接口） | `password` | 只适用于已设密且地址稳定的实例；无法通过回环地址首次设密；IP 变更后旧地址不可用 |
+
+局域网长期运行优先使用 `DD_LAN_ACCESS=1` 或 `--lan` 绑定 `0.0.0.0`：本机内网 IP 意外变化后仍可通过新地址访问，`ops status` 会按当前接口重新列出局域网入口。固定 `HOST=<局域网 IP>` / `--host <局域网 IP>` 只适合静态地址或已配置 DHCP 保留的机器，且该 IP 必须是本机当前接口地址；启动与预检会拒绝非本机字面 IP，运行中 IP 变更后旧实例会被 `ops status` 标记为 `host_changed`，恢复方式见 [SPEC-0014](design/lan-host-stability.md)。
 
 持久切换通用步骤：
 
@@ -391,6 +395,7 @@ pnpm start
 - macOS：在“系统设置 → 网络 → 防火墙 → 选项”中允许 `node` 接收传入连接，或使用已配置的防火墙工具把 TCP 8765 限制到本地子网；命令行未实测。
 
 - 恢复仅本机：停止服务，注释或删除 `.env` 中的 `DD_LAN_ACCESS`，取消注释并设置 `HOST=127.0.0.1`，重启；两项必须同时处理，否则启动失败。需要免密时再把 `DD_AUTH_MODE` 设为 `off`（或删除该行）；命令行临时切换可使用 `--no-lan`（`pnpm ops restart --no-lan` 或 `pnpm start -- --no-lan`），不改写 `.env`。密码哈希会保留，完整切换步骤见[运行模式与切换](#运行模式与切换)。
+- 内网 IP 意外变更：当前实例若绑定旧的固定地址，会被 `ops status` 报 `host_changed`，`ops check` 也会失败；优先改用 `--lan` / `DD_LAN_ACCESS=1` 绑定 `0.0.0.0`，确认无运行中任务后执行 `pnpm ops restart --lan --force` 回收并重启。其他成员长期访问建议在路由器配置 DHCP 保留或使用稳定主机名；项目不提供 mDNS 自动发现。
 - 局域网模式使用 HTTP，密码和会话在传输中不加密。只在可信局域网使用，不要做端口转发或暴露到公网。
 
 ## 数据、备份与恢复
@@ -464,6 +469,7 @@ cp -R -p data "$backup_root/domain-dashboard-$(date +%Y%m%d-%H%M%S)"
 | `ops stop/restart` 报存在运行中任务且提示 `--force` | 同步任务、名称服务器批次或名称服务器变更操作仍在运行 | 等待任务完成后重试；确认要中断任务时显式加 `--force` |
 | `ops stop/restart` 报旧实例不支持本机运维控制通道 | 当前运行进程早于本版本（健康响应没有 `startedAt`/`buildChanged`） | 确认没有运行中任务后用 `--force` 升级重启一次；新实例启动后后续 `stop/restart` 恢复默认安全校验 |
 | `ops status` 报“服务未运行/记录过期/不可达/不可验证” | `runtime-port.json`、实例锁、健康接口与数据目录配置 | 查看 `pnpm ops status --json` 的 `reason` 与 `message`；确认实际端口和进程后再启动或清理过期记录 |
+| `ops status` 报 `host_changed`，或启动/预检报“监听地址不属于本机” | 本机当前局域网 IP（`Get-NetIPAddress` / `ip addr` / `ifconfig`）、运行记录的固定 `host`、`.env` 或命令行中的 `HOST`/`--host`/`--lan` | 启动前把配置改为当前本机 IP 或直接使用 `--lan`/`DD_LAN_ACCESS=1`（绑定 `0.0.0.0`）；运行中 IP 变更时确认无运行中任务后执行 `pnpm ops restart --lan --force`（或 `--lan --host <当前本机IP> --force`）；PID、实例锁或运维控制记录不一致时拒绝停止，需按端口与 PID 手工核对 |
 | `DD_LAN_ACCESS=1 cannot be combined with a loopback HOST` | 环境或 `.env` 中的 `HOST` | 删除 `HOST` 或设为 `0.0.0.0` |
 | `DD_LAN_ACCESS=1 cannot be combined with a loopback --host` | 环境或 `.env` 中的 `DD_LAN_ACCESS=1` 与命令行回环 `--host` | 删除 `DD_LAN_ACCESS`，或改用非回环 `--host` |
 | `DD_AUTH_MODE=off only supports a loopback HOST` | `DD_AUTH_MODE` 与 `HOST` | 删除 `off` 配置，或改回 `127.0.0.1`；临时可传 `--lan` / 非回环 `--host` 强制密码模式 |

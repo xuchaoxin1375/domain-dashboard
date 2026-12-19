@@ -62,3 +62,4 @@
 | [SPEC-0011](0011-wix-live.md) | Wix 真实接入（受限） | Accepted | 2026-12-18 | [设计说明](../design/wix-live.md) |
 | [SPEC-0012](0012-ultahost-live.md) | Ultahost 真实接入 | Implemented | 2026-12-18 | [设计说明](../design/ultahost-live.md) |
 | [SPEC-0013](0013-registry-ns-reference.md) | 注册局名称服务器参考 | Implemented | 2026-12-18 | [设计说明](../design/registry-ns-reference.md) |
+| [SPEC-0014](../design/lan-host-stability.md) | 局域网固定监听地址校验与失效恢复 | Implemented | 2026-12-19 | [设计说明（兼任 spec）](../design/lan-host-stability.md) |
