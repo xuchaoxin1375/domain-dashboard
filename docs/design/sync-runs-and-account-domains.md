@@ -166,7 +166,7 @@ flowchart LR
 - `PATCH /api/v1/accounts/:id` 支持 `syncPaused`；`Account` 增加 `syncPaused`、`lastErrorCode`、`lastErrorMessage`、`lastErrorAt`。
 - 错误码：`SYNC_RUN_ACTIVE` 409，`NO_SYNCABLE_ACCOUNTS` 422，`VALIDATION_ERROR` 400，`NOT_FOUND` 404。
 - 进度阶段：`listing`、`details`、`saving`；`total` 未知时为 `null`，前端显示不确定进度与已处理数量。
-- 跳过关系统：`paused`（手动跳过）、`auth_blocked`（401/403 认证失败）、`fresh`（新鲜度阈值内）；`force=true`、仅显式 `accountIds` 的兼容调用与单账号同步/重试强制忽略跳过资格。同步面板按 `run.force` 显示规则说明，范围弹层在强制关闭时预览预计跳过项、开启时展示风险说明。
+- 跳过关系统：`paused`（手动跳过）、`auth_blocked`（401/403 认证失败）、`fresh`（新鲜度阈值内）；`force=true`、仅显式 `accountIds` 的兼容调用与单账号同步/重试强制忽略跳过资格。同步面板按 `run.force` 显示规则说明；范围弹层在强制关闭时预览跳过原因，开启时展示风险说明与原跳过规则分类计数；2026-12-19 起跳过原因筛选/排序/仅看已选由 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md) 扩展。
 
 ### 失败与回退
 

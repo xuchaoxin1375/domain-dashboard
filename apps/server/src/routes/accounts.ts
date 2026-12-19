@@ -4,6 +4,8 @@ import {
   accountCreateSchema,
   accountRemoveRequestSchema,
   accountRemoveResultSchema,
+  accountSyncPausedBatchRequestSchema,
+  accountSyncPausedBatchResponseSchema,
   accountTestRequestSchema,
   accountTestResultSchema,
   accountUpdateSchema,
@@ -628,6 +630,62 @@ export function registerAccountRoutes(
     }
 
     return accountSummary(database, id);
+  });
+
+  app.post("/sync-paused", async (request) => {
+    const parsed = accountSyncPausedBatchRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new HttpError(
+        400,
+        "VALIDATION_ERROR",
+        "Invalid sync paused batch request.",
+        parsed.error.issues,
+      );
+    }
+    const uniqueIds = [...new Set(parsed.data.accountIds)];
+    const rows = uniqueIds.map((id) => ({ id, row: getAccountRow(database, id) }));
+    const missingIds = rows.filter((item) => item.row === null).map((item) => item.id);
+    if (missingIds.length > 0) {
+      throw new HttpError(404, "NOT_FOUND", "部分账号不存在，未修改任何账号。", { missingIds });
+    }
+    const nonLiveIds = rows
+      .filter((item) => item.row !== null && item.row.kind !== "live")
+      .map((item) => item.id);
+    if (nonLiveIds.length > 0) {
+      throw new HttpError(
+        422,
+        "INVALID_ACCOUNT",
+        "仅真实账号可设置全量刷新跳过，未修改任何账号。",
+        {
+          accountIds: nonLiveIds,
+        },
+      );
+    }
+    const now = new Date();
+    const update = parsed.data.paused
+      ? { syncPaused: true, updatedAt: now }
+      : {
+          syncPaused: false,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          lastErrorAt: null,
+          updatedAt: now,
+        };
+    database.sqlite.transaction(() => {
+      for (const id of uniqueIds) {
+        database.db.update(providerAccounts).set(update).where(eq(providerAccounts.id, id)).run();
+      }
+    })();
+    const summaries = new Map(listAccountSummaries(database).map((item) => [item.id, item]));
+    const updated = uniqueIds.flatMap((id) => {
+      const summary = summaries.get(id);
+      return summary ? [summary] : [];
+    });
+    request.log.info(
+      { accountCount: updated.length, paused: parsed.data.paused },
+      "Account sync pause updated",
+    );
+    return accountSyncPausedBatchResponseSchema.parse({ updated });
   });
 
   app.post("/test-connection", async (request) => {

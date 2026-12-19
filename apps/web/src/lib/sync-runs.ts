@@ -1,8 +1,9 @@
-import type {
-  SyncProgress,
-  SyncRun,
-  SyncRunItem,
-  SyncRunSkipReason,
+import {
+  PROVIDER_LABELS,
+  type SyncProgress,
+  type SyncRun,
+  type SyncRunItem,
+  type SyncRunSkipReason,
 } from "@domain-dashboard/shared";
 
 export function isSyncRunActive(run: SyncRun | null | undefined): run is SyncRun {
@@ -62,6 +63,61 @@ export function syncItemPhaseLabel(item: SyncRunItem): string {
       : "完成";
   }
   return item.progress?.detail ?? syncProgressLabel(item.progress);
+}
+
+export const SYNC_RUN_DETAIL_FILTERS = [
+  "all",
+  "failed",
+  "skipped",
+  "succeeded",
+  "cancelled",
+  "active",
+] as const;
+export type SyncRunDetailFilter = (typeof SYNC_RUN_DETAIL_FILTERS)[number];
+
+export const SYNC_RUN_DETAIL_FILTER_LABELS: Record<SyncRunDetailFilter, string> = {
+  all: "全部",
+  failed: "失败",
+  skipped: "跳过",
+  succeeded: "成功",
+  cancelled: "已取消",
+  active: "等待或进行中",
+};
+
+export function syncRunDetailCategory(item: SyncRunItem): Exclude<SyncRunDetailFilter, "all"> {
+  if (item.status === "queued" || item.status === "running") return "active";
+  return item.status;
+}
+
+export function countSyncRunDetailItems(
+  items: readonly SyncRunItem[],
+): Record<SyncRunDetailFilter, number> {
+  const counts: Record<SyncRunDetailFilter, number> = {
+    all: items.length,
+    failed: 0,
+    skipped: 0,
+    succeeded: 0,
+    cancelled: 0,
+    active: 0,
+  };
+  for (const item of items) counts[syncRunDetailCategory(item)] += 1;
+  return counts;
+}
+
+export function filterSyncRunDetailItems(
+  items: readonly SyncRunItem[],
+  filter: SyncRunDetailFilter,
+  query: string,
+): SyncRunItem[] {
+  const needle = query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (filter !== "all" && syncRunDetailCategory(item) !== filter) return false;
+    if (!needle) return true;
+    return [item.accountLabel, item.accountId, item.provider, PROVIDER_LABELS[item.provider]]
+      .join(" ")
+      .toLowerCase()
+      .includes(needle);
+  });
 }
 
 export function syncItemShortLabel(item: SyncRunItem): string {

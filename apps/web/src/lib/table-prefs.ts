@@ -138,7 +138,7 @@ export const SYNC_SCOPE_COLUMNS: SyncScopeColumnConfig[] = [
   { key: "account", label: "账号", width: 200, min: 180, max: 360 },
   { key: "provider", label: "注册商", width: 130, min: 130, max: 220 },
   { key: "status", label: "账号状态", width: 120, min: 108, max: 180 },
-  { key: "domainCount", label: "本地域名", width: 100, min: 96, max: 140 },
+  { key: "domainCount", label: "本地域名", width: 124, min: 116, max: 140 },
   { key: "lastSync", label: "上次同步", width: 196, min: 140, max: 260 },
   { key: "skipPreview", label: "跳过预览", width: 180, min: 160, max: 240 },
 ];

@@ -13,9 +13,13 @@ import {
   accountSkipPreview,
   availableScopeProviders,
   buildSyncScopeRequest,
+  DEFAULT_SYNC_SCOPE_SORT,
   EMPTY_SYNC_SCOPE_FILTERS,
   filterSyncScopeAccounts,
   type SyncScopeFilters,
+  type SyncScopeSortKey,
+  type SyncScopeSortOrder,
+  sortSyncScopeAccounts,
   summarizeSyncScope,
   toggleSyncScopeSelection,
 } from "../lib/sync-scope.js";
@@ -64,6 +68,9 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   const skipFreshMinutes = settingsQuery.data?.sync.skipFreshMinutes ?? 0;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [filters, setFilters] = useState<SyncScopeFilters>({ ...EMPTY_SYNC_SCOPE_FILTERS });
+  const [onlySelected, setOnlySelected] = useState(false);
+  const [sortKey, setSortKey] = useState<SyncScopeSortKey>(DEFAULT_SYNC_SCOPE_SORT.key);
+  const [sortOrder, setSortOrder] = useState<SyncScopeSortOrder>(DEFAULT_SYNC_SCOPE_SORT.order);
   const [force, setForce] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
@@ -84,6 +91,9 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       setForce(false);
       setError(null);
       setFilters({ ...EMPTY_SYNC_SCOPE_FILTERS });
+      setOnlySelected(false);
+      setSortKey(DEFAULT_SYNC_SCOPE_SORT.key);
+      setSortOrder(DEFAULT_SYNC_SCOPE_SORT.order);
     }
     if (!initializedRef.current && liveIds.length > 0) {
       initializedRef.current = true;
@@ -91,17 +101,33 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     }
   }, [open, liveIds]);
 
-  const filteredAccounts = useMemo(
-    () => filterSyncScopeAccounts(liveAccounts, filters, skipFreshMinutes),
-    [liveAccounts, filters, skipFreshMinutes],
+  useEffect(() => {
+    if (onlySelected && selectedIds.size === 0) setOnlySelected(false);
+  }, [onlySelected, selectedIds]);
+
+  const filteredAccounts = useMemo(() => {
+    const base = filterSyncScopeAccounts(liveAccounts, filters, skipFreshMinutes);
+    const visible = onlySelected ? base.filter((account) => selectedIds.has(account.id)) : base;
+    return sortSyncScopeAccounts(visible, sortKey, sortOrder, skipFreshMinutes);
+  }, [liveAccounts, filters, skipFreshMinutes, onlySelected, selectedIds, sortKey, sortOrder]);
+  const filteredIdSet = useMemo(
+    () => new Set(filteredAccounts.map((account) => account.id)),
+    [filteredAccounts],
+  );
+  const hiddenSelectedCount = useMemo(
+    () =>
+      liveAccounts.filter(
+        (account) => selectedIds.has(account.id) && !filteredIdSet.has(account.id),
+      ).length,
+    [liveAccounts, selectedIds, filteredIdSet],
   );
   const visibleIds = useMemo(
     () => filteredAccounts.map((account) => account.id),
     [filteredAccounts],
   );
   const summary = useMemo(
-    () => summarizeSyncScope(accounts, selectedIds, skipFreshMinutes, force),
-    [accounts, selectedIds, skipFreshMinutes, force],
+    () => summarizeSyncScope(accounts, selectedIds, skipFreshMinutes),
+    [accounts, selectedIds, skipFreshMinutes],
   );
   const request = useMemo(
     () => buildSyncScopeRequest(accounts, selectedIds, force),
@@ -112,6 +138,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   const filtersActive = Boolean(
     filters.query.trim() || filters.provider || filters.status || filters.skip,
   );
+  const viewFiltersActive = filtersActive || onlySelected;
   const skipParts = [
     summary.skipCounts.paused > 0 ? `${summary.skipCounts.paused} 个手动跳过` : null,
     summary.skipCounts.auth_blocked > 0
@@ -156,7 +183,17 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
 
   function resetFilters() {
     setFilters({ ...EMPTY_SYNC_SCOPE_FILTERS });
+    setOnlySelected(false);
     setError(null);
+  }
+
+  function sortBy(key: SyncScopeSortKey) {
+    if (sortKey === key) {
+      setSortOrder((current) => (current === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortOrder("asc");
+    }
   }
 
   function toggleVisible() {
@@ -247,7 +284,9 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
         if (force) {
           return (
             <td key={key}>
-              <span className="sync-scope-force-tag">将强制</span>
+              <span className="sync-scope-force-tag">
+                将强制 · {previewReasonLabel(previewReason)}
+              </span>
             </td>
           );
         }
@@ -325,9 +364,23 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                 <strong>
                   已选 {summary.selectedCount} / {liveAccounts.length} 个账号
                 </strong>
-                <span>本地域名 {summary.domainCount.toLocaleString("zh-CN")} 个</span>
+                <span>
+                  本地域名 {summary.domainCount.toLocaleString("zh-CN")} 个
+                  {hiddenSelectedCount > 0 ? ` · 当前筛选外已选 ${hiddenSelectedCount} 个` : ""}
+                </span>
               </div>
               <div className="sync-scope-summary-actions">
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  aria-pressed={onlySelected}
+                  onClick={() => {
+                    setOnlySelected((value) => !value);
+                    setError(null);
+                  }}
+                >
+                  {onlySelected ? "显示全部" : `仅看已选（${summary.selectedCount}）`}
+                </button>
                 <button
                   className="btn btn-secondary btn-sm"
                   type="button"
@@ -417,11 +470,15 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                   updateFilters({ skip: event.target.value as SyncScopeFilters["skip"] })
                 }
               >
-                <option value="">全部跳过预览</option>
-                <option value="affected">{force ? "将强制" : "预计跳过"}</option>
-                <option value="clear">不会跳过</option>
+                <option value="">全部跳过规则</option>
+                <option value="none">不会跳过</option>
+                <option value="paused">手动跳过</option>
+                <option value="auth_blocked">认证失败阻断</option>
+                <option value="fresh" disabled={skipFreshMinutes <= 0}>
+                  近期已同步{skipFreshMinutes <= 0 ? "（未启用阈值）" : ""}
+                </option>
               </select>
-              {filtersActive ? (
+              {viewFiltersActive ? (
                 <button className="btn btn-secondary" type="button" onClick={resetFilters}>
                   <Icon name="x" size={13} /> 重置筛选
                 </button>
@@ -454,6 +511,10 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                   <strong>强制同步已开启</strong>
                   <br />
                   将忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商；认证失败账号可能再次失败。
+                  <br />
+                  {summary.skipTotal > 0
+                    ? `所选账号中 ${summary.skipTotal} 个原本会跳过：${skipParts.join("，")}。`
+                    : "所选账号均不会触发跳过规则。"}
                 </div>
               </div>
             ) : null}
@@ -464,7 +525,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                 </span>
                 <div>
                   <strong>没有符合筛选条件的账号</strong>
-                  <span>调整搜索或筛选条件，或重置筛选查看全部 live 账号。</span>
+                  <span>调整搜索、筛选或“仅看已选”条件，或重置查看全部 live 账号。</span>
                 </div>
                 <button className="btn btn-secondary btn-sm" type="button" onClick={resetFilters}>
                   重置筛选
@@ -510,11 +571,42 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                         </th>
                         {columns.map((column, index) => {
                           const width = widths[column.key] ?? column.width;
+                          const active = sortKey === column.key;
+                          const ariaSort = active
+                            ? sortOrder === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none";
                           return (
-                            <th key={column.key} scope="col" className="data-col" style={{ width }}>
-                              <span className="th-label" title={column.label}>
-                                {column.label}
-                              </span>
+                            <th
+                              key={column.key}
+                              scope="col"
+                              className="data-col"
+                              style={{ width }}
+                              aria-sort={ariaSort}
+                            >
+                              <div className="th-head">
+                                <button
+                                  className="th-sort"
+                                  type="button"
+                                  onClick={() => sortBy(column.key)}
+                                  aria-label={`按${column.label}${
+                                    active && sortOrder === "asc" ? "降序" : "升序"
+                                  }排序`}
+                                >
+                                  <span className="th-label" title={column.label}>
+                                    {column.label}
+                                  </span>
+                                  <span className={`sort-icon ${active ? "active" : ""}`}>
+                                    <Icon
+                                      name={
+                                        active && sortOrder === "asc" ? "chevronUp" : "chevronDown"
+                                      }
+                                      size={13}
+                                    />
+                                  </span>
+                                </button>
+                              </div>
                               <ColumnResizer
                                 label={column.label}
                                 width={width}

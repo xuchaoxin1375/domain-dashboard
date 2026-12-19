@@ -4,11 +4,16 @@ import {
   type SyncRunItem,
   type SyncRunLane,
 } from "@domain-dashboard/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatDateTime, formatDuration, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import {
   completedItemCount,
+  countSyncRunDetailItems,
+  filterSyncRunDetailItems,
+  SYNC_RUN_DETAIL_FILTER_LABELS,
+  SYNC_RUN_DETAIL_FILTERS,
+  type SyncRunDetailFilter,
   syncItemShortLabel,
   syncProgressLabel,
   syncSkipBreakdown,
@@ -228,25 +233,98 @@ function LaneSummary({ run }: { run: SyncRun }) {
 }
 
 function AllAccounts({ run, now }: { run: SyncRun; now: number }) {
+  const [detailState, setDetailState] = useState<{
+    runId: string;
+    query: string;
+    filter: SyncRunDetailFilter;
+  }>({ runId: run.id, query: "", filter: "all" });
+  const query = detailState.runId === run.id ? detailState.query : "";
+  const filter = detailState.runId === run.id ? detailState.filter : "all";
+  const setQuery = (value: string) => setDetailState({ runId: run.id, query: value, filter });
+  const setFilter = (value: SyncRunDetailFilter) =>
+    setDetailState({ runId: run.id, query, filter: value });
+  const counts = useMemo(() => countSyncRunDetailItems(run.items), [run.items]);
+  const filteredItems = useMemo(
+    () => filterSyncRunDetailItems(run.items, filter, query),
+    [run.items, filter, query],
+  );
+  const filterActive = filter !== "all" || query.trim() !== "";
+  function clearFilters() {
+    setDetailState({ runId: run.id, query: "", filter: "all" });
+  }
   return (
     <details className="sync-all-details">
       <summary>查看全部 {run.summary.total} 个账号与执行明细</summary>
-      <ul className="sync-account-list">
-        {run.items.map((item) => (
-          <li key={item.accountId} className={`sync-account-row is-${item.status}`}>
-            <details className="sync-account-expand">
-              <summary>
-                <span className="sync-account-name">
-                  <ProviderBadge provider={item.provider} />
-                  <span>{item.accountLabel}</span>
-                </span>
-                <span className="sync-account-state">{syncItemShortLabel(item)}</span>
-              </summary>
-              <AccountDetail item={item} now={now} />
-            </details>
-          </li>
-        ))}
-      </ul>
+      <div className="toolbar" style={{ marginTop: 8 }}>
+        <label className="search-field" style={{ width: 240, flexBasis: 240 }}>
+          <span className="sr-only">搜索同步明细账号</span>
+          <Icon name="search" size={15} />
+          <input
+            type="search"
+            placeholder="搜索账号标签、ID 或注册商"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query ? (
+            <button
+              className="search-clear"
+              type="button"
+              aria-label="清除明细搜索"
+              onClick={() => setQuery("")}
+            >
+              <Icon name="x" size={14} />
+            </button>
+          ) : null}
+        </label>
+        <label className="sr-only" htmlFor={`sync-detail-filter-${run.id}`}>
+          按执行状态筛选同步明细
+        </label>
+        <select
+          id={`sync-detail-filter-${run.id}`}
+          className="select"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value as SyncRunDetailFilter)}
+        >
+          {SYNC_RUN_DETAIL_FILTERS.map((value) => (
+            <option key={value} value={value}>
+              {SYNC_RUN_DETAIL_FILTER_LABELS[value]}（{counts[value]}）
+            </option>
+          ))}
+        </select>
+        <span className="toolbar-count" role="status" aria-live="polite">
+          显示 {filteredItems.length} / {run.items.length} 个账号
+        </span>
+        {filterActive ? (
+          <button className="btn btn-secondary btn-sm" type="button" onClick={clearFilters}>
+            <Icon name="x" size={12} /> 清除筛选
+          </button>
+        ) : null}
+      </div>
+      {filteredItems.length === 0 ? (
+        <p className="field-help" role="status" style={{ marginTop: 8 }}>
+          没有符合筛选的账号。{" "}
+          <button className="btn-link" type="button" onClick={clearFilters}>
+            清除筛选
+          </button>
+        </p>
+      ) : (
+        <ul className="sync-account-list">
+          {filteredItems.map((item) => (
+            <li key={item.accountId} className={`sync-account-row is-${item.status}`}>
+              <details className="sync-account-expand">
+                <summary>
+                  <span className="sync-account-name">
+                    <ProviderBadge provider={item.provider} />
+                    <span>{item.accountLabel}</span>
+                  </span>
+                  <span className="sync-account-state">{syncItemShortLabel(item)}</span>
+                </summary>
+                <AccountDetail item={item} now={now} />
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
     </details>
   );
 }

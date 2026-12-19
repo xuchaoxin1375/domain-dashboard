@@ -1,5 +1,7 @@
 import type {
   AccountCreate,
+  AccountSummary,
+  AccountSyncPausedBatchRequest,
   AccountTestRequest,
   AccountUpdate,
   DomainListQuery,
@@ -53,6 +55,7 @@ import {
   removeAccount,
   resumeNameserverBatch,
   retryWhoisJob,
+  setAccountsSyncPaused,
   stopNameserverBatch,
   syncAccount,
   testAccount,
@@ -242,6 +245,25 @@ export function useUpdateAccount() {
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
       void queryClient.invalidateQueries({ queryKey: ["domains"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+}
+
+export function useSetAccountsSyncPaused() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AccountSyncPausedBatchRequest) => setAccountsSyncPaused(input),
+    onSuccess: (data) => {
+      const updatedById = new Map(data.updated.map((account) => [account.id, account]));
+      const current = queryClient.getQueryData<{ items: AccountSummary[] }>(["accounts"]);
+      if (!current) {
+        void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+        return;
+      }
+      queryClient.setQueryData<{ items: AccountSummary[] }>(["accounts"], {
+        ...current,
+        items: current.items.map((account) => updatedById.get(account.id) ?? account),
+      });
     },
   });
 }

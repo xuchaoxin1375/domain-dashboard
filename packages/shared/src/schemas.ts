@@ -502,6 +502,17 @@ export const accountUpdateSchema = z
   });
 export type AccountUpdate = z.infer<typeof accountUpdateSchema>;
 
+export const accountSyncPausedBatchRequestSchema = z.object({
+  accountIds: z.array(id).min(1).max(200),
+  paused: z.boolean(),
+});
+export type AccountSyncPausedBatchRequest = z.infer<typeof accountSyncPausedBatchRequestSchema>;
+
+export const accountSyncPausedBatchResponseSchema = z.object({
+  updated: z.array(accountSummarySchema),
+});
+export type AccountSyncPausedBatchResponse = z.infer<typeof accountSyncPausedBatchResponseSchema>;
+
 export const accountRemoveRequestSchema = z
   .object({
     removeConfigRow: z.boolean().optional(),

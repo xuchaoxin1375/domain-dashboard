@@ -1,6 +1,6 @@
 ## 账号筛选与批量同步操作设计
 
-- 状态：Draft(2026-12-19 待确认；确认后进入实现)
+- 状态：Implemented（2026-12-19 用户确认按 SPEC-0015 实现 P0 并完成验证，证据见 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md#验证证据)）
 - 日期：2026-12-19
 - 关联：[SPEC-0015：账号筛选与批量同步操作](../specs/0015-account-sync-filters-bulk.md)、[表格筛选与批量操作差距清单与方案](table-filter-bulk-gap-inventory.md)、[按注册商与指定账号刷新域名设计](sync-scope-selection.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[API 契约](api-contract.md)、[前端表格设计与开发规范](frontend-table-design.md)、[设计令牌与组件规则](../../DESIGN.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 范围：账号页筛选与批量条、同步范围弹层、同步结果面板的账号明细筛选、账号批量跳过/恢复全量刷新接口；不改变同步任务调度、注册商并发、跳过规则判定逻辑、域名页与其他表格。
@@ -51,7 +51,7 @@
 | 注册商 | `provider` | 全部 / 各 `ProviderId`；按 `account.provider` 精确匹配 |
 | 账号类型 | `kind` | 全部 / 真实(`live`) / Mock(`mock`)；按 `account.kind` 精确匹配 |
 | 权限模式 | `mode` | 全部 / 可写(`read_write`) / 只读(`read_only`)；按 `account.mode` 精确匹配 |
-| 账号状态 | `status` | 全部 / 正常(`connected`) / 认证失败(`auth_failed`) / 需要处理(`error`) / 未检查(`unknown`)；使用 `resolveDomainAccountDisplayStatus(account.status, account.lastErrorCode === "PROVIDER_AUTH")` 口径，标签取 `DOMAIN_ACCOUNT_STATUS_LABELS` |
+| 账号状态 | `status` | 全部 / 正常(`normal`) / 认证失败(`auth_failed`) / 需要处理(`error`) / 未检查(`unknown`)；使用 `resolveDomainAccountDisplayStatus(account.status, account.lastErrorCode === "PROVIDER_AUTH")` 口径，标签取 `DOMAIN_ACCOUNT_STATUS_LABELS` |
 | 全量刷新 | `sync` | 全部 / 将参与(`participating`) / 手动跳过(`paused`) / 认证失败阻断(`auth_blocked`) / 近期已同步(`fresh`)；使用 `accountSkipPreview(account, skipFreshMinutes)` 判定：返回 `null` 匹配 `participating`，否则按原因匹配；`fresh` 仅在设置阈值 `> 0` 时可匹配 |
 
 - 头部“新增/编辑/移除”等变更后账号列表重新拉取，筛选与 chips 以 URL 为准；`status` 旧值(`attention` 等)或未知参数按无效值忽略并回退全部状态，实现时同步更新相关测试。
@@ -96,7 +96,7 @@
 - 跳过预览列显示：
   - 强制关闭：有原因显示 `将跳过 · 原因`，无原因显示 `不会跳过`。
   - 强制开启：有原因显示 `将强制 · 原因`，无原因显示 `不会跳过`；筛选仍按原原因生效。
-- 摘要操作区增加“仅看已选（N）”切换按钮(`aria-pressed`)，启用后仅显示当前已选账号；与搜索和其他筛选叠加；无匹配时显示空态与“重置筛选/显示全部账号”恢复入口；重置筛选只重置搜索、其他筛选与仅看已选，不清空已选账号。
+- 摘要操作区增加“仅看已选（N）/显示全部”切换按钮(`aria-pressed`)，启用后仅显示当前已选账号；与搜索和其他筛选叠加；无匹配时显示空态与“重置筛选/显示全部账号”恢复入口；重置筛选只重置搜索、其他筛选与仅看已选，不清空已选账号。
 - 摘要显示 `已选 X / Y 个账号` 与本地域名总数，若当前筛选结果外存在已选账号，补充 `当前筛选外已选 Z 个`；表头三态 checkbox 与“全选/取消当前结果（N）”只影响当前筛选结果，“清空已选”清空全部。
 - 强制开启的风险 `.callout` 继续显示忽略规则说明，并增加所选账号的规则分类计数(如“所选账号中 3 个原本会跳过：手动跳过 1、认证失败阻断 2”);`summarizeSyncScope` 无论是否强制都计算 `skipCounts`，非强制跳过摘要与提交请求构造保持 SPEC-0006 语义。
 - 表头排序：可排序列为账号、注册商、账号状态、本地域名、上次同步、跳过预览；默认按注册商升序(与当前服务端顺序一致，账号标签与 ID 稳定兜底)，点击表头在升序/降序间切换，`aria-sort` 标记在 `th`，表头使用现有 `.th-head`/`.th-sort`/`.sort-icon` 结构；排序不改变已选、筛选或提交请求；排序状态仅保留在当前弹层会话，关闭重开重置为默认。列宽拖动/键盘/恢复/持久化沿用现有 `SYNC_SCOPE_COLUMNS` 与 `useColumnWidths`。
@@ -237,9 +237,8 @@ flowchart TB
 - 风险等级：L2(跨前后端接口与批量本地状态变更；批量刷新触发真实注册商只读同步，强制入口有重复请求风险；通过默认非强制、强制确认、事务接口与原子校验收敛；不涉及数据库结构变更、NS 写入或外部写操作)。
 - 恢复边界：无数据库迁移，账号数据不丢失；批量跳过/恢复可反向操作；同步任务仍只存内存，重启丢弃未完成任务；前端回退后原单账号操作与范围弹层基础路径继续工作。
 
-### 待确认项
+### 确认结论与实现结果
 
-- 是否同意 P0 只包含同步相关批量动作(刷新所选、强制刷新确认、跳过/恢复全量刷新)，把批量测试连接、批量移除、批量切换模式留到后续。
-- 是否同意“刷新所选”默认遵守跳过规则、强制刷新走确认弹窗。
-- 是否同意账号页表头 checkbox 仅管理当前页，跨页全选通过“全选当前筛选”按钮完成。
-- 是否同意范围弹层只增强筛选/排序/仅看已选，不加入分页与列显隐/列顺序。
+- 2026-12-19 用户确认按 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md) 实现 P0：只纳入同步相关批量动作(刷新所选、强制刷新确认、跳过/恢复全量刷新)，批量测试连接、批量移除、批量切换模式留后续；“刷新所选”默认遵守跳过规则、强制刷新走确认弹窗；账号页表头 checkbox 仅管理当前页、跨页全选通过“全选当前筛选”按钮；范围弹层只增强筛选/排序/仅看已选，不加入分页与列显隐/列顺序。
+- 实现结果：账号页筛选面板、`AccountStatusBadge` 状态列、44px 选择列、当前页三态全选、工具栏全选当前筛选、底部批量条、强制确认弹窗与 `POST /api/v1/accounts/sync-paused` 已完成；范围弹层支持按跳过原因筛选、六列排序、仅看已选、筛选外已选计数与强制风险分类计数；同步面板明细支持标签/ID/注册商搜索与状态筛选；账号表 `本地域名` 列宽调整为默认 124/最小 116 以容纳排序表头。
+- 验证结果：`pnpm check`、`pnpm build` 通过；实际入口与隔离桩环境走查、表格默认/最小列宽与交互量测、批量刷新与批量跳过/恢复、范围弹层筛选/排序/强制确认及 390px 窄屏检查均通过；完整证据、AC 与 RTM 见 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md#验证证据)。

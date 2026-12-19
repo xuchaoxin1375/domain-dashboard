@@ -4,15 +4,18 @@ import {
   type AccountMode,
   type AccountSummary,
   type AccountTestResult,
+  DOMAIN_ACCOUNT_STATUS_LABELS,
   PROVIDER_AVAILABILITY,
   PROVIDER_CREDENTIAL_KIND,
   PROVIDER_INTEGRATIONS,
   PROVIDER_LABELS,
   PROVIDERS,
   parseDomainInventoryText,
+  type SyncRunCreateRequest,
+  type SyncRunSkipReason,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, testConnection } from "../api/client.js";
 import {
@@ -20,12 +23,15 @@ import {
   useCreateAccount,
   useMeta,
   useRemoveAccount,
+  useSetAccountsSyncPaused,
+  useSettings,
   useStats,
   useTestAccount,
   useUpdateAccount,
 } from "../api/queries.js";
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { AccountRemoveDialog } from "../components/AccountRemoveDialog.js";
+import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { EmptyState } from "../components/EmptyState.js";
@@ -34,6 +40,7 @@ import { NamesiloBillingDialog } from "../components/NamesiloBillingDialog.js";
 import { OpenproviderBillingDialog } from "../components/OpenproviderBillingDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
+import { SplitButton } from "../components/SplitButton.js";
 import { SyncActions } from "../components/SyncActions.js";
 import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
@@ -46,12 +53,31 @@ import {
   ResizableColgroup,
 } from "../components/table/TableParts.js";
 import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
+import {
+  ACCOUNT_KIND_FILTER_LABELS,
+  ACCOUNT_KIND_FILTER_VALUES,
+  ACCOUNT_MODE_FILTER_LABELS,
+  ACCOUNT_MODE_FILTER_VALUES,
+  ACCOUNT_STATUS_FILTER_VALUES,
+  ACCOUNT_SYNC_FILTER_LABELS,
+  ACCOUNT_SYNC_FILTER_VALUES,
+  type AccountFilterState,
+  EMPTY_ACCOUNT_FILTERS,
+  filterAccounts,
+  hasAccountFilters,
+  parseAccountFilters,
+} from "../lib/account-filters.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { supportsNamesiloBilling } from "../lib/namesilo-billing.js";
 import { supportsOpenproviderBilling } from "../lib/openprovider-billing.js";
 import { syncItemShortLabel } from "../lib/sync-runs.js";
+import {
+  accountSkipPreview,
+  buildSyncScopeRequest,
+  toggleSyncScopeSelection,
+} from "../lib/sync-scope.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import {
   ACCOUNT_OPTIONAL_COLUMNS,
@@ -101,22 +127,14 @@ function modeBadge(mode: AccountMode) {
 
 const ACCOUNT_PAGE_SIZES = [10, 20, 50];
 const ACCOUNT_ACTIONS_COLUMN_WIDTH = 280;
-const ACCOUNT_STATUS_VALUES = ["attention", "connected", "error", "unknown"] as const;
-type AccountStatusFilter = (typeof ACCOUNT_STATUS_VALUES)[number];
+const ACCOUNT_SELECT_COLUMN_WIDTH = 44;
 type AccountSortOrder = "asc" | "desc";
 const ACCOUNT_DEFAULT_SORT: AccountColumnKey = "provider";
 const ACCOUNT_DEFAULT_ORDER: AccountSortOrder = "asc";
 
-const ACCOUNT_STATUS_LABELS: Record<AccountStatusFilter, string> = {
-  attention: "需要处理",
-  connected: "正常",
-  error: "异常",
-  unknown: "未检查",
-};
+const ACCOUNT_STATUS_LABELS = DOMAIN_ACCOUNT_STATUS_LABELS;
 
-interface AccountFilters {
-  q: string;
-  status: AccountStatusFilter | "";
+interface AccountFilters extends AccountFilterState {
   sort: AccountColumnKey;
   order: AccountSortOrder;
   page: number;
@@ -124,14 +142,10 @@ interface AccountFilters {
 }
 
 function readAccountFilters(params: URLSearchParams): AccountFilters {
-  const status = params.get("status");
   const sort = params.get("sort");
   const order = params.get("order");
   return {
-    q: params.get("q") ?? "",
-    status: ACCOUNT_STATUS_VALUES.includes(status as AccountStatusFilter)
-      ? (status as AccountStatusFilter)
-      : "",
+    ...parseAccountFilters(params),
     sort: ACCOUNT_TABLE_COLUMNS.some((column) => column.key === sort)
       ? (sort as AccountColumnKey)
       : ACCOUNT_DEFAULT_SORT,
@@ -141,21 +155,6 @@ function readAccountFilters(params: URLSearchParams): AccountFilters {
       ? Number(params.get("pageSize"))
       : 10,
   };
-}
-
-function accountMatches(
-  account: AccountSummary,
-  query: string,
-  status: AccountFilters["status"],
-): boolean {
-  if (status === "attention" && account.status === "connected") return false;
-  if (status && status !== "attention" && account.status !== status) return false;
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  return [account.label, account.id, account.provider, PROVIDER_LABELS[account.provider]]
-    .join(" ")
-    .toLowerCase()
-    .includes(needle);
 }
 
 function accountSkipRank(account: AccountSummary): number {
@@ -217,6 +216,9 @@ export function AccountsPage() {
   const updateAccount = useUpdateAccount();
   const removeAccount = useRemoveAccount();
   const testAccount = useTestAccount();
+  const setSyncPaused = useSetAccountsSyncPaused();
+  const settingsQuery = useSettings();
+  const skipFreshMinutes = settingsQuery.data?.sync.skipFreshMinutes ?? 0;
   const { run, starting, start: startSync } = useSyncRunContext();
   const queryClient = useQueryClient();
   const { notify } = useToast();
@@ -226,6 +228,16 @@ export function AccountsPage() {
     onMove: prefs.moveColumnTo,
   });
   const [displayOpen, setDisplayOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterDraft, setFilterDraft] = useState<AccountFilterState>(EMPTY_ACCOUNT_FILTERS);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [forceConfirmOpen, setForceConfirmOpen] = useState(false);
+  const [forceTargets, setForceTargets] = useState<
+    Array<{ id: string; label: string; reason: SyncRunSkipReason | null }>
+  >([]);
+  const [forceError, setForceError] = useState<string | null>(null);
+  const forceCancelRef = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState<AccountSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -273,10 +285,12 @@ export function AccountsPage() {
     [run],
   );
   const activeRun = run?.status === "running" ? run : null;
+  const syncBusy = Boolean(activeRun) || starting;
+  const pausePending = setSyncPaused.isPending;
   const hasLiveAccounts = accounts.some((account) => account.kind === "live");
   const filteredAccounts = useMemo(
-    () => accounts.filter((account) => accountMatches(account, filters.q, filters.status)),
-    [accounts, filters.q, filters.status],
+    () => filterAccounts(accounts, filters, skipFreshMinutes),
+    [accounts, filters, skipFreshMinutes],
   );
   const sortedAccounts = useMemo(
     () => sortAccounts(filteredAccounts, filters.sort, filters.order),
@@ -287,8 +301,69 @@ export function AccountsPage() {
   const page = Math.min(filters.page, totalPages);
   const start = (page - 1) * filters.pageSize;
   const pageAccounts = sortedAccounts.slice(start, start + filters.pageSize);
-  const hasFilters = Boolean(filters.q || filters.status);
+  const hasFilters = hasAccountFilters(filters);
+  const activeFilterCount = [
+    filters.provider,
+    filters.kind,
+    filters.mode,
+    filters.status,
+    filters.sync,
+  ].filter(Boolean).length;
   const lastAccountColumnKey = prefs.visibleColumns[prefs.visibleColumns.length - 1]?.key;
+  const selectedAccounts = useMemo(
+    () => accounts.filter((account) => selectedIds.has(account.id)),
+    [accounts, selectedIds],
+  );
+  const selectedLiveAccounts = useMemo(
+    () => selectedAccounts.filter((account) => account.kind === "live"),
+    [selectedAccounts],
+  );
+  const selectedLiveCount = selectedLiveAccounts.length;
+  const selectedMockCount = selectedAccounts.length - selectedLiveCount;
+  const filteredIdSet = useMemo(
+    () => new Set(filteredAccounts.map((account) => account.id)),
+    [filteredAccounts],
+  );
+  const hiddenSelectedCount = selectedAccounts.filter(
+    (account) => !filteredIdSet.has(account.id),
+  ).length;
+  const allFilteredSelected =
+    filteredAccounts.length > 0 && filteredAccounts.every((account) => selectedIds.has(account.id));
+  const pageIds = pageAccounts.map((account) => account.id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+  const somePageSelected = pageIds.some((id) => selectedIds.has(id));
+  const bulkBusyReason = activeRun
+    ? "同步任务进行中，完成后可批量操作"
+    : starting
+      ? "正在启动同步任务，请稍候"
+      : pausePending
+        ? "正在更新全量刷新设置，请稍候"
+        : "";
+  const bulkMockHint =
+    selectedLiveCount === 0
+      ? "所选均为 Mock 账号，不参与同步操作"
+      : selectedMockCount > 0
+        ? `其中 ${selectedMockCount} 个 Mock 账号不参与同步操作`
+        : "";
+  const bulkSubParts = [
+    hiddenSelectedCount > 0 ? `其中 ${hiddenSelectedCount} 个不在当前筛选结果` : null,
+    bulkMockHint || null,
+    bulkBusyReason || null,
+  ].filter((part): part is string => Boolean(part));
+  const bulkSyncDisabled = selectedLiveCount === 0 || syncBusy || pausePending;
+
+  useEffect(() => {
+    const validIds = new Set(accounts.map((account) => account.id));
+    setSelectedIds((current) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of current) {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, [accounts]);
 
   useEffect(() => {
     if (filters.page > totalPages) updateParams({ page: String(totalPages) });
@@ -326,6 +401,11 @@ export function AccountsPage() {
   const skippedCount = accounts.filter(
     (account) => account.syncPaused || account.lastErrorCode === "PROVIDER_AUTH",
   ).length;
+  const forceBreakdown = { paused: 0, auth_blocked: 0, fresh: 0, none: 0 };
+  for (const target of forceTargets) {
+    if (target.reason) forceBreakdown[target.reason] += 1;
+    else forceBreakdown.none += 1;
+  }
   const buckets = statsQuery.data.buckets;
   const mockEnabled = metaQuery.data?.mockMode === true;
   const open = createOpen || editing !== null;
@@ -426,7 +506,151 @@ export function AccountsPage() {
 
   function clearFilters() {
     setSearch("");
-    updateParams({ q: undefined, status: undefined, page: "1" });
+    setBulkError(null);
+    updateParams({
+      q: undefined,
+      provider: undefined,
+      kind: undefined,
+      mode: undefined,
+      status: undefined,
+      sync: undefined,
+      page: "1",
+    });
+  }
+
+  function openFilterPanel() {
+    setFilterDraft({
+      q: filters.q,
+      provider: filters.provider,
+      kind: filters.kind,
+      mode: filters.mode,
+      status: filters.status,
+      sync: filters.sync,
+    });
+    setFilterOpen((value) => !value);
+    setDisplayOpen(false);
+  }
+
+  function applyFilterPanel() {
+    setBulkError(null);
+    updateParams({
+      provider: filterDraft.provider || undefined,
+      kind: filterDraft.kind || undefined,
+      mode: filterDraft.mode || undefined,
+      status: filterDraft.status || undefined,
+      sync: filterDraft.sync || undefined,
+      page: "1",
+    });
+    setFilterOpen(false);
+  }
+
+  function togglePageSelection() {
+    if (pageIds.length === 0) return;
+    setSelectedIds((current) => toggleSyncScopeSelection(current, pageIds));
+    setBulkError(null);
+  }
+
+  function toggleFilteredSelection() {
+    if (filteredAccounts.length === 0) return;
+    setSelectedIds((current) =>
+      toggleSyncScopeSelection(
+        current,
+        filteredAccounts.map((account) => account.id),
+      ),
+    );
+    setBulkError(null);
+  }
+
+  function toggleAccountSelected(accountId: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(accountId)) next.delete(accountId);
+      else next.add(accountId);
+      return next;
+    });
+    setBulkError(null);
+  }
+
+  function clearSelection() {
+    setSelectedIds(new Set());
+    setBulkError(null);
+  }
+
+  async function refreshSelected() {
+    if (bulkSyncDisabled) return;
+    setBulkError(null);
+    const request = buildSyncScopeRequest(
+      accounts,
+      new Set(selectedLiveAccounts.map((account) => account.id)),
+      false,
+    );
+    if (!request) return;
+    const started = await startSync(request, {
+      onError: (message) => setBulkError(message),
+    });
+    if (started) {
+      setSelectedIds(new Set());
+      setBulkError(null);
+    }
+  }
+
+  function openForceConfirm() {
+    if (bulkSyncDisabled) return;
+    setForceTargets(
+      selectedLiveAccounts.map((account) => ({
+        id: account.id,
+        label: account.label,
+        reason: accountSkipPreview(account, skipFreshMinutes),
+      })),
+    );
+    setForceError(null);
+    setForceConfirmOpen(true);
+  }
+
+  function closeForceConfirm() {
+    if (starting) return;
+    setForceConfirmOpen(false);
+    setForceError(null);
+    setForceTargets([]);
+  }
+
+  async function confirmForceRefresh() {
+    if (forceTargets.length === 0 || starting) return;
+    setForceError(null);
+    const request: SyncRunCreateRequest = {
+      accountIds: forceTargets.map((target) => target.id),
+      force: true,
+    };
+    const started = await startSync(request, {
+      onError: (message) => setForceError(message),
+    });
+    if (started) {
+      setForceConfirmOpen(false);
+      setForceTargets([]);
+      setSelectedIds(new Set());
+      setBulkError(null);
+    }
+  }
+
+  async function updateSelectedPaused(paused: boolean) {
+    if (bulkSyncDisabled) return;
+    const accountIds = selectedLiveAccounts.map((account) => account.id);
+    if (accountIds.length === 0) return;
+    setBulkError(null);
+    try {
+      const result = await setSyncPaused.mutateAsync({ accountIds, paused });
+      notify(
+        "ok",
+        paused ? "已跳过全量刷新" : "已恢复全量刷新",
+        paused
+          ? `已将 ${result.updated.length} 个账号设为跳过全量刷新。`
+          : `已恢复 ${result.updated.length} 个账号参与全量刷新。`,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "请稍后重试。";
+      setBulkError(message);
+      notify("bad", paused ? "更新全量刷新设置失败" : "恢复全量刷新失败", message);
+    }
   }
 
   function sortAccountsBy(key: AccountColumnKey) {
@@ -684,7 +908,7 @@ export function AccountsPage() {
   }
 
   return (
-    <>
+    <div className={`page ${selectedAccounts.length > 0 ? "page-with-bulk" : ""}`}>
       <PageHeader
         title="账号"
         description="Spaceship、Hostinger、OpenProvider、NameSilo、Wix 和 Ultahost 直连真实 API。凭据只存本地密文。"
@@ -779,29 +1003,35 @@ export function AccountsPage() {
               </button>
             ) : null}
           </label>
-          <label className="sr-only" htmlFor="account-status-filter">
-            连接状态
-          </label>
-          <select
-            id="account-status-filter"
-            className="select"
-            value={filters.status}
-            onChange={(event) => updateParams({ status: event.target.value, page: "1" })}
+          <button
+            className="btn btn-secondary"
+            type="button"
+            aria-expanded={filterOpen}
+            onClick={openFilterPanel}
           >
-            <option value="">全部状态</option>
-            {ACCOUNT_STATUS_VALUES.map((value) => (
-              <option key={value} value={value}>
-                {ACCOUNT_STATUS_LABELS[value]}
-              </option>
-            ))}
-          </select>
+            <Icon name="filter" size={15} /> 筛选
+            {activeFilterCount > 0 ? `（${activeFilterCount}）` : ""}
+          </button>
           <button
             className="btn btn-secondary"
             type="button"
             aria-expanded={displayOpen}
-            onClick={() => setDisplayOpen((value) => !value)}
+            onClick={() => {
+              setDisplayOpen((value) => !value);
+              setFilterOpen(false);
+            }}
           >
             <Icon name="columns" size={15} /> 显示选项
+          </button>
+          <button
+            className="btn btn-secondary"
+            type="button"
+            disabled={filteredAccounts.length === 0}
+            onClick={toggleFilteredSelection}
+          >
+            {allFilteredSelected
+              ? `取消当前筛选选择（${filteredAccounts.length}）`
+              : `全选当前筛选（${filteredAccounts.length}）`}
           </button>
           <div className="toolbar-spacer" />
           <span className="toolbar-count">
@@ -826,13 +1056,61 @@ export function AccountsPage() {
                 </button>
               </span>
             ) : null}
+            {filters.provider ? (
+              <span className="chip">
+                注册商：{PROVIDER_LABELS[filters.provider]}
+                <button
+                  type="button"
+                  aria-label="移除注册商筛选"
+                  onClick={() => updateParams({ provider: undefined, page: "1" })}
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              </span>
+            ) : null}
+            {filters.kind ? (
+              <span className="chip">
+                类型：{ACCOUNT_KIND_FILTER_LABELS[filters.kind]}
+                <button
+                  type="button"
+                  aria-label="移除账号类型筛选"
+                  onClick={() => updateParams({ kind: undefined, page: "1" })}
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              </span>
+            ) : null}
+            {filters.mode ? (
+              <span className="chip">
+                权限：{ACCOUNT_MODE_FILTER_LABELS[filters.mode]}
+                <button
+                  type="button"
+                  aria-label="移除权限模式筛选"
+                  onClick={() => updateParams({ mode: undefined, page: "1" })}
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              </span>
+            ) : null}
             {filters.status ? (
               <span className="chip">
                 状态：{ACCOUNT_STATUS_LABELS[filters.status]}
                 <button
                   type="button"
-                  aria-label="移除状态筛选"
+                  aria-label="移除账号状态筛选"
                   onClick={() => updateParams({ status: undefined, page: "1" })}
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              </span>
+            ) : null}
+            {filters.sync ? (
+              <span className="chip">
+                全量刷新：{ACCOUNT_SYNC_FILTER_LABELS[filters.sync]}
+                <button
+                  type="button"
+                  aria-label="移除全量刷新筛选"
+                  onClick={() => updateParams({ sync: undefined, page: "1" })}
                 >
                   <Icon name="x" size={11} />
                 </button>
@@ -841,6 +1119,130 @@ export function AccountsPage() {
             <button className="btn btn-secondary btn-sm" type="button" onClick={clearFilters}>
               <Icon name="x" size={12} /> 清除全部
             </button>
+          </div>
+        ) : null}
+        {filterOpen ? (
+          <div className="filter-panel" role="dialog" aria-label="筛选账号">
+            <div className="panel-title">筛选账号</div>
+            <div className="filter-grid">
+              <div className="field">
+                <label htmlFor="filter-account-provider">注册商</label>
+                <select
+                  id="filter-account-provider"
+                  value={filterDraft.provider}
+                  onChange={(event) =>
+                    setFilterDraft({
+                      ...filterDraft,
+                      provider: event.target.value as AccountFilterState["provider"],
+                    })
+                  }
+                >
+                  <option value="">全部注册商</option>
+                  {PROVIDERS.map((provider) => (
+                    <option key={provider} value={provider}>
+                      {PROVIDER_LABELS[provider]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="filter-account-kind">账号类型</label>
+                <select
+                  id="filter-account-kind"
+                  value={filterDraft.kind}
+                  onChange={(event) =>
+                    setFilterDraft({
+                      ...filterDraft,
+                      kind: event.target.value as AccountFilterState["kind"],
+                    })
+                  }
+                >
+                  <option value="">全部类型</option>
+                  {ACCOUNT_KIND_FILTER_VALUES.map((value) => (
+                    <option key={value} value={value}>
+                      {ACCOUNT_KIND_FILTER_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="filter-account-mode">权限模式</label>
+                <select
+                  id="filter-account-mode"
+                  value={filterDraft.mode}
+                  onChange={(event) =>
+                    setFilterDraft({
+                      ...filterDraft,
+                      mode: event.target.value as AccountFilterState["mode"],
+                    })
+                  }
+                >
+                  <option value="">全部模式</option>
+                  {ACCOUNT_MODE_FILTER_VALUES.map((value) => (
+                    <option key={value} value={value}>
+                      {ACCOUNT_MODE_FILTER_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="filter-account-status">账号状态</label>
+                <select
+                  id="filter-account-status"
+                  value={filterDraft.status}
+                  onChange={(event) =>
+                    setFilterDraft({
+                      ...filterDraft,
+                      status: event.target.value as AccountFilterState["status"],
+                    })
+                  }
+                >
+                  <option value="">全部状态</option>
+                  {ACCOUNT_STATUS_FILTER_VALUES.map((value) => (
+                    <option key={value} value={value}>
+                      {ACCOUNT_STATUS_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="filter-account-sync">全量刷新</label>
+                <select
+                  id="filter-account-sync"
+                  aria-describedby="filter-account-sync-help"
+                  value={filterDraft.sync}
+                  onChange={(event) =>
+                    setFilterDraft({
+                      ...filterDraft,
+                      sync: event.target.value as AccountFilterState["sync"],
+                    })
+                  }
+                >
+                  <option value="">全部规则</option>
+                  {ACCOUNT_SYNC_FILTER_VALUES.map((value) => (
+                    <option
+                      key={value}
+                      value={value}
+                      disabled={value === "fresh" && skipFreshMinutes <= 0}
+                    >
+                      {ACCOUNT_SYNC_FILTER_LABELS[value]}
+                      {value === "fresh" && skipFreshMinutes <= 0 ? "（未启用阈值）" : ""}
+                    </option>
+                  ))}
+                </select>
+                <p className="field-help" id="filter-account-sync-help">
+                  按下次全量刷新是否跳过筛选；阈值 {skipFreshMinutes} 分钟，仅真实账号参与同步。
+                </p>
+              </div>
+            </div>
+            <div className="panel-actions">
+              <button className="btn btn-ghost" type="button" onClick={() => setFilterOpen(false)}>
+                取消
+              </button>
+              <button className="btn btn-primary" type="button" onClick={applyFilterPanel}>
+                应用筛选
+              </button>
+            </div>
           </div>
         ) : null}
         {displayOpen ? (
@@ -853,6 +1255,17 @@ export function AccountsPage() {
           />
         ) : null}
       </div>
+
+      {bulkError ? (
+        <div className="alert alert-danger" role="alert" style={{ marginBottom: 16 }}>
+          <Icon name="alertCircle" size={16} />
+          <div>
+            <strong>批量操作未完成</strong>
+            <br />
+            {bulkError}
+          </div>
+        </div>
+      ) : null}
 
       {accounts.length === 0 ? (
         <div className="empty-state">
@@ -873,7 +1286,7 @@ export function AccountsPage() {
         <EmptyState
           icon="search"
           title="没有匹配的账号"
-          description="当前搜索或状态筛选没有结果。"
+          description="当前搜索或筛选条件没有结果。"
           action={
             <button className="btn btn-primary" type="button" onClick={clearFilters}>
               清除筛选
@@ -893,7 +1306,7 @@ export function AccountsPage() {
                 minWidth: tableMinWidth(
                   prefs.visibleColumns,
                   prefs.prefs.widths,
-                  ACCOUNT_ACTIONS_COLUMN_WIDTH,
+                  ACCOUNT_SELECT_COLUMN_WIDTH + ACCOUNT_ACTIONS_COLUMN_WIDTH,
                 ),
               }}
             >
@@ -901,10 +1314,23 @@ export function AccountsPage() {
               <ResizableColgroup
                 columns={prefs.visibleColumns}
                 widths={prefs.prefs.widths}
+                leadingWidth={ACCOUNT_SELECT_COLUMN_WIDTH}
                 trailingWidth={ACCOUNT_ACTIONS_COLUMN_WIDTH}
               />
               <thead>
                 <tr>
+                  <th scope="col" className="col-check">
+                    <input
+                      className="page-check"
+                      type="checkbox"
+                      aria-label="选择当前页全部账号"
+                      checked={allPageSelected}
+                      ref={(element) => {
+                        if (element) element.indeterminate = somePageSelected && !allPageSelected;
+                      }}
+                      onChange={togglePageSelection}
+                    />
+                  </th>
                   {prefs.visibleColumns.map((column) => {
                     const active = filters.sort === column.key;
                     const ariaSort = active
@@ -966,7 +1392,6 @@ export function AccountsPage() {
                   const testing = testAccount.isPending && testAccount.variables?.id === account.id;
                   const runItem = runItemByAccount.get(account.id);
                   const itemPending = runItem?.status === "running" || runItem?.status === "queued";
-                  const syncBusy = Boolean(activeRun) || starting;
                   const authBlocked = account.lastErrorCode === "PROVIDER_AUTH";
                   const skipChecked = account.syncPaused || authBlocked;
                   const togglingSkip =
@@ -977,7 +1402,19 @@ export function AccountsPage() {
                       ? "已手动跳过全量刷新。取消勾选恢复；单账号“同步”始终强制执行。"
                       : "勾选后全量刷新跳过该账号；单账号“同步”仍会强制执行。";
                   return (
-                    <tr key={account.id}>
+                    <tr
+                      key={account.id}
+                      className={selectedIds.has(account.id) ? "is-selected" : undefined}
+                    >
+                      <td className="col-check">
+                        <input
+                          className="row-check"
+                          type="checkbox"
+                          aria-label={`选择账号 ${account.label}`}
+                          checked={selectedIds.has(account.id)}
+                          onChange={() => toggleAccountSelected(account.id)}
+                        />
+                      </td>
                       {prefs.visibleColumns.map((column) => {
                         switch (column.key) {
                           case "account":
@@ -1027,18 +1464,10 @@ export function AccountsPage() {
                                     {syncItemShortLabel(runItem)}
                                   </span>
                                 ) : (
-                                  <span
-                                    className={`connection ${account.status === "connected" ? "ok" : account.status === "error" ? "bad" : "unknown"}`}
-                                  >
-                                    <span className="status-dot" />
-                                    {account.status === "connected"
-                                      ? "正常"
-                                      : authBlocked
-                                        ? "认证失败"
-                                        : account.status === "error"
-                                          ? "需要处理"
-                                          : "未检查"}
-                                  </span>
+                                  <AccountStatusBadge
+                                    status={account.status}
+                                    accountBlocked={authBlocked}
+                                  />
                                 )}
                               </td>
                             );
@@ -1081,7 +1510,7 @@ export function AccountsPage() {
                                   <input
                                     type="checkbox"
                                     checked={skipChecked}
-                                    disabled={togglingSkip || syncBusy}
+                                    disabled={togglingSkip || syncBusy || pausePending}
                                     onChange={(event) =>
                                       void toggleSyncPaused(account, event.target.checked)
                                     }
@@ -1258,6 +1687,120 @@ export function AccountsPage() {
         <Icon name="shield" size={14} />{" "}
         凭据不会出现在前端响应、日志或导出文件中。新建账号默认可写；需要只读时可在编辑弹窗中切回只读。
       </p>
+
+      {selectedAccounts.length > 0 ? (
+        <section className="bulk-bar" aria-label="账号批量操作">
+          <div>
+            <span className="bulk-count">已选 {selectedAccounts.length} 个账号</span>
+            {bulkSubParts.length > 0 ? (
+              <span className="bulk-sub"> · {bulkSubParts.join(" · ")}</span>
+            ) : null}
+          </div>
+          <div className="bulk-actions">
+            <SplitButton
+              buttonClassName="btn-primary btn-sm"
+              menuPlacement="top"
+              label={`刷新所选（${selectedLiveCount}）`}
+              icon="refresh"
+              menuLabel="选择批量刷新方式"
+              primaryTitle={
+                bulkSyncDisabled
+                  ? bulkBusyReason || bulkMockHint || "当前不可刷新所选账号"
+                  : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
+              }
+              disabled={bulkSyncDisabled}
+              onPrimary={() => void refreshSelected()}
+              items={[
+                {
+                  id: "force-refresh-selected",
+                  label: "强制刷新所选…",
+                  description: "忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商",
+                  icon: "alert",
+                  onSelect: openForceConfirm,
+                },
+              ]}
+            />
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={bulkSyncDisabled}
+              aria-busy={pausePending || undefined}
+              onClick={() => void updateSelectedPaused(true)}
+            >
+              跳过全量刷新（{selectedLiveCount}）
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={bulkSyncDisabled}
+              aria-busy={pausePending || undefined}
+              onClick={() => void updateSelectedPaused(false)}
+            >
+              恢复全量刷新（{selectedLiveCount}）
+            </button>
+            <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
+              <Icon name="x" size={12} /> 清除选择
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      <Dialog
+        open={forceConfirmOpen}
+        onClose={closeForceConfirm}
+        title="强制刷新所选账号"
+        subtitle="将忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商。"
+        width={480}
+        initialFocusRef={forceCancelRef}
+        footer={
+          <>
+            <span className="field-help" style={{ marginRight: "auto" }}>
+              {forceError ? "" : `确认后启动 ${forceTargets.length} 个账号的强制同步任务。`}
+            </span>
+            <button
+              ref={forceCancelRef}
+              className="btn btn-ghost"
+              type="button"
+              disabled={starting}
+              onClick={closeForceConfirm}
+            >
+              取消
+            </button>
+            <button
+              className="btn btn-primary"
+              type="button"
+              disabled={starting || forceTargets.length === 0}
+              onClick={() => void confirmForceRefresh()}
+            >
+              {starting ? "启动中…" : `强制刷新 ${forceTargets.length} 个账号`}
+            </button>
+          </>
+        }
+      >
+        <div className="form-stack">
+          <div className="callout sync-scope-risk" role="status">
+            <Icon name="alert" size={16} />
+            <div>
+              <strong>强制同步已开启</strong>
+              <br />
+              认证失败账号可能再次失败，并计入注册商请求频控。所选账号中{" "}
+              {forceTargets.length - forceBreakdown.none} 个原本会跳过：手动跳过{" "}
+              {forceBreakdown.paused}、认证失败阻断 {forceBreakdown.auth_blocked}、近期已同步{" "}
+              {forceBreakdown.fresh}；{forceBreakdown.none} 个无跳过规则。
+            </div>
+          </div>
+          {forceError ? (
+            <div className="alert alert-danger" role="alert">
+              <Icon name="alertCircle" size={16} />
+              <div>
+                <strong>无法开始强制同步</strong>
+                <br />
+                {forceError}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </Dialog>
 
       {billingAccount?.kind === "live" && billingAccount.provider === "namesilo" ? (
         <NamesiloBillingDialog account={billingAccount} onClose={() => setBillingAccount(null)} />
@@ -1631,6 +2174,6 @@ export function AccountsPage() {
         onClose={() => setImportOpen(false)}
         onImported={handleImported}
       />
-    </>
+    </div>
   );
 }

@@ -1,8 +1,8 @@
 ## 按注册商与指定账号刷新域名设计
 
-- 状态：Implemented（2026-12-16 已实现可筛选表格视图并完成实际入口与隔离环境验证）
-- 日期：2026-12-16
-- 关联：[SPEC-0006](../specs/0006-sync-scope-selection.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
+- 状态：Implemented（2026-12-16 已实现可筛选表格视图并完成实际入口与隔离环境验证；2026-12-19 按 SPEC-0015 扩展跳过原因筛选、表头排序、仅看已选、筛选外已选计数与强制风险分类计数）
+- 日期：2026-12-16（2026-12-19 更新）
+- 关联：[SPEC-0006](../specs/0006-sync-scope-selection.md)、[SPEC-0015](../specs/0015-account-sync-filters-bulk.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 范围：概览页与账号页共用的同步范围入口、可筛选表格型范围选择弹层、`POST /api/v1/sync-runs` 的 `providerIds`/`accountIds`/`force` 扩展、同步面板跳过规则说明；不改变注册商 lane、单账号同步、失败重试与数据库结构
 
 ### 背景与问题
@@ -21,7 +21,7 @@
 ### 非目标
 
 - 不做定时同步、任务历史页、独立任务中心、跨重启恢复或同步范围偏好持久化。
-- 不在账号表新增选择列或底部批量条；不做弹层内排序、分页、列显隐或列顺序持久化（列宽沿用共享 `useColumnWidths` 持久化）。
+- 不在账号表新增选择列或底部批量条(2026-12-19 已由 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md) 重新评估并纳入账号页批量同步操作；范围弹层仍不提供分页、列显隐或列顺序持久化，列宽沿用共享 `useColumnWidths` 持久化)。
 - 不改变 `POST /accounts/:id/sync`、失败重试、刷新跳过项的强制语义。
 - 不改变注册商 lane 并发、Hostinger 详情间隔、429 不自动重试策略。
 - 不新增数据库迁移，不改变域名数据、导出、统计、WHOIS、NS 变更与账号导入。
@@ -91,13 +91,15 @@ flowchart TB
   - 账号状态（`AccountStatusBadge`，口径 `resolveDomainAccountDisplayStatus(status, lastErrorCode === "PROVIDER_AUTH")`）。
   - 本地域名（`domainCount`，`mono`）。
   - 上次同步（相对时间 + 精确时间，沿用账号表 `.expiry-cell truncate` / `.expiry-relative`，`title` 完整时间）。
-  - 跳过预览（强制关闭：`将跳过 · 原因` 或“不会跳过”；强制开启：有预览原因的项显示“将强制”，其余“不会跳过”）。
+  - 跳过预览（强制关闭：`将跳过 · 原因` 或“不会跳过”；强制开启：有预览原因的项显示 `将强制 · 原因`，其余“不会跳过”；2026-12-19 起由 SPEC-0015 增强，原“仅显示将强制”已修订）。
 - 筛选工具条复用 `.toolbar`、`.search-field`、`.search-clear`、`.select`、`.toolbar-spacer`、`.toolbar-count`、按钮原语：
   - 搜索：账号标签或 ID，忽略大小写；输入框带清空按钮。
   - 注册商：`全部注册商` + 有 live 账号的注册商（按 `PROVIDERS` 顺序）。
   - 账号状态：`全部状态 / 正常 / 认证失败 / 需要处理 / 未检查`。
-  - 跳过预览：强制关闭时 `全部跳过预览 / 预计跳过 / 不会跳过`；强制开启时第三项标签改为 `将强制`，分类仍是“有跳过预览原因”。
+  - 跳过规则：`全部跳过规则 / 不会跳过 / 手动跳过 / 认证失败阻断 / 近期已同步`(阈值 0 时“近期已同步”禁用并说明)；按 `accountSkipPreview` 原始判定筛选，与强制开关无关。2026-12-19 起替代原“跳过预览”的预计跳过/不会跳过二选一。
+  - 摘要操作区提供“仅看已选（N）/显示全部”切换按钮，与搜索及其他筛选叠加；重置筛选同时关闭仅看已选并保留已选账号；摘要显示当前筛选外已选数量。
   - 多个筛选按 AND 组合；有筛选时显示“重置筛选”按钮；工具条计数显示“筛选出 X / 共 Y 个账号”；`role=status` 播报。
+- 排序：2026-12-19 起六列(账号/注册商/账号状态/本地域名/上次同步/跳过预览)支持表头排序，默认注册商升序(与历史服务端顺序一致)，使用 `.th-head`/`.th-sort`/`.sort-icon` 与 `aria-sort`，排序不改变已选、筛选或提交请求，关闭重开恢复默认。
 - 选择规则：
   - 默认全选所有 live 账号；关闭重开不记忆上次选择，筛选也恢复默认。
   - 筛选变化不清空已选；表头 checkbox 与摘要按钮对“当前筛选结果”执行全选或取消（三态/`indeterminate`），摘要“清空已选”清空全部。
@@ -112,7 +114,7 @@ flowchart TB
   - `lastErrorCode=PROVIDER_AUTH`：认证失败阻断。
   - `skipFreshMinutes > 0`、账号非 `error`、`lastListSyncAt` 在阈值内：近期已同步。
 - 预览使用当前账号数据与服务端设置；服务端仍是最终判断。
-- 强制开启时，有预览原因的账号显示“将强制”，顶部显示风险 `.callout`：忽略跳过规则并直接请求注册商，认证失败账号可能再次失败。
+- 强制开启时，有预览原因的账号显示 `将强制 · 原因`，顶部风险 `.callout` 说明忽略跳过规则并直接请求注册商、认证失败账号可能再次失败，并列出所选账号原本会跳过的分类计数(手动跳过/认证失败阻断/近期已同步)；`summarizeSyncScope` 无论是否强制均计算 `skipCounts`。
 
 #### 弹层结构
 

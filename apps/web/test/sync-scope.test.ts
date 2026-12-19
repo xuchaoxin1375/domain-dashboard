@@ -5,10 +5,12 @@ import {
   accountSkipPreview,
   availableScopeProviders,
   buildSyncScopeRequest,
+  DEFAULT_SYNC_SCOPE_SORT,
   EMPTY_SYNC_SCOPE_FILTERS,
   filterSyncScopeAccounts,
   groupLiveAccountsByProvider,
   providerSelectionState,
+  sortSyncScopeAccounts,
   summarizeSyncScope,
   toggleSyncScopeSelection,
 } from "../src/lib/sync-scope.js";
@@ -232,19 +234,37 @@ describe("sync scope helpers", () => {
       ),
     ).toEqual(["s-unknown"]);
     expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "affected" }, 60, NOW).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["h-paused", "h-auth", "o-fresh"]);
-    expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "clear" }, 60, NOW).map(
+      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "none" }, 60, NOW).map(
         (item) => item.id,
       ),
     ).toEqual(["s-error", "s-unknown"]);
     expect(
+      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "paused" }, 60, NOW).map(
+        (item) => item.id,
+      ),
+    ).toEqual(["h-paused"]);
+    expect(
       filterSyncScopeAccounts(
         rows,
-        { query: "o-f", provider: "openprovider", status: "normal", skip: "affected" },
+        { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "auth_blocked" },
+        60,
+        NOW,
+      ).map((item) => item.id),
+    ).toEqual(["h-auth"]);
+    expect(
+      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "fresh" }, 60, NOW).map(
+        (item) => item.id,
+      ),
+    ).toEqual(["o-fresh"]);
+    expect(
+      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "fresh" }, 0, NOW).map(
+        (item) => item.id,
+      ),
+    ).toEqual([]);
+    expect(
+      filterSyncScopeAccounts(
+        rows,
+        { query: "o-f", provider: "openprovider", status: "normal", skip: "fresh" },
         60,
         NOW,
       ).map((item) => item.id),
@@ -252,7 +272,7 @@ describe("sync scope helpers", () => {
     expect(
       filterSyncScopeAccounts(
         rows,
-        { ...EMPTY_SYNC_SCOPE_FILTERS, provider: "hostinger", skip: "clear" },
+        { ...EMPTY_SYNC_SCOPE_FILTERS, provider: "hostinger", skip: "none" },
         60,
         NOW,
       ),
@@ -274,24 +294,80 @@ describe("sync scope helpers", () => {
     expect([...unchanged].sort()).toEqual(["h1", "s1"]);
   });
 
-  it("summarizes selected accounts and clears skip previews when forced", () => {
+  it("keeps skip rule counts when forced so the risk confirmation can explain them", () => {
     const selection = new Set(["s1", "h1"]);
     const scoped = accounts.map((item) => {
       if (item.id === "h1") return { ...item, syncPaused: true };
       if (item.id === "s1") return { ...item, lastListSyncAt: RECENT_TIME };
       return item;
     });
-    expect(summarizeSyncScope(scoped, selection, 60, false, NOW)).toEqual({
+    expect(summarizeSyncScope(scoped, selection, 60, NOW)).toEqual({
       selectedCount: 2,
       domainCount: 15,
       skipCounts: { paused: 1, auth_blocked: 0, fresh: 1 },
       skipTotal: 2,
     });
-    expect(summarizeSyncScope(scoped, selection, 60, true, NOW)).toEqual({
-      selectedCount: 2,
-      domainCount: 15,
-      skipCounts: { paused: 0, auth_blocked: 0, fresh: 0 },
-      skipTotal: 0,
+  });
+
+  it("sorts scope accounts with stable identity tie-breakers and skip rule ranking", () => {
+    const paused = account({
+      id: "s-paused",
+      provider: "spaceship",
+      label: "Space Paused",
+      syncPaused: true,
+      domainCount: 4,
     });
+    const auth = account({
+      id: "s-auth",
+      provider: "spaceship",
+      label: "Space Auth",
+      lastErrorCode: "PROVIDER_AUTH",
+      domainCount: 4,
+    });
+    const fresh = account({
+      id: "h-fresh",
+      provider: "hostinger",
+      label: "Host Fresh",
+      lastListSyncAt: RECENT_TIME,
+      domainCount: 9,
+    });
+    const plain = account({
+      id: "s-plain",
+      provider: "spaceship",
+      label: "Space Plain",
+      lastListSyncAt: OLD_TIME,
+      domainCount: 4,
+    });
+    const rows = [fresh, paused, plain, auth];
+
+    expect(DEFAULT_SYNC_SCOPE_SORT).toEqual({ key: "provider", order: "asc" });
+    expect(sortSyncScopeAccounts(rows, "provider", "asc", 60, NOW).map((item) => item.id)).toEqual([
+      "h-fresh",
+      "s-auth",
+      "s-paused",
+      "s-plain",
+    ]);
+    expect(sortSyncScopeAccounts(rows, "provider", "desc", 60, NOW).map((item) => item.id)).toEqual(
+      ["s-auth", "s-paused", "s-plain", "h-fresh"],
+    );
+    expect(sortSyncScopeAccounts(rows, "account", "asc", 60, NOW).map((item) => item.id)).toEqual([
+      "h-fresh",
+      "s-auth",
+      "s-paused",
+      "s-plain",
+    ]);
+    expect(
+      sortSyncScopeAccounts(rows, "domainCount", "desc", 60, NOW).map((item) => item.id),
+    ).toEqual(["h-fresh", "s-auth", "s-paused", "s-plain"]);
+    expect(sortSyncScopeAccounts(rows, "lastSync", "asc", 60, NOW).map((item) => item.id)).toEqual([
+      "s-auth",
+      "s-paused",
+      "s-plain",
+      "h-fresh",
+    ]);
+    expect(
+      sortSyncScopeAccounts(rows, "skipPreview", "asc", 60, NOW).map((item) => item.id),
+    ).toEqual(["s-plain", "s-paused", "s-auth", "h-fresh"]);
+    expect(rows.map((item) => item.id)).toEqual(["h-fresh", "s-paused", "s-plain", "s-auth"]);
   });
 });

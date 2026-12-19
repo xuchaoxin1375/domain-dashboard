@@ -9,6 +9,8 @@ import type {
   AccountRemoveRequest,
   AccountRemoveResult,
   AccountSummary,
+  AccountSyncPausedBatchRequest,
+  AccountSyncPausedBatchResponse,
   AccountTestRequest,
   AccountTestResult,
   AccountUpdate,
@@ -228,6 +230,15 @@ export function createAccount(input: AccountCreate): Promise<AccountSummary> {
 export function updateAccount(id: string, input: AccountUpdate): Promise<AccountSummary> {
   return apiFetch(`/accounts/${encodeURIComponent(id)}`, {
     method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function setAccountsSyncPaused(
+  input: AccountSyncPausedBatchRequest,
+): Promise<AccountSyncPausedBatchResponse> {
+  return apiFetch("/accounts/sync-paused", {
+    method: "POST",
     body: JSON.stringify(input),
   });
 }

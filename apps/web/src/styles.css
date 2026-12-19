@@ -2995,7 +2995,7 @@ body.col-reordering * {
   color: #fff;
   border-radius: 999px;
   box-shadow: var(--elev-3);
-  animation: slide-up var(--dur-base) var(--ease-out);
+  animation: bulk-bar-in var(--dur-base) var(--ease-out);
   white-space: nowrap;
 }
 
@@ -3083,15 +3083,18 @@ body.sidebar-collapsed .bulk-bar {
     box-shadow: 0 -8px 16px -14px rgba(16, 20, 24, 0.3);
   }
 
-  .page-with-bulk .domains-table-footer {
+  .page-with-bulk .domains-table-footer,
+  .page-with-bulk .accounts-table-footer {
     bottom: 82px;
   }
 
-  body:has(.domains-table-footer) .toast-region {
+  body:has(.domains-table-footer) .toast-region,
+  body:has(.accounts-table-footer) .toast-region {
     bottom: 66px;
   }
 
-  body:has(.page-with-bulk .domains-table-footer) .toast-region {
+  body:has(.page-with-bulk .domains-table-footer) .toast-region,
+  body:has(.page-with-bulk .accounts-table-footer) .toast-region {
     bottom: 142px;
   }
 }
@@ -6027,6 +6030,17 @@ dialog.modal.modal-import {
   }
 }
 
+@keyframes bulk-bar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 @media (max-width: 1100px) {
   .wizard-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -6343,6 +6357,7 @@ dialog.modal.modal-import {
     border-radius: var(--radius-md);
     flex-wrap: wrap;
     white-space: normal;
+    animation-name: slide-up;
   }
 
   .bulk-bar .bulk-actions {
@@ -7136,6 +7151,7 @@ dialog.modal.modal-import {
 
 .sync-scope-summary-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   flex: none;
 }
@@ -7299,6 +7315,14 @@ dialog.modal.modal-import {
   }
 
   .sync-scope-filters .btn {
+    flex: 1 1 auto;
+  }
+
+  .sync-scope-summary-actions {
+    width: 100%;
+  }
+
+  .sync-scope-summary-actions .btn {
     flex: 1 1 auto;
   }
 

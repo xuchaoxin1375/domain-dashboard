@@ -541,6 +541,26 @@ interface StatsSummary {
 - 返回更新后的 `Account`，不返回凭据。
 - 账号不存在返回 `404 NOT_FOUND`。
 
+### `POST /accounts/sync-paused`
+
+批量设置或恢复真实账号的全量刷新跳过状态；单次请求在一个事务内校验并更新。
+
+请求：
+
+```json
+{
+  "accountIds": ["a1b2…", "c3d4…"],
+  "paused": true
+}
+```
+
+- `accountIds`：必填，1–200 个非空账号 ID；重复 ID 按首次出现去重；空数组、超过 200、非字符串或空字符串返回 `400 VALIDATION_ERROR`。
+- `paused`：必填布尔值；缺失或非布尔返回 `400 VALIDATION_ERROR`。
+- 任一 ID 不存在返回 `404 NOT_FOUND`(details.missingIds)；任一账号不是 `live` 返回 `422 INVALID_ACCOUNT`(details.accountIds)；两类错误均不修改任何账号。
+- `paused=true` 设置 `syncPaused=true` 与 `updatedAt`，不清除既有错误字段；`paused=false` 设置 `syncPaused=false` 并清空 `lastErrorCode`、`lastErrorMessage`、`lastErrorAt`、更新 `updatedAt`，不改变 `status`、`lastCheckedAt`、凭据、域名或配置 CSV。
+- 响应 `200` 的 `updated` 为按去重后请求顺序返回的完整 `AccountSummary` 列表，不含凭据；接口幂等。认证、会话与 CSRF 要求与现有写接口一致；日志只记录账号数量与 `paused`。
+- 批量刷新仍使用 `POST /sync-runs`：账号页“刷新所选”遵守跳过规则(`force=false`)，“强制刷新所选…”确认后以冻结目标快照的 `accountIds` 与 `force=true` 发送。
+
 ### `POST /accounts/test-connection`
 
 测试尚未保存的账号连接。Spaceship、Hostinger、OpenProvider、NameSilo、Wix 和 Ultahost 会调用真实 API；`kind=mock` 不访问网络，用于表单内“测试连接”按钮。Hostinger 只需要 `apiKey`（Token），`apiSecret` 可传空字符串；OpenProvider 支持用户名/密码或 Token 两种模式；NameSilo 只需 `apiKey`（API Key），`apiSecret` 传空字符串；Wix 需要 `apiKey`、`accountId` 与 `domainInventory`（至少一个域名用于探测），可选 `domainInventory` 见 `AccountCreate`；Ultahost 只需 `apiKey`（API Key，`x-api-key`），`apiSecret` 传空字符串。

@@ -20,7 +20,7 @@ export interface SyncScopeSummary {
   skipTotal: number;
 }
 
-export type SyncScopeSkipFilter = "" | "affected" | "clear";
+export type SyncScopeSkipFilter = "" | "none" | SyncRunSkipReason;
 
 export interface SyncScopeFilters {
   query: string;
@@ -59,8 +59,12 @@ export function filterSyncScopeAccounts(
     if (filters.provider && account.provider !== filters.provider) return false;
     if (filters.status && accountDisplayStatus(account) !== filters.status) return false;
     if (filters.skip) {
-      const affected = accountSkipPreview(account, skipFreshMinutes, nowMs) !== null;
-      if (filters.skip === "affected" ? !affected : affected) return false;
+      const reason = accountSkipPreview(account, skipFreshMinutes, nowMs);
+      if (filters.skip === "none") {
+        if (reason !== null) return false;
+      } else if (reason !== filters.skip) {
+        return false;
+      }
     }
     if (
       needle &&
@@ -70,6 +74,83 @@ export function filterSyncScopeAccounts(
       return false;
     }
     return true;
+  });
+}
+
+export type SyncScopeSortKey =
+  "account" | "provider" | "status" | "domainCount" | "lastSync" | "skipPreview";
+export type SyncScopeSortOrder = "asc" | "desc";
+
+export const DEFAULT_SYNC_SCOPE_SORT: { key: SyncScopeSortKey; order: SyncScopeSortOrder } = {
+  key: "provider",
+  order: "asc",
+};
+
+const SYNC_SCOPE_STATUS_RANK: Record<DomainAccountDisplayStatus, number> = {
+  normal: 0,
+  auth_failed: 1,
+  error: 2,
+  unknown: 3,
+};
+
+const SYNC_SCOPE_SKIP_RANK: Record<SyncRunSkipReason | "none", number> = {
+  none: 0,
+  paused: 1,
+  auth_blocked: 2,
+  fresh: 3,
+};
+
+export function compareSyncScopeIdentity(a: AccountSummary, b: AccountSummary): number {
+  return (
+    a.label.localeCompare(b.label, "zh-CN", { numeric: true, sensitivity: "base" }) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+function compareSyncScopeField(
+  a: AccountSummary,
+  b: AccountSummary,
+  key: SyncScopeSortKey,
+  skipFreshMinutes: number,
+  nowMs: number,
+): number {
+  switch (key) {
+    case "account":
+      return compareSyncScopeIdentity(a, b);
+    case "provider":
+      return a.provider.localeCompare(b.provider);
+    case "status":
+      return (
+        SYNC_SCOPE_STATUS_RANK[accountDisplayStatus(a)] -
+        SYNC_SCOPE_STATUS_RANK[accountDisplayStatus(b)]
+      );
+    case "domainCount":
+      return a.domainCount - b.domainCount;
+    case "lastSync": {
+      const aTime = a.lastListSyncAt ? Date.parse(a.lastListSyncAt) : 0;
+      const bTime = b.lastListSyncAt ? Date.parse(b.lastListSyncAt) : 0;
+      return aTime - bTime;
+    }
+    case "skipPreview": {
+      const aReason = accountSkipPreview(a, skipFreshMinutes, nowMs) ?? "none";
+      const bReason = accountSkipPreview(b, skipFreshMinutes, nowMs) ?? "none";
+      return SYNC_SCOPE_SKIP_RANK[aReason] - SYNC_SCOPE_SKIP_RANK[bReason];
+    }
+  }
+}
+
+export function sortSyncScopeAccounts(
+  accounts: readonly AccountSummary[],
+  key: SyncScopeSortKey,
+  order: SyncScopeSortOrder,
+  skipFreshMinutes: number,
+  nowMs = Date.now(),
+): AccountSummary[] {
+  const direction = order === "desc" ? -1 : 1;
+  return [...accounts].sort((a, b) => {
+    const primary = compareSyncScopeField(a, b, key, skipFreshMinutes, nowMs);
+    if (primary !== 0) return primary * direction;
+    return compareSyncScopeIdentity(a, b);
   });
 }
 
@@ -133,7 +214,6 @@ export function summarizeSyncScope(
   accounts: AccountSummary[],
   selectedIds: ReadonlySet<string>,
   skipFreshMinutes: number,
-  force: boolean,
   nowMs = Date.now(),
 ): SyncScopeSummary {
   const skipCounts: Record<SyncRunSkipReason, number> = {
@@ -147,7 +227,6 @@ export function summarizeSyncScope(
     if (account.kind !== "live" || !selectedIds.has(account.id)) continue;
     selectedCount += 1;
     domainCount += account.domainCount;
-    if (force) continue;
     const reason = accountSkipPreview(account, skipFreshMinutes, nowMs);
     if (reason) skipCounts[reason] += 1;
   }
