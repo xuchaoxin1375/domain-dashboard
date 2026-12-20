@@ -26,7 +26,7 @@
 | 工作台表 | 操作表 + 多条件筛选器/筛选面板 + 列显隐/顺序 + 草稿与冲突处理 | 无业务理由的装饰性能力 |
 
 - 一张表只保留一种主查找形态：本项目页面级操作表沿用 **Cloudflare 风格工具栏**(搜索 + 筛选面板 + 生效条件 chips + 表头排序)，不叠加 Excel 表头筛选。
-- 简单列表可以直接用下拉即时筛选；条件超过少量或需要草稿/应用分离时，使用 `.filter-panel` + `.filter-grid` + chips，与 [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx) 保持一致。
+- 简单列表可以直接用下拉即时筛选；条件超过少量或需要草稿/应用分离时，使用共享 `FilterPanel`（`AnchoredPopover` 锚定三段式气泡：固定标题、唯一滚动 `.popover-body` 字段网格、固定取消/应用底栏）+ `.filter-grid` + chips，与 [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx) 保持一致，规范见 [锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)。
 - 选择范围必须写清“当前页 / 当前筛选全部 / 全部已选”；跨筛选保留选择时显示隐藏已选数量；目标在确认前冻结为快照。
 
 ### 现状与差距清单

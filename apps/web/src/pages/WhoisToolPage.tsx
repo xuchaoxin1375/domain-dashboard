@@ -386,6 +386,7 @@ function BatchWhoisPanel({
   const [jobId, setJobId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [displayOpen, setDisplayOpen] = useState(false);
+  const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const prefs = useWhoisResultTablePrefs();
 
   const currentQuery = useCurrentWhoisJob(true);
@@ -746,8 +747,10 @@ function BatchWhoisPanel({
                 共 {job.summary.total} 条，当前显示 {filteredItems.length} 条
               </span>
               <button
+                ref={displayTriggerRef}
                 className="btn btn-secondary"
                 type="button"
+                aria-haspopup="dialog"
                 aria-expanded={displayOpen}
                 onClick={() => setDisplayOpen((value) => !value)}
               >
@@ -794,6 +797,7 @@ function BatchWhoisPanel({
                 prefs={prefs}
                 columns={WHOIS_RESULT_COLUMNS}
                 optionalColumns={WHOIS_OPTIONAL_COLUMNS}
+                anchorRef={displayTriggerRef}
                 onClose={() => setDisplayOpen(false)}
               />
             ) : null}

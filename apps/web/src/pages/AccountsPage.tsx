@@ -35,6 +35,7 @@ import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { EmptyState } from "../components/EmptyState.js";
+import { FilterPanel } from "../components/FilterPanel.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { NamesiloBillingDialog } from "../components/NamesiloBillingDialog.js";
 import { OpenproviderBillingDialog } from "../components/OpenproviderBillingDialog.js";
@@ -228,7 +229,9 @@ export function AccountsPage() {
     onMove: prefs.moveColumnTo,
   });
   const [displayOpen, setDisplayOpen] = useState(false);
+  const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const [filterDraft, setFilterDraft] = useState<AccountFilterState>(EMPTY_ACCOUNT_FILTERS);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkError, setBulkError] = useState<string | null>(null);
@@ -531,6 +534,11 @@ export function AccountsPage() {
     setDisplayOpen(false);
   }
 
+  function closeFilterPanel() {
+    setFilterOpen(false);
+    window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+  }
+
   function applyFilterPanel() {
     setBulkError(null);
     updateParams({
@@ -541,7 +549,7 @@ export function AccountsPage() {
       sync: filterDraft.sync || undefined,
       page: "1",
     });
-    setFilterOpen(false);
+    closeFilterPanel();
   }
 
   function togglePageSelection() {
@@ -1004,8 +1012,10 @@ export function AccountsPage() {
             ) : null}
           </label>
           <button
+            ref={filterTriggerRef}
             className="btn btn-secondary"
             type="button"
+            aria-haspopup="dialog"
             aria-expanded={filterOpen}
             onClick={openFilterPanel}
           >
@@ -1013,8 +1023,10 @@ export function AccountsPage() {
             {activeFilterCount > 0 ? `（${activeFilterCount}）` : ""}
           </button>
           <button
+            ref={displayTriggerRef}
             className="btn btn-secondary"
             type="button"
+            aria-haspopup="dialog"
             aria-expanded={displayOpen}
             onClick={() => {
               setDisplayOpen((value) => !value);
@@ -1122,128 +1134,122 @@ export function AccountsPage() {
           </div>
         ) : null}
         {filterOpen ? (
-          <div className="filter-panel" role="dialog" aria-label="筛选账号">
-            <div className="panel-title">筛选账号</div>
-            <div className="filter-grid">
-              <div className="field">
-                <label htmlFor="filter-account-provider">注册商</label>
-                <select
-                  id="filter-account-provider"
-                  value={filterDraft.provider}
-                  onChange={(event) =>
-                    setFilterDraft({
-                      ...filterDraft,
-                      provider: event.target.value as AccountFilterState["provider"],
-                    })
-                  }
-                >
-                  <option value="">全部注册商</option>
-                  {PROVIDERS.map((provider) => (
-                    <option key={provider} value={provider}>
-                      {PROVIDER_LABELS[provider]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="filter-account-kind">账号类型</label>
-                <select
-                  id="filter-account-kind"
-                  value={filterDraft.kind}
-                  onChange={(event) =>
-                    setFilterDraft({
-                      ...filterDraft,
-                      kind: event.target.value as AccountFilterState["kind"],
-                    })
-                  }
-                >
-                  <option value="">全部类型</option>
-                  {ACCOUNT_KIND_FILTER_VALUES.map((value) => (
-                    <option key={value} value={value}>
-                      {ACCOUNT_KIND_FILTER_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="filter-account-mode">权限模式</label>
-                <select
-                  id="filter-account-mode"
-                  value={filterDraft.mode}
-                  onChange={(event) =>
-                    setFilterDraft({
-                      ...filterDraft,
-                      mode: event.target.value as AccountFilterState["mode"],
-                    })
-                  }
-                >
-                  <option value="">全部模式</option>
-                  {ACCOUNT_MODE_FILTER_VALUES.map((value) => (
-                    <option key={value} value={value}>
-                      {ACCOUNT_MODE_FILTER_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="filter-account-status">账号状态</label>
-                <select
-                  id="filter-account-status"
-                  value={filterDraft.status}
-                  onChange={(event) =>
-                    setFilterDraft({
-                      ...filterDraft,
-                      status: event.target.value as AccountFilterState["status"],
-                    })
-                  }
-                >
-                  <option value="">全部状态</option>
-                  {ACCOUNT_STATUS_FILTER_VALUES.map((value) => (
-                    <option key={value} value={value}>
-                      {ACCOUNT_STATUS_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="filter-account-sync">全量刷新</label>
-                <select
-                  id="filter-account-sync"
-                  aria-describedby="filter-account-sync-help"
-                  value={filterDraft.sync}
-                  onChange={(event) =>
-                    setFilterDraft({
-                      ...filterDraft,
-                      sync: event.target.value as AccountFilterState["sync"],
-                    })
-                  }
-                >
-                  <option value="">全部规则</option>
-                  {ACCOUNT_SYNC_FILTER_VALUES.map((value) => (
-                    <option
-                      key={value}
-                      value={value}
-                      disabled={value === "fresh" && skipFreshMinutes <= 0}
-                    >
-                      {ACCOUNT_SYNC_FILTER_LABELS[value]}
-                      {value === "fresh" && skipFreshMinutes <= 0 ? "（未启用阈值）" : ""}
-                    </option>
-                  ))}
-                </select>
-                <p className="field-help" id="filter-account-sync-help">
-                  按下次全量刷新是否跳过筛选；阈值 {skipFreshMinutes} 分钟，仅真实账号参与同步。
-                </p>
-              </div>
+          <FilterPanel
+            title="筛选账号"
+            anchorRef={filterTriggerRef}
+            onCancel={closeFilterPanel}
+            onApply={applyFilterPanel}
+          >
+            <div className="field">
+              <label htmlFor="filter-account-provider">注册商</label>
+              <select
+                id="filter-account-provider"
+                value={filterDraft.provider}
+                onChange={(event) =>
+                  setFilterDraft({
+                    ...filterDraft,
+                    provider: event.target.value as AccountFilterState["provider"],
+                  })
+                }
+              >
+                <option value="">全部注册商</option>
+                {PROVIDERS.map((provider) => (
+                  <option key={provider} value={provider}>
+                    {PROVIDER_LABELS[provider]}
+                  </option>
+                ))}
+              </select>
             </div>
-            <div className="panel-actions">
-              <button className="btn btn-ghost" type="button" onClick={() => setFilterOpen(false)}>
-                取消
-              </button>
-              <button className="btn btn-primary" type="button" onClick={applyFilterPanel}>
-                应用筛选
-              </button>
+            <div className="field">
+              <label htmlFor="filter-account-kind">账号类型</label>
+              <select
+                id="filter-account-kind"
+                value={filterDraft.kind}
+                onChange={(event) =>
+                  setFilterDraft({
+                    ...filterDraft,
+                    kind: event.target.value as AccountFilterState["kind"],
+                  })
+                }
+              >
+                <option value="">全部类型</option>
+                {ACCOUNT_KIND_FILTER_VALUES.map((value) => (
+                  <option key={value} value={value}>
+                    {ACCOUNT_KIND_FILTER_LABELS[value]}
+                  </option>
+                ))}
+              </select>
             </div>
-          </div>
+            <div className="field">
+              <label htmlFor="filter-account-mode">权限模式</label>
+              <select
+                id="filter-account-mode"
+                value={filterDraft.mode}
+                onChange={(event) =>
+                  setFilterDraft({
+                    ...filterDraft,
+                    mode: event.target.value as AccountFilterState["mode"],
+                  })
+                }
+              >
+                <option value="">全部模式</option>
+                {ACCOUNT_MODE_FILTER_VALUES.map((value) => (
+                  <option key={value} value={value}>
+                    {ACCOUNT_MODE_FILTER_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="filter-account-status">账号状态</label>
+              <select
+                id="filter-account-status"
+                value={filterDraft.status}
+                onChange={(event) =>
+                  setFilterDraft({
+                    ...filterDraft,
+                    status: event.target.value as AccountFilterState["status"],
+                  })
+                }
+              >
+                <option value="">全部状态</option>
+                {ACCOUNT_STATUS_FILTER_VALUES.map((value) => (
+                  <option key={value} value={value}>
+                    {ACCOUNT_STATUS_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="filter-account-sync">全量刷新</label>
+              <select
+                id="filter-account-sync"
+                aria-describedby="filter-account-sync-help"
+                value={filterDraft.sync}
+                onChange={(event) =>
+                  setFilterDraft({
+                    ...filterDraft,
+                    sync: event.target.value as AccountFilterState["sync"],
+                  })
+                }
+              >
+                <option value="">全部规则</option>
+                {ACCOUNT_SYNC_FILTER_VALUES.map((value) => (
+                  <option
+                    key={value}
+                    value={value}
+                    disabled={value === "fresh" && skipFreshMinutes <= 0}
+                  >
+                    {ACCOUNT_SYNC_FILTER_LABELS[value]}
+                    {value === "fresh" && skipFreshMinutes <= 0 ? "（未启用阈值）" : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="field-help" id="filter-account-sync-help">
+                按下次全量刷新是否跳过筛选；阈值 {skipFreshMinutes} 分钟，仅真实账号参与同步。
+              </p>
+            </div>
+          </FilterPanel>
         ) : null}
         {displayOpen ? (
           <DisplayPanel
@@ -1251,6 +1257,7 @@ export function AccountsPage() {
             columns={ACCOUNT_TABLE_COLUMNS}
             optionalColumns={ACCOUNT_OPTIONAL_COLUMNS}
             icon="users"
+            anchorRef={displayTriggerRef}
             onClose={() => setDisplayOpen(false)}
           />
         ) : null}

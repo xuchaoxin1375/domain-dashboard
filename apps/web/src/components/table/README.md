@@ -7,7 +7,9 @@
 - `ResizableColgroup`：数据列精确像素宽度 + 无宽度填充列；必须在表头/表体对应放 `FillerHeaderCell` / `FillerBodyCell`；数据表和表格式选择器共用。
 - `FillerHeaderCell` / `FillerBodyCell`：无宽度填充列的成对单元格，与固定宽度列配合吸收容器剩余宽度；数据表和表格式选择器共用。
 - `table-geometry.ts`：`clampColumnWidth`、`defaultColumnWidths`、`sumColumnWidths`、`tableMinWidth`、`headerFitWidth`。
-- `DisplayPanel`（位于 `apps/web/src/components/DisplayPanel.tsx`）：三张主表共用的“显示选项”非模态右锚定面板；按“显示列 / 列顺序 / 列宽”三页签分组，默认“显示列”；标题、页签与页脚固定，仅当前页签内容区纵向滚动；列顺序/列宽说明使用带 `info` 图标、分点与加粗标签的“操作说明”信息卡（`.display-guide`），快捷键用 `.display-key` 键帽，移除重复的区内标题；恢复类按钮带范围 `title`；页脚“恢复全部默认/完成”固定，完成关闭后焦点回到触发按钮；偏好读写继续由 `TablePrefsController` 与现有存储键负责。
+- `AnchoredPopover`（[`AnchoredPopover.tsx`](../AnchoredPopover.tsx) + [`useAnchoredPopover.ts`](../useAnchoredPopover.ts)）：工具栏非模态气泡的共享外壳与定位 hook（`.popover-panel`/`.popover-arrow`/`.popover-body`）：锚定触发按钮 `ref`、`aria-haspopup="dialog"`、桌面宽度上限、水平视口夹取、下方/上方翻转、`<=640px` 相对工具栏卡片两侧 8px、箭头指向按钮中心；尺寸/resize 时重定位；不处理关闭键/点外关闭。参考规范 [锚定气泡面板与可复用三段式](../../../../../docs/design/anchored-popover-panels.md)。
+- `FilterPanel`（位于 `apps/web/src/components/FilterPanel.tsx`）：账号页/域名页“筛选”气泡的共享三段式外壳（固定标题、唯一滚动字段区 `.popover-body`、固定“取消/应用筛选”底栏 `.panel-actions`），由 `AnchoredPopover` 锚定“筛选”按钮（520px）；字段内容由页面注入，草稿/应用/URL/chips 语义不变，取消/应用后回焦触发按钮。
+- `DisplayPanel`（位于 `apps/web/src/components/DisplayPanel.tsx`）：三张主表共用的“显示选项”非模态气泡面板；用 `AnchoredPopover`（360px）锚定“显示选项”触发按钮并渲染 `.popover-arrow` 指向箭头；按“显示列 / 列顺序 / 列宽”三页签分组，默认“显示列”；标题、页签与底栏固定，仅当前页签 `.popover-body` 纵向滚动；列顺序/列宽专属恢复按钮固定在底栏左侧（`.display-footer`），右侧为恢复全部默认/完成，窄屏底栏可折行；列顺序/列宽说明使用带 `info` 图标、分点与加粗标签的“操作说明”信息卡（`.display-guide`），快捷键用 `.display-key` 键帽，移除重复的区内标题；恢复类按钮带范围 `title`；完成关闭后焦点回到触发按钮，保持现有非模态关闭方式（点外部/Esc 不关闭）；偏好读写继续由 `TablePrefsController` 与现有存储键负责。
 - `.data-table`：页面表格的统一视觉基线（表头 40px、行 44px、发丝分隔、选中态）；原生数据表和表格式选择器都复用它，不另写一套行列表样式。
 - 动态列宽：默认值与最小值按最终渲染的表头文案（含掩码等动态后缀）通过 `headerFitWidth` 计算并留出左右内边距与列宽把手安全区；`.th-label` 在内容盒内单行省略并保留 `title`，不得让表头文字与列宽把手线重叠。
 

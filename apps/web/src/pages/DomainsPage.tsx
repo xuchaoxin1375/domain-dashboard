@@ -33,6 +33,7 @@ import { DomainDrawer } from "../components/DomainDrawer.js";
 import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
 import { DomainTable } from "../components/DomainTable.js";
 import { EmptyState } from "../components/EmptyState.js";
+import { FilterPanel } from "../components/FilterPanel.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
@@ -200,7 +201,9 @@ export function DomainsPage() {
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
+  const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const [displayOpen, setDisplayOpen] = useState(false);
+  const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<"filtered" | "selected">("filtered");
   const [exportFormat, setExportFormat] = useState<DomainExportFormat>("xlsx");
@@ -232,6 +235,24 @@ export function DomainsPage() {
     },
     [setParams],
   );
+
+  function closeFilterPanel() {
+    setFilterOpen(false);
+    window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+  }
+
+  function applyFilterPanel() {
+    updateParams({
+      provider: draft.provider,
+      accountId: draft.accountId,
+      accountDisplayStatus: draft.accountDisplayStatus,
+      status: draft.status,
+      expiry: draft.expiry,
+      attention: undefined,
+      page: "1",
+    });
+    closeFilterPanel();
+  }
 
   useEffect(() => {
     setSearch(filters.q ?? "");
@@ -788,8 +809,10 @@ export function DomainsPage() {
             ) : null}
           </label>
           <button
+            ref={filterTriggerRef}
             className="btn btn-secondary"
             type="button"
+            aria-haspopup="dialog"
             aria-expanded={filterOpen}
             onClick={() => {
               setFilterOpen((value) => !value);
@@ -806,8 +829,10 @@ export function DomainsPage() {
             <Icon name="filter" size={15} /> 筛选
           </button>
           <button
+            ref={displayTriggerRef}
             className="btn btn-secondary"
             type="button"
+            aria-haspopup="dialog"
             aria-expanded={displayOpen}
             onClick={() => {
               setDisplayOpen((value) => !value);
@@ -943,121 +968,101 @@ export function DomainsPage() {
           </div>
         ) : null}
         {filterOpen ? (
-          <div className="filter-panel" role="dialog" aria-label="筛选域名">
-            <div className="panel-title">筛选域名</div>
-            <div className="filter-grid">
-              <div className="field">
-                <label htmlFor="filter-provider">注册商</label>
-                <select
-                  id="filter-provider"
-                  value={draft.provider}
-                  onChange={(event) => setDraft({ ...draft, provider: event.target.value })}
-                >
-                  <option value="">全部注册商</option>
-                  {PROVIDERS.map((provider) => (
-                    <option key={provider} value={provider}>
-                      {PROVIDER_LABELS[provider]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="filter-account">账号</label>
-                <select
-                  id="filter-account"
-                  value={draft.accountId}
-                  onChange={(event) => setDraft({ ...draft, accountId: event.target.value })}
-                >
-                  <option value="">全部账号</option>
-                  {accounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="filter-account-status">账号状态</label>
-                <select
-                  id="filter-account-status"
-                  value={draft.accountDisplayStatus}
-                  onChange={(event) =>
-                    setDraft({ ...draft, accountDisplayStatus: event.target.value })
-                  }
-                >
-                  <option value="">全部账号状态</option>
-                  {DOMAIN_ACCOUNT_DISPLAY_STATUSES.map((status) => (
-                    <option key={status} value={status}>
-                      {DOMAIN_ACCOUNT_STATUS_LABELS[status]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="filter-status">标准状态</label>
-                <select
-                  id="filter-status"
-                  aria-describedby="filter-status-help"
-                  value={draft.status}
-                  onChange={(event) => setDraft({ ...draft, status: event.target.value })}
-                >
-                  <option value="">全部标准状态</option>
-                  {NORMALIZED_STATUSES.map((status) => (
-                    <option key={status} value={status}>
-                      {STATUS_LABELS[status]}
-                    </option>
-                  ))}
-                </select>
-                <p className="field-help" id="filter-status-help">
-                  按注册商归一化后的标准状态筛选；账号认证失败且原状态为正常的域名，在“域名状态”列显示为“数据过期”。
-                </p>
-              </div>
-              <div className="field">
-                <label htmlFor="filter-expiry">到期时间</label>
-                <select
-                  id="filter-expiry"
-                  value={draft.expiry}
-                  onChange={(event) => setDraft({ ...draft, expiry: event.target.value })}
-                >
-                  <option value="">全部到期时间</option>
-                  {EXPIRY_FILTER_OPTIONS.map((value) => (
-                    <option key={value} value={value}>
-                      {expiryLabel(value)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="panel-actions">
-              <button className="btn btn-ghost" type="button" onClick={() => setFilterOpen(false)}>
-                取消
-              </button>
-              <button
-                className="btn btn-primary"
-                type="button"
-                onClick={() => {
-                  updateParams({
-                    provider: draft.provider,
-                    accountId: draft.accountId,
-                    accountDisplayStatus: draft.accountDisplayStatus,
-                    status: draft.status,
-                    expiry: draft.expiry,
-                    attention: undefined,
-                    page: "1",
-                  });
-                  setFilterOpen(false);
-                }}
+          <FilterPanel
+            title="筛选域名"
+            anchorRef={filterTriggerRef}
+            onCancel={closeFilterPanel}
+            onApply={applyFilterPanel}
+          >
+            <div className="field">
+              <label htmlFor="filter-provider">注册商</label>
+              <select
+                id="filter-provider"
+                value={draft.provider}
+                onChange={(event) => setDraft({ ...draft, provider: event.target.value })}
               >
-                应用筛选
-              </button>
+                <option value="">全部注册商</option>
+                {PROVIDERS.map((provider) => (
+                  <option key={provider} value={provider}>
+                    {PROVIDER_LABELS[provider]}
+                  </option>
+                ))}
+              </select>
             </div>
-          </div>
+            <div className="field">
+              <label htmlFor="filter-account">账号</label>
+              <select
+                id="filter-account"
+                value={draft.accountId}
+                onChange={(event) => setDraft({ ...draft, accountId: event.target.value })}
+              >
+                <option value="">全部账号</option>
+                {accounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="filter-account-status">账号状态</label>
+              <select
+                id="filter-account-status"
+                value={draft.accountDisplayStatus}
+                onChange={(event) =>
+                  setDraft({ ...draft, accountDisplayStatus: event.target.value })
+                }
+              >
+                <option value="">全部账号状态</option>
+                {DOMAIN_ACCOUNT_DISPLAY_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {DOMAIN_ACCOUNT_STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="filter-status">标准状态</label>
+              <select
+                id="filter-status"
+                aria-describedby="filter-status-help"
+                value={draft.status}
+                onChange={(event) => setDraft({ ...draft, status: event.target.value })}
+              >
+                <option value="">全部标准状态</option>
+                {NORMALIZED_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </select>
+              <p className="field-help" id="filter-status-help">
+                按注册商归一化后的标准状态筛选；账号认证失败且原状态为正常的域名，在“域名状态”列显示为“数据过期”。
+              </p>
+            </div>
+            <div className="field">
+              <label htmlFor="filter-expiry">到期时间</label>
+              <select
+                id="filter-expiry"
+                value={draft.expiry}
+                onChange={(event) => setDraft({ ...draft, expiry: event.target.value })}
+              >
+                <option value="">全部到期时间</option>
+                {EXPIRY_FILTER_OPTIONS.map((value) => (
+                  <option key={value} value={value}>
+                    {expiryLabel(value)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </FilterPanel>
         ) : null}
         {displayOpen ? (
           <DisplayPanel
             prefs={prefs}
             columns={TABLE_COLUMNS}
             optionalColumns={OPTIONAL_COLUMNS}
+            anchorRef={displayTriggerRef}
             onClose={() => setDisplayOpen(false)}
           />
         ) : null}

@@ -29,8 +29,9 @@
 - 表格主体必须使用 `.data-table` 与 `table-layout: fixed`；表头与表体必须配对使用 `FillerHeaderCell` / `FillerBodyCell`。
 - 列宽必须使用 `ResizableColgroup`、`ColumnResizer`、`useColumnWidths`、`tableMinWidth`；列宽按列 id 持久化，不按位置索引保存。
 - 列顺序必须使用 `table-prefs` 的 `columnOrder`（全部数据列按列 id 排序）与共享 `useColumnOrderDrag`；表头整格拖动按列 id 更新顺序，不新增自定义拖拽实现或私有状态样式；选择、操作与填充列固定不参与；顺序与列宽、显隐分开重置与持久化。
-- 显示选项使用共享 `DisplayPanel`，按“显示列 / 列顺序 / 列宽”三页签分组，默认“显示列”；标题、页签与页脚固定，仅当前页签内容区纵向滚动；不为列显隐、列顺序或恢复默认另写独立入口或弹层，不恢复已移除的密度、表头分隔模式、逐列数值、±8 或自适应列宽。
-- 显示选项的列顺序/列宽说明统一使用 `DisplayPanel` 内的共享“操作说明”信息卡（`info` 图标 + 分点 + 加粗要点标签；快捷键用键帽样式），不与页签同名标题重复；恢复按钮通过说明卡与 `title` 明确仅恢复当前项或全部重置的范围。
+- 显示选项使用共享 `DisplayPanel`，按“显示列 / 列顺序 / 列宽”三页签分组，默认“显示列”；标题、页签与底栏固定，仅当前页签内容区纵向滚动；气泡通过共享 `AnchoredPopover`（`useAnchoredPopover`）锚定“显示选项”触发按钮并带指向箭头，自动水平限制在视口内并在下方空间不足时翻到按钮上方；页签专属恢复按钮固定在底栏左侧，恢复全部默认/完成在底栏右侧；不为列显隐、列顺序或恢复默认另写独立入口或弹层，不恢复已移除的密度、表头分隔模式、逐列数值、±8 或自适应列宽。
+- 工具栏筛选面板（账号页/域名页）与显示选项共用 `AnchoredPopover` 三段式气泡外壳：固定标题（显示选项可含页签条）、唯一滚动 `.popover-body`、固定 `.panel-actions` 底栏；共享 `.popover-panel`/`.popover-arrow` 与几何规则（触发按钮 `ref`+`aria-haspopup="dialog"`、桌面宽度上限、水平夹取、上下翻转、<=640px 相对工具栏卡片 8px）。参考实现 `FilterPanel.tsx` / `DisplayPanel.tsx`，规范见 [锚定气泡面板与可复用三段式设计](anchored-popover-panels.md) 与 [SPEC-0017](../specs/0017-anchored-popover-panels.md)。
+- 显示选项的列顺序/列宽说明统一使用 `DisplayPanel` 内的共享“操作说明”信息卡（`info` 图标 + 分点 + 加粗要点标签；快捷键用键帽样式），不与页签同名标题重复；恢复按钮通过说明卡与 `title` 明确仅恢复当前项或全部重置的范围；保持现有非模态关闭方式，不新增点击外部或 Esc 关闭。
 - 选择列固定 44px、粘左（`.col-check`）；操作列固定宽度、粘右（`.col-actions`）；两者背景不透明并跟随 hover/selected。
 - 单元格模板优先复用现有 class/组件：身份名称与稳定 ID 用 `.account-name-copy` 并以省略号截断、保留 `title`；被截断的次要文本用 `.import-cell-text` 并保留 `title`；账号状态用 `AccountStatusBadge`，域名状态用 `StatusBadge`，注册商用 `ProviderBadge`。
 - 列配置集中维护在 `apps/web/src/lib/table-prefs.ts`（静态列）或 `apps/web/src/lib/csv-columns.ts`（动态 CSV 列）；默认宽度与最小值必须能完整容纳最终渲染的表头文案（含动态后缀）并留出左右内边距与列宽把手安全区。

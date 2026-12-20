@@ -1,6 +1,7 @@
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { Icon, type IconName } from "../lib/icons.js";
 import type { BaseColumnConfig, TablePrefsController } from "../lib/table-prefs.js";
+import { AnchoredPopover } from "./AnchoredPopover.js";
 
 type DisplayTab = "columns" | "order" | "widths";
 
@@ -15,12 +16,14 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
   columns,
   optionalColumns,
   icon = "globe",
+  anchorRef,
   onClose,
 }: {
   prefs: TablePrefsController<C, O>;
   columns: readonly C[];
   optionalColumns: readonly O[];
   icon?: IconName;
+  anchorRef?: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
   const widths = prefs.prefs.widths as Record<string, number>;
@@ -35,51 +38,15 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
   const [activeTab, setActiveTab] = useState<DisplayTab>("columns");
   const [announcement, setAnnouncement] = useState("");
   const baseId = useId();
-  const panelRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const moveButtons = useRef(new Map<string, HTMLButtonElement>());
 
   useEffect(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      previousFocusRef.current = document.activeElement;
-    }
-  }, []);
-
-  useLayoutEffect(() => {
-    const panel = panelRef.current;
-    if (!panel) return;
-    const anchor = panel.offsetParent instanceof HTMLElement ? panel.offsetParent : null;
-    const updateMaxHeight = () => {
-      if (!anchor) {
-        const available = Math.max(
-          0,
-          Math.floor(window.innerHeight - panel.getBoundingClientRect().top - 12),
-        );
-        panel.dataset.placement = "below";
-        panel.style.maxHeight = `${available}px`;
-        return;
-      }
-      const anchorRect = anchor.getBoundingClientRect();
-      const topbarHeight =
-        Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue("--topbar-h"),
-        ) || 56;
-      const availableBelow = Math.floor(window.innerHeight - (anchorRect.bottom - 6) - 12);
-      const availableAbove = Math.floor(anchorRect.top - 6 - topbarHeight - 12);
-      const preferAbove = availableBelow < 300 && availableAbove > availableBelow;
-      const available = Math.max(0, preferAbove ? availableAbove : availableBelow);
-      panel.dataset.placement = preferAbove ? "above" : "below";
-      panel.style.maxHeight = `${available}px`;
-    };
-    updateMaxHeight();
-    window.addEventListener("resize", updateMaxHeight);
-    const observer = new ResizeObserver(updateMaxHeight);
-    if (anchor) observer.observe(anchor);
-    return () => {
-      window.removeEventListener("resize", updateMaxHeight);
-      observer.disconnect();
-    };
-  }, []);
+    const active = document.activeElement;
+    previousFocusRef.current =
+      anchorRef?.current ??
+      (active instanceof HTMLElement && active !== document.body ? active : null);
+  }, [anchorRef]);
 
   function tabId(key: DisplayTab) {
     return `${baseId}-tab-${key}`;
@@ -152,7 +119,7 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
   }
 
   function handleDone() {
-    const target = previousFocusRef.current;
+    const target = anchorRef?.current ?? previousFocusRef.current;
     onClose();
     window.requestAnimationFrame(() => {
       if (target?.isConnected) target.focus();
@@ -160,7 +127,13 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
   }
 
   return (
-    <div className="display-panel" role="dialog" aria-label="显示选项" ref={panelRef}>
+    <AnchoredPopover
+      className="display-panel"
+      label="显示选项"
+      anchorRef={anchorRef}
+      fallbackAnchorRef={previousFocusRef}
+      maxWidth={360}
+    >
       <span className="sr-only" role="status" aria-live="polite">
         {announcement}
       </span>
@@ -188,7 +161,7 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
       </div>
 
       <div
-        className="display-body"
+        className="display-body popover-body"
         id={panelId("columns")}
         role="tabpanel"
         aria-labelledby={tabId("columns")}
@@ -219,7 +192,7 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
       </div>
 
       <div
-        className="display-body"
+        className="display-body popover-body"
         id={panelId("order")}
         role="tabpanel"
         aria-labelledby={tabId("order")}
@@ -264,17 +237,6 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
             );
           })}
         </div>
-        <div className="display-action-row">
-          <button
-            className="btn btn-ghost btn-sm"
-            type="button"
-            disabled={orderIsDefault}
-            title="仅恢复默认列顺序，不改变显示列与列宽"
-            onClick={restoreOrder}
-          >
-            <Icon name="rotate" size={13} /> 恢复默认列顺序
-          </button>
-        </div>
         <div className="display-guide">
           <div className="display-guide-title">
             <Icon name="info" size={14} />
@@ -291,14 +253,14 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
             </li>
             <li>
               <span className="display-guide-label">恢复范围：</span>
-              “恢复默认列顺序”只重置顺序；页脚“恢复全部默认”会同时重置显示列、列顺序与列宽。
+              底栏“恢复默认列顺序”只重置顺序；“恢复全部默认”会同时重置显示列、列顺序与列宽。
             </li>
           </ul>
         </div>
       </div>
 
       <div
-        className="display-body"
+        className="display-body popover-body"
         id={panelId("widths")}
         role="tabpanel"
         aria-labelledby={tabId("widths")}
@@ -341,13 +303,26 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
             </li>
             <li>
               <span className="display-guide-label">恢复范围：</span>
-              “恢复默认列宽”只重置列宽；页脚“恢复全部默认”会同时重置显示列、列顺序与列宽。
+              底栏“恢复默认列宽”只重置列宽；“恢复全部默认”会同时重置显示列、列顺序与列宽。
             </li>
           </ul>
         </div>
-        <div className="display-action-row">
+      </div>
+
+      <div className="panel-actions display-footer">
+        {activeTab === "order" ? (
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost"
+            type="button"
+            disabled={orderIsDefault}
+            title="仅恢复默认列顺序，不改变显示列与列宽"
+            onClick={restoreOrder}
+          >
+            <Icon name="rotate" size={13} /> 恢复默认列顺序
+          </button>
+        ) : activeTab === "widths" ? (
+          <button
+            className="btn btn-ghost"
             type="button"
             disabled={widthsAreDefault}
             title="仅恢复默认列宽，不改变显示列与列顺序"
@@ -355,22 +330,21 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
           >
             <Icon name="rotate" size={13} /> 恢复默认列宽
           </button>
+        ) : null}
+        <div className="display-footer-end">
+          <button
+            className="btn btn-ghost"
+            type="button"
+            title="恢复显示列、列顺序与列宽的默认设置"
+            onClick={restoreAll}
+          >
+            恢复全部默认
+          </button>
+          <button className="btn btn-secondary" type="button" onClick={handleDone}>
+            完成
+          </button>
         </div>
       </div>
-
-      <div className="panel-actions">
-        <button
-          className="btn btn-ghost"
-          type="button"
-          title="恢复显示列、列顺序与列宽的默认设置"
-          onClick={restoreAll}
-        >
-          恢复全部默认
-        </button>
-        <button className="btn btn-secondary" type="button" onClick={handleDone}>
-          完成
-        </button>
-      </div>
-    </div>
+    </AnchoredPopover>
   );
 }

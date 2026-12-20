@@ -1960,14 +1960,17 @@ body.sidebar-collapsed .main {
   color: var(--c-text);
 }
 
-.filter-panel,
-.display-panel {
+.popover-panel {
   position: absolute;
   z-index: 30;
-  top: calc(100% - 6px);
-  left: 12px;
-  width: min(520px, calc(100vw - 32px));
+  top: calc(100% + 12px);
+  right: 12px;
+  left: auto;
   padding: 14px;
+  max-height: calc(100dvh - var(--topbar-h) - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
   background: var(--c-surface);
   border: 1px solid var(--c-border);
   border-radius: var(--radius-md);
@@ -1975,19 +1978,48 @@ body.sidebar-collapsed .main {
   animation: pop-in var(--dur-base) var(--ease-out);
 }
 
-.display-panel {
-  left: auto;
-  right: 12px;
-  width: min(360px, calc(100vw - 32px));
-  max-height: calc(100dvh - var(--topbar-h) - 24px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+.popover-arrow {
+  position: absolute;
+  top: -7px;
+  left: calc(var(--popover-arrow-x, 28px) - 6px);
+  width: 12px;
+  height: 12px;
+  border-top: 1px solid var(--c-border);
+  border-left: 1px solid var(--c-border);
+  border-top-left-radius: 2px;
+  background: var(--c-surface);
+  transform: rotate(45deg);
+  pointer-events: none;
+  z-index: 1;
 }
 
-.display-panel[data-placement="above"] {
+.popover-panel[data-placement="above"] .popover-arrow {
   top: auto;
-  bottom: calc(100% + 6px);
+  bottom: -7px;
+  transform: rotate(225deg);
+}
+
+.popover-panel[data-anchored="false"] .popover-arrow {
+  display: none;
+}
+
+.popover-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.filter-panel {
+  width: min(520px, calc(100vw - 24px));
+}
+
+.filter-panel > .panel-title {
+  flex: none;
+}
+
+.display-panel {
+  width: min(360px, calc(100vw - 24px));
 }
 
 .display-head {
@@ -2008,12 +2040,6 @@ body.sidebar-collapsed .main {
   margin-bottom: 8px;
 }
 
-.display-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-}
-
 .display-body[hidden] {
   display: none;
 }
@@ -2029,13 +2055,6 @@ body.sidebar-collapsed .main {
   font-weight: 650;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-}
-
-.display-action-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
 }
 
 .display-guide {
@@ -2109,8 +2128,25 @@ body.sidebar-collapsed .main {
   white-space: nowrap;
 }
 
-.display-panel > .panel-actions {
+.popover-panel > .panel-actions {
   flex: none;
+}
+
+.display-footer {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.display-footer .btn {
+  gap: 6px;
+  padding: 0 10px;
+}
+
+.display-footer-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .order-list {
@@ -6255,13 +6291,6 @@ dialog.modal.modal-import {
   .toolbar-count {
     width: 100%;
     order: 10;
-  }
-
-  .filter-panel,
-  .display-panel {
-    left: 8px;
-    right: 8px;
-    width: auto;
   }
 
   .filter-grid,
