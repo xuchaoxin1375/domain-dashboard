@@ -36,6 +36,7 @@ import {
 } from "../components/table/TableParts.js";
 import { Icon } from "../lib/icons.js";
 import { createIdempotencyKey } from "../lib/ids.js";
+import { batchErrorMessage } from "../lib/nameserver-batches.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
 import { type ColumnWidthSpec, tableMinWidth } from "../lib/table-geometry.js";
 import { useColumnWidths } from "../lib/use-column-widths.js";
@@ -325,7 +326,7 @@ export function NameserverWizardPage() {
       setCreateError("");
       setStep(3);
     } catch (error) {
-      setGeneralError(error instanceof ApiError ? error.message : "生成执行计划失败，请稍后重试。");
+      setGeneralError(batchErrorMessage(error, "生成执行计划失败，请稍后重试。"));
     }
   }
 
@@ -340,7 +341,7 @@ export function NameserverWizardPage() {
       notify("ok", "批次已创建", "正在打开执行详情…");
       navigate(`/nameservers/batches/${batch.id}`);
     } catch (error) {
-      setCreateError(error instanceof ApiError ? error.message : "创建批次失败，请稍后重试。");
+      setCreateError(batchErrorMessage(error, "创建批次失败，请稍后重试。"));
       if (error instanceof ApiError && error.code === "BATCH_RUN_ACTIVE") {
         notify("bad", "已有活动批次", "请先在批次历史中完成或停止当前批次。");
       }
@@ -1014,7 +1015,7 @@ export function NameserverWizardPage() {
                 <h2 className="wizard-card-title">确认执行计划</h2>
                 <p className="wizard-card-sub">
                   确认后按每批 {MAX_NAMESERVER_BATCH}{" "}
-                  个依次执行；遇到限流或认证错误会暂停，剩余批次可继续。
+                  个依次执行；遇到限流或认证错误会提前停止当前批并暂停，剩余批次可继续。
                 </p>
               </div>
               <div className="wizard-card-body">

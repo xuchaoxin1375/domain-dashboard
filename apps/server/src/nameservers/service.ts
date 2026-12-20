@@ -1,17 +1,22 @@
 import { randomUUID } from "node:crypto";
 import {
   type AccountMode,
+  emptyOperationSummary,
   MAX_NAMESERVER_BATCH,
   MAX_NAMESERVER_SELECTION,
   type NameserverPlan,
   type NameserverPlanRequest,
   type NameserverPreview,
   type NameserverPreviewRequest,
+  normalizeOperationSummary,
   type Operation,
   type OperationItem,
   type OperationStatus,
+  type OperationSummary,
+  operationAbortReason,
   PROVIDER_NAMESERVER_LIMITS,
   type ProviderId,
+  summarizeOperationItems,
 } from "@domain-dashboard/shared";
 import { and, eq, inArray } from "drizzle-orm";
 import { accountCredentials, getAccountRow } from "../accounts/repository.js";
@@ -372,12 +377,7 @@ export function applyPreview(
         idempotencyKey: input.idempotencyKey,
         requestId: randomUUID(),
         createdAt: now,
-        summaryJson: JSON.stringify({
-          total: storedItems.length,
-          succeeded: 0,
-          failed: 0,
-          unknown: 0,
-        }),
+        summaryJson: JSON.stringify(emptyOperationSummary(storedItems.length)),
       })
       .run();
     for (const item of storedItems) {
@@ -429,6 +429,8 @@ async function processOperation(
     .from(operationItems)
     .where(eq(operationItems.operationId, operationId))
     .all();
+
+  let abortReason: ReturnType<typeof operationAbortReason> = null;
 
   for (const [index, item] of items.entries()) {
     const attempt = item.attempts + 1;
@@ -501,11 +503,12 @@ async function processOperation(
           .set({
             status: "failed",
             errorCode: result.errorCode ?? "PROVIDER_ERROR",
-            errorMessage: result.errorMessage ?? "Provider rejected the change.",
+            errorMessage: result.errorMessage ?? "注册商拒绝了本次变更。",
             providerRequestId: result.providerRequestId ?? null,
           })
           .where(eq(operationItems.id, item.id))
           .run();
+        abortReason = operationAbortReason(result.errorCode);
       } else {
         const readback = result.nameservers ?? targetNameservers;
         const expected = new Set(targetNameservers.map((host) => host.toLowerCase()));
@@ -554,9 +557,30 @@ async function processOperation(
         .where(eq(operationItems.id, item.id))
         .run();
     }
+    if (abortReason) break;
     if (index < items.length - 1) {
       await sleep(writeIntervalMs(row.account.kind));
     }
+  }
+
+  if (abortReason) {
+    const reasonLabel = abortReason === "rate_limited" ? "注册商限流" : "注册商认证失败";
+    const skippedCode =
+      abortReason === "rate_limited" ? "SKIPPED_AFTER_RATE_LIMITED" : "SKIPPED_AFTER_AUTH";
+    database.db
+      .update(operationItems)
+      .set({
+        status: "skipped",
+        errorCode: skippedCode,
+        errorMessage: `前一个域名触发${reasonLabel}，本域名未执行。`,
+      })
+      .where(
+        and(
+          eq(operationItems.operationId, operationId),
+          inArray(operationItems.status, ["queued", "running"]),
+        ),
+      )
+      .run();
   }
 
   const finalItems = database.db
@@ -564,12 +588,13 @@ async function processOperation(
     .from(operationItems)
     .where(eq(operationItems.operationId, operationId))
     .all();
-  const succeeded = finalItems.filter((item) => item.status === "succeeded").length;
-  const failed = finalItems.filter((item) => item.status === "failed").length;
-  const unknown = finalItems.filter((item) => item.status === "unknown").length;
+  const summary = summarizeOperationItems(finalItems as Array<Pick<OperationItem, "status">>);
   const status: OperationStatus =
-    succeeded === finalItems.length ? "succeeded" : succeeded > 0 ? "partial" : "failed";
-  const summary = { total: finalItems.length, succeeded, failed, unknown };
+    finalItems.length > 0 && summary.succeeded === finalItems.length
+      ? "succeeded"
+      : summary.succeeded > 0
+        ? "partial"
+        : "failed";
   database.db
     .update(operations)
     .set({
@@ -596,12 +621,10 @@ export function getOperation(database: AppDatabase, id: string): Operation {
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt ? row.startedAt.toISOString() : null,
     finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
-    summary: parseJson(row.summaryJson, {
-      total: items.length,
-      succeeded: 0,
-      failed: 0,
-      unknown: 0,
-    }),
+    summary: normalizeOperationSummary(
+      parseJson<Partial<OperationSummary> | null>(row.summaryJson, null),
+      items.length,
+    ),
     items: items.map(
       (item): OperationItem => ({
         id: item.id,
@@ -662,12 +685,9 @@ export function recoverInterruptedOperations(database: AppDatabase): void {
     database.db
       .update(operations)
       .set({
-        summaryJson: JSON.stringify({
-          total: items.length,
-          succeeded: items.filter((item) => item.status === "succeeded").length,
-          failed: items.filter((item) => item.status === "failed").length,
-          unknown: items.filter((item) => item.status === "unknown").length,
-        }),
+        summaryJson: JSON.stringify(
+          summarizeOperationItems(items as Array<Pick<OperationItem, "status">>),
+        ),
       })
       .where(eq(operations.id, operation.id))
       .run();

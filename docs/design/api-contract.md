@@ -120,7 +120,8 @@ type OperationItemStatus =
   | "running"
   | "succeeded"
   | "failed"
-  | "unknown";
+  | "unknown"
+  | "skipped";
 
 type NameserverBatchStatus =
   | "pending"
@@ -1459,19 +1460,31 @@ interface NameserverBatchCore {
   status: NameserverBatchStatus;
   targetNameservers: string[];
   totalDomains: number;
+  /** 已尝试的域名数（成功 + 失败 + 未知），不含 skipped。 */
   processedDomains: number;
   batchSize: number;
   totalBatches: number;
   nextBatchIndex: number;
   currentBatchIndex: number | null;
   currentOperationId: string | null;
+  currentOperationStatus: OperationStatus | null;
+  currentSummary: OperationSummary | null;
   pauseCode: NameserverBatchPauseCode | null;
   pauseMessage: string | null;
   stopRequested: boolean;
-  summary: { total: number; succeeded: number; failed: number; unknown: number };
+  summary: OperationSummary;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+}
+
+interface OperationSummary {
+  total: number;
+  succeeded: number;
+  failed: number;
+  unknown: number;
+  /** 因限流或认证失败提前停止而未执行的域名数；旧数据缺少该字段时按 0 处理。 */
+  skipped: number;
 }
 ```
 
@@ -1515,6 +1528,7 @@ interface NameserverBatchCore {
 - 没有当前 operation：创建下一批 preview，使用确定性幂等键 `ns-batch:<batchId>:<batchIndex>` 调用 apply，记录 `currentOperationId` / `currentBatchIndex`，返回 `202`。
 - 当前 operation 未到终态：返回 `202` 和同一 operation，客户端继续轮询。
 - 当前 operation 已到终态：归档子批次、汇总结果、推进 `nextBatchIndex`；按暂停码置为 `paused`，按 `stopRequested` 置为 `stopped`，没有下一批时置为终态。
+- operation 内遇到首个 `PROVIDER_RATE_LIMITED` 或 `PROVIDER_AUTH` 时立即停止后续写入：当前项记为 `failed`，其余未开始项记为 `skipped`（错误码 `SKIPPED_AFTER_RATE_LIMITED` / `SKIPPED_AFTER_AUTH`）。
 - 重复调用或响应丢失后重试不会重复创建 operation。
 
 响应 `202`：`NameserverBatchCore` 加 `operationStatus: OperationStatus | null`。
@@ -1554,8 +1568,10 @@ interface NameserverBatchCore {
       "nextBatchIndex": 1,
       "currentBatchIndex": 0,
       "currentOperationId": null,
+      "currentOperationStatus": null,
+      "currentSummary": null,
       "pauseCode": "rate_limited",
-      "pauseMessage": "注册商触发限流，批次已暂停。请等待后继续剩余批次。",
+      "pauseMessage": "注册商触发限流，已提前停止当前批。请等待几分钟后继续剩余批次；本批未成功项可用“重试未成功项”补跑。",
       "stopRequested": false,
       "summary": { "total": 50, "succeeded": 50, "failed": 0, "unknown": 0 },
       "createdAt": "2026-12-15T08:00:00.000Z",
@@ -1588,12 +1604,14 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 
 - `batches` 为已归档子批次，按 `index` 升序；`operation` 提供逐域名结果。
 - `currentOperation` 为尚未归档的当前批；未开始的批次不返回 operation，用 `totalBatches` 推算。
+- `currentOperationStatus` 与 `currentSummary` 始终反映 `currentOperationId` 指向的当前批实时状态；没有当前 operation 时为 `null`。列表接口使用这两个字段展示当前批实时进度。
 - 批次不存在返回 `404 NOT_FOUND`。
 
 ### 执行与恢复约定
 
 - live 注册商写入按每域名 2 秒保守节流，Mock 为 15ms；间隔不是注册商承诺的配额。
-- 关闭页面后当前 operation 继续在服务端执行，但不会自动开始下一批；剩余批次需回到详情页调用 `advance`。
+- 限流或认证失败在首个错误域名后立即停止当前批，剩余未执行域名标记为 `skipped`；批次归档后暂停，`继续剩余批次` 从下一批开始，未成功项通过新批次重试。
+- 关闭页面后当前 operation 继续在服务端执行，但不会自动开始下一批；剩余批次需回到详情页调用 `advance`。当前 operation 已终态但未 `advance` 时，批次仍为 `running`，列表通过 `currentOperationStatus` 表明它正在等待打开详情页继续。
 - 进程重启时先恢复中断的 operation，再把对应 `running` 批次归档并置为 `paused`（`interrupted`）。
 - 批次历史默认保留，不自动清理。
 

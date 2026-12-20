@@ -245,6 +245,7 @@ export const OPERATION_ITEM_STATUSES = [
   "succeeded",
   "failed",
   "unknown",
+  "skipped",
 ] as const;
 export type OperationItemStatus = (typeof OPERATION_ITEM_STATUSES)[number];
 

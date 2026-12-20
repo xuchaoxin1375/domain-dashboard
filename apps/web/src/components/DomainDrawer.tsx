@@ -21,6 +21,7 @@ import {
 import { formatDateLong, formatDateTime, splitDomain } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { createIdempotencyKey } from "../lib/ids.js";
+import { formatOperationItemError } from "../lib/nameserver-batches.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
 import {
   describeRegistryNameserverReference,
@@ -46,6 +47,7 @@ const OPERATION_STATUS_LABELS: Record<string, string> = {
   failed: "失败",
   interrupted: "已中断",
   unknown: "未确认",
+  skipped: "未执行",
 };
 
 function editableNameservers(domain: DomainDetail, max: number): string[] {
@@ -791,7 +793,9 @@ export function DomainDrawer({
                             <div key={item.id}>
                               {item.domainName}：
                               {OPERATION_STATUS_LABELS[item.status] ?? item.status}
-                              {item.errorMessage ? ` · ${item.errorMessage}` : ""}
+                              {item.errorMessage || item.errorCode
+                                ? ` · ${formatOperationItemError(item)}`
+                                : ""}
                             </div>
                           ))}
                         </div>

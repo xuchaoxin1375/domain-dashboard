@@ -18,24 +18,35 @@ import { Dialog } from "../components/Dialog.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
-import { formatDateTime } from "../lib/format.js";
+import { formatClockTime, formatDateTime, formatDuration } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import {
   addOperationSummaries,
   BATCH_PAUSE_LABELS,
   BATCH_STATUS_CLASS,
+  batchErrorMessage,
   batchPosition,
   childBatchStatus,
+  estimateBatchRemainingMs,
+  formatOperationItemError,
   isBatchActive,
+  isBatchOperationStale,
   isBatchResumable,
   isBatchTerminal,
+  isOperationDriverActive,
   OPERATION_STATUS_LABELS,
   summarizeOperationItems,
 } from "../lib/nameserver-batches.js";
 
 const RESULT_PAGE_SIZE = 50;
-const EMPTY_SUMMARY: OperationSummary = { total: 0, succeeded: 0, failed: 0, unknown: 0 };
-type ResultFilter = "all" | "failed" | "unknown";
+const EMPTY_SUMMARY: OperationSummary = {
+  total: 0,
+  succeeded: 0,
+  failed: 0,
+  unknown: 0,
+  skipped: 0,
+};
+type ResultFilter = "all" | "failed" | "unknown" | "skipped";
 
 function ChildStatusBadge({ status }: { status: OperationStatus | null }) {
   if (!status) {
@@ -63,7 +74,9 @@ function ResultState({ status }: { status: OperationItem["status"] }) {
         ? "xCircle"
         : status === "unknown"
           ? "alertCircle"
-          : "loader";
+          : status === "skipped"
+            ? "minus"
+            : "loader";
   const className =
     status === "succeeded"
       ? "ok"
@@ -71,7 +84,9 @@ function ResultState({ status }: { status: OperationItem["status"] }) {
         ? "bad"
         : status === "unknown"
           ? "unknown"
-          : "running";
+          : status === "skipped"
+            ? "skipped"
+            : "running";
   const label =
     status === "succeeded"
       ? "成功"
@@ -79,9 +94,11 @@ function ResultState({ status }: { status: OperationItem["status"] }) {
         ? "失败"
         : status === "unknown"
           ? "未知"
-          : status === "queued"
-            ? "排队中"
-            : "执行中";
+          : status === "skipped"
+            ? "未执行"
+            : status === "queued"
+              ? "排队中"
+              : "执行中";
   return (
     <span className={`result-state ${className}`}>
       <Icon name={icon} size={13} className={status === "running" ? "spin" : undefined} />
@@ -122,7 +139,16 @@ export function NameserverBatchPage() {
       await queryClient.invalidateQueries({ queryKey: ["nameserver-batch", id] });
       await queryClient.invalidateQueries({ queryKey: ["nameserver-batches"] });
     } catch (error) {
-      setAdvanceError(error instanceof ApiError ? error.message : "推进批次失败，请稍后重试。");
+      const code = error instanceof ApiError ? error.code : "";
+      if (code === "BATCH_APPLY_FAILED" || code === "BATCH_NOT_ADVANCEABLE") {
+        setAdvanceError("");
+      } else {
+        setAdvanceError(batchErrorMessage(error, "推进批次失败，请稍后重试。"));
+      }
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: ["nameserver-batch", id] }),
+        queryClient.invalidateQueries({ queryKey: ["nameserver-batches"] }),
+      ]);
     } finally {
       setAdvancing(false);
     }
@@ -156,14 +182,12 @@ export function NameserverBatchPage() {
     return items;
   }, [batch]);
 
-  const failedCount = resultItems.filter(
-    (item) => item.status === "failed" || item.status === "unknown",
+  const retryableCount = resultItems.filter(
+    (item) => item.status === "failed" || item.status === "unknown" || item.status === "skipped",
   ).length;
   const filteredItems = useMemo(() => {
     if (resultFilter === "all") return resultItems;
-    return resultItems.filter((item) =>
-      resultFilter === "failed" ? item.status === "failed" : item.status === "unknown",
-    );
+    return resultItems.filter((item) => item.status === resultFilter);
   }, [resultItems, resultFilter]);
   const resultTotalPages = Math.max(1, Math.ceil(filteredItems.length / RESULT_PAGE_SIZE));
   const resultPageSafe = Math.min(resultPage, resultTotalPages);
@@ -176,9 +200,19 @@ export function NameserverBatchPage() {
     if (resultPage > resultTotalPages) setResultPage(resultTotalPages);
   }, [resultPage, resultTotalPages]);
 
+  const activeStatus = batch ? isBatchActive(batch.status) : false;
+  const [now, setNow] = useState(() => Date.now());
+  const lastFetchedAt = batchQuery.dataUpdatedAt;
+  useEffect(() => {
+    if (!activeStatus) return;
+    setNow(Math.max(Date.now(), lastFetchedAt));
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [activeStatus, lastFetchedAt]);
+
   if (batchQuery.isPending) return <LoadingScreen label="正在加载批次详情…" />;
 
-  if (batchQuery.isError || !batch) {
+  if (!batch) {
     const notFound = batchQuery.error instanceof ApiError && batchQuery.error.code === "NOT_FOUND";
     return (
       <div className="error-state">
@@ -230,6 +264,44 @@ export function NameserverBatchPage() {
   const terminal = isBatchTerminal(batch.status);
   const unprocessed = Math.max(0, batch.totalDomains - liveProcessed);
   const pageTitle = active ? "批次执行" : "批次详情";
+  const currentOperationStatus = currentOperation?.status ?? batch.currentOperationStatus;
+  const driverActive = isOperationDriverActive(currentOperationStatus);
+  const waitingForAdvance = batch.status === "running" && !driverActive;
+  const currentBatchIndex = Math.max(
+    0,
+    Math.min(batch.currentBatchIndex ?? batch.nextBatchIndex, Math.max(0, batch.totalBatches - 1)),
+  );
+  const currentBatchDomainCount = Math.max(
+    0,
+    Math.min(batch.batchSize, batch.totalDomains - currentBatchIndex * batch.batchSize),
+  );
+  const currentBatchItems = currentOperation?.items ?? [];
+  const runningItem = currentBatchItems.find((item) => item.status === "running");
+  const currentBatchTerminal = currentBatchItems.filter((item) =>
+    ["succeeded", "failed", "unknown", "skipped"].includes(item.status),
+  ).length;
+  const remainingBatches = Math.max(0, batch.totalBatches - batch.nextBatchIndex);
+  const nextBatchNumber = batch.nextBatchIndex + 1;
+  const elapsedStart = currentOperation?.startedAt ?? batch.startedAt;
+  const elapsedEnd = currentOperation?.finishedAt
+    ? new Date(currentOperation.finishedAt).getTime()
+    : now;
+  const elapsedStartMs = elapsedStart ? new Date(elapsedStart).getTime() : Number.NaN;
+  const elapsedMs =
+    active && Number.isFinite(elapsedStartMs) && Number.isFinite(elapsedEnd)
+      ? Math.max(0, elapsedEnd - elapsedStartMs)
+      : null;
+  const etaMs =
+    active && driverActive
+      ? estimateBatchRemainingMs({
+          totalDomains: batch.totalDomains,
+          processedDomains: liveProcessed,
+          operation: currentOperation,
+          now,
+        })
+      : null;
+  const staleOperation =
+    active && driverActive && isBatchOperationStale(currentOperation?.startedAt, now);
 
   const planRows = Array.from({ length: batch.totalBatches }, (_, index) => {
     const entry = batch.batches.find((item) => item.index === index);
@@ -249,9 +321,10 @@ export function NameserverBatchPage() {
     try {
       await resumeMutation.mutateAsync(batch.id);
       lastDriveKey.current = null;
+      setAdvanceError("");
       notify("ok", "已继续批次", "正在推进剩余批次…");
     } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : "继续批次失败，请稍后重试。");
+      setActionError(batchErrorMessage(error, "继续批次失败，请稍后重试。"));
     }
   }
 
@@ -263,7 +336,7 @@ export function NameserverBatchPage() {
       setConfirmStopOpen(false);
       notify("ok", "已停止后续批次", "当前批完成后不会自动开始下一批。");
     } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : "停止批次失败，请稍后重试。");
+      setActionError(batchErrorMessage(error, "停止批次失败，请稍后重试。"));
     }
   }
 
@@ -274,7 +347,10 @@ export function NameserverBatchPage() {
 
   function retryFailed() {
     const ids = resultItems
-      .filter((item) => item.status === "failed" || item.status === "unknown")
+      .filter(
+        (item) =>
+          item.status === "failed" || item.status === "unknown" || item.status === "skipped",
+      )
       .map((item) => item.domainId)
       .filter((value): value is string => Boolean(value));
     if (ids.length === 0) return;
@@ -283,7 +359,7 @@ export function NameserverBatchPage() {
     if (ids.length > MAX_NAMESERVER_SELECTION) {
       notify(
         "info",
-        "失败项超过单次选择上限",
+        "未成功项超过单次选择上限",
         `已带入前 ${MAX_NAMESERVER_SELECTION} 个；其余请分次重试。`,
       );
     }
@@ -316,6 +392,28 @@ export function NameserverBatchPage() {
         }
       />
 
+      {batchQuery.isError ? (
+        <div className="alert alert-warning" role="alert" style={{ marginBottom: 16 }}>
+          <Icon name="alert" size={16} />
+          <div>
+            <strong>无法刷新批次进度</strong>
+            <br />
+            上次成功更新于 {formatClockTime(batchQuery.dataUpdatedAt)}
+            ；当前显示的可能不是最新状态。
+            <div style={{ marginTop: 8 }}>
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                disabled={batchQuery.isFetching}
+                onClick={() => void batchQuery.refetch()}
+              >
+                <Icon name="refresh" size={13} /> {batchQuery.isFetching ? "正在重试…" : "立即重试"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {batch.status === "paused" ? (
         <div className="alert alert-warning" style={{ marginBottom: 16 }}>
           <Icon name="alert" size={16} />
@@ -327,6 +425,31 @@ export function NameserverBatchPage() {
               已暂停：成功 {batch.summary.succeeded}，失败 {batch.summary.failed}，未知{" "}
               {batch.summary.unknown}，未执行 {unprocessed}。
             </div>
+            {batch.pauseCode === "apply_failed" ? (
+              <div className="meta-line" style={{ marginTop: 4 }}>
+                继续剩余批次将从第 {nextBatchNumber} 批重新提交。
+              </div>
+            ) : remainingBatches > 0 ? (
+              <div className="meta-line" style={{ marginTop: 4 }}>
+                继续剩余批次将从第 {nextBatchNumber} 批开始（剩余 {remainingBatches} 批）； 未成功的{" "}
+                {retryableCount} 个域名不会随继续自动重试，请用“重试未成功项”补跑。
+              </div>
+            ) : retryableCount > 0 ? (
+              <div className="meta-line" style={{ marginTop: 4 }}>
+                当前没有剩余批次；未成功的 {retryableCount} 个域名请用“重试未成功项”补跑。
+              </div>
+            ) : (
+              <div className="meta-line" style={{ marginTop: 4 }}>
+                当前没有剩余批次。
+              </div>
+            )}
+            {batch.pauseCode === "auth" ? (
+              <div style={{ marginTop: 8 }}>
+                <Link className="btn btn-secondary btn-sm" to="/accounts">
+                  打开账号页检查凭据
+                </Link>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -390,6 +513,7 @@ export function NameserverBatchPage() {
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
+            aria-valuetext={`已处理 ${liveProcessed} / ${batch.totalDomains} 个域名`}
           >
             <span style={{ width: `${percent}%` }} />
           </div>
@@ -400,8 +524,11 @@ export function NameserverBatchPage() {
                 : batch.startedAt
                   ? `开始于 ${formatDateTime(batch.startedAt)}`
                   : "尚未开始"}
+              {elapsedMs !== null ? ` · 当前批已用 ${formatDuration(elapsedMs)}` : ""}
             </span>
-            <span>{percent}%</span>
+            <span>
+              {percent}% · 更新于 {formatClockTime(batchQuery.dataUpdatedAt)}
+            </span>
           </div>
           <div className="summary-strip" style={{ margin: "16px 0 0" }}>
             <div className="summary-item">
@@ -419,7 +546,64 @@ export function NameserverBatchPage() {
             <div className="summary-item">
               <strong>{liveSummary.unknown}</strong> 未知
             </div>
+            <div className="summary-item">
+              <strong>{unprocessed}</strong> 未处理
+            </div>
           </div>
+          {active ? (
+            <div className="callout" style={{ marginTop: 12 }} role="status" aria-live="polite">
+              <Icon
+                name={waitingForAdvance ? "clock" : "loader"}
+                size={14}
+                className={waitingForAdvance ? undefined : "spin"}
+              />
+              <div>
+                {waitingForAdvance ? (
+                  currentOperationStatus ? (
+                    "当前批已在服务端完成，正在归档并准备下一批…"
+                  ) : (
+                    "正在准备下一批…"
+                  )
+                ) : (
+                  <>
+                    正在处理{" "}
+                    <strong className="mono">
+                      {runningItem
+                        ? runningItem.domainName
+                        : currentOperationStatus === "queued"
+                          ? "当前批提交中"
+                          : "等待下一个域名"}
+                    </strong>
+                    {" · "}当前批 {currentBatchTerminal} / {currentBatchDomainCount}
+                    {" · "}剩余 {unprocessed} 个
+                    {etaMs !== null
+                      ? ` · 预计还需约 ${formatDuration(etaMs)}（按当前速度估算）`
+                      : ""}
+                  </>
+                )}
+              </div>
+            </div>
+          ) : null}
+          {staleOperation ? (
+            <div className="alert alert-warning" role="status" style={{ marginTop: 12 }}>
+              <Icon name="alert" size={16} />
+              <div>
+                <strong>当前批已持续超过 15 分钟</strong>
+                <br />
+                任务可能仍在服务端执行；页面会继续尝试更新进度，也可以刷新查看最新状态。
+                <div style={{ marginTop: 8 }}>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    disabled={batchQuery.isFetching}
+                    onClick={() => void batchQuery.refetch()}
+                  >
+                    <Icon name="refresh" size={13} /> 刷新进度
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
           <p className="meta-line" style={{ marginTop: 12 }}>
             <Icon name="info" size={14} />{" "}
             {active
@@ -449,15 +633,15 @@ export function NameserverBatchPage() {
             {active
               ? advancing
                 ? "正在推进批次…"
-                : "页面保持打开时自动推进；关闭后当前批继续。"
+                : "真实账号约每 2 秒处理 1 个域名；页面保持打开时自动推进，关闭后当前批继续。"
               : resumable
                 ? "确认注册商状态后继续剩余批次。"
                 : "批次已结束，可以发起新的变更。"}
           </span>
           <div className="wizard-footer-actions">
-            {failedCount > 0 ? (
+            {retryableCount > 0 ? (
               <button className="btn btn-secondary" type="button" onClick={retryFailed}>
-                <Icon name="rotate" size={14} /> 重试失败项（{failedCount}）
+                <Icon name="rotate" size={14} /> 重试未成功项（{retryableCount}）
               </button>
             ) : null}
             {resumable ? (
@@ -509,13 +693,13 @@ export function NameserverBatchPage() {
       <div className="table-card" style={{ marginBottom: 16 }}>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
         <section className="table-scroll" tabIndex={0} aria-label="批次子任务列表，可横向滚动">
-          <table className="data-table" style={{ minWidth: 760 }}>
+          <table className="data-table" style={{ minWidth: 790 }}>
             <colgroup>
               <col style={{ width: 100 }} />
               <col style={{ width: 130 }} />
               <col style={{ width: 110 }} />
               <col style={{ width: 130 }} />
-              <col style={{ width: 140 }} />
+              <col style={{ width: 170 }} />
               <col style={{ width: 120 }} />
             </colgroup>
             <thead>
@@ -524,7 +708,7 @@ export function NameserverBatchPage() {
                 <th scope="col">状态</th>
                 <th scope="col">域名数</th>
                 <th scope="col">成功</th>
-                <th scope="col">失败 / 未知</th>
+                <th scope="col">失败 / 未知 / 未执行</th>
                 <th scope="col">
                   <span className="sr-only">操作</span>
                 </th>
@@ -547,6 +731,7 @@ export function NameserverBatchPage() {
                     <span className="batch-counts">
                       <span className="bad">{row.summary.failed}</span>
                       <span className="unknown">{row.summary.unknown}</span>
+                      <span className="subtle">{row.summary.skipped}</span>
                     </span>
                   </td>
                   <td>
@@ -571,11 +756,11 @@ export function NameserverBatchPage() {
         <div>
           <h2 className="section-title">逐域名结果</h2>
           <p className="section-sub">
-            合并已归档批次与当前批的逐域名结果；未知表示写入后回读未通过，需要人工核对。
+            合并已归档批次与当前批的逐域名结果；未知表示写入后回读未通过，需要人工核对；未执行表示因限流或认证失败提前停止而未尝试。
           </p>
         </div>
         <span className="toolbar-count">
-          共 {resultItems.length} 条 · 失败/未知 {failedCount} 条
+          共 {resultItems.length} 条 · 失败/未知/未执行 {retryableCount} 条
         </span>
       </div>
 
@@ -588,6 +773,7 @@ export function NameserverBatchPage() {
                 ["all", "全部"],
                 ["failed", "仅失败"],
                 ["unknown", "仅未知"],
+                ["skipped", "未执行"],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -660,7 +846,9 @@ export function NameserverBatchPage() {
                       </div>
                     </td>
                     <td>
-                      <div className="result-error">{item.errorMessage ?? "—"}</div>
+                      <div className="result-error" title={formatOperationItemError(item)}>
+                        {formatOperationItemError(item)}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -734,7 +922,7 @@ export function NameserverBatchPage() {
       >
         <div className="form-stack">
           <p>
-            当前批次：<strong>{batchPosition(batch)}</strong>，已处理 {batch.processedDomains} /{" "}
+            当前批次：<strong>{batchPosition(batch)}</strong>，已处理 {liveProcessed} /{" "}
             {batch.totalDomains} 个域名。
           </p>
           <div className="callout">

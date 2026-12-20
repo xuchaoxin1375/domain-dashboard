@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   aggregateOperationSummaries,
   batchPauseCode,
+  emptyOperationSummary,
   MAX_NAMESERVER_BATCH,
   MAX_NAMESERVER_SELECTION,
   type NameserverBatchAdvance,
@@ -13,18 +14,27 @@ import {
   type NameserverBatchOperation,
   type NameserverBatchPauseCodeValue,
   type NameserverBatchStatusValue,
+  normalizeOperationSummary,
   type Operation,
+  type OperationItem,
   type OperationStatus,
   type OperationSummary,
+  operationAttemptedCount,
+  summarizeOperationItems,
 } from "@domain-dashboard/shared";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
-import { nameserverBatches, nameserverBatchOperations } from "../db/schema.js";
+import {
+  nameserverBatches,
+  nameserverBatchOperations,
+  operationItems,
+  operations,
+} from "../db/schema.js";
 import { HttpError } from "../http/errors.js";
 import { applyPreview, createPlan, createPreview, getOperation } from "./service.js";
 
-const EMPTY_SUMMARY: OperationSummary = { total: 0, succeeded: 0, failed: 0, unknown: 0 };
+const EMPTY_SUMMARY = emptyOperationSummary();
 const ACTIVE_STATUSES = ["pending", "running"] as const;
 
 type BatchRow = typeof nameserverBatches.$inferSelect;
@@ -44,24 +54,51 @@ function batchRow(database: AppDatabase, id: string): BatchRow {
     .from(nameserverBatches)
     .where(eq(nameserverBatches.id, id))
     .get();
-  if (!row) throw new HttpError(404, "NOT_FOUND", "Nameserver batch not found.");
+  if (!row) throw new HttpError(404, "NOT_FOUND", "批次不存在。");
   return row;
 }
 
-function mapBatchRow(row: BatchRow): NameserverBatchCore {
-  const summary = parseJson<OperationSummary>(row.summaryJson, EMPTY_SUMMARY);
+function currentOperationInfo(
+  database: AppDatabase,
+  row: BatchRow,
+): { status: OperationStatus | null; summary: OperationSummary | null } {
+  if (!row.currentOperationId) return { status: null, summary: null };
+  const operation = database.db
+    .select({ status: operations.status })
+    .from(operations)
+    .where(eq(operations.id, row.currentOperationId))
+    .get();
+  if (!operation) return { status: null, summary: null };
+  const items = database.db
+    .select({ status: operationItems.status })
+    .from(operationItems)
+    .where(eq(operationItems.operationId, row.currentOperationId))
+    .all();
+  return {
+    status: operation.status as OperationStatus,
+    summary: summarizeOperationItems(items as Array<Pick<OperationItem, "status">>),
+  };
+}
+
+function mapBatchRow(database: AppDatabase, row: BatchRow): NameserverBatchCore {
+  const summary = normalizeOperationSummary(
+    parseJson<Partial<OperationSummary> | null>(row.summaryJson, null),
+  );
   const domainIds = parseJson<string[]>(row.domainIdsJson, []);
+  const current = currentOperationInfo(database, row);
   return {
     id: row.id,
     status: row.status as NameserverBatchStatusValue,
     targetNameservers: parseJson<string[]>(row.targetNameserversJson, []),
     totalDomains: domainIds.length,
-    processedDomains: summary.total,
+    processedDomains: operationAttemptedCount(summary),
     batchSize: row.batchSize,
     totalBatches: row.totalBatches,
     nextBatchIndex: row.nextBatchIndex,
     currentBatchIndex: row.currentBatchIndex,
     currentOperationId: row.currentOperationId,
+    currentOperationStatus: current.status,
+    currentSummary: current.summary,
     pauseCode: row.pauseCode as NameserverBatchPauseCodeValue | null,
     pauseMessage: row.pauseMessage,
     stopRequested: row.stopRequested,
@@ -92,13 +129,13 @@ function targetNameservers(row: BatchRow): string[] {
 function pauseMessage(code: NameserverBatchPauseCodeValue): string {
   switch (code) {
     case "rate_limited":
-      return "注册商触发限流，批次已暂停。请等待后继续剩余批次。";
+      return "注册商触发限流，已提前停止当前批。请等待几分钟后继续剩余批次；本批未成功项可用“重试未成功项”补跑。";
     case "auth":
-      return "注册商认证失败，批次已暂停。请检查账号凭据后继续。";
+      return "注册商认证失败，已提前停止当前批。请检查账号凭据后继续剩余批次；本批未成功项可用“重试未成功项”补跑。";
     case "interrupted":
       return "服务重启导致当前批中断，批次已暂停。请先检查注册商中的实际状态。";
     case "apply_failed":
-      return "创建或提交下一批失败，批次已暂停。请稍后继续剩余批次。";
+      return "创建或提交下一批失败，批次已暂停。请检查原因后点“继续剩余批次”重试当前批。";
   }
 }
 
@@ -115,6 +152,7 @@ function archiveOperation(
   operation: Operation,
   now: Date,
 ): OperationSummary {
+  const summary = normalizeOperationSummary(operation.summary, operation.items.length);
   database.db
     .insert(nameserverBatchOperations)
     .values({
@@ -122,7 +160,7 @@ function archiveOperation(
       batchIndex,
       operationId: operation.id,
       status: operation.status,
-      summaryJson: JSON.stringify(operation.summary),
+      summaryJson: JSON.stringify(summary),
       createdAt: now,
       updatedAt: now,
     })
@@ -131,7 +169,7 @@ function archiveOperation(
       set: {
         operationId: operation.id,
         status: operation.status,
-        summaryJson: JSON.stringify(operation.summary),
+        summaryJson: JSON.stringify(summary),
         updatedAt: now,
       },
     })
@@ -142,25 +180,31 @@ function archiveOperation(
     .where(eq(nameserverBatchOperations.batchId, batchId))
     .all();
   return aggregateOperationSummaries(
-    rows.map((row) => ({ summary: parseJson<OperationSummary>(row.summaryJson, EMPTY_SUMMARY) })),
+    rows.map((row) => ({
+      summary: normalizeOperationSummary(
+        parseJson<Partial<OperationSummary> | null>(row.summaryJson, null),
+      ),
+    })),
   );
 }
 
 function advanceResult(
+  database: AppDatabase,
   row: BatchRow,
   operationStatus: OperationStatus | null,
 ): NameserverBatchAdvance {
-  return { ...mapBatchRow(row), operationStatus };
+  return { ...mapBatchRow(database, row), operationStatus };
 }
 
 function failNextBatch(database: AppDatabase, row: BatchRow, message: string): never {
+  const detail = message.trim() ? `创建或提交下一批失败：${message}` : "创建或提交下一批失败。";
   updateBatch(database, row.id, {
     status: "paused",
     pauseCode: "apply_failed",
-    pauseMessage: message,
+    pauseMessage: detail,
     finishedAt: null,
   });
-  throw new HttpError(409, "BATCH_APPLY_FAILED", message);
+  throw new HttpError(409, "BATCH_APPLY_FAILED", detail);
 }
 
 function startNextBatch(
@@ -172,7 +216,9 @@ function startNextBatch(
   const start = row.nextBatchIndex * row.batchSize;
   const batchIds = ids.slice(start, start + row.batchSize);
   if (batchIds.length === 0) {
-    const summary = parseJson<OperationSummary>(row.summaryJson, EMPTY_SUMMARY);
+    const summary = normalizeOperationSummary(
+      parseJson<Partial<OperationSummary> | null>(row.summaryJson, null),
+    );
     const updated = updateBatch(database, row.id, {
       status: terminalStatus(summary),
       nextBatchIndex: row.totalBatches,
@@ -180,7 +226,7 @@ function startNextBatch(
       currentBatchIndex: null,
       finishedAt: new Date(),
     });
-    return advanceResult(updated, null);
+    return advanceResult(database, updated, null);
   }
 
   let applied: { operationId: string; status: OperationStatus };
@@ -212,7 +258,7 @@ function startNextBatch(
     pauseMessage: null,
     finishedAt: null,
   });
-  return advanceResult(updated, applied.status);
+  return advanceResult(database, updated, applied.status);
 }
 
 export function createBatchRun(
@@ -225,13 +271,13 @@ export function createBatchRun(
     .from(nameserverBatches)
     .where(eq(nameserverBatches.idempotencyKey, idempotencyKey))
     .get();
-  if (existing) return mapBatchRow(existing);
+  if (existing) return mapBatchRow(database, existing);
 
   if (input.domainIds.length > MAX_NAMESERVER_SELECTION) {
     throw new HttpError(
       409,
       "BATCH_TOO_LARGE",
-      `At most ${MAX_NAMESERVER_SELECTION} domains per batch run.`,
+      `单次最多选择 ${MAX_NAMESERVER_SELECTION} 个域名。`,
     );
   }
 
@@ -244,7 +290,7 @@ export function createBatchRun(
     throw new HttpError(
       409,
       "BATCH_RUN_ACTIVE",
-      "Another nameserver batch is already running. Finish or stop it first.",
+      "已有其他名称服务器批次正在执行，请先完成或停止当前批次。",
     );
   }
 
@@ -254,7 +300,7 @@ export function createBatchRun(
   });
   const eligibleIds = plan.items.filter((item) => item.eligible).map((item) => item.domainId);
   if (eligibleIds.length === 0) {
-    throw new HttpError(409, "NO_ELIGIBLE_DOMAINS", "No domains are eligible for this batch.");
+    throw new HttpError(409, "NO_ELIGIBLE_DOMAINS", "没有可执行本次变更的域名。");
   }
 
   const now = new Date();
@@ -276,7 +322,7 @@ export function createBatchRun(
       updatedAt: now,
     })
     .run();
-  return mapBatchRow(batchRow(database, id));
+  return mapBatchRow(database, batchRow(database, id));
 }
 
 export function advanceBatchRun(
@@ -289,7 +335,7 @@ export function advanceBatchRun(
     throw new HttpError(
       409,
       "BATCH_NOT_ADVANCEABLE",
-      "This batch is paused or finished. Resume it or create a new one.",
+      "当前批次已暂停或已结束，请先继续批次或新建批次。",
     );
   }
 
@@ -305,11 +351,11 @@ export function advanceBatchRun(
         currentOperationId: null,
         currentBatchIndex: null,
       });
-      return advanceResult(paused, null);
+      return advanceResult(database, paused, null);
     }
 
     if (current.status === "queued" || current.status === "running") {
-      return advanceResult(row, current.status);
+      return advanceResult(database, row, current.status);
     }
 
     const batchIndex = row.currentBatchIndex ?? row.nextBatchIndex;
@@ -360,7 +406,7 @@ export function advanceBatchRun(
       });
     })();
 
-    if (result.status !== "running") return advanceResult(result, current.status);
+    if (result.status !== "running") return advanceResult(database, result, current.status);
     return startNextBatch(database, config, result);
   }
 
@@ -371,18 +417,20 @@ export function advanceBatchRun(
       currentBatchIndex: null,
       finishedAt: new Date(),
     });
-    return advanceResult(stopped, null);
+    return advanceResult(database, stopped, null);
   }
 
   if (row.nextBatchIndex >= row.totalBatches) {
-    const summary = parseJson<OperationSummary>(row.summaryJson, EMPTY_SUMMARY);
+    const summary = normalizeOperationSummary(
+      parseJson<Partial<OperationSummary> | null>(row.summaryJson, null),
+    );
     const finished = updateBatch(database, row.id, {
       status: terminalStatus(summary),
       currentOperationId: null,
       currentBatchIndex: null,
       finishedAt: new Date(),
     });
-    return advanceResult(finished, null);
+    return advanceResult(database, finished, null);
   }
 
   return startNextBatch(database, config, row);
@@ -391,7 +439,7 @@ export function advanceBatchRun(
 export function resumeBatchRun(database: AppDatabase, id: string): NameserverBatchCore {
   const row = batchRow(database, id);
   if (row.status !== "paused" && row.status !== "stopped") {
-    throw new HttpError(409, "BATCH_NOT_RESUMABLE", "Only paused or stopped batches can resume.");
+    throw new HttpError(409, "BATCH_NOT_RESUMABLE", "当前批次状态不允许继续。");
   }
   const active = database.db
     .select()
@@ -402,10 +450,11 @@ export function resumeBatchRun(database: AppDatabase, id: string): NameserverBat
     throw new HttpError(
       409,
       "BATCH_RUN_ACTIVE",
-      "Another nameserver batch is already running. Finish or stop it first.",
+      "已有其他名称服务器批次正在执行，请先完成或停止当前批次。",
     );
   }
   return mapBatchRow(
+    database,
     updateBatch(database, id, {
       status: "running",
       pauseCode: null,
@@ -419,10 +468,11 @@ export function resumeBatchRun(database: AppDatabase, id: string): NameserverBat
 export function stopBatchRun(database: AppDatabase, id: string): NameserverBatchCore {
   const row = batchRow(database, id);
   if (row.status === "completed" || row.status === "partial" || row.status === "failed") {
-    return mapBatchRow(row);
+    return mapBatchRow(database, row);
   }
   if (!row.currentOperationId) {
     return mapBatchRow(
+      database,
       updateBatch(database, id, {
         status: "stopped",
         stopRequested: true,
@@ -432,6 +482,7 @@ export function stopBatchRun(database: AppDatabase, id: string): NameserverBatch
     );
   }
   return mapBatchRow(
+    database,
     updateBatch(database, id, {
       stopRequested: true,
     }),
@@ -458,7 +509,7 @@ export function listBatchRuns(
     .offset((query.page - 1) * query.pageSize)
     .all();
   return {
-    items: rows.map(mapBatchRow),
+    items: rows.map((row) => mapBatchRow(database, row)),
     page: query.page,
     pageSize: query.pageSize,
     total,
@@ -484,7 +535,9 @@ export function getBatchRunDetail(database: AppDatabase, id: string): Nameserver
       index: child.batchIndex,
       operationId: child.operationId,
       status: child.status as OperationStatus,
-      summary: parseJson<OperationSummary>(child.summaryJson, EMPTY_SUMMARY),
+      summary: normalizeOperationSummary(
+        parseJson<Partial<OperationSummary> | null>(child.summaryJson, null),
+      ),
       operation,
     };
   });
@@ -499,7 +552,7 @@ export function getBatchRunDetail(database: AppDatabase, id: string): Nameserver
   }
 
   return {
-    ...mapBatchRow(row),
+    ...mapBatchRow(database, row),
     batches,
     currentOperation,
   };

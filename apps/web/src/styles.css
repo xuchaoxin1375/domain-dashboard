@@ -5530,6 +5530,10 @@ dialog.modal.modal-import {
   color: var(--c-primary);
 }
 
+.result-state.skipped {
+  color: var(--c-text-3);
+}
+
 .result-error {
   max-width: 280px;
   color: var(--c-text-3);
@@ -6523,6 +6527,11 @@ dialog.modal.modal-import {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+}
+
+.batch-cell-stack .subtle {
+  white-space: normal;
+  line-height: 1.4;
 }
 
 .batch-target-ns {

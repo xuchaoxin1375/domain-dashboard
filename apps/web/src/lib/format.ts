@@ -82,6 +82,15 @@ export function formatDuration(ms: number): string {
   return seconds === 0 ? `${minutes} 分钟` : `${minutes} 分 ${seconds} 秒`;
 }
 
+export function formatClockTime(value: string | number | null): string {
+  if (value === null) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return [date.getHours(), date.getMinutes(), date.getSeconds()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
+
 export function relativeTime(value: string | null): string {
   if (!value) return "从未";
   const diff = Date.now() - new Date(value).getTime();

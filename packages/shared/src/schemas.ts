@@ -262,6 +262,7 @@ export const operationSummarySchema = z.object({
   succeeded: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
   unknown: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative().default(0),
 });
 export type OperationSummary = z.infer<typeof operationSummarySchema>;
 
@@ -322,6 +323,8 @@ export const nameserverBatchCoreSchema = z.object({
   nextBatchIndex: z.number().int().nonnegative(),
   currentBatchIndex: z.number().int().nonnegative().nullable(),
   currentOperationId: id.nullable(),
+  currentOperationStatus: z.enum(OPERATION_STATUSES).nullable(),
+  currentSummary: operationSummarySchema.nullable(),
   pauseCode: nameserverBatchPauseCodeSchema.nullable(),
   pauseMessage: z.string().nullable(),
   stopRequested: z.boolean(),

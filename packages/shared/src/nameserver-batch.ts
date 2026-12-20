@@ -1,4 +1,9 @@
-import type { NameserverBatchPauseCodeValue, Operation, OperationSummary } from "./schemas.js";
+import type {
+  NameserverBatchPauseCodeValue,
+  Operation,
+  OperationItem,
+  OperationSummary,
+} from "./schemas.js";
 import { MAX_NAMESERVER_BATCH } from "./status.js";
 
 /** Split an ordered id list into fixed-size batches. */
@@ -19,19 +24,71 @@ export function batchCount(totalDomains: number, size = MAX_NAMESERVER_BATCH): n
   return Math.ceil(totalDomains / size);
 }
 
+/** Empty summary with a known total number of items. */
+export function emptyOperationSummary(total = 0): OperationSummary {
+  return { total, succeeded: 0, failed: 0, unknown: 0, skipped: 0 };
+}
+
+/** Fill missing counters from historical stored summaries. */
+export function normalizeOperationSummary(
+  value: Partial<OperationSummary> | null | undefined,
+  fallbackTotal = 0,
+): OperationSummary {
+  const total = typeof value?.total === "number" ? value.total : fallbackTotal;
+  return {
+    total,
+    succeeded: typeof value?.succeeded === "number" ? value.succeeded : 0,
+    failed: typeof value?.failed === "number" ? value.failed : 0,
+    unknown: typeof value?.unknown === "number" ? value.unknown : 0,
+    skipped: typeof value?.skipped === "number" ? value.skipped : 0,
+  };
+}
+
+/** Count operation items by terminal state; queued and running items are not counted. */
+export function summarizeOperationItems(
+  items: ReadonlyArray<Pick<OperationItem, "status">>,
+): OperationSummary {
+  const summary = emptyOperationSummary(items.length);
+  for (const item of items) {
+    if (item.status === "succeeded") summary.succeeded += 1;
+    else if (item.status === "failed") summary.failed += 1;
+    else if (item.status === "unknown") summary.unknown += 1;
+    else if (item.status === "skipped") summary.skipped += 1;
+  }
+  return summary;
+}
+
+/** Domains actually attempted (succeeded, failed or unverified). */
+export function operationAttemptedCount(summary: OperationSummary): number {
+  return summary.succeeded + summary.failed + summary.unknown;
+}
+
 /** Sum the summaries of completed child operations. */
 export function aggregateOperationSummaries(
   operations: ReadonlyArray<{ summary: OperationSummary }>,
 ): OperationSummary {
   return operations.reduce<OperationSummary>(
-    (total, operation) => ({
-      total: total.total + operation.summary.total,
-      succeeded: total.succeeded + operation.summary.succeeded,
-      failed: total.failed + operation.summary.failed,
-      unknown: total.unknown + operation.summary.unknown,
-    }),
-    { total: 0, succeeded: 0, failed: 0, unknown: 0 },
+    (total, operation) => {
+      const summary = normalizeOperationSummary(operation.summary);
+      return {
+        total: total.total + summary.total,
+        succeeded: total.succeeded + summary.succeeded,
+        failed: total.failed + summary.failed,
+        unknown: total.unknown + summary.unknown,
+        skipped: total.skipped + summary.skipped,
+      };
+    },
+    { total: 0, succeeded: 0, failed: 0, unknown: 0, skipped: 0 },
   );
+}
+
+/** Pause reason for a write failure that should stop the remaining batch immediately. */
+export function operationAbortReason(
+  errorCode: string | null | undefined,
+): NameserverBatchPauseCodeValue | null {
+  if (errorCode === "PROVIDER_AUTH") return "auth";
+  if (errorCode === "PROVIDER_RATE_LIMITED") return "rate_limited";
+  return null;
 }
 
 /**

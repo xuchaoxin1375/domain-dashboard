@@ -4,6 +4,11 @@ import {
   batchCount,
   batchPauseCode,
   chunkDomainIds,
+  emptyOperationSummary,
+  normalizeOperationSummary,
+  operationAbortReason,
+  operationAttemptedCount,
+  summarizeOperationItems,
 } from "./nameserver-batch.js";
 import type { Operation, OperationItem } from "./schemas.js";
 
@@ -31,7 +36,7 @@ function operation(overrides: Partial<Operation> = {}): Operation {
     createdAt: "2026-12-15T00:00:00.000Z",
     startedAt: "2026-12-15T00:00:00.000Z",
     finishedAt: "2026-12-15T00:00:01.000Z",
-    summary: { total: 1, succeeded: 1, failed: 0, unknown: 0 },
+    summary: { total: 1, succeeded: 1, failed: 0, unknown: 0, skipped: 0 },
     items: [item()],
     ...overrides,
   };
@@ -72,13 +77,68 @@ describe("batchCount", () => {
 });
 
 describe("aggregateOperationSummaries", () => {
-  it("sums completed child operations", () => {
+  it("sums completed child operations including skipped items", () => {
     expect(
       aggregateOperationSummaries([
-        { summary: { total: 50, succeeded: 48, failed: 1, unknown: 1 } },
-        { summary: { total: 20, succeeded: 20, failed: 0, unknown: 0 } },
+        {
+          summary: { total: 50, succeeded: 48, failed: 1, unknown: 1, skipped: 0 },
+        },
+        {
+          summary: { total: 20, succeeded: 10, failed: 1, unknown: 0, skipped: 9 },
+        },
       ]),
-    ).toEqual({ total: 70, succeeded: 68, failed: 1, unknown: 1 });
+    ).toEqual({ total: 70, succeeded: 58, failed: 2, unknown: 1, skipped: 9 });
+  });
+
+  it("treats missing skipped counters in historical summaries as zero", () => {
+    expect(
+      aggregateOperationSummaries([
+        { summary: { total: 2, succeeded: 2, failed: 0, unknown: 0 } as never },
+      ]),
+    ).toEqual({ total: 2, succeeded: 2, failed: 0, unknown: 0, skipped: 0 });
+    expect(normalizeOperationSummary({ total: 3, succeeded: 1 }, 3)).toEqual({
+      total: 3,
+      succeeded: 1,
+      failed: 0,
+      unknown: 0,
+      skipped: 0,
+    });
+  });
+});
+
+describe("operation item summaries", () => {
+  it("counts succeeded, failed, unknown and skipped terminal items", () => {
+    const summary = summarizeOperationItems([
+      { status: "succeeded" },
+      { status: "failed" },
+      { status: "unknown" },
+      { status: "skipped" },
+      { status: "skipped" },
+      { status: "queued" },
+      { status: "running" },
+    ]);
+    expect(summary).toEqual({
+      total: 7,
+      succeeded: 1,
+      failed: 1,
+      unknown: 1,
+      skipped: 2,
+    });
+    expect(operationAttemptedCount(summary)).toBe(3);
+    expect(emptyOperationSummary(4)).toEqual({
+      total: 4,
+      succeeded: 0,
+      failed: 0,
+      unknown: 0,
+      skipped: 0,
+    });
+  });
+
+  it("maps rate limit and auth failures to early abort reasons", () => {
+    expect(operationAbortReason("PROVIDER_RATE_LIMITED")).toBe("rate_limited");
+    expect(operationAbortReason("PROVIDER_AUTH")).toBe("auth");
+    expect(operationAbortReason("PROVIDER_ERROR")).toBeNull();
+    expect(operationAbortReason(null)).toBeNull();
   });
 });
 
