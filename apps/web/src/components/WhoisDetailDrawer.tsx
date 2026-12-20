@@ -59,7 +59,7 @@ export function WhoisDetailDrawer({
           <div className="drawer-header-main">
             <div className="drawer-title-row">
               <span className="drawer-title" id={titleId}>
-                {item?.domain ?? "WHOIS 结果"}
+                {item?.domain ?? "注册局查询结果"}
               </span>
             </div>
             {item ? (
@@ -68,7 +68,12 @@ export function WhoisDetailDrawer({
               </div>
             ) : null}
           </div>
-          <button className="icon-btn" type="button" aria-label="关闭 WHOIS 详情" onClick={onClose}>
+          <button
+            className="icon-btn"
+            type="button"
+            aria-label="关闭注册局查询详情"
+            onClick={onClose}
+          >
             <Icon name="x" size={18} />
           </button>
         </div>

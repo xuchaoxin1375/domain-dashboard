@@ -212,10 +212,10 @@ export function WhoisResultTable({
         className="table-scroll"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
         tabIndex={0}
-        aria-label="WHOIS 查询结果表，可横向滚动"
+        aria-label="注册局查询结果表，可横向滚动"
       >
         <table className="data-table" style={{ minWidth: tableMinWidth(columns, widths, 0) }}>
-          <caption className="sr-only">WHOIS 批量查询结果</caption>
+          <caption className="sr-only">注册局批量查询结果</caption>
           <ResizableColgroup columns={columns} widths={widths} />
           <thead>
             <tr>

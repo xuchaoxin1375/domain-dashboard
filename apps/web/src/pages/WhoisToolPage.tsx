@@ -178,7 +178,7 @@ export function WhoisToolPage() {
   return (
     <div className="page">
       <PageHeader
-        title="WHOIS 查询"
+        title="注册局查询"
         description="RDAP 优先、WHOIS 回退查询注册局公开数据；结果仅保存在内存中，不写入数据库。"
         meta={
           <>
@@ -195,7 +195,7 @@ export function WhoisToolPage() {
       <div
         className="import-tabs"
         role="tablist"
-        aria-label="WHOIS 查询方式"
+        aria-label="注册局查询方式"
         style={{ marginBottom: 16 }}
       >
         <button
@@ -411,7 +411,7 @@ function BatchWhoisPanel({
     queryClient.setQueryData(["whois-job", active.id], active);
     setJobId(active.id);
     setView("job");
-    setNotice("已有 WHOIS 查询任务进行中，完成后可再发起新查询。");
+    setNotice("已有注册局查询任务进行中，完成后可再发起新查询。");
   }, [view, jobId, currentQuery.data, queryClient]);
 
   useEffect(() => {
@@ -459,7 +459,7 @@ function BatchWhoisPanel({
         setJobId(activeId);
         setStatusFilter("all");
         setView("job");
-        setNotice("已有 WHOIS 查询任务进行中，已切换到当前任务。");
+        setNotice("已有注册局查询任务进行中，已切换到当前任务。");
         void queryClient.invalidateQueries({ queryKey: ["whois-job-current"] });
       } else {
         setFormError(errorMessage(error, "创建查询任务失败，请稍后重试。"));
@@ -486,7 +486,7 @@ function BatchWhoisPanel({
     if (!job || exportMutation.isPending) return;
     try {
       const { filename } = await exportMutation.mutateAsync(job.id);
-      notify("ok", "已导出 WHOIS 结果", filename);
+      notify("ok", "已导出注册局查询结果", filename);
     } catch (error) {
       notify("bad", "导出失败", errorMessage(error, "请稍后重试。"));
     }
@@ -684,7 +684,7 @@ function BatchWhoisPanel({
                   size={15}
                   className={running ? "spin" : undefined}
                 />
-                <strong>{running ? "正在查询注册局数据" : "WHOIS 查询完成"}</strong>
+                <strong>{running ? "正在查询注册局数据" : "注册局查询完成"}</strong>
                 <span className="subtle">
                   已完成 {job.summary.completed} / {job.summary.total}
                 </span>
@@ -694,7 +694,7 @@ function BatchWhoisPanel({
             <div
               className="progress"
               role="progressbar"
-              aria-label="WHOIS 查询进度"
+              aria-label="注册局查询进度"
               aria-valuemin={0}
               aria-valuemax={job.summary.total}
               aria-valuenow={job.summary.completed}
@@ -728,10 +728,10 @@ function BatchWhoisPanel({
           <div className="toolbar-card" style={{ marginBottom: 0 }}>
             <div className="toolbar">
               <label className="bucket-select">
-                <span className="sr-only">按状态筛选 WHOIS 结果</span>
+                <span className="sr-only">按状态筛选注册局查询结果</span>
                 <select
                   className="select"
-                  aria-label="按状态筛选 WHOIS 结果"
+                  aria-label="按状态筛选注册局查询结果"
                   value={statusFilter}
                   onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
                   style={{ width: 180 }}

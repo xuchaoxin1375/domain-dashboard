@@ -171,7 +171,7 @@ export class WhoisJobManager {
   createJob(domains: string[]): WhoisJob {
     const existing = this.state?.job;
     if (existing?.status === "running") {
-      throw new HttpError(409, "WHOIS_JOB_ACTIVE", "已有 WHOIS 查询任务进行中，请等待完成。", {
+      throw new HttpError(409, "WHOIS_JOB_ACTIVE", "已有注册局查询任务进行中，请等待完成。", {
         jobId: existing.id,
       });
     }

@@ -315,12 +315,10 @@ export function DomainsPage() {
     navigate(`/nameservers/change${query}`);
   }
 
-  function openWhoisQuery(withSelection: boolean) {
-    const names = withSelection
-      ? [...selected]
-          .map((id) => selectedDetails.get(id)?.name)
-          .filter((name): name is string => Boolean(name))
-      : [];
+  function openWhoisQuery() {
+    const names = [...selected]
+      .map((id) => selectedDetails.get(id)?.name)
+      .filter((name): name is string => Boolean(name));
     navigate(names.length > 0 ? `/whois?domains=${encodeURIComponent(names.join(","))}` : "/whois");
   }
 
@@ -849,9 +847,6 @@ export function DomainsPage() {
           >
             <Icon name="check" size={15} /> 按清单勾选
           </button>
-          <button className="btn btn-secondary" type="button" onClick={() => openWhoisQuery(false)}>
-            <Icon name="search" size={15} /> WHOIS 查询
-          </button>
           <select
             className="select mobile-sort"
             aria-label="排序"
@@ -1210,9 +1205,9 @@ export function DomainsPage() {
             <button
               className="btn btn-secondary btn-sm"
               type="button"
-              onClick={() => openWhoisQuery(true)}
+              onClick={() => openWhoisQuery()}
             >
-              <Icon name="search" size={13} /> WHOIS 查询（{selected.size}）
+              <Icon name="search" size={13} /> 注册局查询（{selected.size}）
             </button>
             <button
               className="btn btn-primary btn-sm"
