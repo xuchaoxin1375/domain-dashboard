@@ -1703,32 +1703,35 @@ export function AccountsPage() {
             ) : null}
           </div>
           <div className="bulk-actions">
-            <button
-              className="btn btn-primary btn-sm"
-              type="button"
-              title={
-                bulkSyncDisabled
-                  ? bulkBusyReason || bulkMockHint || "当前不可刷新所选账号"
-                  : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
-              }
-              disabled={bulkSyncDisabled}
-              onClick={() => void refreshSelected()}
-            >
-              <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              title={
-                bulkSyncDisabled
-                  ? bulkBusyReason || bulkMockHint || "当前不可强制刷新所选账号"
-                  : "忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
-              }
-              disabled={bulkSyncDisabled}
-              onClick={openForceConfirm}
-            >
-              <Icon name="alert" size={15} /> 强制刷新所选…
-            </button>
+            <div className="split-btn">
+              <button
+                className="btn btn-primary btn-sm split-btn-main"
+                type="button"
+                title={
+                  bulkSyncDisabled
+                    ? bulkBusyReason || bulkMockHint || "当前不可刷新所选账号"
+                    : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
+                }
+                disabled={bulkSyncDisabled}
+                onClick={() => void refreshSelected()}
+              >
+                <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
+              </button>
+              <button
+                className="btn btn-secondary btn-sm split-btn-toggle"
+                type="button"
+                aria-label="强制刷新所选…"
+                title={
+                  bulkSyncDisabled
+                    ? bulkBusyReason || bulkMockHint || "当前不可强制刷新所选账号"
+                    : "强制刷新所选…：忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
+                }
+                disabled={bulkSyncDisabled}
+                onClick={openForceConfirm}
+              >
+                <Icon name="alert" size={15} />
+              </button>
+            </div>
             <button
               className="btn btn-secondary btn-sm"
               type="button"

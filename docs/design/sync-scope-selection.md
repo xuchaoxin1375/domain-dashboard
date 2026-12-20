@@ -1,7 +1,7 @@
 ## 按注册商与指定账号刷新域名设计
 
-- 状态：Implemented（2026-12-16 已实现可筛选表格视图并完成实际入口与隔离环境验证；2026-12-19 按 SPEC-0015 扩展跳过原因筛选、表头排序、仅看已选、筛选外已选计数与强制风险分类计数；2026-12-20 将单选项 Split Button 整改为“全量刷新”主按钮 + 可见次按钮“选择同步范围…”）
-- 日期：2026-12-16（2026-12-19 更新；2026-12-20 拆分按钮整改）
+- 状态：Implemented（2026-12-16 已实现可筛选表格视图并完成实际入口与隔离环境验证；2026-12-19 按 SPEC-0015 扩展跳过原因筛选、表头排序、仅看已选、筛选外已选计数与强制风险分类计数；2026-12-20 将页头同步入口收口为单一“选择同步范围…”按钮，弹层默认全选所有 live 账号，确认即全量刷新）
+- 日期：2026-12-16（2026-12-19 更新；2026-12-20 收口为单一同步入口）
 - 关联：[SPEC-0006](../specs/0006-sync-scope-selection.md)、[SPEC-0015](../specs/0015-account-sync-filters-bulk.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 范围：概览页与账号页共用的同步范围入口、可筛选表格型范围选择弹层、`POST /api/v1/sync-runs` 的 `providerIds`/`accountIds`/`force` 扩展、同步面板跳过规则说明；不改变注册商 lane、单账号同步、失败重试与数据库结构
 
@@ -12,7 +12,7 @@
 
 ### 目标
 
-- 概览页与账号页提供同一套同步入口：保留“全量刷新”主操作，增加并列可见次按钮“选择同步范围…”。
+- 概览页与账号页提供同一套同步入口：页头提供单一“选择同步范围…”按钮打开范围弹层；弹层默认全选所有 live 账号，直接确认即全量刷新，不单独设置“全量刷新”按钮。
 - 范围弹层使用共享 `.data-table` 表格展示 live 账号，支持搜索账号标签/ID、注册商、账号状态与跳过预览四类筛选（AND 组合）；跨筛选保留已选，提供“全选/取消当前结果”和“清空已选”。
 - 默认沿用现有跳过规则；弹层提供显式“强制同步”开关，开启后忽略手动跳过、认证失败阻断与新鲜度阈值。
 - 服务端负责范围解析、去重、跳过资格和 `force` 快照；前端不自行拼接受限账号集合。
@@ -29,7 +29,7 @@
 
 ### 用户路径
 
-- 用户在概览页或账号页点击“全量刷新”旁的“选择同步范围…”次按钮。
+- 用户在概览页或账号页点击页头“选择同步范围…”按钮打开范围弹层（默认全选所有 live 账号，直接确认即全量刷新）。
 - 弹层默认全选所有 live 账号；工具条可按标签/ID 搜索，按注册商、账号状态、跳过预览筛选；顶部摘要显示已选数量与本地域名数，表格显示筛选结果数量。
 - 用户可逐行勾选、勾选表头全选/取消当前筛选结果，或通过摘要按钮全选/取消当前结果、清空已选；筛选变化不清空已选。
 - 底部“强制同步所选账号”默认关闭；提交时完整选中的注册商进入 `providerIds`，部分选中的账号进入 `accountIds`。
@@ -39,9 +39,9 @@
 
 #### 一个共享入口，不复制页面逻辑
 
-- `SyncActions` 使用“全量刷新”主按钮 + 可见次按钮“选择同步范围…”：主按钮保持现有“全量刷新”，次按钮直接打开 `SyncScopeDialog`；不再使用单选项 Split Button 下拉菜单(2026-12-20 按 [设计令牌与组件规则](../../DESIGN.md) 的“拆分按钮”规则整改)。
-- 概览页与账号页渲染同一个 `SyncActions`，只通过 `buttonClassName` 区分主按钮样式。
-- 运行中、启动中、没有 live 账号时主按钮与“选择同步范围…”次按钮一起禁用；运行中主按钮显示现有进度文案；范围弹层关闭后焦点回到“选择同步范围…”次按钮。
+- `SyncActions` 只渲染一个“选择同步范围…”按钮：点击直接打开 `SyncScopeDialog`；弹层默认全选所有 live 账号，直接确认即全量刷新；不再单独提供“全量刷新”按钮，也不使用单选项 Split Button 下拉菜单(2026-12-20 按 [设计令牌与组件规则](../../DESIGN.md) 的“拆分按钮”规则收口)。
+- 概览页与账号页渲染同一个 `SyncActions`，只通过 `buttonClassName` 区分按钮样式。
+- 同步任务运行中或启动中时按钮禁用并显示“刷新中 x/N”/“启动中…”，没有 live 账号时禁用；按钮 `title` 说明原因；范围弹层关闭后焦点回到该按钮。
 
 #### 服务端范围解析
 
@@ -137,7 +137,7 @@ flowchart TB
 
 #### 复用与表格门禁
 
-- 入口复用共享 `.btn` 按钮样式与 `Icon`（主按钮 + 可见次按钮，间距 8px、窄屏可换行）；弹层复用 `Dialog`；表格复用共享协议与组件：
+- 入口复用共享 `.btn` 按钮样式与 `Icon`（单一按钮，窄屏占满可用宽度）；弹层复用 `Dialog`；表格复用共享协议与组件：
   - 参考实现：`apps/web/src/components/AccountImportDialog.tsx` 的 `RemovedAccountsTable`（弹窗内选择表：`REMOVED_ACCOUNT_COLUMNS` 列配置、`useColumnWidths`、`ResizableColgroup`、`ColumnResizer`、`FillerHeaderCell`/`FillerBodyCell`、`.col-check` 粘性选择列、`.account-name-copy`、`AccountStatusBadge`、`ProviderBadge`、`.table-card`/`.table-scroll`/`.data-table`）。
   - 单元格模板参考 `apps/web/src/pages/AccountsPage.tsx` 账号表（`.account-name-copy`、`.expiry-cell`/`.expiry-relative`、`ProviderBadge`、`AccountStatusBadge`）。
   - 工具条参考 `AccountsPage.tsx`（`.toolbar`、`.search-field`、`.search-clear`、`.select`、`.toolbar-count`、筛选清空按钮）与 `WhoisToolPage.tsx` 的下拉筛选写法。
