@@ -7859,6 +7859,30 @@ dialog.modal.modal-import {
   box-shadow: none;
 }
 
+.settings-select-field {
+  padding-right: 8px;
+}
+
+.settings-select-field select {
+  width: auto;
+  min-width: 4.5ch;
+  height: 34px;
+  padding: 0 2px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-select-field select:focus {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
 .settings-unit {
   color: var(--c-text-2);
   font-size: var(--text-xs);
@@ -8002,7 +8026,8 @@ dialog.modal.modal-import {
     padding: 16px;
   }
 
-  .settings-number-field input {
+  .settings-number-field input,
+  .settings-select-field select {
     font-size: var(--text-lg);
   }
 

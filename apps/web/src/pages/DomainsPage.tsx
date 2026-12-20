@@ -9,6 +9,8 @@ import {
   type DomainListQuery,
   type DomainSort,
   type DomainSummary,
+  LIST_PAGE_SIZE_OPTIONS,
+  type ListPageSize,
   NORMALIZED_STATUSES,
   PROVIDER_LABELS,
   PROVIDERS,
@@ -43,10 +45,10 @@ import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js"
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 
-const PAGE_SIZES = [25, 50, 100];
 const EXPORT_FORMAT_LABELS: Record<DomainExportFormat, string> = {
   xlsx: "XLSX",
   csv: "CSV",
@@ -83,7 +85,7 @@ function readAccountDisplayStatus(params: URLSearchParams): DomainAccountDisplay
     : undefined;
 }
 
-function readFilters(params: URLSearchParams): DomainListQuery {
+function readFilters(params: URLSearchParams, defaultPageSize: ListPageSize): DomainListQuery {
   return {
     q: params.get("q") ?? "",
     provider: (params.get("provider") as DomainListQuery["provider"]) ?? undefined,
@@ -96,9 +98,7 @@ function readFilters(params: URLSearchParams): DomainListQuery {
     sort: (params.get("sort") as DomainSort) ?? "name",
     order: (params.get("order") as SortOrder) ?? "asc",
     page: Math.max(1, Number(params.get("page") ?? "1") || 1),
-    pageSize: PAGE_SIZES.includes(Number(params.get("pageSize")))
-      ? Number(params.get("pageSize"))
-      : 25,
+    pageSize: parseListPageSize(params.get("pageSize")) ?? defaultPageSize,
   };
 }
 
@@ -181,8 +181,13 @@ function compareDomainSummaries(
 export function DomainsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const filters = useMemo(() => readFilters(params), [params]);
-  const query = useDomains(filters);
+  const settingsQuery = useSettings();
+  const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
+  const filters = useMemo(
+    () => readFilters(params, defaultListPageSize),
+    [params, defaultListPageSize],
+  );
+  const query = useDomains(filters, { enabled: !settingsQuery.isPending });
   const statsQuery = useStats({});
   const accountsQuery = useAccounts();
   const accounts = accountsQuery.data?.items ?? [];
@@ -190,7 +195,6 @@ export function DomainsPage() {
   const isNarrow = useMediaQuery("(max-width: 800px)");
   const { notify, dismiss } = useToast();
   const exportMutation = useExportDomains();
-  const settingsQuery = useSettings();
   const ignoreAuthFailedAccounts =
     settingsQuery.data?.domains.ignoreAuthFailedAccounts ?? DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
   const defaultBucket: DomainBucketFilter = ignoreAuthFailedAccounts ? "active" : "all";
@@ -509,6 +513,10 @@ export function DomainsPage() {
   const page = Math.min(filters.page, totalPages);
   const start = (page - 1) * pageSize;
   const pageItems = selectedOnly ? selectedViewItems.slice(start, start + pageSize) : items;
+
+  useEffect(() => {
+    if (query.isSuccess && filters.page > totalPages) updateParams({ page: String(totalPages) });
+  }, [filters.page, query.isSuccess, totalPages, updateParams]);
   const hasFilters = Boolean(
     filters.q ||
       filters.provider ||
@@ -633,7 +641,7 @@ export function DomainsPage() {
               value={pageSize}
               onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
             >
-              {PAGE_SIZES.map((size) => (
+              {LIST_PAGE_SIZE_OPTIONS.map((size) => (
                 <option key={size} value={size}>
                   {size}
                 </option>

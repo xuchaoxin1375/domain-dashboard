@@ -202,11 +202,12 @@ export function useOpenproviderBillingList<R extends OpenproviderBillingResource
   });
 }
 
-export function useDomains(filters: DomainListQuery) {
+export function useDomains(filters: DomainListQuery, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["domains", filters],
     queryFn: () => getDomains(filters),
     placeholderData: (previous) => previous,
+    enabled: options.enabled ?? true,
   });
 }
 
@@ -365,10 +366,14 @@ export function usePlanNameservers() {
   });
 }
 
-export function useNameserverBatches(filters: NameserverBatchFilters) {
+export function useNameserverBatches(
+  filters: NameserverBatchFilters,
+  options: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: ["nameserver-batches", filters],
     queryFn: () => getNameserverBatches(filters),
+    enabled: options.enabled ?? true,
     refetchInterval: (query) => {
       const active = query.state.data?.items.some(
         (batch) => batch.status === "pending" || batch.status === "running",

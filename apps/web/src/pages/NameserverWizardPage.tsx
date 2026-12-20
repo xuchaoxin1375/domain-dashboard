@@ -1,6 +1,8 @@
 import {
   batchCount,
   type DomainSummary,
+  LIST_PAGE_SIZE_OPTIONS,
+  type ListPageSize,
   MAX_NAMESERVER_BATCH,
   MAX_NAMESERVER_SELECTION,
   type NameserverPlan,
@@ -20,6 +22,7 @@ import {
   useCreateNameserverBatch,
   useDomains,
   usePlanNameservers,
+  useSettings,
 } from "../api/queries.js";
 import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
 import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
@@ -36,13 +39,13 @@ import {
 } from "../components/table/TableParts.js";
 import { Icon } from "../lib/icons.js";
 import { createIdempotencyKey } from "../lib/ids.js";
+import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import { batchErrorMessage } from "../lib/nameserver-batches.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
 import { type ColumnWidthSpec, tableMinWidth } from "../lib/table-geometry.js";
 import { useColumnWidths } from "../lib/use-column-widths.js";
 import { useElementWidth } from "../lib/use-element-width.js";
 
-const PICKER_PAGE_SIZE = 10;
 const PICKER_COMPACT_BREAKPOINT = 780;
 const PICKER_SELECT_WIDTH = 44;
 const PICKER_COLUMNS_STORAGE_KEY = "domain-dashboard.picker-columns.v1";
@@ -113,6 +116,7 @@ export function NameserverWizardPage() {
   );
   const [search, setSearch] = useState("");
   const [candidatePage, setCandidatePage] = useState(1);
+  const [pickerPageSizeOverride, setPickerPageSizeOverride] = useState<ListPageSize | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [candidateFilters, setCandidateFilters] =
     useState<CandidateFilters>(EMPTY_CANDIDATE_FILTERS);
@@ -129,16 +133,22 @@ export function NameserverWizardPage() {
   const pickerWidths = useColumnWidths(PICKER_COLUMNS_STORAGE_KEY, PICKER_COLUMNS);
 
   const accountsQuery = useAccounts();
-  const candidatesQuery = useDomains({
-    q: search,
-    provider: candidateFilters.provider || undefined,
-    accountId: candidateFilters.accountId || undefined,
-    status: candidateFilters.status || undefined,
-    page: candidatePage,
-    pageSize: PICKER_PAGE_SIZE,
-    sort: "name",
-    order: "asc",
-  });
+  const settingsQuery = useSettings();
+  const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
+  const pickerPageSize = pickerPageSizeOverride ?? defaultListPageSize;
+  const candidatesQuery = useDomains(
+    {
+      q: search,
+      provider: candidateFilters.provider || undefined,
+      accountId: candidateFilters.accountId || undefined,
+      status: candidateFilters.status || undefined,
+      page: candidatePage,
+      pageSize: pickerPageSize,
+      sort: "name",
+      order: "asc",
+    },
+    { enabled: !settingsQuery.isPending },
+  );
   const planMutation = usePlanNameservers();
   const createBatchMutation = useCreateNameserverBatch();
 
@@ -155,7 +165,7 @@ export function NameserverWizardPage() {
     (column) => pickerWidths.widths[column.key] === column.width,
   );
   const candidateTotal = candidatesQuery.data?.total ?? 0;
-  const candidateTotalPages = Math.max(1, Math.ceil(candidateTotal / PICKER_PAGE_SIZE));
+  const candidateTotalPages = Math.max(1, Math.ceil(candidateTotal / pickerPageSize));
   const pickerPage = Math.min(candidatePage, candidateTotalPages);
   const selectedIds = useMemo(() => [...selected], [selected]);
   const missingSelectedIds = useMemo(
@@ -220,8 +230,10 @@ export function NameserverWizardPage() {
   }, [candidates, selected]);
 
   useEffect(() => {
-    if (candidatePage > candidateTotalPages) setCandidatePage(candidateTotalPages);
-  }, [candidatePage, candidateTotalPages]);
+    if (candidatesQuery.data && candidatePage > candidateTotalPages) {
+      setCandidatePage(candidateTotalPages);
+    }
+  }, [candidatePage, candidatesQuery.data, candidateTotalPages]);
 
   function toggleSelected(domain: DomainSummary) {
     if (domain.accountMode !== "read_write") return;
@@ -773,8 +785,8 @@ export function NameserverWizardPage() {
                 <div className="table-footer picker-footer">
                   <div className="picker-footer-meta">
                     <span>
-                      第 {candidateTotal === 0 ? 0 : (pickerPage - 1) * PICKER_PAGE_SIZE + 1}–
-                      {Math.min(pickerPage * PICKER_PAGE_SIZE, candidateTotal)} 条，共{" "}
+                      第 {candidateTotal === 0 ? 0 : (pickerPage - 1) * pickerPageSize + 1}–
+                      {Math.min(pickerPage * pickerPageSize, candidateTotal)} 条，共{" "}
                       {candidateTotal.toLocaleString("zh-CN")} 个域名
                     </span>
                     {!compactPicker && !pickerWidthsAreDefault ? (
@@ -783,41 +795,62 @@ export function NameserverWizardPage() {
                       </button>
                     ) : null}
                   </div>
-                  <nav className="pagination" aria-label="候选域名分页">
-                    <button
-                      className="page-btn"
-                      type="button"
-                      aria-label="上一页"
-                      disabled={pickerPage <= 1}
-                      onClick={() => setCandidatePage(pickerPage - 1)}
-                    >
-                      <Icon name="chevronLeft" size={13} />
-                    </button>
-                    {Array.from({ length: Math.min(5, candidateTotalPages) }, (_, index) => {
-                      const candidate =
-                        Math.max(1, Math.min(candidateTotalPages - 4, pickerPage - 2)) + index;
-                      return candidate <= candidateTotalPages ? (
-                        <button
-                          className="page-btn"
-                          type="button"
-                          key={candidate}
-                          aria-current={candidate === pickerPage ? "page" : undefined}
-                          onClick={() => setCandidatePage(candidate)}
-                        >
-                          {candidate}
-                        </button>
-                      ) : null;
-                    })}
-                    <button
-                      className="page-btn"
-                      type="button"
-                      aria-label="下一页"
-                      disabled={pickerPage >= candidateTotalPages}
-                      onClick={() => setCandidatePage(pickerPage + 1)}
-                    >
-                      <Icon name="chevronRight" size={13} />
-                    </button>
-                  </nav>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                    <label className="page-size">
+                      每页
+                      <select
+                        className="select"
+                        value={pickerPageSize}
+                        onChange={(event) => {
+                          const next = parseListPageSize(event.target.value);
+                          if (!next) return;
+                          setPickerPageSizeOverride(next);
+                          setCandidatePage(1);
+                        }}
+                      >
+                        {LIST_PAGE_SIZE_OPTIONS.map((size) => (
+                          <option key={size} value={size}>
+                            {size}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <nav className="pagination" aria-label="候选域名分页">
+                      <button
+                        className="page-btn"
+                        type="button"
+                        aria-label="上一页"
+                        disabled={pickerPage <= 1}
+                        onClick={() => setCandidatePage(pickerPage - 1)}
+                      >
+                        <Icon name="chevronLeft" size={13} />
+                      </button>
+                      {Array.from({ length: Math.min(5, candidateTotalPages) }, (_, index) => {
+                        const candidate =
+                          Math.max(1, Math.min(candidateTotalPages - 4, pickerPage - 2)) + index;
+                        return candidate <= candidateTotalPages ? (
+                          <button
+                            className="page-btn"
+                            type="button"
+                            key={candidate}
+                            aria-current={candidate === pickerPage ? "page" : undefined}
+                            onClick={() => setCandidatePage(candidate)}
+                          >
+                            {candidate}
+                          </button>
+                        ) : null;
+                      })}
+                      <button
+                        className="page-btn"
+                        type="button"
+                        aria-label="下一页"
+                        disabled={pickerPage >= candidateTotalPages}
+                        onClick={() => setCandidatePage(pickerPage + 1)}
+                      >
+                        <Icon name="chevronRight" size={13} />
+                      </button>
+                    </nav>
+                  </div>
                 </div>
                 {selectedCount > 0 ? (
                   <details className="selected-domains">

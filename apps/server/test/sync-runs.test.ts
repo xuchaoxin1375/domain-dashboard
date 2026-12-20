@@ -412,6 +412,7 @@ describe("sync runs", () => {
     expect(update.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: true },
+      lists: { defaultPageSize: 50 },
       accounts: { directory: path.join(dir, "domain_accounts") },
     });
 
@@ -469,6 +470,7 @@ describe("sync runs", () => {
     expect(reset.json()).toEqual({
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
+      lists: { defaultPageSize: 50 },
       accounts: { directory: path.join(dir, "domain_accounts") },
     });
   });

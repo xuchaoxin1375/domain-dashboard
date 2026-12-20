@@ -805,6 +805,9 @@ interface OpenproviderBillingList<T> {
   "domains": {
     "ignoreAuthFailedAccounts": true
   },
+  "lists": {
+    "defaultPageSize": 50
+  },
   "accounts": {
     "directory": "C:/Users/…/deploy_configs/domain_accounts"
   }
@@ -813,9 +816,10 @@ interface OpenproviderBillingList<T> {
 
 - `sync.skipFreshMinutes`：全量刷新跳过最近 N 分钟内已成功同步账号的阈值，`0–1440` 的整数，默认 `0`（不跳过）。
 - `domains.ignoreAuthFailedAccounts`：是否在默认口径中忽略账号认证失败(`PROVIDER_AUTH`)账号及其全部域名，布尔值，默认 `true`（忽略）。开启时省略 `bucket` 的列表/统计/导出默认使用 `active` 口径；关闭后默认口径为 `all`(全部本地域名)。显式传入 `bucket` 时始终覆盖默认口径。
+- `lists.defaultPageSize`：WebUI 所有分页列表的默认每页条数，仅接受整数 `10`、`20`、`50`、`100`，默认 `50`。作用于域名、账号、批次历史、批次逐域名结果、NS 候选域名与 OpenProvider 账单弹窗；单次在列表底部切换“每页”或 URL 显式 `pageSize` 只覆盖当次查看，不修改该设置。直接调用列表 API 且完全省略 `pageSize` 时的默认值仍按各接口契约执行（如 `GET /domains` 默认 25、最大 200；批次历史默认 20、最大 100）。
 - `accounts.directory`：账号凭据配置文件目录，字符串（1–4096 字符）。未保存时返回 `DD_ACCOUNTS_DIR` 或默认目录；保存值优先，相对路径按仓库根目录解析，支持 `~` 展开。
-- 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync`/`domains` 回退默认值，`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
-- 持久化键为 `sync.skipFreshMinutes`、`domains.ignoreAuthFailedAccounts` 与 `accounts.directory`，与 `auth.password_hash` 等内部键隔离。
+- 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync`/`domains`/`lists` 回退默认值（`lists` 回退 `50`），`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
+- 持久化键为 `sync.skipFreshMinutes`、`domains.ignoreAuthFailedAccounts`、`lists.defaultPageSize` 与 `accounts.directory`，与 `auth.password_hash` 等内部键隔离。
 
 ### `POST /settings/accounts-directory/validate`
 
@@ -856,17 +860,21 @@ interface OpenproviderBillingList<T> {
   "domains": {
     "ignoreAuthFailedAccounts": false
   },
+  "lists": {
+    "defaultPageSize": 20
+  },
   "accounts": {
     "directory": "D:/deploy_configs/domain_accounts"
   }
 }
 ```
 
-- `sync`、`domains` 与 `accounts` 可同时或单独更新，至少包含一个已定义字段；未传字段保持原值。
+- `sync`、`domains`、`lists` 与 `accounts` 可同时或单独更新，至少包含一个已定义字段；未传字段保持原值。
 - 成功返回 `200` 与完整设置对象。
+- `lists.defaultPageSize` 仅接受整数 `10`、`20`、`50`、`100`；其他整数（如 `25`、`200`）、小数、字符串数字返回 `400 VALIDATION_ERROR`。
 - `accounts.directory` 保存前校验必须为存在且可读取的目录，否则返回 `404 CONFIG_NOT_FOUND`（`账号配置目录不存在：…`、`账号配置路径不是目录：…` 或 `账号配置目录无法读取（权限不足或不可访问）：…`）且不覆盖已保存目录；合法路径规范化后返回绝对路径。
-- 非整数、负数、超过 `1440`、字符串数字、非布尔值、空目录字符串、超长路径、空分组、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
-- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`domains.ignoreAuthFailedAccounts` 对后续列表、统计、默认导出与 NS 候选查询立即生效；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；不修改已保存的账号或域名数据。
+- 非整数、负数、超过 `1440`、非允许的列表每页条数、字符串数字、非布尔值、空目录字符串、超长路径、空分组、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
+- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`domains.ignoreAuthFailedAccounts` 对后续列表、统计、默认导出与 NS 候选查询立即生效；`lists.defaultPageSize` 对无显式每页覆盖的后续列表查询与分页展示立即生效；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；不修改已保存的账号或域名数据。
 
 ## 账号同步任务
 

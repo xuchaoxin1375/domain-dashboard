@@ -1,4 +1,6 @@
 import {
+  LIST_PAGE_SIZE_OPTIONS,
+  type ListPageSize,
   MAX_NAMESERVER_SELECTION,
   type OperationItem,
   type OperationStatus,
@@ -11,6 +13,7 @@ import { ApiError, advanceNameserverBatch } from "../api/client.js";
 import {
   useNameserverBatch,
   useResumeNameserverBatch,
+  useSettings,
   useStopNameserverBatch,
 } from "../api/queries.js";
 import { BatchStatusBadge } from "../components/BatchStatusBadge.js";
@@ -20,6 +23,7 @@ import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
 import { formatClockTime, formatDateTime, formatDuration } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import {
   addOperationSummaries,
   BATCH_PAUSE_LABELS,
@@ -38,7 +42,6 @@ import {
   summarizeOperationItems,
 } from "../lib/nameserver-batches.js";
 
-const RESULT_PAGE_SIZE = 50;
 const EMPTY_SUMMARY: OperationSummary = {
   total: 0,
   succeeded: 0,
@@ -112,16 +115,20 @@ export function NameserverBatchPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notify } = useToast();
+  const settingsQuery = useSettings();
   const batchQuery = useNameserverBatch(id ?? null);
   const resumeMutation = useResumeNameserverBatch();
   const stopMutation = useStopNameserverBatch();
   const batch = batchQuery.data;
+  const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
   const [advancing, setAdvancing] = useState(false);
   const [advanceError, setAdvanceError] = useState("");
   const [actionError, setActionError] = useState("");
   const [confirmStopOpen, setConfirmStopOpen] = useState(false);
   const [resultFilter, setResultFilter] = useState<ResultFilter>("all");
   const [resultPage, setResultPage] = useState(1);
+  const [resultPageSizeOverride, setResultPageSizeOverride] = useState<ListPageSize | null>(null);
+  const resultPageSize = resultPageSizeOverride ?? defaultListPageSize;
   const lastDriveKey = useRef<string | null>(null);
 
   const currentOperation =
@@ -189,11 +196,11 @@ export function NameserverBatchPage() {
     if (resultFilter === "all") return resultItems;
     return resultItems.filter((item) => item.status === resultFilter);
   }, [resultItems, resultFilter]);
-  const resultTotalPages = Math.max(1, Math.ceil(filteredItems.length / RESULT_PAGE_SIZE));
+  const resultTotalPages = Math.max(1, Math.ceil(filteredItems.length / resultPageSize));
   const resultPageSafe = Math.min(resultPage, resultTotalPages);
   const resultPageItems = filteredItems.slice(
-    (resultPageSafe - 1) * RESULT_PAGE_SIZE,
-    resultPageSafe * RESULT_PAGE_SIZE,
+    (resultPageSafe - 1) * resultPageSize,
+    resultPageSafe * resultPageSize,
   );
 
   useEffect(() => {
@@ -210,7 +217,9 @@ export function NameserverBatchPage() {
     return () => window.clearInterval(timer);
   }, [activeStatus, lastFetchedAt]);
 
-  if (batchQuery.isPending) return <LoadingScreen label="正在加载批次详情…" />;
+  if (batchQuery.isPending || settingsQuery.isPending) {
+    return <LoadingScreen label="正在加载批次详情…" />;
+  }
 
   if (!batch) {
     const notFound = batchQuery.error instanceof ApiError && batchQuery.error.code === "NOT_FOUND";
@@ -792,8 +801,8 @@ export function NameserverBatchPage() {
           </fieldset>
           <div className="toolbar-spacer" />
           <span className="toolbar-count">
-            显示 {filteredItems.length === 0 ? 0 : (resultPageSafe - 1) * RESULT_PAGE_SIZE + 1}–
-            {Math.min(resultPageSafe * RESULT_PAGE_SIZE, filteredItems.length)} 条，共{" "}
+            显示 {filteredItems.length === 0 ? 0 : (resultPageSafe - 1) * resultPageSize + 1}–
+            {Math.min(resultPageSafe * resultPageSize, filteredItems.length)} 条，共{" "}
             {filteredItems.length} 条
           </span>
         </div>
@@ -859,26 +868,47 @@ export function NameserverBatchPage() {
             <span>
               第 {resultPageSafe} / {resultTotalPages} 页
             </span>
-            <nav className="pagination" aria-label="逐域名结果分页">
-              <button
-                className="page-btn"
-                type="button"
-                aria-label="上一页"
-                disabled={resultPageSafe <= 1}
-                onClick={() => setResultPage(resultPageSafe - 1)}
-              >
-                <Icon name="chevronLeft" size={13} />
-              </button>
-              <button
-                className="page-btn"
-                type="button"
-                aria-label="下一页"
-                disabled={resultPageSafe >= resultTotalPages}
-                onClick={() => setResultPage(resultPageSafe + 1)}
-              >
-                <Icon name="chevronRight" size={13} />
-              </button>
-            </nav>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <label className="page-size">
+                每页
+                <select
+                  className="select"
+                  value={resultPageSize}
+                  onChange={(event) => {
+                    const next = parseListPageSize(event.target.value);
+                    if (!next) return;
+                    setResultPageSizeOverride(next);
+                    setResultPage(1);
+                  }}
+                >
+                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <nav className="pagination" aria-label="逐域名结果分页">
+                <button
+                  className="page-btn"
+                  type="button"
+                  aria-label="上一页"
+                  disabled={resultPageSafe <= 1}
+                  onClick={() => setResultPage(resultPageSafe - 1)}
+                >
+                  <Icon name="chevronLeft" size={13} />
+                </button>
+                <button
+                  className="page-btn"
+                  type="button"
+                  aria-label="下一页"
+                  disabled={resultPageSafe >= resultTotalPages}
+                  onClick={() => setResultPage(resultPageSafe + 1)}
+                >
+                  <Icon name="chevronRight" size={13} />
+                </button>
+              </nav>
+            </div>
           </div>
         </div>
       )}

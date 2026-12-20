@@ -5,6 +5,8 @@ import {
   type AccountSummary,
   type AccountTestResult,
   DOMAIN_ACCOUNT_STATUS_LABELS,
+  LIST_PAGE_SIZE_OPTIONS,
+  type ListPageSize,
   PROVIDER_AVAILABILITY,
   PROVIDER_CREDENTIAL_KIND,
   PROVIDER_INTEGRATIONS,
@@ -70,6 +72,7 @@ import {
 import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import { supportsNamesiloBilling } from "../lib/namesilo-billing.js";
 import { supportsOpenproviderBilling } from "../lib/openprovider-billing.js";
 import { syncItemShortLabel } from "../lib/sync-runs.js";
@@ -125,7 +128,6 @@ function modeBadge(mode: AccountMode) {
   );
 }
 
-const ACCOUNT_PAGE_SIZES = [10, 20, 50];
 const ACCOUNT_ACTIONS_COLUMN_WIDTH = 280;
 const ACCOUNT_SELECT_COLUMN_WIDTH = 44;
 type AccountSortOrder = "asc" | "desc";
@@ -141,7 +143,10 @@ interface AccountFilters extends AccountFilterState {
   pageSize: number;
 }
 
-function readAccountFilters(params: URLSearchParams): AccountFilters {
+function readAccountFilters(
+  params: URLSearchParams,
+  defaultPageSize: ListPageSize,
+): AccountFilters {
   const sort = params.get("sort");
   const order = params.get("order");
   return {
@@ -151,9 +156,7 @@ function readAccountFilters(params: URLSearchParams): AccountFilters {
       : ACCOUNT_DEFAULT_SORT,
     order: order === "asc" || order === "desc" ? order : ACCOUNT_DEFAULT_ORDER,
     page: Math.max(1, Number(params.get("page") ?? "1") || 1),
-    pageSize: ACCOUNT_PAGE_SIZES.includes(Number(params.get("pageSize")))
-      ? Number(params.get("pageSize"))
-      : 10,
+    pageSize: parseListPageSize(params.get("pageSize")) ?? defaultPageSize,
   };
 }
 
@@ -249,7 +252,11 @@ export function AccountsPage() {
   const [form, setForm] = useState<AccountForm>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [params, setParams] = useSearchParams();
-  const filters = useMemo(() => readAccountFilters(params), [params]);
+  const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
+  const filters = useMemo(
+    () => readAccountFilters(params, defaultListPageSize),
+    [params, defaultListPageSize],
+  );
   const [search, setSearch] = useState(filters.q);
 
   const updateParams = useCallback(
@@ -368,15 +375,22 @@ export function AccountsPage() {
   }, [accounts]);
 
   useEffect(() => {
-    if (filters.page > totalPages) updateParams({ page: String(totalPages) });
-  }, [filters.page, totalPages, updateParams]);
+    if (accountsQuery.isSuccess && filters.page > totalPages) {
+      updateParams({ page: String(totalPages) });
+    }
+  }, [accountsQuery.isSuccess, filters.page, totalPages, updateParams]);
 
   useEffect(() => {
     if (prefs.visibleColumns.some((column) => column.key === filters.sort)) return;
     updateParams({ sort: undefined, order: undefined, page: "1" });
   }, [prefs.visibleColumns, filters.sort, updateParams]);
 
-  if (accountsQuery.isPending || metaQuery.isPending || statsQuery.isPending) {
+  if (
+    accountsQuery.isPending ||
+    metaQuery.isPending ||
+    statsQuery.isPending ||
+    settingsQuery.isPending
+  ) {
     return <LoadingScreen label="正在加载账号…" />;
   }
   if (accountsQuery.isError || statsQuery.isError) {
@@ -1643,7 +1657,7 @@ export function AccountsPage() {
                   value={filters.pageSize}
                   onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
                 >
-                  {ACCOUNT_PAGE_SIZES.map((size) => (
+                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
                     <option key={size} value={size}>
                       {size}
                     </option>

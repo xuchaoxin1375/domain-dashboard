@@ -2,7 +2,11 @@ import os from "node:os";
 import path from "node:path";
 import {
   DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
+  DEFAULT_LIST_PAGE_SIZE,
   DEFAULT_SKIP_FRESH_MINUTES,
+  LIST_PAGE_SIZE_OPTIONS,
+  type ListPageSize,
+  listPageSizeSchema,
   MAX_SKIP_FRESH_MINUTES,
   type Settings,
   type SettingsUpdate,
@@ -15,6 +19,7 @@ import { getSetting, setSetting } from "../db/settings.js";
 const SETTING_KEYS = {
   syncSkipFreshMinutes: "sync.skipFreshMinutes",
   domainsIgnoreAuthFailedAccounts: "domains.ignoreAuthFailedAccounts",
+  listsDefaultPageSize: "lists.defaultPageSize",
   accountsDirectory: "accounts.directory",
 } as const;
 
@@ -54,6 +59,21 @@ export function readIgnoreAuthFailedAccounts(database: AppDatabase): boolean {
   return DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
 }
 
+function readDefaultListPageSize(database: AppDatabase): ListPageSize {
+  const raw = getSetting(database, SETTING_KEYS.listsDefaultPageSize);
+  if (raw === null) return DEFAULT_LIST_PAGE_SIZE;
+  const trimmed = raw.trim();
+  if (
+    !/^\d+$/.test(trimmed) ||
+    !(LIST_PAGE_SIZE_OPTIONS as readonly number[]).includes(Number(trimmed))
+  ) {
+    return DEFAULT_LIST_PAGE_SIZE;
+  }
+  const parsed = listPageSizeSchema.safeParse(Number(trimmed));
+  if (!parsed.success || String(parsed.data) !== trimmed) return DEFAULT_LIST_PAGE_SIZE;
+  return parsed.data;
+}
+
 export function readSettings(database: AppDatabase, defaultAccountsDirectory: string): Settings {
   return settingsSchema.parse({
     sync: {
@@ -61,6 +81,9 @@ export function readSettings(database: AppDatabase, defaultAccountsDirectory: st
     },
     domains: {
       ignoreAuthFailedAccounts: readIgnoreAuthFailedAccounts(database),
+    },
+    lists: {
+      defaultPageSize: readDefaultListPageSize(database),
     },
     accounts: {
       directory: readAccountsDirectory(database, defaultAccountsDirectory),
@@ -85,6 +108,10 @@ export function updateSettings(
         SETTING_KEYS.domainsIgnoreAuthFailedAccounts,
         String(ignoreAuthFailedAccounts),
       );
+    }
+    const defaultListPageSize = update.lists?.defaultPageSize;
+    if (defaultListPageSize !== undefined) {
+      setSetting(database, SETTING_KEYS.listsDefaultPageSize, String(defaultListPageSize));
     }
     const accountsDirectory = update.accounts?.directory;
     if (accountsDirectory !== undefined) {

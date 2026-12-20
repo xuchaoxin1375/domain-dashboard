@@ -1,8 +1,10 @@
-import type {
-  AccountSummary,
-  OpenproviderInvoiceList,
-  OpenproviderPaymentList,
-  OpenproviderTransactionList,
+import {
+  type AccountSummary,
+  LIST_PAGE_SIZE_OPTIONS,
+  type ListPageSize,
+  type OpenproviderInvoiceList,
+  type OpenproviderPaymentList,
+  type OpenproviderTransactionList,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useState } from "react";
@@ -14,9 +16,11 @@ import {
   openproviderBillingSummaryQueryKey,
   useOpenproviderBillingList,
   useOpenproviderBillingSummary,
+  useSettings,
 } from "../api/queries.js";
 import { formatCurrencyAmount, formatCurrencyValue, formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import {
   formatOpenproviderDate,
   OPENPROVIDER_DATE_HINT,
@@ -37,7 +41,6 @@ import { ColumnResizer } from "./table/ColumnResizer.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
 const INVOICE_ACTIONS_WIDTH = 76;
-const PAGE_SIZES = [10, 20, 50] as const;
 const VIEW_DEFINITIONS: Array<{ resource: OpenproviderBillingResource; label: string }> = [
   { resource: "transactions", label: "交易记录" },
   { resource: "payments", label: "支付记录" },
@@ -46,16 +49,16 @@ const VIEW_DEFINITIONS: Array<{ resource: OpenproviderBillingResource; label: st
 
 interface ViewState {
   page: number;
-  pageSize: number;
+  pageSize: ListPageSize | null;
 }
 
 type ViewStates = Record<OpenproviderBillingResource, ViewState>;
 
 function initialViewStates(): ViewStates {
   return {
-    transactions: { page: 1, pageSize: 10 },
-    payments: { page: 1, pageSize: 10 },
-    invoices: { page: 1, pageSize: 10 },
+    transactions: { page: 1, pageSize: null },
+    payments: { page: 1, pageSize: null },
+    invoices: { page: 1, pageSize: null },
   };
 }
 
@@ -348,6 +351,8 @@ export function OpenproviderBillingDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const settingsQuery = useSettings();
+  const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
   const [activeResource, setActiveResource] = useState<OpenproviderBillingResource>("transactions");
   const [viewStates, setViewStates] = useState<ViewStates>(initialViewStates);
   const [totals, setTotals] = useState<Partial<Record<OpenproviderBillingResource, number>>>({});
@@ -368,21 +373,23 @@ export function OpenproviderBillingDialog({
     OPENPROVIDER_INVOICE_COLUMNS,
   );
   const currentView = viewStates[activeResource];
-  const offset = (currentView.page - 1) * currentView.pageSize;
+  const currentPageSize = currentView.pageSize ?? defaultListPageSize;
+  const offset = (currentView.page - 1) * currentPageSize;
   const summaryQuery = useOpenproviderBillingSummary(account.id, dataRevision);
   const listQuery = useOpenproviderBillingList(
     account.id,
     activeResource,
-    currentView.pageSize,
+    currentPageSize,
     offset,
     dataRevision,
+    !settingsQuery.isPending,
   );
   const summary = summaryQuery.data;
   const listData = listQuery.data;
   const currentTotal = listData?.total ?? totals[activeResource] ?? 0;
-  const totalPages = Math.max(1, Math.ceil(currentTotal / currentView.pageSize));
-  const start = currentTotal === 0 ? 0 : (currentView.page - 1) * currentView.pageSize + 1;
-  const end = Math.min(currentView.page * currentView.pageSize, currentTotal);
+  const totalPages = Math.max(1, Math.ceil(currentTotal / currentPageSize));
+  const start = currentTotal === 0 ? 0 : (currentView.page - 1) * currentPageSize + 1;
+  const end = Math.min(currentView.page * currentPageSize, currentTotal);
   const pageNumbers = Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
     return Math.max(1, Math.min(totalPages - 4, currentView.page - 2)) + index;
   }).filter((candidate) => candidate <= totalPages);
@@ -416,14 +423,14 @@ export function OpenproviderBillingDialog({
 
   useEffect(() => {
     if (!listData) return;
-    const maxPage = Math.max(1, Math.ceil(listData.total / currentView.pageSize));
+    const maxPage = Math.max(1, Math.ceil(listData.total / currentPageSize));
     if (currentView.page > maxPage) {
       setViewStates((current) => ({
         ...current,
         [activeResource]: { ...current[activeResource], page: maxPage },
       }));
     }
-  }, [listData, activeResource, currentView.page, currentView.pageSize]);
+  }, [listData, activeResource, currentView.page, currentPageSize]);
 
   function changePage(page: number) {
     if (busy || page < 1 || page > totalPages) return;
@@ -433,8 +440,10 @@ export function OpenproviderBillingDialog({
     }));
   }
 
-  function changePageSize(pageSize: number) {
+  function changePageSize(value: string) {
     if (busy) return;
+    const pageSize = parseListPageSize(value);
+    if (!pageSize) return;
     setViewStates((current) => ({
       ...current,
       [activeResource]: { page: 1, pageSize },
@@ -445,7 +454,7 @@ export function OpenproviderBillingDialog({
     if (refreshing) return;
     setRefreshError(null);
     setRefreshing(true);
-    const pageSize = viewStates[activeResource].pageSize;
+    const pageSize = currentPageSize;
     const nextRevision = dataRevision + 1;
     try {
       const [nextSummary, nextList] = await Promise.all([
@@ -499,11 +508,11 @@ export function OpenproviderBillingDialog({
             每页
             <select
               className="select"
-              value={currentView.pageSize}
+              value={currentPageSize}
               disabled={busy}
-              onChange={(event) => changePageSize(Number(event.target.value))}
+              onChange={(event) => changePageSize(event.target.value)}
             >
-              {PAGE_SIZES.map((size) => (
+              {LIST_PAGE_SIZE_OPTIONS.map((size) => (
                 <option key={size} value={size}>
                   {size}
                 </option>

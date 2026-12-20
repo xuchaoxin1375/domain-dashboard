@@ -1,5 +1,8 @@
 import {
   DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
+  DEFAULT_LIST_PAGE_SIZE,
+  LIST_PAGE_SIZE_OPTIONS,
+  type ListPageSize,
   MAX_SKIP_FRESH_MINUTES,
   type SettingsUpdate,
   skipFreshMinutesSchema,
@@ -14,6 +17,7 @@ import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
 import { hasDesktopDirectoryPicker, pickDesktopDirectory } from "../lib/desktop-directory.js";
 import { Icon } from "../lib/icons.js";
+import { isListPageSize } from "../lib/list-page-size.js";
 import {
   type DirectoryValidationOutcome,
   isDirectoryValidationInvalid,
@@ -21,7 +25,7 @@ import {
 } from "../lib/use-account-directory-validation.js";
 
 type DraftValidation = { ok: true; value: number } | { ok: false; message: string };
-type SettingsGroup = "sync" | "domains" | "accounts";
+type SettingsGroup = "sync" | "domains" | "lists" | "accounts";
 
 const VALIDATION_MESSAGE = `请输入 0–${MAX_SKIP_FRESH_MINUTES} 的整数分钟。`;
 
@@ -45,6 +49,7 @@ export function SettingsPage() {
   const [activeGroup, setActiveGroup] = useState<SettingsGroup>("sync");
   const [draftValue, setDraftValue] = useState<string | null>(null);
   const [domainsDraftValue, setDomainsDraftValue] = useState<boolean | null>(null);
+  const [listsDraftValue, setListsDraftValue] = useState<ListPageSize | null>(null);
   const [accountsDraftValue, setAccountsDraftValue] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
@@ -58,22 +63,27 @@ export function SettingsPage() {
 
   const savedValue = settingsQuery.data?.sync.skipFreshMinutes;
   const savedDomainsValue = settingsQuery.data?.domains.ignoreAuthFailedAccounts;
+  const savedListsValue = settingsQuery.data?.lists.defaultPageSize;
   const savedAccountsDirectory = settingsQuery.data?.accounts.directory;
   const hasData =
     savedValue !== undefined &&
     savedDomainsValue !== undefined &&
+    savedListsValue !== undefined &&
     savedAccountsDirectory !== undefined;
   const saved = savedValue ?? 0;
   const savedDomains = savedDomainsValue ?? DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
+  const savedLists = savedListsValue ?? DEFAULT_LIST_PAGE_SIZE;
   const savedAccounts = savedAccountsDirectory ?? "";
   const draft = draftValue ?? (hasData ? String(saved) : "");
   const domainsDraft = domainsDraftValue ?? savedDomains;
+  const listsDraft = listsDraftValue ?? savedLists;
   const accountsDraft = accountsDraftValue ?? (hasData ? savedAccounts : "");
   const syncDirty = hasData && draftValue !== null && draftValue.trim() !== String(saved);
   const domainsDirty = hasData && domainsDraftValue !== null && domainsDraftValue !== savedDomains;
+  const listsDirty = hasData && listsDraftValue !== null && listsDraftValue !== savedLists;
   const accountsDirty =
     hasData && accountsDraftValue !== null && accountsDraftValue.trim() !== savedAccounts;
-  const dirty = syncDirty || domainsDirty || accountsDirty;
+  const dirty = syncDirty || domainsDirty || listsDirty || accountsDirty;
   const updateSaving = updateSettings.isPending;
   const saving = updateSaving || checkingBeforeSave;
   const accountsFeedbackInvalid =
@@ -147,6 +157,13 @@ export function SettingsPage() {
     if (saveError) setSaveError(null);
   }
 
+  function handleListsChange(value: string) {
+    const parsed = Number(value);
+    if (!isListPageSize(parsed)) return;
+    setListsDraftValue(parsed === savedLists ? null : parsed);
+    if (saveError) setSaveError(null);
+  }
+
   function handleAccountsChange(value: string) {
     setAccountsDraftValue(value);
     if (accountsError) setAccountsError(null);
@@ -188,6 +205,7 @@ export function SettingsPage() {
   function resetDraft() {
     setDraftValue(null);
     setDomainsDraftValue(null);
+    setListsDraftValue(null);
     setAccountsDraftValue(null);
     setFieldError(null);
     setAccountsError(null);
@@ -215,6 +233,7 @@ export function SettingsPage() {
     if (domainsDraftValue !== null && domainsDraftValue !== savedDomains) {
       update.domains = { ignoreAuthFailedAccounts: domainsDraftValue };
     }
+    if (listsDirty) update.lists = { defaultPageSize: listsDraft };
     if (accountsDirty) {
       setCheckingBeforeSave(true);
       let outcome: DirectoryValidationOutcome;
@@ -231,9 +250,10 @@ export function SettingsPage() {
       }
       update.accounts = { directory: accountsDraft.trim() };
     }
-    if (!update.sync && !update.domains && !update.accounts) {
+    if (!update.sync && !update.domains && !update.lists && !update.accounts) {
       setDraftValue(null);
       setDomainsDraftValue(null);
+      setListsDraftValue(null);
       setAccountsDraftValue(null);
       setFieldError(null);
       setAccountsError(null);
@@ -244,6 +264,7 @@ export function SettingsPage() {
       const next = await updateSettings.mutateAsync(update);
       setDraftValue(null);
       setDomainsDraftValue(null);
+      setListsDraftValue(null);
       setAccountsDraftValue(null);
       directoryValidation.reset();
       setAccountsError(null);
@@ -262,6 +283,9 @@ export function SettingsPage() {
             ? "默认统计已忽略账号认证失败账号，只计入活跃账号下的域名。"
             : "默认统计已重新纳入账号认证失败账号。",
         );
+      }
+      if (update.lists) {
+        messages.push(`分页列表默认每页显示 ${next.lists.defaultPageSize} 条。`);
       }
       if (update.accounts) {
         messages.push(`账号配置文件目录已更新为 ${next.accounts.directory}。`);
@@ -343,6 +367,18 @@ export function SettingsPage() {
             <button
               className="settings-nav-item"
               type="button"
+              aria-current={activeGroup === "lists" ? "page" : undefined}
+              onClick={() => setActiveGroup("lists")}
+            >
+              <Icon name="columns" size={17} />
+              <span>
+                <strong>列表显示</strong>
+                <span>默认列表项目数</span>
+              </span>
+            </button>
+            <button
+              className="settings-nav-item"
+              type="button"
               aria-current={activeGroup === "accounts" ? "page" : undefined}
               onClick={() => setActiveGroup("accounts")}
             >
@@ -361,7 +397,9 @@ export function SettingsPage() {
                 ? "settings-sync-title"
                 : activeGroup === "domains"
                   ? "settings-domains-title"
-                  : "settings-accounts-title"
+                  : activeGroup === "lists"
+                    ? "settings-lists-title"
+                    : "settings-accounts-title"
             }
           >
             {activeGroup === "sync" ? (
@@ -382,6 +420,16 @@ export function SettingsPage() {
                 <div>
                   <h2 id="settings-domains-title">域名统计</h2>
                   <p>控制默认统计范围与忽略规则。</p>
+                </div>
+              </div>
+            ) : activeGroup === "lists" ? (
+              <div className="settings-panel-head">
+                <span className="settings-panel-icon" aria-hidden="true">
+                  <Icon name="columns" size={18} />
+                </span>
+                <div>
+                  <h2 id="settings-lists-title">列表显示</h2>
+                  <p>控制分页列表默认每页显示的项目数。</p>
                 </div>
               </div>
             ) : (
@@ -496,6 +544,50 @@ export function SettingsPage() {
                     <p>这些域名仍可在域名分类中选择“账号认证失败”或“全部域名”查看、筛选与导出。</p>
                     <p>
                       关闭后，默认口径改为全部本地域名，重新纳入这些账号；不会删除数据，也不改变同步。
+                    </p>
+                  </div>
+                </div>
+              ) : activeGroup === "lists" ? (
+                <div className="field settings-field">
+                  <div className="field-head">
+                    <label htmlFor="settings-default-page-size">默认列表项目数</label>
+                    {listsDirty ? (
+                      <span className="settings-saved">
+                        已保存 <strong>{savedLists}</strong> 条
+                      </span>
+                    ) : null}
+                  </div>
+                  <div
+                    className={`settings-number-field settings-select-field${saving ? " is-disabled" : ""}`}
+                  >
+                    <select
+                      id="settings-default-page-size"
+                      value={listsDraft}
+                      disabled={saving}
+                      aria-describedby="settings-default-page-size-help"
+                      onChange={(event) => handleListsChange(event.target.value)}
+                    >
+                      {LIST_PAGE_SIZE_OPTIONS.map((size) => (
+                        <option key={size} value={size}>
+                          {size}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="settings-unit" aria-hidden="true">
+                      条 / 页
+                    </span>
+                  </div>
+                  <div className="settings-help" id="settings-default-page-size-help">
+                    <p>
+                      新打开的分页列表默认每页显示 <strong>{listsDraft}</strong> 条；首次使用默认 50
+                      条。
+                    </p>
+                    <p>
+                      适用于域名、账号、批次历史与逐域名结果、NS 候选域名和 OpenProvider
+                      账单等分页列表。
+                    </p>
+                    <p>
+                      在单个列表底部切换“每页”只影响当次查看，不会修改这里的默认值；保存后对本实例所有设备生效。
                     </p>
                   </div>
                 </div>

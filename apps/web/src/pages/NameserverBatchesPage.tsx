@@ -1,10 +1,11 @@
 import {
+  LIST_PAGE_SIZE_OPTIONS,
   NAMESERVER_BATCH_STATUSES,
   type NameserverBatchStatusValue,
 } from "@domain-dashboard/shared";
 import { useEffect, useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { useNameserverBatches, useResumeNameserverBatch } from "../api/queries.js";
+import { useNameserverBatches, useResumeNameserverBatch, useSettings } from "../api/queries.js";
 import { BatchStatusBadge } from "../components/BatchStatusBadge.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
@@ -12,6 +13,7 @@ import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
 import { formatClockTime, formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import {
   BATCH_PAUSE_LABELS,
   BATCH_STATUS_CLASS,
@@ -23,8 +25,6 @@ import {
   isBatchResumable,
   isBatchWaitingForAdvance,
 } from "../lib/nameserver-batches.js";
-
-const PAGE_SIZE = 20;
 
 function readStatus(value: string | null): NameserverBatchStatusValue | "" {
   return NAMESERVER_BATCH_STATUSES.includes(value as NameserverBatchStatusValue)
@@ -41,17 +41,23 @@ export function NameserverBatchesPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { notify } = useToast();
+  const settingsQuery = useSettings();
   const status = readStatus(params.get("status"));
   const requestedPage = readPage(params.get("page"));
-  const query = useNameserverBatches({
-    status: status || undefined,
-    page: requestedPage,
-    pageSize: PAGE_SIZE,
-  });
+  const explicitPageSize = parseListPageSize(params.get("pageSize"));
+  const pageSize = explicitPageSize ?? resolveDefaultListPageSize(settingsQuery.data);
+  const query = useNameserverBatches(
+    {
+      status: status || undefined,
+      page: requestedPage,
+      pageSize,
+    },
+    { enabled: explicitPageSize !== undefined || !settingsQuery.isPending },
+  );
   const resumeMutation = useResumeNameserverBatch();
 
   const total = query.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, totalPages);
   const items = useMemo(() => query.data?.items ?? [], [query.data]);
   const activeCount = items.filter((batch) => isBatchActive(batch.status)).length;
@@ -60,7 +66,7 @@ export function NameserverBatchesPage() {
   ).length;
 
   useEffect(() => {
-    if (requestedPage > totalPages && requestedPage !== 1) {
+    if (query.data && requestedPage > totalPages && requestedPage !== 1) {
       setParams(
         (current) => {
           const next = new URLSearchParams(current);
@@ -70,7 +76,7 @@ export function NameserverBatchesPage() {
         { replace: true },
       );
     }
-  }, [requestedPage, totalPages, setParams]);
+  }, [query.data, requestedPage, totalPages, setParams]);
 
   function updateParams(values: Record<string, string | undefined>) {
     setParams(
@@ -112,7 +118,7 @@ export function NameserverBatchesPage() {
     );
   }
 
-  const start = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
 
   return (
     <>
@@ -375,43 +381,59 @@ export function NameserverBatchesPage() {
           </section>
           <div className="table-footer">
             <span>
-              第 {start}–{Math.min(page * PAGE_SIZE, total)} 条，共 {total.toLocaleString("zh-CN")}{" "}
+              第 {start}–{Math.min(page * pageSize, total)} 条，共 {total.toLocaleString("zh-CN")}{" "}
               个批次
             </span>
-            <nav className="pagination" aria-label="批次历史分页">
-              <button
-                className="page-btn"
-                type="button"
-                aria-label="上一页"
-                disabled={page <= 1}
-                onClick={() => updateParams({ page: String(page - 1) })}
-              >
-                <Icon name="chevronLeft" size={13} />
-              </button>
-              {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-                const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
-                return candidate <= totalPages ? (
-                  <button
-                    className="page-btn"
-                    type="button"
-                    key={candidate}
-                    aria-current={candidate === page ? "page" : undefined}
-                    onClick={() => updateParams({ page: String(candidate) })}
-                  >
-                    {candidate}
-                  </button>
-                ) : null;
-              })}
-              <button
-                className="page-btn"
-                type="button"
-                aria-label="下一页"
-                disabled={page >= totalPages}
-                onClick={() => updateParams({ page: String(page + 1) })}
-              >
-                <Icon name="chevronRight" size={13} />
-              </button>
-            </nav>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <label className="page-size">
+                每页
+                <select
+                  className="select"
+                  value={pageSize}
+                  onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
+                >
+                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <nav className="pagination" aria-label="批次历史分页">
+                <button
+                  className="page-btn"
+                  type="button"
+                  aria-label="上一页"
+                  disabled={page <= 1}
+                  onClick={() => updateParams({ page: String(page - 1) })}
+                >
+                  <Icon name="chevronLeft" size={13} />
+                </button>
+                {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
+                  const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
+                  return candidate <= totalPages ? (
+                    <button
+                      className="page-btn"
+                      type="button"
+                      key={candidate}
+                      aria-current={candidate === page ? "page" : undefined}
+                      onClick={() => updateParams({ page: String(candidate) })}
+                    >
+                      {candidate}
+                    </button>
+                  ) : null;
+                })}
+                <button
+                  className="page-btn"
+                  type="button"
+                  aria-label="下一页"
+                  disabled={page >= totalPages}
+                  onClick={() => updateParams({ page: String(page + 1) })}
+                >
+                  <Icon name="chevronRight" size={13} />
+                </button>
+              </nav>
+            </div>
           </div>
         </div>
       )}

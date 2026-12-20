@@ -3,8 +3,17 @@ import { z } from "zod";
 export const DEFAULT_SKIP_FRESH_MINUTES = 0;
 export const MAX_SKIP_FRESH_MINUTES = 1440;
 export const DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS = true;
+export const LIST_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
+export type ListPageSize = (typeof LIST_PAGE_SIZE_OPTIONS)[number];
+export const DEFAULT_LIST_PAGE_SIZE: ListPageSize = 50;
 
 export const skipFreshMinutesSchema = z.number().int().min(0).max(MAX_SKIP_FRESH_MINUTES);
+export const listPageSizeSchema = z.union([
+  z.literal(LIST_PAGE_SIZE_OPTIONS[0]),
+  z.literal(LIST_PAGE_SIZE_OPTIONS[1]),
+  z.literal(LIST_PAGE_SIZE_OPTIONS[2]),
+  z.literal(LIST_PAGE_SIZE_OPTIONS[3]),
+]);
 export const accountsDirectorySchema = z.string().trim().min(1).max(4096);
 
 export const settingsSchema = z
@@ -17,6 +26,11 @@ export const settingsSchema = z
     domains: z
       .object({
         ignoreAuthFailedAccounts: z.boolean(),
+      })
+      .strict(),
+    lists: z
+      .object({
+        defaultPageSize: listPageSizeSchema,
       })
       .strict(),
     accounts: z
@@ -42,6 +56,12 @@ export const settingsUpdateSchema = z
       })
       .strict()
       .optional(),
+    lists: z
+      .object({
+        defaultPageSize: listPageSizeSchema.optional(),
+      })
+      .strict()
+      .optional(),
     accounts: z
       .object({
         directory: accountsDirectorySchema.optional(),
@@ -54,6 +74,7 @@ export const settingsUpdateSchema = z
     (value) =>
       value.sync?.skipFreshMinutes !== undefined ||
       value.domains?.ignoreAuthFailedAccounts !== undefined ||
+      value.lists?.defaultPageSize !== undefined ||
       value.accounts?.directory !== undefined,
     {
       message: "At least one setting field is required.",

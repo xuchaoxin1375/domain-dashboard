@@ -97,6 +97,7 @@ describe("settings API", () => {
     expect(initial.json()).toEqual({
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
+      lists: { defaultPageSize: 50 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -109,6 +110,12 @@ describe("settings API", () => {
       { domains: {} },
       { domains: { ignoreAuthFailedAccounts: "true" } },
       { domains: { ignoreAuthFailedAccounts: 1 } },
+      { lists: {} },
+      { lists: { defaultPageSize: 1 } },
+      { lists: { defaultPageSize: 25 } },
+      { lists: { defaultPageSize: 200 } },
+      { lists: { defaultPageSize: 50.5 } },
+      { lists: { defaultPageSize: "50" } },
       { accounts: {} },
       { accounts: { directory: "" } },
       { accounts: { directory: "x".repeat(4097) } },
@@ -116,6 +123,7 @@ describe("settings API", () => {
       {},
       { sync: { skipFreshMinutes: 60, extra: true } },
       { domains: { ignoreAuthFailedAccounts: true, extra: true } },
+      { lists: { defaultPageSize: 50, extra: true } },
       { accounts: { directory: customDirectory, extra: true } },
       { sync: { skipFreshMinutes: 60 }, auth: { password_hash: "x" } },
     ]) {
@@ -136,6 +144,7 @@ describe("settings API", () => {
     expect(unchanged.json()).toEqual({
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
+      lists: { defaultPageSize: 50 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -149,6 +158,7 @@ describe("settings API", () => {
     expect(updated.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: true },
+      lists: { defaultPageSize: 50 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -162,6 +172,21 @@ describe("settings API", () => {
     expect(domainScopeUpdated.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: false },
+      lists: { defaultPageSize: 50 },
+      accounts: { directory: config.accountsDirectory },
+    });
+
+    const listsUpdated = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { lists: { defaultPageSize: 20 } },
+    });
+    expect(listsUpdated.statusCode).toBe(200);
+    expect(listsUpdated.json()).toEqual({
+      sync: { skipFreshMinutes: 60 },
+      domains: { ignoreAuthFailedAccounts: false },
+      lists: { defaultPageSize: 20 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -175,6 +200,7 @@ describe("settings API", () => {
     expect(accountsUpdated.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: false },
+      lists: { defaultPageSize: 20 },
       accounts: { directory: path.resolve(customDirectory) },
     });
 
@@ -195,6 +221,7 @@ describe("settings API", () => {
     expect(saved.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: false },
+      lists: { defaultPageSize: 20 },
       accounts: { directory: path.resolve(customDirectory) },
     });
 
@@ -202,6 +229,7 @@ describe("settings API", () => {
     const database = openDatabase(config.dbPath);
     expect(getSetting(database, "sync.skipFreshMinutes")).toBe("60");
     expect(getSetting(database, "domains.ignoreAuthFailedAccounts")).toBe("false");
+    expect(getSetting(database, "lists.defaultPageSize")).toBe("20");
     expect(getSetting(database, "accounts.directory")).toBe(path.resolve(customDirectory));
     closeDatabase(database);
 
@@ -216,6 +244,7 @@ describe("settings API", () => {
     expect(afterRestart.json()).toEqual({
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: false },
+      lists: { defaultPageSize: 20 },
       accounts: { directory: path.resolve(customDirectory) },
     });
   });
@@ -225,6 +254,7 @@ describe("settings API", () => {
     const database = openDatabase(config.dbPath);
     setSetting(database, "sync.skipFreshMinutes", "not-a-number");
     setSetting(database, "domains.ignoreAuthFailedAccounts", "not-a-boolean");
+    setSetting(database, "lists.defaultPageSize", "25");
     setSetting(database, "accounts.directory", "");
     closeDatabase(database);
 
@@ -239,6 +269,7 @@ describe("settings API", () => {
     expect(corrupted.json()).toEqual({
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
+      lists: { defaultPageSize: 50 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -249,6 +280,7 @@ describe("settings API", () => {
       payload: {
         sync: { skipFreshMinutes: 30 },
         domains: { ignoreAuthFailedAccounts: false },
+        lists: { defaultPageSize: 100 },
         accounts: { directory: config.accountsDirectory },
       },
     });
@@ -256,6 +288,7 @@ describe("settings API", () => {
     expect(repaired.json()).toEqual({
       sync: { skipFreshMinutes: 30 },
       domains: { ignoreAuthFailedAccounts: false },
+      lists: { defaultPageSize: 100 },
       accounts: { directory: config.accountsDirectory },
     });
   });

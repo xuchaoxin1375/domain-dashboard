@@ -1,30 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { settingsSchema, settingsUpdateSchema } from "./settings.js";
+import {
+  DEFAULT_LIST_PAGE_SIZE,
+  LIST_PAGE_SIZE_OPTIONS,
+  listPageSizeSchema,
+  settingsSchema,
+  settingsUpdateSchema,
+} from "./settings.js";
 import { PROVIDERS } from "./status.js";
 import { syncRunCreateRequestSchema, syncRunSchema } from "./sync-runs.js";
 
 describe("shared settings contract", () => {
   it("validates settings and updates within bounds", () => {
+    expect(DEFAULT_LIST_PAGE_SIZE).toBe(50);
+    expect(LIST_PAGE_SIZE_OPTIONS).toEqual([10, 20, 50, 100]);
+    for (const size of LIST_PAGE_SIZE_OPTIONS) {
+      expect(listPageSizeSchema.parse(size)).toBe(size);
+    }
     expect(
       settingsSchema.parse({
         sync: { skipFreshMinutes: 0 },
         domains: { ignoreAuthFailedAccounts: true },
+        lists: { defaultPageSize: 50 },
         accounts: { directory: "/data/accounts" },
       }),
     ).toEqual({
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
+      lists: { defaultPageSize: 50 },
       accounts: { directory: "/data/accounts" },
     });
     expect(
       settingsSchema.parse({
         sync: { skipFreshMinutes: 1440 },
         domains: { ignoreAuthFailedAccounts: false },
+        lists: { defaultPageSize: 100 },
         accounts: { directory: "~/deploy_configs/domain_accounts" },
       }),
     ).toEqual({
       sync: { skipFreshMinutes: 1440 },
       domains: { ignoreAuthFailedAccounts: false },
+      lists: { defaultPageSize: 100 },
       accounts: { directory: "~/deploy_configs/domain_accounts" },
     });
     expect(settingsUpdateSchema.parse({ sync: { skipFreshMinutes: 60 } })).toEqual({
@@ -33,15 +48,20 @@ describe("shared settings contract", () => {
     expect(settingsUpdateSchema.parse({ domains: { ignoreAuthFailedAccounts: false } })).toEqual({
       domains: { ignoreAuthFailedAccounts: false },
     });
+    expect(settingsUpdateSchema.parse({ lists: { defaultPageSize: 20 } })).toEqual({
+      lists: { defaultPageSize: 20 },
+    });
     expect(
       settingsUpdateSchema.parse({
         sync: { skipFreshMinutes: 60 },
         domains: { ignoreAuthFailedAccounts: true },
+        lists: { defaultPageSize: 10 },
         accounts: { directory: "/data/accounts" },
       }),
     ).toEqual({
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: true },
+      lists: { defaultPageSize: 10 },
       accounts: { directory: "/data/accounts" },
     });
     for (const payload of [
@@ -53,6 +73,12 @@ describe("shared settings contract", () => {
       { domains: {} },
       { domains: { ignoreAuthFailedAccounts: "true" } },
       { domains: { ignoreAuthFailedAccounts: 1 } },
+      { lists: {} },
+      { lists: { defaultPageSize: 1 } },
+      { lists: { defaultPageSize: 25 } },
+      { lists: { defaultPageSize: 200 } },
+      { lists: { defaultPageSize: 50.5 } },
+      { lists: { defaultPageSize: "50" } },
       { accounts: {} },
       { accounts: { directory: "" } },
       { accounts: { directory: "x".repeat(4097) } },
@@ -60,6 +86,7 @@ describe("shared settings contract", () => {
       {},
       { sync: { skipFreshMinutes: 60, unknown: true } },
       { domains: { ignoreAuthFailedAccounts: true, unknown: true } },
+      { lists: { defaultPageSize: 50, unknown: true } },
       { accounts: { directory: "/data/accounts", unknown: true } },
       { sync: { skipFreshMinutes: 60 }, unknown: {} },
     ]) {
