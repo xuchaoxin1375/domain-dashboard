@@ -40,7 +40,7 @@
 - `ops status` 正常时输出当前运行模式（仅本机/局域网）、监听 `host:port`、本机与局域网入口 URL、认证模式（免密/密码）、版本、健康与数据库状态、运行时长、启动时间 `startedAt` 与构建状态（当前/待重启）；固定非回环监听地址不虚构不存在的回环入口。
 - `ops status --json` 输出单个稳定 JSON 对象，stdout 不混入人类文本：`{ running: true, status, database, version, uptimeSeconds, startedAt, buildChanged, mode: "local" | "lan", bindHost, port, localUrl, lanUrls, authMode, healthUrl }`。`localUrl` 在固定非回环地址时为 `null`；`lanUrls` 对 `0.0.0.0` 按非内部 IPv4 接口生成，对固定非回环地址为该地址入口，对仅回环实例为空数组。
 - `ops status` 异常时明确区分“未运行”“运行记录过期（PID 不存在或不再匹配）”“健康检查不可达”“运行记录损坏”“发现健康服务但缺少可验证运行记录”，不把缺失状态伪装成健康。`--json` 异常时仍向 stdout 输出单个 `{ running: false, reason: "not_running" | "stale_record" | "unreachable" | "unverifiable" | "invalid_record" | "host_changed", message }` 并以退出码 `1` 结束；人类输出把原因写入 stderr。`host_changed`（2026-12-19 增加，详见 [SPEC-0014](lan-host-stability.md)）表示运行记录的固定监听 IP 已不属于本机，状态命令不向该地址发起健康请求。该命令只读，不修改数据库、配置、运行记录或实例锁。
-- `GET /api/v1/health` 仅补充低敏感字段：`startedAt`（ISO 时间，与服务启动时间及 `runtime-port.json` 的 `startedAt` 一致）与 `buildChanged`（读取 `apps/server/dist` 下文件的最新 mtime，晚于进程启动时间时为 `true`）；不加入 IP、路径或配置细节。
+- `GET /api/v1/health` 仅补充低敏感字段：`startedAt`（ISO 时间，与服务启动时间及 `runtime-port.json` 的 `startedAt` 一致）、`buildChanged`（读取 `apps/server/dist` 下文件的最新 mtime，晚于进程启动时间时为 `true`）与 `webBuildId`（读取当前前端 `index.html` 的构建 meta，缺失/旧构建为 `null`）；不加入 IP、路径或配置细节。
 - `pnpm ops start --lan` 与 `pnpm ops status` 展示局域网入口时同时提示：HTTP 不加密、需要密码登录、首次设密只能本机完成、防火墙需按实际端口放行且限制本地子网。服务端启动日志继续打印实际 `local` 与 `lan` 地址。
 
 ```mermaid
@@ -65,6 +65,11 @@ flowchart LR
   - 普通浏览器、未启用生命周期的 WebUI 与局域网实例只显示只读提示和下一步命令行提示，不显示无效按钮，也不提供远程重启入口。
 - 待重启提示在 `AppShell` 顶栏下方以单行状态通知条呈现（窄屏可换行，不遮挡内容、不因手动关闭而永久隐藏）：`GET /api/v1/health` 每 30 秒并在窗口聚焦时刷新；`buildChanged` 为 true 时显示“服务代码已更新，待重启”及“当前页面仍由旧构建提供服务”。当解析后的生命周期能力包含 `restartService`（`managed` WebUI 宿主或 Electron preload 桥）时，通知条提供“重启服务”按钮，复用现有确认弹窗、忙碌计数与二次确认流程；其他运行形态只显示只读提示与“在服务器本机运行 `pnpm ops restart`”命令说明。HTTP 重启后的页面恢复轮询须等待健康接口 `startedAt` 与重启前不同再刷新；超时复用现有错误阻塞页。重启后页面重新加载，`buildChanged` 为 false 时通知条消失；健康轮询失败不渲染待重启提示。
 - 待重启提示不能在页面或接口中自行触发进程重启；真正的进程生命周期仍由宿主 supervisor 或命令行 `ops restart` 负责。
+
+#### 前端构建版本提示与资源加载恢复
+
+- 前端构建时在 `index.html` 注入 `web-build-id` meta，服务端通过健康接口 `webBuildId` 返回当前构建标识；页面自身标识与服务器不一致时，在顶栏下方显示“页面已有新版本”通知条与“刷新页面”按钮，不因空闲自动刷新以保护未保存输入。详见 [前端构建版本检测与资源加载失败恢复设计](frontend-build-recovery.md) 与 [SPEC-0019](../specs/0019-frontend-build-recovery.md)。
+- 旧标签页点击路由触发旧 chunk 404 时，`vite:preloadError` 监听在 10 秒冷却内自动刷新一次；冷却中、存储不可用或仍失败时由 `ErrorBoundary` 显示可操作错误页，普通渲染异常也由错误兜底承接，不再出现空白页。SPA 回退返回的 `index.html` 使用 `Cache-Control: no-store`。
 
 #### 安全的 `ops stop` 与 `ops restart`
 

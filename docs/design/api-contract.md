@@ -1824,11 +1824,12 @@ interface WhoisJob {
   "database": "ok",
   "uptimeSeconds": 1234,
   "startedAt": "2026-12-17T10:00:00.000Z",
-  "buildChanged": false
+  "buildChanged": false,
+  "webBuildId": "m5x8k2-a1b2c3d4"
 }
 ```
 
-`service` 固定为 `domain-dashboard`。`startedAt` 是服务启动 ISO 时间，与数据目录 `runtime-port.json` 的 `startedAt` 一致；`buildChanged` 在 `apps/server/dist` 下任一构建文件 mtime 晚于 `startedAt` 时为 `true`，只表示构建产物已更新、当前进程仍运行旧代码，不包含 IP、路径、令牌或配置细节。`pnpm ops` 与 Windows 启动器只有在校验到 `service` 标识且 `status`、`database` 均为 `ok` 时，才把该地址视为本服务实例；其他项目占用首选端口时不会被误判为“服务已运行”，而是按端口自动退避启动。
+`service` 固定为 `domain-dashboard`。`startedAt` 是服务启动 ISO 时间，与数据目录 `runtime-port.json` 的 `startedAt` 一致；`buildChanged` 在 `apps/server/dist` 下任一构建文件 mtime 晚于 `startedAt` 时为 `true`，只表示构建产物已更新、当前进程仍运行旧代码，不包含 IP、路径、令牌或配置细节。`webBuildId` 是当前 `staticRoot/index.html` 中 `<meta name="web-build-id">` 的不透明构建标识；文件缺失或旧构建没有该 meta 时为 `null`，用于页面判断自身是否落后于服务器当前前端构建，不包含 IP、路径、令牌或配置细节。`pnpm ops` 与 Windows 启动器只有在校验到 `service` 标识且 `status`、`database` 均为 `ok` 时，才把该地址视为本服务实例；其他项目占用首选端口时不会被误判为“服务已运行”，而是按端口自动退避启动。
 
 ## 幂等与并发
 

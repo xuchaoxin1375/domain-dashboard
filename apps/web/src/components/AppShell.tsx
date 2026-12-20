@@ -10,6 +10,7 @@ import {
   useStats,
 } from "../api/queries.js";
 import { accountDataLabel } from "../lib/accounts.js";
+import { isWebBuildOutdated, readPageWebBuildId } from "../lib/build-version.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon, type IconName } from "../lib/icons.js";
 import type { LifecycleMenuAction } from "../lib/lifecycle.js";
@@ -22,6 +23,7 @@ import {
   useAppLifecycle,
 } from "./AppLifecycle.js";
 import { LoadingScreen } from "./LoadingScreen.js";
+import { PageErrorBoundary } from "./PageErrorBoundary.js";
 import { Sidebar, type SidebarNavGroup } from "./Sidebar.js";
 import { SyncRunProvider, useSyncRunContext } from "./SyncRunProvider.js";
 
@@ -105,6 +107,7 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
   const auth = useAuthStatus();
   const syncRun = useSyncRunContext();
   const buildChanged = health.data?.buildChanged === true;
+  const frontendBuildOutdated = isWebBuildOutdated(readPageWebBuildId(), health.data?.webBuildId);
   const activeSyncRun = isSyncRunActive(syncRun.run) ? syncRun.run : null;
   const searchParams = new URLSearchParams(location.search);
   const activeDomainId = location.pathname === "/domains" ? searchParams.get("domain") : null;
@@ -435,10 +438,30 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
             ) : null}
           </div>
         ) : null}
+        {frontendBuildOutdated ? (
+          <div className="restart-notice" role="status">
+            <span className="restart-notice-icon" aria-hidden="true">
+              <Icon name="refresh" size={16} />
+            </span>
+            <div className="restart-notice-copy">
+              <strong>页面已有新版本</strong>
+              <span>当前标签页仍使用旧构建资源，刷新后加载最新页面；未保存的输入不会保留。</span>
+            </div>
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              onClick={lifecycle.reloadPage}
+            >
+              <Icon name="refresh" size={14} /> 刷新页面
+            </button>
+          </div>
+        ) : null}
         <div className="main-inner">
-          <Suspense fallback={<LoadingScreen label="正在加载页面…" />}>
-            <Outlet />
-          </Suspense>
+          <PageErrorBoundary variant="route" resetKey={`${location.pathname}${location.search}`}>
+            <Suspense fallback={<LoadingScreen label="正在加载页面…" />}>
+              <Outlet />
+            </Suspense>
+          </PageErrorBoundary>
         </div>
       </main>
     </div>

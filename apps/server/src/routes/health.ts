@@ -31,11 +31,28 @@ export function hasNewerBuildArtifacts(buildDir: string, startedAtMs: number): b
   return false;
 }
 
+export function readWebBuildId(staticRoot?: string | null): string | null {
+  if (!staticRoot) return null;
+  try {
+    const html = fs.readFileSync(path.join(staticRoot, "index.html"), "utf8");
+    for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
+      const tag = match[0];
+      if (!/\bname=["']web-build-id["']/i.test(tag)) continue;
+      const content = tag.match(/\bcontent=["']([^"']+)["']/i)?.[1]?.trim();
+      if (content) return content;
+    }
+  } catch {
+    // Missing or unreadable index.html means no identifiable frontend build.
+  }
+  return null;
+}
+
 export function registerHealthRoutes(
   app: FastifyInstance,
   database: AppDatabase,
   startedAt: Date,
   buildDir = DEFAULT_SERVER_BUILD_DIR,
+  webStaticRoot?: string | null,
 ): void {
   app.get("/", async (): Promise<HealthStatus> => {
     database.sqlite.prepare("SELECT 1").get();
@@ -47,6 +64,7 @@ export function registerHealthRoutes(
       uptimeSeconds: Math.max(0, Math.round((Date.now() - startedAt.getTime()) / 1000)),
       startedAt: startedAt.toISOString(),
       buildChanged: hasNewerBuildArtifacts(buildDir, startedAt.getTime()),
+      webBuildId: readWebBuildId(webStaticRoot),
     });
   });
 }

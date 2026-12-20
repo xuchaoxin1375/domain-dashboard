@@ -3,8 +3,12 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App.js";
+import { PageErrorBoundary } from "./components/PageErrorBoundary.js";
 import { ToastProvider } from "./components/ToastProvider.js";
+import { installVitePreloadRecovery } from "./lib/chunk-recovery.js";
 import "./styles.css";
+
+installVitePreloadRecovery(window);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -17,12 +21,14 @@ const queryClient = new QueryClient({
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
-      </ToastProvider>
-    </QueryClientProvider>
+    <PageErrorBoundary variant="root">
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </ToastProvider>
+      </QueryClientProvider>
+    </PageErrorBoundary>
   </React.StrictMode>,
 );

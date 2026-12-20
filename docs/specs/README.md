@@ -67,3 +67,4 @@
 | [SPEC-0016](0016-display-options-tabs.md) | 显示选项页签分组 | Implemented | 2026-12-20 | [设计说明](../design/display-options-tabs.md) |
 | [SPEC-0017](0017-anchored-popover-panels.md) | 锚定气泡面板规范化与可复用三段式 | Implemented | 2026-12-20 | [设计说明](../design/anchored-popover-panels.md) |
 | [SPEC-0018](0018-nameserver-batch-feedback.md) | 名称服务器批次执行反馈与故障处理改进 | Accepted | 2026-12-20 | [设计说明](../design/nameserver-batch-execution.md) |
+| [SPEC-0019](0019-frontend-build-recovery.md) | 前端构建版本检测与资源加载失败恢复 | Implemented | 2026-12-20 | [设计说明](../design/frontend-build-recovery.md) |

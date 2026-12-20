@@ -826,5 +826,6 @@ export const healthSchema = z.object({
   uptimeSeconds: z.number().nonnegative(),
   startedAt: z.string(),
   buildChanged: z.boolean(),
+  webBuildId: z.string().nullable(),
 });
 export type HealthStatus = z.infer<typeof healthSchema>;

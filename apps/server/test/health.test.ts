@@ -37,6 +37,7 @@ function makeConfig(directory: string): AppConfig {
 async function openApi(options: {
   startedAt: Date;
   buildDir: string;
+  staticRoot?: string | null;
 }): Promise<{ app: FastifyInstance; database: AppDatabase }> {
   const directory = mkdtempSync(path.join(tmpdir(), "domain-dashboard-health-"));
   const config = makeConfig(directory);
@@ -45,7 +46,7 @@ async function openApi(options: {
     config,
     database,
     seed: false,
-    staticRoot: null,
+    staticRoot: options.staticRoot === undefined ? null : options.staticRoot,
     startedAt: options.startedAt,
     serverBuildDir: options.buildDir,
   });
@@ -81,6 +82,7 @@ describe("health build metadata", () => {
       database: "ok",
       startedAt: startedAt.toISOString(),
       buildChanged: false,
+      webBuildId: null,
     });
 
     utimesSync(
@@ -110,7 +112,66 @@ describe("health build metadata", () => {
     const body = response.json();
     expect(body.uptimeSeconds).toBeGreaterThanOrEqual(4);
     expect(body.buildChanged).toBe(false);
+    expect(body.webBuildId).toBeNull();
     expect(JSON.stringify(body)).not.toMatch(/dataDir|buildDir|token|127\.0\.0\.1/i);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("reads the current web build id from index.html and tolerates missing metadata", async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "domain-dashboard-health-web-"));
+    const webRoot = path.join(directory, "web-dist");
+    mkdirSync(webRoot, { recursive: true });
+    const indexPath = path.join(webRoot, "index.html");
+    writeFileSync(
+      indexPath,
+      '<!doctype html><html><head><meta name="web-build-id" content="build-one"></head></html>',
+      "utf8",
+    );
+    const { app } = await openApi({
+      startedAt: new Date(),
+      buildDir: path.join(directory, "missing-server"),
+      staticRoot: webRoot,
+    });
+
+    const first = await app.inject({ method: "GET", url: "/api/v1/health" });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().webBuildId).toBe("build-one");
+
+    writeFileSync(
+      indexPath,
+      '<!doctype html><html><head><meta content="build-two" name="web-build-id"></head></html>',
+      "utf8",
+    );
+    const second = await app.inject({ method: "GET", url: "/api/v1/health" });
+    expect(second.json().webBuildId).toBe("build-two");
+
+    writeFileSync(indexPath, "<!doctype html><html><head></head></html>", "utf8");
+    const missingMeta = await app.inject({ method: "GET", url: "/api/v1/health" });
+    expect(missingMeta.json().webBuildId).toBeNull();
+
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("serves SPA fallback HTML with no-store caching", async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "domain-dashboard-health-spa-"));
+    const webRoot = path.join(directory, "web-dist");
+    mkdirSync(webRoot, { recursive: true });
+    writeFileSync(
+      path.join(webRoot, "index.html"),
+      '<!doctype html><html><head><meta name="web-build-id" content="build-spa"></head></html>',
+      "utf8",
+    );
+    const { app } = await openApi({
+      startedAt: new Date(),
+      buildDir: path.join(directory, "missing-server"),
+      staticRoot: webRoot,
+    });
+
+    const response = await app.inject({ method: "GET", url: "/settings" });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.body).toContain("build-spa");
+
     rmSync(directory, { recursive: true, force: true });
   });
 });

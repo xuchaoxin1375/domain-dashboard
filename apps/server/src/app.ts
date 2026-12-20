@@ -83,6 +83,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   recoverInterruptedBatchRuns(database);
 
   const startedAt = options.startedAt ?? new Date();
+  const staticRoot =
+    options.staticRoot !== undefined ? options.staticRoot : options.config.staticRoot;
   const app = Fastify({
     logger: options.config.logger
       ? {
@@ -259,7 +261,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerHealthRoutes(instance, database, startedAt, options.serverBuildDir);
+      registerHealthRoutes(instance, database, startedAt, options.serverBuildDir, staticRoot);
     },
     { prefix: "/api/v1/health" },
   );
@@ -285,8 +287,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.all("/api", (_request, reply) => sendError(reply, 404, "NOT_FOUND", "Endpoint not found."));
   app.all("/api/*", (_request, reply) => sendError(reply, 404, "NOT_FOUND", "Endpoint not found."));
 
-  const staticRoot =
-    options.staticRoot !== undefined ? options.staticRoot : options.config.staticRoot;
   if (staticRoot && fs.existsSync(staticRoot)) {
     await app.register(staticPlugin, {
       root: staticRoot,
@@ -303,7 +303,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (staticRoot && fs.existsSync(path.join(staticRoot, "index.html"))) {
       const pathname = pathnameOf(request.url);
       if (!path.extname(pathname)) {
-        return reply.type("text/html").send(fs.readFileSync(path.join(staticRoot, "index.html")));
+        return reply
+          .header("cache-control", "no-store")
+          .type("text/html")
+          .send(fs.readFileSync(path.join(staticRoot, "index.html")));
       }
     }
     return reply.code(404).send(errorBody("NOT_FOUND", "Not found."));
