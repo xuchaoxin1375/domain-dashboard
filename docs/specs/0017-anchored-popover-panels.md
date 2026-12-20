@@ -1,6 +1,6 @@
 ## SPEC-0017：锚定气泡面板规范化与可复用三段式
 
-- 状态：Implemented（2026-12-20 共享锚定气泡外壳、筛选气泡规范化、显示选项回归、项目指导文档与 skills 真源同步已实现并验证；AC-01–AC-06 通过，AC-07 通过且仅保留域名表既有 OpenProvider 徽标越界 4 项基线例外；项目与 skills 提交待用户验收/同意）
+- 状态：Implemented（2026-12-20 共享锚定气泡外壳、筛选气泡规范化、显示选项回归、项目指导文档与 skills 真源同步已实现并验证；AC-01–AC-06 通过，AC-07 通过且仅保留域名表既有 OpenProvider 徽标越界 4 项基线例外；用户已验收通过，项目改动提交 `416813d`、skills 真源提交 `3708f41` 并推送）
 - 日期：2026-12-20
 - 关联：[锚定气泡面板与可复用三段式设计](../design/anchored-popover-panels.md)、[表格显示选项页签分组设计](../design/display-options-tabs.md)、[SPEC-0016：显示选项页签分组](0016-display-options-tabs.md)、[账号筛选与批量同步操作设计](../design/account-sync-filters-bulk.md)、[SPEC-0015：账号筛选与批量同步操作](0015-account-sync-filters-bulk.md)、[设计令牌与组件规则](../../DESIGN.md)、[前端表格设计与开发规范](../design/frontend-table-design.md)
 
@@ -108,8 +108,8 @@
   - 验证：`python scripts/check-skills.py --no-harness --strict`、`python scripts/check-links.py`、`scripts/link-skills.ps1 -Harness all -VerifyOnly`
   - 证据：E6
   - 状态：VERIFIED
-  - 下一步：等待用户确认后提交并推送 skills 真源
-  - 阻塞：无（提交需用户确认）
+  - 下一步：无
+  - 阻塞：无
 - T-04：验证、回写证据与验收交付
   - AC：AC-07（并复核 AC-01–AC-06）
   - 依赖：T-01、T-02、T-03
@@ -118,8 +118,8 @@
   - 验证：`pnpm check`、`pnpm build`、Playwright 全量走查、截图实际查看、控制台/服务端日志
   - 证据：E1–E7
   - 状态：VERIFIED
-  - 下一步：等待用户验收；验收后恢复 `--lan` 密码模式并按确认提交/推送项目与 skills
-  - 阻塞：提交需用户验收/确认
+  - 下一步：无
+  - 阻塞：无
 
 ### RTM
 
@@ -130,7 +130,7 @@
 | AC-03 | 共享外壳重定位与短视口翻转要求 | `useAnchoredPopover.ts`、`AnchoredPopover.tsx`、`FilterPanel.tsx`、`DisplayPanel.tsx` | manual/量测 | E3/E4(筛选 1280×560 触发按钮靠下翻到上方 panel bottom 473.77 与 trigger top 485.77 间隔 12、箭头 bottom 482.25；900×800 水平夹取；三表显示选项各视口 resize 1100×720 后重定位通过；无锚点 data-anchored=false 隐藏箭头由实现覆盖) | PASS |
 | AC-04 | [SPEC-0016](0016-display-options-tabs.md)、[display-options-tabs.md](../design/display-options-tabs.md)、[frontend-table-design.md](../design/frontend-table-design.md) 交付验收 | `DisplayPanel.tsx`、`AnchoredPopover.tsx`、`styles.css`、三张表页面 | manual/量测 | E1/E2/E4(显示选项全量走查通过：三页签、底栏分组/320 折行、恢复/持久化/播报/回焦、点外/Esc 不关闭、跨视口气泡/箭头/翻转/夹取；账号/WHOIS 表几何通过，域名表仅保留既有 OpenProvider 徽标基线 4 项失败) | PASS（业务无回归，见 E4 基线例外） |
 | AC-05 | 项目文档同步约定与可复用参考要求 | 文档集合 | 文档核对 | E5(新增设计说明/规格与索引登记，DESIGN、前端表格规范、表格 README、显示选项/筛选设计、差距清单、README 与 SPEC-0016 同步；表格与相对链接检查 0 问题) | PASS |
-| AC-06 | 用户要求沉淀到 skills；skill-authoring-sync 规范 | skills 真源对应文件 | 文档核对/脚本校验 | E6(两 skill 入口与 references/README 更新；check-skills 55 个通过、check-links 1579 链接 0 问题、link-skills 六 harness 校验通过；无本机绝对路径；diff 已展示待提交同意) | PASS |
+| AC-06 | 用户要求沉淀到 skills；skill-authoring-sync 规范 | skills 真源对应文件 | 文档核对/脚本校验 | E6(两 skill 入口与 references/README 更新；check-skills 55 个通过、check-links 1579 链接 0 问题、link-skills 六 harness 校验通过；无本机绝对路径；diff 已展示并获用户明确同意，提交 `3708f41` 推送 github/gitee/origin) | PASS |
 | AC-07 | [AGENTS.md](../../AGENTS.md) 交付与常驻服务规则；现有门禁命令 | 实现文件、文档与 skills 真源 | build/manual/量测 | E1(`pnpm check` 退出 0)、E2(`pnpm build` 与首屏预算通过)、E3/E4(实际入口 1354 项检查 1350 通过，4 项失败均为域名表 OpenProvider 徽标既有基线；筛选专项 121 项全通过；控制台 0 错误、服务端日志 0 异常)、E7(截图已实际查看) | PASS（4 项既有基线例外见 E4） |
 
 ### 验证证据
@@ -140,10 +140,11 @@
 - E3（筛选气泡实际入口走查）：实际入口 `http://127.0.0.1:8765/` 运行最新构建（临时 `--no-lan` + `DD_AUTH_MODE=off`，`startedAt=2026-12-20T03:33:52.103Z`，`buildChanged=false`，页面加载 `index-CWCn-Rd0.js` + `index-C8RuY-eO.css`）。Playwright 全量走查（`run_all.py`、`verify_results.json`、`run-popover-final2.log`，目录 `C:\Users\Administrator\AppData\Local\Temp\opencode\dd-display-tabs\`）：筛选专项 121 项全部通过（120 项 filter 前缀 + 显示选项/筛选互斥 1 项）。覆盖账号/域名页 1440×900/1280×900/900×800/390×844/320×700：筛选按钮 `aria-haspopup="dialog"`、`aria-expanded=true`，面板 `.filter-panel.popover-panel` `role=dialog` 名称“筛选账号/筛选域名”；1440/1280 宽 520 左缘对齐触发按钮（如 1440 accounts left=661=trigger left），900×800 因空间不足翻到上方且水平夹取 left=368（期望 368）；390 宽 348、320 宽 278，相对工具栏卡片左右各 8px；箭头可见、中心对齐触发按钮（accounts 1440 箭头中心约 699 对应按钮中心 698；320 域名上方模式箭头中心 63 对应筛选按钮中心 62）且位于面板沿外；三段式标题/`.popover-body`/`.panel-actions` 固定，正文为唯一滚动区（320 accounts 可滚 194px 到末尾字段且头尾不动）；底栏“取消/应用筛选”居中且在面板内；页面无横向溢出。短视口 1280×560 触发按钮靠下时筛选气泡翻到上方：panel bottom 473.77 与 trigger top 485.77 间隔 12，箭头 bottom 482.25 指向按钮，面板 top 112.53 在视口内；账号页验证草稿改 provider 不改 URL、取消丢弃并回焦“筛选”按钮、重开重置草稿、应用后 URL `provider=hostinger&page=1` 与 chips 出现并回焦按钮、筛选与显示选项互斥只保留一个气泡且唯一 `aria-expanded=true`；域名页应用 provider+expiry 写 URL 并更新 chips；控制台 0 错误，服务端日志 `bad=0`（4174 条解析记录，`parseErrors=0`，仅既有 `DD_AUTH_MODE=off` 启动提示，无 warn/error/4xx/5xx），错误日志无非 ops 行。
 - E4（显示选项与表格回归）：同一全量走查中显示选项与表格协议检查继续通过（1354 项检查 1350 通过，4 项失败全部为域名表既有 OpenProvider 徽标基线越界，见 [SPEC-0016](0016-display-options-tabs.md) E4：默认 112px 越界 2.59px / 最小 100px 越界 14.59px，未在本规格修改）。三页签默认“显示列”、固定头/页签/底栏、底栏左侧恢复与右侧全局/完成、320px 折行、显隐/顺序/列宽/全局恢复、持久化、键盘与 `aria-live`、完成回焦、点外部/Esc 不关闭、三表×5 视口锚定/箭头/翻转/夹取均保持通过；账号/WHOIS 表默认/最小宽度几何通过，域名表表头/粘性列/宽度通过。
 - E5（项目文档同步）：新增 [anchored-popover-panels.md](../design/anchored-popover-panels.md) 与本规格并登记到 [规格清单](README.md) 与 [README.md](../../README.md) 文档索引；更新 [DESIGN.md](../../DESIGN.md) 的锚定气泡组件规则/验收与账号、域名页筛选描述，更新 [frontend-table-design.md](../design/frontend-table-design.md) 的共享外壳/筛选气泡规则、[表格组件 README](../../apps/web/src/components/table/README.md) 的 `AnchoredPopover`/`FilterPanel`/`DisplayPanel` 条目、[display-options-tabs.md](../design/display-options-tabs.md) 的第四轮抽取与参考实现、[account-sync-filters-bulk.md](../design/account-sync-filters-bulk.md) 的筛选气泡描述、[table-filter-bulk-gap-inventory.md](../design/table-filter-bulk-gap-inventory.md) 的筛选入口说明、[README.md](../../README.md) 的表格特性摘要、[SPEC-0016](0016-display-options-tabs.md) 的共享样式命名同步；文档表格检查、相对链接检查 0 问题。
-- E6（skills 真源同步）：在 `skills-for-developer` 真源更新 `skills/frontend-design/SKILL.md` 与 `references/modal-window.md`（新增“锚定气泡面板（非模态 Popover）：三段式 + 可选页签”与验收条目），更新 `skills/admin-console-design/SKILL.md` 区域入口、`references/feature-patterns.md`（新增“锚定气泡面板（工具栏筛选 / 显示选项）”）、`references/cloudflare-filter.md`（锚定面板三段式/箭头/三段式尺寸与轻量版说明）、`references/tables.md`（Display options 页签气泡参考模式）及 `README.md` 两处检索行；`python -X utf8 scripts/check-skills.py --no-harness --strict`（55 个 skill 全部通过）、`python -X utf8 scripts/check-links.py`（1579 个内部链接 0 问题）、`powershell scripts/link-skills.ps1 -Harness all -VerifyOnly`（六个 harness 链接全部 OK）通过，未发现新增本机绝对路径；真源 diff（7 文件 +28/-6）已在交付说明向用户展示，提交/推送等待用户明确同意。
+- E6（skills 真源同步）：在 `skills-for-developer` 真源更新 `skills/frontend-design/SKILL.md` 与 `references/modal-window.md`（新增“锚定气泡面板（非模态 Popover）：三段式 + 可选页签”与验收条目），更新 `skills/admin-console-design/SKILL.md` 区域入口、`references/feature-patterns.md`（新增“锚定气泡面板（工具栏筛选 / 显示选项）”）、`references/cloudflare-filter.md`（锚定面板三段式/箭头/三段式尺寸与轻量版说明）、`references/tables.md`（Display options 页签气泡参考模式）及 `README.md` 两处检索行；`python -X utf8 scripts/check-skills.py --no-harness --strict`（55 个 skill 全部通过）、`python -X utf8 scripts/check-links.py`（1579 个内部链接 0 问题）、`powershell scripts/link-skills.ps1 -Harness all -VerifyOnly`（六个 harness 链接全部 OK）通过，未发现新增本机绝对路径；真源 diff（7 文件 +28/-6）已向用户展示并获明确提交同意，提交 `3708f41 docs(skills): 补充锚定气泡三段式与页签参考` 已推送 github/gitee/origin（推送前先对齐远端 `81a2f4d`）。
 - E7（截图与日志查看）：实际查看最终截图 `filter-bubble-accounts-1440.png`、`filter-bubble-domains-320.png`，并查看同代码探针/走查截图 `filter-bubble-domains-390.png`、`filter-bubble-accounts-390.png`、`filter-bubble-accounts-1280x560-above.png`、`filter-bubble-accounts-900.png` 及显示选项回归截图 `layout-accounts-1440-order.png`、`layout-accounts-1440-widths.png`、`layout-domains-1440-widths.png`、`layout-accounts-320-order.png`、`layout-accounts-320-widths.png`、`layout-domains-320-order.png`、`layout-whois-390-widths.png`、`layout-accounts-390-columns.png`、`layout-whois-1440-order.png`；确认气泡箭头、固定底栏、窄屏折行/上下翻转与字段滚动表现正常。
 
 ### 规格变更记录
 
 - 2026-12-20：用户验收显示选项第三轮改动时追加反馈：筛选弹窗未遵循新的气泡弹窗规范，需一并规范化；将该设计落入开发指导文档与 skills 对应部分，并将弹窗三段式与页签设计纳入可复用参考。据此新建 SPEC-0017 与设计说明，范围覆盖共享 `AnchoredPopover`/`useAnchoredPopover`、`FilterPanel`、显示选项回归、项目文档与 skills 真源同步；未改变筛选业务语义、偏好存储或表格协议。
-- 2026-12-20：实现与验证完成：新增共享外壳/定位 hook 与筛选气泡，显示选项/筛选统一三段式气泡并修复筛选面板无锚定/箭头/固定底栏；`pnpm check` 退出 0（287 文件 0 error）、`pnpm build` 通过（`index-CWCn-Rd0.js` 360.92 kB minified / 111.68 kB gzip）；实际入口 1354 项检查 1350 通过，筛选专项 121 项全通过，4 项失败均为域名表既有 OpenProvider 徽标基线例外；控制台/服务端日志无异常。项目文档与 skills 真源更新完成并通过校验；T-01–T-04 与 RTM 已回写，项目与 skills 提交等待用户验收/明确同意。
+- 2026-12-20：实现与验证完成：新增共享外壳/定位 hook 与筛选气泡，显示选项/筛选统一三段式气泡并修复筛选面板无锚定/箭头/固定底栏；`pnpm check` 退出 0（287 文件 0 error）、`pnpm build` 通过（`index-CWCn-Rd0.js` 360.92 kB minified / 111.68 kB gzip）；实际入口 1354 项检查 1350 通过，筛选专项 121 项全通过，4 项失败均为域名表既有 OpenProvider 徽标基线例外；控制台/服务端日志无异常。项目文档与 skills 真源更新完成并通过校验；T-01–T-04 与 RTM 已回写。
+- 2026-12-20：用户验收通过并同意提交/推送：项目提交 `416813d feat: normalize filter and display option popovers`；skills 真源提交 `3708f41 docs(skills): 补充锚定气泡三段式与页签参考` 并推送 github/gitee/origin；服务恢复 `--lan` 密码模式（端口 8765，`127.0.0.1:8765` / `192.168.1.23:8765`，健康检查 ok）。
