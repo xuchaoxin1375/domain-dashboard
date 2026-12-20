@@ -272,7 +272,7 @@ sequenceDiagram
   - 输入视图复用 `LineNumberedTextarea`，每行一个域名，支持粘贴 URL；显示非空行计数与“最多 500 个”的限制说明。为空或超过上限时就地显示错误，点击“开始查询”校验失败会聚焦输入框并保留草稿；提交中按钮禁用并显示进度；校验通过后创建任务并进入任务视图。存在已完成最近任务时提供“查看上次结果（N 条）”。
   - 打开页面时若存在运行中任务，自动切到任务视图并提示“已有 WHOIS 查询任务进行中”，不创建新任务；无运行中任务时保持输入视图。
   - 任务视图：顶部展示进度条、`已完成 completed / total`、汇总计数与创建/完成时间；运行中每秒轮询，切换页签不额外轮询，页面卸载停止轮询。
-  - 工具栏提供状态筛选（全部 / 已注册 / 未注册 / 超时 / 失败 / 无效）、当前显示计数、显示选项（列显隐/顺序/列宽/恢复默认）、重试失败项、新建查询与导出 CSV；任务运行中“重试失败项”“新建查询”“导出 CSV”禁用并说明需等待完成。
+  - 工具栏提供状态筛选（全部 / 已注册 / 未注册 / 超时 / 失败 / 无效）、当前显示计数、显示选项（三页签：显示列/列顺序/列宽，默认显示列；列显隐/顺序/列宽/恢复默认）、重试失败项、新建查询与导出 CSV；任务运行中“重试失败项”“新建查询”“导出 CSV”禁用并说明需等待完成。
   - 结果表默认保持输入顺序；筛选无结果时显示明确空态并可清除筛选；表格支持横向滚动但不撑宽页面。
   - 行详情：点击域名按钮或可点击行打开右侧详情抽屉，展示该项全部公开字段、警告、查询尝试路径；详情抽屉底部提供“在单域名查询中打开”和“关闭”。
   - 导出通过受认证的下载请求完成，文件名使用服务端 `Content-Disposition`。
@@ -300,7 +300,7 @@ sequenceDiagram
 - 参考实现：
   - 页面数据表参考 `apps/web/src/pages/DomainTable.tsx` 与 `AccountsPage.tsx` 的 `.data-table`、列宽协议、可点击行、显示选项与列显隐偏好写法；本页结果表的无选择列/操作列布局参考 `AccountImportDialog.tsx` 的 `ImportRawTable`/`RemovedAccountsTable`。
   - 复用 `DisplayPanel`、`ResizableColgroup`、`ColumnResizer`、`FillerHeaderCell`、`FillerBodyCell`、`tableMinWidth`、`.data-table`、`.table-card`、`.table-scroll`、`.import-cell-text`、`.domain-open`/`.domain-name`、`WhoisStatusBadge`、`Icon`、`ToastProvider`。
-  - 与参考实现的差异：结果表为页面级表格，无选择列与操作列；域名列使用 `.domain-open` 按钮打开详情抽屉；列配置使用 `useWhoisResultTablePrefs` 支持可选列显隐/顺序/列宽持久化，默认展示较完整字段并允许横向滚动；所有数据列可拖动表头整格调整顺序（与域名表/账号表共用 `useColumnOrderDrag`，显示选项顺序列表提供上移/下移与恢复默认列顺序）。
+  - 与参考实现的差异：结果表为页面级表格，无选择列与操作列；域名列使用 `.domain-open` 按钮打开详情抽屉；列配置使用 `useWhoisResultTablePrefs` 支持可选列显隐/顺序/列宽持久化，默认展示较完整字段并允许横向滚动；所有数据列可拖动表头整格调整顺序（与域名表/账号表共用 `useColumnOrderDrag`，显示选项“列顺序”页签提供上移/下移与恢复默认列顺序，默认打开“显示列”页签）。
 - 列配置集中放入 `apps/web/src/lib/table-prefs.ts`（`WHOIS_RESULT_COLUMNS`、`WHOIS_OPTIONAL_COLUMNS`、`useWhoisResultTablePrefs`），不新增私有表格样式或一次性 `.xxx-table` CSS。
 - 所有表格几何与窄屏适配按仓库验收清单执行，包括列宽与 `<th>` 一致、填充列吸收剩余宽度、表头与列宽把手不重叠、长文本省略并提供 `title`/展开、方向键/拖拽/恢复持久化、表头拖动调整列顺序（不误触排序/列宽/状态说明、Esc 取消、刷新持久化与旧偏好迁移）、显隐切换与恢复默认持久化。
 

@@ -64,3 +64,4 @@
 | [SPEC-0013](0013-registry-ns-reference.md) | 注册局名称服务器参考 | Implemented | 2026-12-18 | [设计说明](../design/registry-ns-reference.md) |
 | [SPEC-0014](../design/lan-host-stability.md) | 局域网固定监听地址校验与失效恢复 | Implemented | 2026-12-19 | [设计说明（兼任 spec）](../design/lan-host-stability.md) |
 | [SPEC-0015](0015-account-sync-filters-bulk.md) | 账号筛选与批量同步操作 | Implemented | 2026-12-19 | [设计说明](../design/account-sync-filters-bulk.md)、[表格筛选与批量操作差距清单与方案](../design/table-filter-bulk-gap-inventory.md) |
+| [SPEC-0016](0016-display-options-tabs.md) | 显示选项页签分组 | Implemented | 2026-12-20 | [设计说明](../design/display-options-tabs.md) |
