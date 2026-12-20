@@ -98,6 +98,7 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
+      whois: { concurrency: 2 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -116,6 +117,12 @@ describe("settings API", () => {
       { lists: { defaultPageSize: 200 } },
       { lists: { defaultPageSize: 50.5 } },
       { lists: { defaultPageSize: "50" } },
+      { whois: {} },
+      { whois: { concurrency: 0 } },
+      { whois: { concurrency: 33 } },
+      { whois: { concurrency: 1.5 } },
+      { whois: { concurrency: "4" } },
+      { whois: { concurrency: 4, extra: true } },
       { accounts: {} },
       { accounts: { directory: "" } },
       { accounts: { directory: "x".repeat(4097) } },
@@ -145,6 +152,7 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
+      whois: { concurrency: 2 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -159,6 +167,7 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
+      whois: { concurrency: 2 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -173,6 +182,7 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 50 },
+      whois: { concurrency: 2 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -187,6 +197,22 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 20 },
+      whois: { concurrency: 2 },
+      accounts: { directory: config.accountsDirectory },
+    });
+
+    const whoisUpdated = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { whois: { concurrency: 5 } },
+    });
+    expect(whoisUpdated.statusCode).toBe(200);
+    expect(whoisUpdated.json()).toEqual({
+      sync: { skipFreshMinutes: 60 },
+      domains: { ignoreAuthFailedAccounts: false },
+      lists: { defaultPageSize: 20 },
+      whois: { concurrency: 5 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -201,6 +227,7 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 20 },
+      whois: { concurrency: 5 },
       accounts: { directory: path.resolve(customDirectory) },
     });
 
@@ -222,6 +249,7 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 20 },
+      whois: { concurrency: 5 },
       accounts: { directory: path.resolve(customDirectory) },
     });
 
@@ -230,6 +258,7 @@ describe("settings API", () => {
     expect(getSetting(database, "sync.skipFreshMinutes")).toBe("60");
     expect(getSetting(database, "domains.ignoreAuthFailedAccounts")).toBe("false");
     expect(getSetting(database, "lists.defaultPageSize")).toBe("20");
+    expect(getSetting(database, "whois.concurrency")).toBe("5");
     expect(getSetting(database, "accounts.directory")).toBe(path.resolve(customDirectory));
     closeDatabase(database);
 
@@ -245,6 +274,7 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 20 },
+      whois: { concurrency: 5 },
       accounts: { directory: path.resolve(customDirectory) },
     });
   });
@@ -255,6 +285,7 @@ describe("settings API", () => {
     setSetting(database, "sync.skipFreshMinutes", "not-a-number");
     setSetting(database, "domains.ignoreAuthFailedAccounts", "not-a-boolean");
     setSetting(database, "lists.defaultPageSize", "25");
+    setSetting(database, "whois.concurrency", "99");
     setSetting(database, "accounts.directory", "");
     closeDatabase(database);
 
@@ -270,6 +301,7 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
+      whois: { concurrency: 2 },
       accounts: { directory: config.accountsDirectory },
     });
 
@@ -281,6 +313,7 @@ describe("settings API", () => {
         sync: { skipFreshMinutes: 30 },
         domains: { ignoreAuthFailedAccounts: false },
         lists: { defaultPageSize: 100 },
+        whois: { concurrency: 32 },
         accounts: { directory: config.accountsDirectory },
       },
     });
@@ -289,6 +322,7 @@ describe("settings API", () => {
       sync: { skipFreshMinutes: 30 },
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 100 },
+      whois: { concurrency: 32 },
       accounts: { directory: config.accountsDirectory },
     });
   });

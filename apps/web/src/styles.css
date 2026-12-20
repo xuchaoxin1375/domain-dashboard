@@ -5627,6 +5627,66 @@ dialog.modal.modal-import {
   font-size: 11px;
 }
 
+.whois-concurrency {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--c-border);
+}
+
+.whois-concurrency-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.whois-concurrency-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.whois-concurrency-slots {
+  display: grid;
+  gap: 6px;
+}
+
+.whois-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface);
+}
+
+.whois-slot-index {
+  flex: none;
+  color: var(--c-text-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.whois-slot .domain-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.whois-slot-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--c-text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .result-table {
   width: 100%;
   border-collapse: collapse;

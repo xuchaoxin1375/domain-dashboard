@@ -3,7 +3,7 @@
 - 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入
 - 版本：`v1`
 - 日期：2026-12-17
-- 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
+- 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
 - 契约真源：`packages/shared/src/schemas.ts`；本文是人可读的契约说明与示例。OpenAPI 生成尚未接入，不单独维护第二套字段。
 
 ## 总则
@@ -61,7 +61,7 @@
 | 409 | `NO_ELIGIBLE_DOMAINS` | 没有可执行域名 |
 | 409 | `SYNC_RUN_ACTIVE` | 已有同步任务进行中，`details.runId` 为当前任务 ID |
 | 409 | `WHOIS_JOB_ACTIVE` | 已有 WHOIS 批量任务运行中，`details.jobId` 为当前任务 ID |
-| 409 | `WHOIS_JOB_RUNNING` | WHOIS 任务仍在运行，不能重试或导出 |
+| 409 | `WHOIS_JOB_RUNNING` | WHOIS 任务仍在运行，不能重试、导出、删除历史记录或清理全部历史；`details.jobId` 为阻塞任务 ID |
 | 409 | `NO_RETRYABLE_ITEMS` | WHOIS 任务没有失败或超时项可重试 |
 | 409 | `IDEMPOTENCY_CONFLICT` | 同一幂等键对应不同请求 |
 | 409 | `LIFECYCLE_RESTART_UNSUPPORTED` | 未启用 `managed` 生命周期模式时请求重启 |
@@ -808,6 +808,9 @@ interface OpenproviderBillingList<T> {
   "lists": {
     "defaultPageSize": 50
   },
+  "whois": {
+    "concurrency": 2
+  },
   "accounts": {
     "directory": "C:/Users/…/deploy_configs/domain_accounts"
   }
@@ -816,10 +819,11 @@ interface OpenproviderBillingList<T> {
 
 - `sync.skipFreshMinutes`：全量刷新跳过最近 N 分钟内已成功同步账号的阈值，`0–1440` 的整数，默认 `0`（不跳过）。
 - `domains.ignoreAuthFailedAccounts`：是否在默认口径中忽略账号认证失败(`PROVIDER_AUTH`)账号及其全部域名，布尔值，默认 `true`（忽略）。开启时省略 `bucket` 的列表/统计/导出默认使用 `active` 口径；关闭后默认口径为 `all`(全部本地域名)。显式传入 `bucket` 时始终覆盖默认口径。
-- `lists.defaultPageSize`：WebUI 所有分页列表的默认每页条数，仅接受整数 `10`、`20`、`50`、`100`，默认 `50`。作用于域名、账号、批次历史、批次逐域名结果、NS 候选域名与 OpenProvider 账单弹窗；单次在列表底部切换“每页”或 URL 显式 `pageSize` 只覆盖当次查看，不修改该设置。直接调用列表 API 且完全省略 `pageSize` 时的默认值仍按各接口契约执行（如 `GET /domains` 默认 25、最大 200；批次历史默认 20、最大 100）。
+- `lists.defaultPageSize`：WebUI 所有分页列表的默认每页条数，仅接受整数 `10`、`20`、`50`、`100`，默认 `50`。作用于域名、账号、批次历史、批次逐域名结果、NS 候选域名、注册局查询历史与 OpenProvider 账单弹窗；单次在列表底部切换“每页”或 URL 显式 `pageSize` 只覆盖当次查看，不修改该设置。直接调用列表 API 且完全省略 `pageSize` 时的默认值仍按各接口契约执行（如 `GET /domains` 默认 25、最大 200；批次历史与注册局查询历史默认 20、最大 100）。
+- `whois.concurrency`：注册局批量查询全局并发数，仅接受 `1–32` 的整数，默认 `2`。新建批量查询任务时读取一次并固化到任务快照 `WhoisJob.concurrency`；运行中任务、重试与历史记录沿用任务创建时的并发数，之后修改设置只影响新建任务。
 - `accounts.directory`：账号凭据配置文件目录，字符串（1–4096 字符）。未保存时返回 `DD_ACCOUNTS_DIR` 或默认目录；保存值优先，相对路径按仓库根目录解析，支持 `~` 展开。
-- 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync`/`domains`/`lists` 回退默认值（`lists` 回退 `50`），`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
-- 持久化键为 `sync.skipFreshMinutes`、`domains.ignoreAuthFailedAccounts`、`lists.defaultPageSize` 与 `accounts.directory`，与 `auth.password_hash` 等内部键隔离。
+- 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync`/`domains`/`lists`/`whois` 回退默认值（`lists` 回退 `50`、`whois.concurrency` 回退 `2`），`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
+- 持久化键为 `sync.skipFreshMinutes`、`domains.ignoreAuthFailedAccounts`、`lists.defaultPageSize`、`whois.concurrency` 与 `accounts.directory`，与 `auth.password_hash` 等内部键隔离。
 
 ### `POST /settings/accounts-directory/validate`
 
@@ -863,18 +867,22 @@ interface OpenproviderBillingList<T> {
   "lists": {
     "defaultPageSize": 20
   },
+  "whois": {
+    "concurrency": 4
+  },
   "accounts": {
     "directory": "D:/deploy_configs/domain_accounts"
   }
 }
 ```
 
-- `sync`、`domains`、`lists` 与 `accounts` 可同时或单独更新，至少包含一个已定义字段；未传字段保持原值。
+- `sync`、`domains`、`lists`、`whois` 与 `accounts` 可同时或单独更新，至少包含一个已定义字段；未传字段保持原值。
 - 成功返回 `200` 与完整设置对象。
 - `lists.defaultPageSize` 仅接受整数 `10`、`20`、`50`、`100`；其他整数（如 `25`、`200`）、小数、字符串数字返回 `400 VALIDATION_ERROR`。
+- `whois.concurrency` 仅接受 `1–32` 的整数；`0`、负数、超过 `32`、小数、字符串数字、空 `whois` 分组或未知字段返回 `400 VALIDATION_ERROR`。
 - `accounts.directory` 保存前校验必须为存在且可读取的目录，否则返回 `404 CONFIG_NOT_FOUND`（`账号配置目录不存在：…`、`账号配置路径不是目录：…` 或 `账号配置目录无法读取（权限不足或不可访问）：…`）且不覆盖已保存目录；合法路径规范化后返回绝对路径。
-- 非整数、负数、超过 `1440`、非允许的列表每页条数、字符串数字、非布尔值、空目录字符串、超长路径、空分组、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
-- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`domains.ignoreAuthFailedAccounts` 对后续列表、统计、默认导出与 NS 候选查询立即生效；`lists.defaultPageSize` 对无显式每页覆盖的后续列表查询与分页展示立即生效；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；不修改已保存的账号或域名数据。
+- 非整数、负数、超过 `1440`、非允许的列表每页条数、非 `1–32` 的并发数、字符串数字、非布尔值、空目录字符串、超长路径、空分组、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
+- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`domains.ignoreAuthFailedAccounts` 对后续列表、统计、默认导出与 NS 候选查询立即生效；`lists.defaultPageSize` 对无显式每页覆盖的后续列表查询与分页展示立即生效；`whois.concurrency` 对后续新建批量查询任务生效，运行中任务与重试沿用任务创建值；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；不修改已保存的账号或域名数据。
 
 ## 账号同步任务
 
@@ -1625,11 +1633,11 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 
 ## 注册局 WHOIS/RDAP 查询
 
-完整设计与判定规则见 [域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)。所有端点沿用全局认证与 CSRF 校验；`POST` 需要 `X-CSRF-Token`。查询结果和任务仅保存在服务端内存，不写入数据库。
+完整设计与判定规则见 [域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md) 与 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md)。所有端点沿用全局认证与 CSRF 校验；`POST` 与 `DELETE` 需要 `X-CSRF-Token`。单域名查询结果与 1 小时结果缓存只保存在服务端内存；批量任务同时写入内存当前槽位与本地 SQLite 查询历史（`whois_jobs` / `whois_job_items`），服务重启后内存任务丢失但历史可查；历史与内存批量任务项均不保存 `raw` 原始响应和完整联系人对象。
 
 ### `POST /whois/lookup`
 
-工具页任意单域名查询。请求体 `{ "domain": "example.com", "refresh": false }`，`domain` 为 1–300 字符字符串、`refresh` 可省略并默认 `false`，请求体严格校验；缺失或空白 `domain` 返回 `400 VALIDATION_ERROR`。非空无效域名返回 `200` 与 `status: "invalid"` 且不发起网络查询；成功结果包含完整公开字段、`attempts` 与 `raw`，`refresh: true` 绕过内存缓存强制联网。
+工具页任意单域名查询。请求体 `{ "domain": "example.com", "refresh": false }`，`domain` 为 1–300 字符字符串、`refresh` 可省略并默认 `false`，请求体严格校验；缺失或空白 `domain` 返回 `400 VALIDATION_ERROR`。非空无效域名返回 `200` 与 `status: "invalid"` 且不发起网络查询；成功结果包含完整公开字段、`attempts` 与 `raw`，`refresh: true` 绕过内存缓存强制联网。单域名查询不写入查询历史。
 
 ### `POST /domains/:id/whois`
 
@@ -1637,23 +1645,79 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 
 ### `POST /whois/jobs`
 
-请求体 `{ "domains": ["example.com", "https://www.example.org/path"] }`，1–500 个字符串条目；服务端忽略空白行、归一化为可注册域名并去重，无效非空行保留为 `invalid` 项。全部为空白或超过上限返回 `400 VALIDATION_ERROR`；已有运行中任务返回 `409 WHOIS_JOB_ACTIVE` 且 `details.jobId` 为当前任务 ID；成功返回 `202 WhoisJob` 并替换最近一次已完成任务。
+请求体 `{ "domains": ["example.com", "https://www.example.org/path"] }`，1–500 个字符串条目；服务端忽略空白行、归一化为可注册域名并去重，无效非空行保留为 `invalid` 项。全部为空白或超过上限返回 `400 VALIDATION_ERROR`；已有运行中任务返回 `409 WHOIS_JOB_ACTIVE` 且 `details.jobId` 为当前任务 ID；成功返回 `202 WhoisJob`（`concurrency` 为创建时读取的 `whois.concurrency`）并替换内存中的最近一次已完成任务，同时写入历史记录。任务运行中修改设置不影响当前任务。
 
 ### `GET /whois/jobs/current`
 
-返回 `{ "job": WhoisJob | null }`：运行中任务或最近一次已完成任务；进程重启后为 `null`。
+返回 `{ "job": WhoisJob | null }`：运行中任务或最近一次已完成任务；进程重启后为 `null`（历史仍通过 `/whois/history` 查询）。
 
 ### `GET /whois/jobs/:id`
 
-返回任务快照；不存在、已被替换或服务重启丢失时返回 `404 NOT_FOUND`。
+返回当前或最近一次内存任务快照；不存在、已被替换或服务重启丢失时返回 `404 NOT_FOUND`。历史记录使用 `GET /whois/history/:id`。
 
 ### `POST /whois/jobs/:id/retry`
 
-仅将 `failed` 与 `timeout` 项重置为 `queued` 并绕过缓存重新查询；任务运行中返回 `409 WHOIS_JOB_RUNNING`，没有可重试项返回 `409 NO_RETRYABLE_ITEMS`，成功返回 `202 WhoisJob`。
+仅将 `failed` 与 `timeout` 项重置为 `queued`、清空其 `startedAt` 并绕过缓存重新查询，沿用任务创建时的 `concurrency`；任务运行中返回 `409 WHOIS_JOB_RUNNING`，没有可重试项返回 `409 NO_RETRYABLE_ITEMS`，成功返回 `202 WhoisJob` 并同步更新历史记录。
 
 ### `GET /whois/jobs/:id/export.csv`
 
 任务运行中返回 `409 WHOIS_JOB_RUNNING`；完成后导出 `text/csv; charset=utf-8`(带 UTF-8 BOM)，文件名 `domain-dashboard_whois_YYYY-MM-DD_HHmm.csv`。列含域名、状态、来源、顶级域、注册局、经销商、注册商、IANA ID、注册商网站/邮箱/电话/地址、状态码与状态说明、注册/更新/到期/删除时间、转移锁、名称服务器与 IP、DNSSEC 与 DS 记录、隐私、滥用邮箱、WHOIS 服务器、RDAP 服务器、查询尝试路径摘要、错误码、错误说明、警告、查询时间、耗时与缓存标记，不含原始响应；外部文本做 CSV 转义与公式注入防护。
+
+### `GET /whois/history`
+
+分页查询历史摘要。查询参数：`page`（整数 `>= 1`，默认 `1`）、`pageSize`（整数 `1–100`，默认 `20`）、`status`（可选：`running` / `completed` / `interrupted`）、`q`（可选字符串，最长 200，匹配任务 ID 或任一域名，大小写不敏感且 `%`、`_`、`\` 按字面量处理）。按 `createdAt DESC, id DESC` 排序，返回 `WhoisHistoryListResponse`：
+
+```json
+{
+  "items": [
+    {
+      "id": "uuid",
+      "status": "completed",
+      "concurrency": 4,
+      "createdAt": "2026-12-20T08:00:00.000Z",
+      "startedAt": "2026-12-20T08:00:00.000Z",
+      "finishedAt": "2026-12-20T08:00:12.000Z",
+      "summary": {
+        "total": 12,
+        "completed": 12,
+        "queued": 0,
+        "running": 0,
+        "registered": 10,
+        "notRegistered": 0,
+        "invalid": 1,
+        "timeout": 1,
+        "failed": 0,
+        "cached": 0
+      }
+    }
+  ],
+  "page": 1,
+  "pageSize": 50,
+  "total": 1
+}
+```
+
+非法 `page`、`pageSize`、`status`、`q` 或未知查询参数返回 `400 VALIDATION_ERROR`；响应带 `Cache-Control: no-store`。
+
+### `GET /whois/history/:id`
+
+返回历史任务 `WhoisJob`（`items` 按输入顺序，含 `startedAt` 与结构化公开字段，不含 `raw`）；`status` 可为 `running`、`completed` 或 `interrupted`。不存在或已删除返回 `404 NOT_FOUND`；响应带 `Cache-Control: no-store`。
+
+### `DELETE /whois/history/:id`
+
+删除单条历史任务与逐域名明细，返回 `200 { "deleted": 1 }`；记录不存在返回 `404 NOT_FOUND`；记录仍为 `running` 返回 `409 WHOIS_JOB_RUNNING`（`details.jobId`）。
+
+### `POST /whois/history/delete-batch`
+
+请求体 `{ "ids": ["uuid", "..."] }`，1–500 个非空字符串 ID；存在任一 `running` 记录返回 `409 WHOIS_JOB_RUNNING` 且不删除任何记录；成功返回 `{ "deleted": N }`，不存在的 ID 忽略并按实际删除条数计数；非法请求体返回 `400 VALIDATION_ERROR`。
+
+### `POST /whois/history/clear-all`
+
+请求体可省略或为 `{}`；存在任一 `running` 记录返回 `409 WHOIS_JOB_RUNNING`（`details.jobId`）且不删除任何记录；成功删除全部历史任务与明细并返回 `{ "deleted": N }`；非空对象或未知字段返回 `400 VALIDATION_ERROR`。
+
+### `GET /whois/history/:id/export.csv`
+
+导出历史任务全部结果，列、UTF-8 BOM、公式注入防护、`Content-Type` 与文件名 `domain-dashboard_whois_YYYY-MM-DD_HHmm.csv` 与 `/whois/jobs/:id/export.csv` 一致；不存在返回 `404 NOT_FOUND`；任务仍为 `running` 返回 `409 WHOIS_JOB_RUNNING`。
 
 ### `WhoisLookupResult` 与 `WhoisBatchItem`
 
@@ -1733,14 +1797,19 @@ interface WhoisLookupResult {
   cached: boolean;
   raw: { format: "rdap_json" | "whois_text"; text: string } | null;
 }
-```
 
-`WhoisBatchItem` 与上述查询字段相同，但 `status` 扩展为 `WhoisItemStatus`，`fetchedAt` 在排队或查询中为 `null`，且不返回 `raw`。
+type WhoisJobStatus = "running" | "completed" | "interrupted";
 
-```ts
+interface WhoisBatchItem extends Omit<WhoisLookupResult, "status" | "raw"> {
+  status: WhoisItemStatus;
+  startedAt: string | null;
+  raw?: never;
+}
+
 interface WhoisJob {
   id: string;
-  status: "running" | "completed";
+  status: WhoisJobStatus;
+  concurrency: number;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -1758,11 +1827,31 @@ interface WhoisJob {
   };
   items: WhoisBatchItem[];
 }
+
+interface WhoisHistorySummary {
+  id: string;
+  status: WhoisJobStatus;
+  concurrency: number;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  summary: WhoisJob["summary"];
+}
+
+interface WhoisHistoryListResponse {
+  items: WhoisHistorySummary[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
 ```
 
-- 只有 `registered` 与 `not_registered` 会进入 1 小时内存缓存(最多 1000 条，LRU 淘汰)；`invalid`、`timeout`、`failed` 不缓存。
+- `WhoisBatchItem` 只包含查询字段（`raw` 被剥离），`status` 扩展为 `WhoisItemStatus`；`startedAt` 在项进入 `running` 时写入，排队与无效项为 `null`，`fetchedAt` 在排队或查询中为 `null`。在线内存任务与历史记录项都返回该结构。
+- 历史记录保存于 `whois_jobs` 与 `whois_job_items` 两张表：创建任务时写入全部项，项进入 `running` 与终态时逐项更新并同步任务汇总，任务完成时更新 `status = completed` 与 `finishedAt`；任务运行中修改 `whois.concurrency` 不影响当前任务或重试。
+- 服务启动时把遗留 `status = running` 的历史任务置为 `interrupted` 并写入 `finishedAt`，其中未完成项（`queued` / `running`）改为 `failed`、`errorCode = "INTERRUPTED"`、`errorMessage = "服务重启导致任务中断，未完成该域名查询。"`、`fetchedAt = null`，已完成项与结果保持不变；汇总按恢复后的项重新计算。
+- 只有 `registered` 与 `not_registered` 会进入 1 小时内存缓存(最多 1000 条，LRU 淘汰)；`invalid`、`timeout`、`failed` 不缓存。历史记录不作为查询缓存来源（重启后不回填缓存）。
 - 仅当查询返回 `ok: true` 且 `isRegistered: false` 时判定 `not_registered`；超时、限流、拒绝访问、无可用服务、空响应或无法解析均归为 `failed` 或 `timeout`。
-- 不返回完整联系人对象或 RDAP 脱敏明细；`abuseEmail` 仅取滥用联系人或注册商邮箱回退，注册商网站/邮箱/电话/地址属于注册商公开信息。
+- 不返回完整联系人对象或 RDAP 脱敏明细；`abuseEmail` 仅取滥用联系人或注册商邮箱回退，注册商网站/邮箱/电话/地址属于注册商公开信息。历史记录同样不保存 `raw` 原始响应。
 
 ## 系统生命周期
 

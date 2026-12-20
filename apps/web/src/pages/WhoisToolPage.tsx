@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { ApiError } from "../api/client.js";
 import {
   useCreateWhoisJob,
@@ -29,9 +29,10 @@ import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
 import { WhoisDetailDrawer } from "../components/WhoisDetailDrawer.js";
 import { WhoisDetails } from "../components/WhoisDetails.js";
+import { WhoisHistoryPanel } from "../components/WhoisHistoryPanel.js";
+import { WhoisJobProgress } from "../components/WhoisJobProgress.js";
 import { WhoisResultTable } from "../components/WhoisResultTable.js";
 import { WHOIS_STATUS_LABELS } from "../components/WhoisStatusBadge.js";
-import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import {
   useWhoisResultTablePrefs,
@@ -39,9 +40,10 @@ import {
   WHOIS_RESULT_COLUMNS,
 } from "../lib/table-prefs.js";
 
-type Mode = "batch" | "single";
+type Mode = "batch" | "single" | "history";
 type View = "compose" | "job";
 type StatusFilter = "all" | WhoisItemStatus;
+const MODES: Mode[] = ["batch", "single", "history"];
 
 const FILTER_VALUES: StatusFilter[] = [
   "all",
@@ -84,13 +86,22 @@ function readInitialState(search: string): { mode: Mode; singleDraft: string; ba
     .map((line) => line.trim())
     .filter(Boolean)
     .join("\n");
+  if (params.get("tab") === "history" || params.get("historyJob")) {
+    return { mode: "history", singleDraft: single, batchDraft };
+  }
   if (single && !batchDraft) return { mode: "single", singleDraft: single, batchDraft: "" };
   return { mode: "batch", singleDraft: single, batchDraft };
 }
 
+function draftParamsKey(search: string): string {
+  const params = new URLSearchParams(search);
+  return `${params.get("domain") ?? ""}\u0000${params.get("domains") ?? ""}`;
+}
+
 export function WhoisToolPage() {
   const location = useLocation();
-  const initial = useMemo(() => readInitialState(location.search), [location.search]);
+  const navigate = useNavigate();
+  const [initial] = useState(() => readInitialState(location.search));
   const [mode, setMode] = useState<Mode>(initial.mode);
   const [batchDraft, setBatchDraft] = useState(initial.batchDraft);
   const [singleDraft, setSingleDraft] = useState(initial.singleDraft);
@@ -98,14 +109,18 @@ export function WhoisToolPage() {
   const [singleError, setSingleError] = useState<string | null>(null);
   const [singlePending, setSinglePending] = useState(false);
   const [detailItem, setDetailItem] = useState<WhoisBatchItem | null>(null);
+  const [batchComposeNonce, setBatchComposeNonce] = useState(0);
   const singleInputRef = useRef<HTMLInputElement>(null);
   const lookupMutation = useWhoisLookup();
   const lastSearchRef = useRef(location.search);
+  const lastDraftParamsRef = useRef(draftParamsKey(location.search));
   const initialSingleFocusRef = useRef(initial.mode === "single" && Boolean(initial.singleDraft));
   const batchTabId = useId();
   const singleTabId = useId();
+  const historyTabId = useId();
   const batchPanelId = useId();
   const singlePanelId = useId();
+  const historyPanelId = useId();
   const singleInputId = useId();
   const singleErrorId = useId();
 
@@ -119,6 +134,9 @@ export function WhoisToolPage() {
   useEffect(() => {
     if (lastSearchRef.current === location.search) return;
     lastSearchRef.current = location.search;
+    const key = draftParamsKey(location.search);
+    if (key === lastDraftParamsRef.current) return;
+    lastDraftParamsRef.current = key;
     const next = readInitialState(location.search);
     if (next.mode === "single" && next.singleDraft) {
       setMode("single");
@@ -127,13 +145,36 @@ export function WhoisToolPage() {
       setSingleError(null);
       return;
     }
-    if (next.batchDraft) {
+    if (next.batchDraft && next.mode === "batch") {
       setMode("batch");
       setBatchDraft(next.batchDraft);
       return;
     }
     setMode(next.mode);
   }, [location.search]);
+
+  function searchForMode(next: Mode): string {
+    const params = new URLSearchParams(location.search);
+    params.delete("historyJob");
+    if (next === "history") params.set("tab", "history");
+    else params.delete("tab");
+    const search = params.toString();
+    return search ? `?${search}` : "";
+  }
+
+  function selectMode(next: Mode) {
+    setMode(next);
+    setDetailItem(null);
+    navigate({ pathname: location.pathname, search: searchForMode(next) }, { replace: true });
+  }
+
+  function backfillDomains(domains: string[]) {
+    setBatchDraft(domains.join("\n"));
+    setMode("batch");
+    setBatchComposeNonce((value) => value + 1);
+    lastDraftParamsRef.current = draftParamsKey("");
+    navigate({ pathname: location.pathname, search: "" }, { replace: true });
+  }
 
   async function runSingleLookup(refresh: boolean) {
     if (singlePending) return;
@@ -162,32 +203,50 @@ export function WhoisToolPage() {
     setSingleResult(null);
     setSingleError(null);
     setMode("single");
+    navigate(
+      { pathname: location.pathname, search: `?domain=${encodeURIComponent(domain)}` },
+      { replace: true },
+    );
     window.setTimeout(() => singleInputRef.current?.focus(), 60);
   }
 
   function handleTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
     event.preventDefault();
-    const next: Mode = mode === "batch" ? "single" : "batch";
-    setMode(next);
-    window.requestAnimationFrame(() =>
-      document.getElementById(next === "batch" ? batchTabId : singleTabId)?.focus(),
-    );
+    const currentIndex = MODES.indexOf(mode);
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + MODES.length) % MODES.length;
+    else if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % MODES.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = MODES.length - 1;
+    const next = MODES[nextIndex];
+    if (!next) return;
+    selectMode(next);
+    const id = next === "batch" ? batchTabId : next === "single" ? singleTabId : historyTabId;
+    window.requestAnimationFrame(() => document.getElementById(id)?.focus());
   }
 
   return (
     <div className="page">
       <PageHeader
         title="注册局查询"
-        description="RDAP 优先、WHOIS 回退查询注册局公开数据；结果仅保存在内存中，不写入数据库。"
+        description="RDAP 优先、WHOIS 回退查询注册局公开数据；查询历史保存在本地数据库，不保存原始响应。"
         meta={
           <>
             <span className="mock-pill">
               <i />
-              仅内存缓存
+              查询历史已保存
             </span>
             <span>RDAP 优先 · WHOIS 回退</span>
-            <span>缓存 1 小时 · 最多 1000 条</span>
+            <span>结果缓存 1 小时 · 最多 1000 条</span>
+            <span>并发数读取设置</span>
           </>
         }
       />
@@ -206,7 +265,7 @@ export function WhoisToolPage() {
           aria-selected={mode === "batch"}
           aria-controls={batchPanelId}
           tabIndex={mode === "batch" ? 0 : -1}
-          onClick={() => setMode("batch")}
+          onClick={() => selectMode("batch")}
           onKeyDown={handleTabKeyDown}
         >
           批量查询
@@ -219,10 +278,23 @@ export function WhoisToolPage() {
           aria-selected={mode === "single"}
           aria-controls={singlePanelId}
           tabIndex={mode === "single" ? 0 : -1}
-          onClick={() => setMode("single")}
+          onClick={() => selectMode("single")}
           onKeyDown={handleTabKeyDown}
         >
           单域名查询
+        </button>
+        <button
+          id={historyTabId}
+          className="import-tab"
+          type="button"
+          role="tab"
+          aria-selected={mode === "history"}
+          aria-controls={historyPanelId}
+          tabIndex={mode === "history" ? 0 : -1}
+          onClick={() => selectMode("history")}
+          onKeyDown={handleTabKeyDown}
+        >
+          查询历史
         </button>
       </div>
 
@@ -232,6 +304,7 @@ export function WhoisToolPage() {
           onDraftChange={setBatchDraft}
           onOpenDetail={setDetailItem}
           activeDomain={detailItem?.domain ?? null}
+          composeNonce={batchComposeNonce}
         />
       </div>
 
@@ -355,6 +428,21 @@ export function WhoisToolPage() {
         </div>
       </div>
 
+      <div
+        id={historyPanelId}
+        role="tabpanel"
+        aria-labelledby={historyTabId}
+        hidden={mode !== "history"}
+      >
+        {mode === "history" ? (
+          <WhoisHistoryPanel
+            onBackfillDomains={backfillDomains}
+            onOpenInSingle={openInSingle}
+            onGoBatch={() => selectMode("batch")}
+          />
+        ) : null}
+      </div>
+
       <WhoisDetailDrawer
         item={detailItem}
         onClose={() => setDetailItem(null)}
@@ -369,17 +457,21 @@ function BatchWhoisPanel({
   onDraftChange,
   onOpenDetail,
   activeDomain,
+  composeNonce,
 }: {
   draft: string;
   onDraftChange: (value: string) => void;
   onOpenDetail: (item: WhoisBatchItem) => void;
   activeDomain: string | null;
+  composeNonce: number;
 }) {
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const inputId = useId();
   const errorId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastComposeNonceRef = useRef(composeNonce);
+  const skipAutoResumeRef = useRef(false);
   const [view, setView] = useState<View>("compose");
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -405,7 +497,21 @@ function BatchWhoisPanel({
         : null;
 
   useEffect(() => {
+    if (lastComposeNonceRef.current === composeNonce) return;
+    lastComposeNonceRef.current = composeNonce;
+    skipAutoResumeRef.current = true;
+    setView("compose");
+    setJobId(null);
+    setFormError(null);
+    setNotice(null);
+    setStatusFilter("all");
+    setDisplayOpen(false);
+    window.requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [composeNonce]);
+
+  useEffect(() => {
     if (view !== "compose" || jobId !== null) return;
+    if (skipAutoResumeRef.current) return;
     const active = currentQuery.data?.job;
     if (active?.status !== "running") return;
     queryClient.setQueryData(["whois-job", active.id], active);
@@ -667,63 +773,7 @@ function BatchWhoisPanel({
       ) : null}
       {job ? (
         <>
-          <div className="callout">
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                flexWrap: "wrap",
-                marginBottom: 8,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <Icon
-                  name={running ? "loader" : "checkCircle"}
-                  size={15}
-                  className={running ? "spin" : undefined}
-                />
-                <strong>{running ? "正在查询注册局数据" : "注册局查询完成"}</strong>
-                <span className="subtle">
-                  已完成 {job.summary.completed} / {job.summary.total}
-                </span>
-              </div>
-              <span className="subtle">创建于 {formatDateTime(job.createdAt)}</span>
-            </div>
-            <div
-              className="progress"
-              role="progressbar"
-              aria-label="注册局查询进度"
-              aria-valuemin={0}
-              aria-valuemax={job.summary.total}
-              aria-valuenow={job.summary.completed}
-            >
-              <span
-                style={{
-                  width: `${
-                    job.summary.total === 0
-                      ? 0
-                      : Math.round((job.summary.completed / job.summary.total) * 100)
-                  }%`,
-                }}
-              />
-            </div>
-            <div className="progress-meta">
-              <span>
-                已注册 {job.summary.registered} · 未注册 {job.summary.notRegistered} · 超时{" "}
-                {job.summary.timeout} · 失败 {job.summary.failed} · 无效 {job.summary.invalid}
-                {job.summary.cached > 0 ? ` · 缓存命中 ${job.summary.cached}` : ""}
-              </span>
-              <span>
-                {running
-                  ? `查询中 ${job.summary.running} · 排队 ${job.summary.queued}`
-                  : job.finishedAt
-                    ? `完成于 ${formatDateTime(job.finishedAt)}`
-                    : ""}
-              </span>
-            </div>
-          </div>
+          <WhoisJobProgress job={job} />
 
           <div className="toolbar-card" style={{ marginBottom: 0 }}>
             <div className="toolbar">

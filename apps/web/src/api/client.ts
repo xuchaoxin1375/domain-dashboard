@@ -50,6 +50,9 @@ import type {
   SyncRun,
   SyncRunCreateRequest,
   SyncRunResponse,
+  WhoisHistoryDeleteResponse,
+  WhoisHistoryListQuery,
+  WhoisHistoryListResponse,
   WhoisJob,
   WhoisJobCreateRequest,
   WhoisJobResponse,
@@ -528,8 +531,8 @@ export function retryWhoisJob(id: string): Promise<WhoisJob> {
   });
 }
 
-export async function exportWhoisJobCsv(id: string): Promise<{ filename: string }> {
-  const response = await fetch(`/api/v1/whois/jobs/${encodeURIComponent(id)}/export.csv`, {
+async function downloadWhoisCsv(path: string): Promise<{ filename: string }> {
+  const response = await fetch(`/api/v1${path}`, {
     credentials: "same-origin",
   });
   if (!response.ok) {
@@ -557,4 +560,39 @@ export async function exportWhoisJobCsv(id: string): Promise<{ filename: string 
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return { filename };
+}
+
+export function exportWhoisJobCsv(id: string): Promise<{ filename: string }> {
+  return downloadWhoisCsv(`/whois/jobs/${encodeURIComponent(id)}/export.csv`);
+}
+
+export function exportWhoisHistoryCsv(id: string): Promise<{ filename: string }> {
+  return downloadWhoisCsv(`/whois/history/${encodeURIComponent(id)}/export.csv`);
+}
+
+export function getWhoisHistory(query: WhoisHistoryListQuery): Promise<WhoisHistoryListResponse> {
+  const search = queryString(query);
+  return apiFetch(`/whois/history${search ? `?${search}` : ""}`, { cache: "no-store" });
+}
+
+export function getWhoisHistoryJob(id: string): Promise<WhoisJob> {
+  return apiFetch(`/whois/history/${encodeURIComponent(id)}`, { cache: "no-store" });
+}
+
+export function deleteWhoisHistory(id: string): Promise<WhoisHistoryDeleteResponse> {
+  return apiFetch(`/whois/history/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function deleteWhoisHistoryBatch(ids: string[]): Promise<WhoisHistoryDeleteResponse> {
+  return apiFetch("/whois/history/delete-batch", {
+    method: "POST",
+    body: JSON.stringify({ ids }),
+  });
+}
+
+export function clearWhoisHistory(): Promise<WhoisHistoryDeleteResponse> {
+  return apiFetch("/whois/history/clear-all", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }

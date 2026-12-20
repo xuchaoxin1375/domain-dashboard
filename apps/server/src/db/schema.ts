@@ -168,6 +168,43 @@ export const nameserverBatchOperations = sqliteTable(
   ],
 );
 
+export const whoisJobs = sqliteTable(
+  "whois_jobs",
+  {
+    id: text("id").primaryKey(),
+    status: text("status").notNull(),
+    concurrency: integer("concurrency").notNull(),
+    summaryJson: text("summary_json").notNull().default("{}"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("whois_jobs_created_idx").on(table.createdAt),
+    index("whois_jobs_status_idx").on(table.status),
+  ],
+);
+
+export const whoisJobItems = sqliteTable(
+  "whois_job_items",
+  {
+    jobId: text("job_id")
+      .notNull()
+      .references(() => whoisJobs.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    domain: text("domain").notNull(),
+    status: text("status").notNull(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }),
+    itemJson: text("item_json").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.jobId, table.position] }),
+    index("whois_job_items_job_status_idx").on(table.jobId, table.status),
+    index("whois_job_items_domain_idx").on(table.domain),
+  ],
+);
+
 export const sessions = sqliteTable("sessions", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull().default("local"),

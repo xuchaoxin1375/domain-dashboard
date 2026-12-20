@@ -69,3 +69,4 @@
 | [SPEC-0018](0018-nameserver-batch-feedback.md) | 名称服务器批次执行反馈与故障处理改进 | Accepted | 2026-12-20 | [设计说明](../design/nameserver-batch-execution.md) |
 | [SPEC-0019](0019-frontend-build-recovery.md) | 前端构建版本检测与资源加载失败恢复 | Implemented | 2026-12-20 | [设计说明](../design/frontend-build-recovery.md) |
 | [SPEC-0020](0020-default-list-page-size.md) | 设置页开放默认列表项目数 | Implemented | 2026-12-20 | [设计说明（兼任 spec）](0020-default-list-page-size.md)、[设置页面设计](../design/settings-page.md) |
+| [SPEC-0021](0021-whois-history-concurrency.md) | 注册局查询并发状态与查询历史 | Implemented | 2026-12-20 | [设计说明](../design/whois-history-concurrency.md) |

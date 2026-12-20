@@ -1,9 +1,9 @@
 ## 域名注册局 WHOIS/RDAP 查询设计
 
-- 状态：Accepted，2026-12-15 已按“独立工具页 + 字段补全”改版实现并在实际入口走查
+- 状态：Accepted，2026-12-15 已按“独立工具页 + 字段补全”改版实现并在实际入口走查；2026-12-20 扩展查询历史与并发设置（[SPEC-0021](../specs/0021-whois-history-concurrency.md)）
 - 日期：2026-12-15
-- 关联：[API 契约](api-contract.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[域名管理面板架构设计](../architecture.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
-- 参考实现：`C:/repos/domain-checker` 的核心查询链路与确定性判定规则；不移植其 Flask 任务中心、暂停/继续、执着模式、独立历史、多主题与 DNS/HTTP 探测。
+- 关联：[API 契约](api-contract.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[域名管理面板架构设计](../architecture.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
+- 参考实现：`C:/repos/domain-checker` 的核心查询链路、确定性判定规则与历史/并发配置思路；不移植其 Flask 任务中心、暂停/继续、执着模式、查询模式、多主题与 DNS/HTTP 探测。2026-12-20 起批量任务历史、并发配置与重启中断恢复按 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md) 扩展。
 
 ### 背景与问题
 
@@ -11,19 +11,19 @@
 - 批量查询最初放在域名页弹窗里，操作空间有限且结果字段较少，不适合作为独立工具长期使用。
 - 现有 `domain-checker` 已实现 RDAP(Registration Data Access Protocol, 注册数据访问协议) 优先、WHOIS 回退、超时与未注册判定，但它是独立 Python 应用；在面板内再嵌一个服务会引入第二套进程、数据库与界面。
 - 只读统计当前本地库为 `.com` 875 个、`.top` 4 个，两者都有 RDAP；但 IANA(Internet Assigned Numbers Authority, 互联网号码分配局) RDAP Bootstrap 不覆盖 `.cn`、`.io`、`.de` 等常见 TLD(Top-Level Domain, 顶级域)，纯 RDAP 无法覆盖用户可能粘贴的域名。
-- 需要在不新增 SQLite 表、不持久化个人联系数据的前提下，提供侧边栏可打开的独立 WHOIS 工具页：单域名深查、批量查询、逐项详情、失败或超时重试与 CSV(Comma-Separated Values, 逗号分隔值) 导出，同时保留域名详情抽屉内的按需查询。
+- 需要在不持久化完整联系人与原始响应的前提下，提供侧边栏可打开的独立 WHOIS 工具页：单域名深查、批量查询、逐项详情、失败或超时重试与 CSV(Comma-Separated Values, 逗号分隔值) 导出，同时保留域名详情抽屉内的按需查询；2026-12-20 扩展了本地查询历史与设置页并发配置。
 
 ### 目标
 
 - 新增独立工具页 `/whois`，在侧边栏“操作”分组提供“注册局查询”入口；页面同时承载单域名深查与批量查询、逐域进度、结果筛选、详情抽屉、失败或超时项重试、CSV 导出与内存任务恢复。
 - 界面名称统一为“注册局查询”（侧边栏、面包屑、页面标题、批量条、状态文案与无障碍标签）；域名页仅保留批量条“注册局查询（N）”跳转工具页并预填当前勾选域名，工具栏不重复提供入口；详情抽屉保留按需单域名查询，并提供“在工具页打开”。
 - 服务端统一封装 RDAP 优先与 WHOIS 回退，并归一化结果；补全 rdapper 可提供的注册局与注册商公开字段，严格区分已注册、未注册、超时、失败与无效，不把空响应、超时或 TLD 不支持误报为未注册。
-- 结果只保存在服务端内存缓存与当前或最近一次内存任务中；不做数据库迁移，不写历史记录、原始响应或联系人数据到磁盘。
+- 单域名查询结果与服务端内存缓存仅保存在内存；批量任务另按 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md) 将结构化公开结果写入本地 SQLite 查询历史，不保存原始响应、完整联系人或写入 `domains` 表。
 
 ### 非目标
 
-- 不做历史任务中心、定时查询、跨重启恢复或持久化查询记录。
-- 不提供暂停、继续、取消、执着模式、查询模式切换、代理配置界面或并发调参；批量任务按固定保守参数在服务端运行至完成。
+- 不做独立历史任务中心路由、定时查询、跨重启恢复执行中的任务或暂停/继续；查询历史在 `/whois` 的“查询历史”页签查看，服务重启后运行中历史标记为 `interrupted`。
+- 不提供暂停、继续、取消、执着模式、查询模式切换或代理配置界面；批量任务并发数由设置页全局配置 `whois.concurrency`（`1–32`，默认 `2`），创建任务时读取并固化，任务运行至完成或服务重启中断。
 - 不做 DNS(Domain Name System, 域名系统) 解析检查、A/AAAA 记录查询或 HTTP 可达性探测，也不据此判定“停止解析”；返回状态中的 `clientHold` / `serverHold` 只作为提示展示。
 - 不返回或展示完整联系人对象（注册人 / 管理 / 技术 / 账单联系人、vCard、脱敏字段明细 redactions）；仅保留注册商或滥用联系邮箱，保持原隐私边界。
 - 不做文件导入或拖拽上传；批量入口只覆盖域名页勾选、工具页多行粘贴与 URL 参数预填。
@@ -35,7 +35,7 @@
 - 工具页形态：独立页面替换原域名页 WHOIS 批量弹窗（原 `WhoisBatchDialog` 移除）；域名页仅保留批量条“注册局查询（N）”跳转工具页并预填，工具栏不重复提供入口；路由 `/whois`、服务端 API 与 CSV 文件名前缀保持兼容；详情抽屉保留单域名查询并可跳转到工具页。
 - 字段补全范围：补全注册局与注册商公开字段到共享 DTO、批量结果表（可显示/隐藏与列宽持久化）、详情抽屉与单域名详情视图；联系人保持仅滥用邮箱的隐私边界。
 - 协议与解析：服务端使用 `rdapper`，RDAP 优先、必要时回退 43 端口 WHOIS；锁定精确版本。
-- 结果保留：仅内存缓存，不新增数据表。
+- 结果保留：单域名结果与 1 小时缓存仅内存；批量任务结构化公开结果持久化到 `whois_jobs` / `whois_job_items`（不含 `raw`），历史不自动清理，支持手动删除/清理，详见 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md)。
 
 ### 关键决策
 
@@ -46,9 +46,11 @@
 | 模块 | 职责 |
 |---|---|
 | `whois/lookup.ts` | 封装 `rdapper`，维护 IANA RDAP Bootstrap 缓存与结果缓存，负责输入归一化、字段映射、状态判定与错误映射 |
-| `whois/jobs.ts` | 单槽内存任务管理器：创建、固定并发执行、汇总、失败或超时项重试、最近一次任务读取、测试/关闭清理 |
+| `whois/jobs.ts` | 单槽内存任务管理器：创建、按任务并发执行、项开始时间、汇总、失败或超时项重试、最近一次任务读取、历史写入回调、测试/关闭清理 |
+| `whois/model.ts` | 空批量项、任务汇总与中断失败文案等共享模型 |
+| `whois/history.ts` | 查询历史 SQLite 存储：创建/更新任务与项、分页列表与搜索、详情、删除/批量删除/清空、启动恢复中断任务 |
 | `whois/csv.ts` | 批量结果 CSV 导出与文件名生成 |
-| `routes/whois.ts` | 注册任意域名单查、抽屉单查、批量任务、当前任务、任务读取、重试、CSV 导出路由；只做参数校验与响应编排 |
+| `routes/whois.ts` | 注册任意域名单查、抽屉单查、批量任务、当前任务、任务读取、重试、历史列表/详情/删除/清理/CSV 导出路由；只做参数校验与响应编排 |
 | `packages/shared/src/whois.ts` | 共享常量、Zod 契约与 DTO 类型，经 `packages/shared/src/index.ts` 导出 |
 
 - 依赖：在 `apps/server/package.json` 精确锁定 `rdapper@0.18.0`。设计时其要求 Node.js `>=20`、ESM、MIT 许可，直接依赖仅 `tldts`；项目当前 Node.js 24 与 ESM 形态匹配，依赖只进入服务端，不影响前端构建预算。`rdapper` 仍为 `0.x` 版本，必须通过自有服务封装，升级时以封装层契约测试为准。
@@ -77,13 +79,15 @@ sequenceDiagram
     S-->>W: 完整结果(含原始响应、尝试路径)
   else 批量查询
     W->>A: POST /api/v1/whois/jobs
-    A->>J: 归一化、去重、创建内存任务
-    J-->>W: 202 任务快照
-    loop 并发 2，逐域名处理
+    A->>J: 归一化、去重、读取 whois.concurrency 并创建任务
+    J->>J: 写入 whois_jobs / whois_job_items（不含 raw）
+    J-->>W: 202 任务快照（含 concurrency）
+    loop 并发上限 job.concurrency（默认 2），逐域名处理
       J->>S: lookup(domain)
       S->>R: lookup(domain)
       R-->>S: RDAP 优先，必要时 WHOIS 回退
       S-->>J: 映射结果
+      J->>J: 更新项终态、startedAt 与任务汇总
     end
     loop 每秒轮询直到完成
       W->>A: GET /api/v1/whois/jobs/:id
@@ -98,7 +102,7 @@ sequenceDiagram
 - 调用 `rdapper.lookup(domain, options)`，关键选项固定如下：
   - `rdapFollowLinks: false`：注册局 RDAP 响应已包含核心字段，不跟随 related/entity 链接，避免额外请求和外部链接面。
   - `followWhoisReferral: true`、`maxWhoisReferralHops: 2`：保留 WHOIS 注册商 referral 补全。
-  - `includeRaw: true`：单域名结果保留原始响应供抽屉与工具页折叠查看；批量任务项不通过 API 返回原始响应，只保存在内存结果中。
+  - `includeRaw: true`：单域名结果保留原始响应供抽屉与工具页折叠查看；批量任务项不通过 API 返回原始响应，内存任务项与历史记录均不保存 `raw`。
   - `timeoutMs: 8000`：单次网络操作超时；`deadlineMs: 20000`：单域名整体硬上限。
   - `customBootstrapData`：传入服务端缓存的 [IANA RDAP Bootstrap](https://data.iana.org/rdap/dns.json) 数据，避免每个域名重复请求该文件。
 - IANA RDAP Bootstrap 缓存只存内存：成功结果 TTL(Time To Live, 存活时间) 24 小时；拉取使用单飞 Promise，避免并发重复请求；刷新失败时保留旧数据继续使用；无任何缓存且拉取失败时进入 5 分钟负缓存。
@@ -223,6 +227,15 @@ sequenceDiagram
 
   任务运行中返回 `409 WHOIS_JOB_RUNNING`；完成后按输入顺序导出 CSV，`text/csv; charset=utf-8`，带 UTF-8 BOM，文件名格式 `domain-dashboard_whois_<YYYY-MM-DD_HHmm>.csv`。列包含域名、状态、来源、顶级域、注册局、经销商、注册商、IANA ID、注册商网站/邮箱/电话/地址、状态码与状态说明、注册/更新/到期/删除时间、转移锁、名称服务器与 IP、DNSSEC 与 DS 记录、隐私、滥用邮箱、WHOIS 服务器、RDAP 服务器、警告、错误码、错误说明、查询尝试路径摘要、查询时间、耗时与缓存标记；不包含原始响应。对外部来源文本做标准 CSV 引号转义与公式注入防护(以 `= + - @` 开头的文本单元格前置单引号)。
 
+- 查询历史端点（2026-12-20 新增，完整 schema 见 [API 契约](api-contract.md#注册局-whoisrdap-查询)）：
+  - `GET /api/v1/whois/history`：分页列表，支持 `page`、`pageSize`、`status` 与 `q`（任务 ID 或域名搜索）。
+  - `GET /api/v1/whois/history/:id`：历史任务详情（含 `concurrency`、`items`、`startedAt`，不含 `raw`）。
+  - `DELETE /api/v1/whois/history/:id`：删除单条历史与明细；运行中返回 `409 WHOIS_JOB_RUNNING`。
+  - `POST /api/v1/whois/history/delete-batch`：批量删除历史（1–500 个 ID）；存在运行中记录时整体拒绝。
+  - `POST /api/v1/whois/history/clear-all`：清理全部历史；存在运行中记录时返回 `409`。
+  - `GET /api/v1/whois/history/:id/export.csv`：导出历史任务 CSV，格式与当前任务导出一致；运行中返回 `409`。
+- `WhoisJob` 新增 `concurrency`，`WhoisBatchItem` 新增 `startedAt`，任务状态新增 `interrupted`；创建任务时读取 `whois.concurrency` 并固化，重试沿用。
+
 任务响应结构：
 
 ```json
@@ -252,18 +265,18 @@ sequenceDiagram
 
 #### 批量任务模型
 
-- 进程内单槽任务：同一时间只保留一个任务对象，即当前任务或最近一次已完成任务；任务不落库，重启后丢失。
-- 任务状态只有 `running` 与 `completed`：仍有排队或运行项时为 `running`；全部项进入终态后为 `completed`。即使全部项失败也以 `completed` 结束，由汇总计数表达失败，不增加 `failed` 任务状态。
-- 逐项状态：`queued` → `running` → `registered` / `not_registered` / `invalid` / `timeout` / `failed`；`invalid` 项在创建任务时直接进入终态，不进入执行队列。
-- 执行并发固定为 2；每个域名独立捕获错误与超时，单项失败不影响其他项；任务按输入顺序保存项数组，进度与结果均由项数组实时派生。
-- 重试只针对 `failed` 与 `timeout`；重试期间任务回到 `running`，完成后可再次重试或导出。
-- 离开页面、切换路由或浏览器刷新不停止任务；服务端继续执行至完成。重新进入 `/whois` 通过 `GET /whois/jobs/current` 恢复显示。
+- 进程内单槽任务：同一时间只保留一个任务对象，即当前任务或最近一次已完成任务；任务同时写入本地 SQLite 查询历史并逐项更新，服务重启后内存任务丢失但历史可查。
+- 任务状态为 `running`、`completed` 与 `interrupted`：仍有排队或运行项时为 `running`；全部项进入终态后为 `completed`；服务重启恢复时遗留 `running` 记录置为 `interrupted`，未完成项写为 `failed(INTERRUPTED)` 并保留已完成项。即使全部项失败也以 `completed` 结束，由汇总计数表达失败。
+- 逐项状态：`queued` → `running` → `registered` / `not_registered` / `invalid` / `timeout` / `failed`；`invalid` 项在创建任务时直接进入终态，不进入执行队列；项新增 `startedAt` 记录开始执行时间。
+- 执行并发上限取任务创建时读取的 `whois.concurrency`（`1–32`，默认 `2`），重试沿用任务上的 `concurrency`；每个域名独立捕获错误与超时，单项失败不影响其他项；任务按输入顺序保存项数组，进度与结果均由项数组实时派生。
+- 重试只针对 `failed` 与 `timeout`；重试期间任务回到 `running`，完成后可再次重试或导出；历史记录同步更新。
+- 离开页面、切换路由或浏览器刷新不停止任务；服务端继续执行至完成。重新进入 `/whois` 通过 `GET /whois/jobs/current` 恢复显示；历史记录通过 `/api/v1/whois/history` 分页查看、详情、导出与删除/清理，详见 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md)。
 
 #### 界面交互
 
 **独立工具页 `/whois`**
 
-- 路由 `/whois`（懒加载页面），侧边栏“操作”分组提供“注册局查询”入口，面包屑为“控制台 / 注册局查询”。页面标题“注册局查询”，说明 RDAP 优先、WHOIS 回退与仅内存保留。
+- 路由 `/whois`（懒加载页面），侧边栏“操作”分组提供“注册局查询”入口，面包屑为“控制台 / 注册局查询”。页面标题“注册局查询”，说明 RDAP 优先、WHOIS 回退、查询历史保存在本地数据库且不保存原始响应；页面元信息展示“查询历史已保存”“结果缓存 1 小时 · 最多 1000 条”“并发数读取设置”。
 - 页内用页签切换“批量查询”与“单域名查询”，切换页签保留各自输入草稿；默认打开“批量查询”。
 - URL 参数：
   - `?domains=a,b,c`（域名页批量入口）→ 打开“批量查询”页签并预填多行输入；按逗号或换行拆分。
@@ -310,12 +323,13 @@ sequenceDiagram
 |---|---|
 | 单次批量上限 | 500 个非空条目，`MAX_WHOIS_BATCH = 500` |
 | 单域名输入上限 | 300 字符 |
-| 批量并发 | 2，固定不可配 |
+| 批量并发 | 设置页 `whois.concurrency` 全局配置 `1–32`，默认 `2`；创建任务时读取并固化，重试沿用任务值 |
 | 单次网络超时 / 单域名上限 | `8000 ms` / `20000 ms` |
-| 结果缓存 | 内存，TTL 1 小时，最多 1000 条，仅缓存已注册与未注册 |
+| 结果缓存 | 内存，TTL 1 小时，最多 1000 条，仅缓存已注册与未注册；历史不作为缓存来源 |
 | IANA Bootstrap 缓存 | 内存，TTL 24 小时，失败负缓存 5 分钟，失败保留旧值 |
-| 原始响应保留 | 仅内存结果与单域名响应；单条上限 200000 字符；不写日志、不落盘、不进 CSV |
-| 任务保留 | 仅当前或最近一次任务，进程重启后丢失 |
+| 原始响应保留 | 仅内存单域名响应；单条上限 200000 字符；批量任务项与 SQLite 历史均不保存 `raw`；不写日志、不进历史与 CSV |
+| 查询历史 | 本地 SQLite `whois_jobs` / `whois_job_items`，保存任务摘要与结构化公开结果（不含 `raw` 与完整联系人）；默认保留，支持分页/搜索/筛选/详情/导出/删除/清空；启动时把遗留 `running` 标记为 `interrupted` |
+| 任务保留 | 内存仅当前或最近一次任务，进程重启后丢失；历史记录持久化，重启后仍可查看，未完成任务显示中断原因 |
 | 联系信息 | 仅返回注册商公开联系方式与 `abuseEmail`；不返回完整联系人对象，不落盘 |
 | 请求保护 | `POST` 均走全局认证与 CSRF 校验；请求体沿用全局 1 MB 上限 |
 | 外部请求安全 | 域名限定为经校验的可注册域名；RDAP 地址只来自 IANA Bootstrap；不跟随 RDAP 链接；WHOIS referral 的主机与解析地址由 `rdapper` 校验 |
@@ -331,8 +345,9 @@ sequenceDiagram
 - 批量查询的单域名失败、超时或限流只影响该行，任务继续执行；用户可稍后重试失败或超时项，重试不改变 `not_registered`、`invalid` 或已成功项。
 - `rdapper` 的 RDAP 失败会按其策略回退 WHOIS；两者都失败时返回带错误码的 `failed` / `timeout`，不伪造注册数据；`attempts` 保留每一步失败信息供详情排障。
 - IANA Bootstrap 不可达时使用旧缓存；无旧缓存时本批直接走 WHOIS，避免每个域名重复等待同样的网络超时。
-- 离开工具页、切换页签或刷新页面不影响服务端批量任务；重新进入 `/whois` 读取 `current` 即可恢复。服务重启后内存任务与缓存丢失，前端将 `current: null` 视为无任务，不重放旧请求。
-- 服务关闭时 `dispose()` 停止调度并中止在途查询，不把中断写入任何持久化状态。
+- 离开工具页、切换页签或刷新页面不影响服务端批量任务；重新进入 `/whois` 读取 `current` 即可恢复。服务重启后内存任务与缓存丢失，前端将 `current: null` 视为无任务，不重放旧请求；历史记录保留，启动恢复把运行中任务标记为 `interrupted` 并为未完成项写入 `INTERRUPTED` 失败原因，已完成结果与历史导出保持可用。
+- 服务关闭时 `dispose()` 停止调度并中止在途查询，不把中断写入内存任务状态；历史状态由下次启动恢复统一收敛为 `interrupted`。
+- 历史写入失败不使内存查询失败，记录脱敏日志并可继续完成任务；运行中历史记录拒绝删除、批量删除、清空与导出（`409 WHOIS_JOB_RUNNING`）。
 
 ### 验收与验证
 
@@ -357,7 +372,7 @@ sequenceDiagram
 - 共享契约：`packages/shared/src/whois.ts`、`packages/shared/src/whois.test.ts`、`packages/shared/src/index.ts`。
 - 前端：新增 `apps/web/src/pages/WhoisToolPage.tsx`、`apps/web/src/components/WhoisDetails.tsx`、`apps/web/src/components/WhoisResultTable.tsx`、`apps/web/src/components/WhoisDetailDrawer.tsx`；修改 `apps/web/src/components/DomainDrawer.tsx`、`apps/web/src/pages/DomainsPage.tsx`、`apps/web/src/components/AppShell.tsx`、`apps/web/src/App.tsx`、`apps/web/src/api/client.ts`、`apps/web/src/api/queries.ts`、`apps/web/src/lib/table-prefs.ts`；删除 `apps/web/src/components/WhoisBatchDialog.tsx`；未新增表格样式或私有单元格 CSS。
 - 文档：本设计文档、`README.md` 功能说明与文档索引、`docs/design/api-contract.md` 端点契约、`docs/architecture.md` 模块说明、`docs/runbook.md` 出站网络说明、`docs/design/frontend-table-design.md` 与 `apps/web/src/components/table/README.md` 参考入口、`DESIGN.md`。
-- 不涉及：`apps/server/src/db/schema.ts`、数据库迁移文件、`domains` 表字段。
+- 原版不涉及 `apps/server/src/db/schema.ts` 与数据库迁移文件；2026-12-20 扩展新增 `0007_whois_history.sql` 与 `whois_jobs` / `whois_job_items` 表，仍不涉及 `domains` 表字段与注册商凭据。
 
 ### 实现结果(2026-12-15 改版)
 
@@ -385,3 +400,10 @@ sequenceDiagram
   - `pnpm check` 通过（shared 32、server 373 通过/2 跳过、desktop 21、web 47、ops 30、windows 5、electron 6；Biome 0 error / 224 条既有 warning）；`pnpm build` 通过，首屏预算 `assets/index-DwY7g8DV.js` 361.17 kB minified / 111.76 kB gzip。
   - 使用当前构建与数据库副本在临时回环免密实例走查：域名页侧边栏为“注册局查询”、工具栏已无重复入口；勾选 `accesmotofrplus.com` 与 `accessoireheritagemeta.com` 后批量条显示“注册局查询（2）”，点击跳转 `/whois?domains=...` 并预填 2 个域名；开始查询后完成 2/2，进度/筛选/结果表/详情抽屉的无障碍名称与可见标题均为注册局查询，结果仍展示注册局、名称服务器与 EPP 域名状态（`accesmotofrplus.com` 返回 `ns1.ultahost.com` 至 `ns4.ultahost.com` 与 `ok`）；`/whois?domain=...` 单查页签预填正常；浏览器控制台 0 错误，临时服务 stderr 0 错误（仅 `DD_AUTH_MODE=off` 预期提示），临时实例与数据副本已清理。
   - 实际入口 `http://127.0.0.1:8765/` 已通过 `node scripts/ops.mjs restart` 重启，`pnpm ops status --json` 显示 `running: ok`、`buildChanged: false`、局域网密码模式；8765 返回的 `DomainsPage`、`WhoisToolPage` 与入口资源均含“注册局查询”且不含旧批量条文案“WHOIS 查询（”。8765 当前需密码登录，未在已登录页面完成实际入口 UI 走查（已用同一构建的临时免密实例完成），待在用户登录后的实际页面验收确认。
+
+### 并发状态与查询历史扩展结果（2026-12-20）
+
+- 新增设置项 `whois.concurrency`（1–32，默认 2），设置页增加“注册局查询”分组；批量任务 `WhoisJob.concurrency` 固化创建时并发，`WhoisBatchItem.startedAt` 记录项开始时间，重试沿用任务并发。
+- 新增 `whois_jobs` / `whois_job_items` 表与迁移 `0007_whois_history.sql`，逐项落库结构化公开结果（不含 `raw` 与完整联系人）；服务启动恢复把遗留 `running` 置为 `interrupted`，未完成项写为 `failed(INTERRUPTED)`，已完成项保留。
+- `/whois` 新增“查询历史”页签与并发状态区：任务视图展示并发上限、运行中/排队、当前槽位域名与各自耗时、空闲槽位、整体进度与总耗时；历史页签支持分页、状态筛选、任务 ID/域名搜索、详情（复用结果表/显示选项/行详情抽屉，无原始响应）、CSV 导出、回填域名、单条/批量删除、清理全部与运行中保护；新增接口与错误语义见 [API 契约](api-contract.md)。
+- 验证：`pnpm check` 与 `pnpm build` 通过（首屏预算 367.53 kB / 113.26 kB gzip）；实际入口 8765 已重启并验证最新构建资源，完整 UI 走查在临时回环免密实例的同一构建上完成，证据与 1280/1440 量测结果见 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md) 与 [SPEC-0021](../specs/0021-whois-history-concurrency.md)；8765 密码登录后的实际页面待用户验收。

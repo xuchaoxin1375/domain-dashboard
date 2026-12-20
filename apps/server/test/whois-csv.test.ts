@@ -59,10 +59,12 @@ function makeJob(): WhoisJob {
     fetchedAt: "2026-12-15T08:00:00.000Z",
     durationMs: 120,
     cached: false,
+    startedAt: "2026-12-15T08:00:00.000Z",
   };
   return {
     id: "job-1",
     status: "completed",
+    concurrency: 2,
     createdAt: "2026-12-15T08:00:00.000Z",
     startedAt: "2026-12-15T08:00:00.000Z",
     finishedAt: "2026-12-15T08:00:05.000Z",

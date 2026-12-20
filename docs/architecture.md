@@ -60,7 +60,7 @@ flowchart LR
 - `sync`：列表同步、详情补全、同步任务状态、断点续跑。
 - `nameservers`：预览、校验、执行、回读、回滚。
 - `operations`：写操作账本、逐域名结果、审计。
-- `whois`：RDAP 优先/WHOIS 回退的注册局查询封装、注册局/注册商公开字段映射、IANA Bootstrap 与结果内存缓存、单槽内存批量任务与 CSV 导出；不落库。
+- `whois`：RDAP 优先/WHOIS 回退的注册局查询封装、注册局/注册商公开字段映射、IANA Bootstrap 与结果内存缓存、单槽内存批量任务、并发状态（任务创建时读取 `whois.concurrency`）、SQLite 查询历史（`whois_jobs` / `whois_job_items`，保存结构化公开结果但不含 `raw` 与完整联系人）与 CSV 导出；单域名结果与缓存不落库。
 - `auth`：免密本地会话与可选密码模式（首次设置、登录、会话、CSRF、登录限流）。
 - `jobs`：Croner 调度、进程内任务锁、启动时中断恢复。
 
@@ -90,7 +90,7 @@ flowchart LR
 - `domains(status_norm)`、`domains(expires_at)`、`domains(provider)`、`domains(tld)` 普通索引。
 - `sync_runs(account_id, started_at)`、`operations(created_at)`、`operation_items(operation_id, status)`。
 - SQLite 开启 WAL(Write-Ahead Logging, 预写日志) 与 `busy_timeout`；写操作串行化。
-- WHOIS/RDAP 查询结果、IANA Bootstrap 与批量任务只保存在服务端内存，不创建数据表；服务重启后清空，不写 `domains` 表。设计与状态判定见[域名注册局 WHOIS/RDAP 查询设计](design/whois-lookup.md)。
+- 单域名 WHOIS/RDAP 结果、IANA Bootstrap 与内存结果缓存保存在服务端内存且不创建数据表；批量任务同时写入本地 SQLite `whois_jobs` / `whois_job_items` 查询历史（不保存 `raw` 与完整联系人，不写 `domains` 表），服务重启后历史仍可查看，运行中记录标记为 `interrupted` 并把未完成项记为 `failed(INTERRUPTED)`。设计与状态判定见[域名注册局 WHOIS/RDAP 查询设计](design/whois-lookup.md)、[注册局查询并发状态与查询历史设计](design/whois-history-concurrency.md)与 [API 契约](design/api-contract.md)。
 
 ### 状态模型
 
@@ -311,11 +311,17 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 | `GET /api/v1/domains/:id` | 域名详情、原始状态、NS、最近操作 |
 | `POST /api/v1/whois/lookup` | 工具页任意单域名的 RDAP/WHOIS 注册局数据查询 |
 | `POST /api/v1/domains/:id/whois` | 查询详情抽屉当前域名的 RDAP/WHOIS 注册局数据 |
-| `POST /api/v1/whois/jobs` | 创建内存中的 WHOIS 批量查询任务 |
-| `GET /api/v1/whois/jobs/current` | 当前运行中或最近一次完成的 WHOIS 任务 |
-| `GET /api/v1/whois/jobs/:id` | WHOIS 任务进度与逐项结果 |
-| `POST /api/v1/whois/jobs/:id/retry` | 重试 WHOIS 任务中的失败或超时项 |
-| `GET /api/v1/whois/jobs/:id/export.csv` | 导出已完成的 WHOIS 任务结果 CSV |
+| `POST /api/v1/whois/jobs` | 创建批量查询任务（读取并固化 `whois.concurrency`，写入历史） |
+| `GET /api/v1/whois/jobs/current` | 当前运行中或最近一次完成的批量查询内存任务 |
+| `GET /api/v1/whois/jobs/:id` | 当前/最近一次内存任务进度与逐项结果（含 `concurrency` 与 `startedAt`） |
+| `POST /api/v1/whois/jobs/:id/retry` | 重试批量任务中的失败或超时项（沿用任务并发） |
+| `GET /api/v1/whois/jobs/:id/export.csv` | 导出已完成的内存任务结果 CSV |
+| `GET /api/v1/whois/history` | 分页查询历史列表（状态筛选、任务 ID/域名搜索） |
+| `GET /api/v1/whois/history/:id` | 查询历史任务详情（结构化公开结果，不含 `raw`） |
+| `DELETE /api/v1/whois/history/:id` | 删除单条历史（运行中返回 409） |
+| `POST /api/v1/whois/history/delete-batch` | 批量删除历史（运行中返回 409） |
+| `POST /api/v1/whois/history/clear-all` | 清理全部历史（存在运行中任务返回 409） |
+| `GET /api/v1/whois/history/:id/export.csv` | 导出历史任务结果 CSV（运行中返回 409） |
 | `GET /api/v1/stats/summary` | 统计卡片与分布；接受与列表相同的筛选参数 |
 | `POST /api/v1/sync` | 触发账号或全量同步 |
 | `GET /api/v1/sync/runs/:id` | 同步进度与逐账号结果 |
@@ -340,7 +346,7 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 | 仪表盘 | 快速判断组合健康度 | 总数、正常、即将到期、异常、未知、按注册商/TLD 分布、最后同步时间 |
 | 域名 | 查找、筛选、批量操作 | 服务端分页表格、筛选条、批量选择、列宽、域名导出（默认 XLSX，可选 CSV）、详情抽屉、行右键上下文菜单、批量条注册局查询入口 |
 | 域名详情 | 判断单个域名风险 | 状态原始值、到期/续费、NS、锁、隐私、同步错误、注册局 WHOIS/RDAP 数据（可跳转工具页）、最近操作 |
-| 注册局查询 | 单域名深查与批量查询注册局数据 | 批量粘贴与进度、状态筛选、结果表显示选项与详情抽屉、失败/超时重试、CSV 导出、单域名完整公开字段/EPP 状态说明/名称服务器与 IP/DNSSEC DS/查询尝试路径/原始响应 |
+| 注册局查询 | 单域名深查、批量查询与查询历史 | 批量粘贴、并发状态（并发上限/运行中/排队/当前槽位域名与耗时）、状态筛选、结果表显示选项与详情抽屉、失败/超时重试、CSV 导出、查询历史列表/详情/搜索/导出/回填域名/删除与清理、设置页全局并发数（1–32），单域名完整公开字段/EPP 状态说明/名称服务器与 IP/DNSSEC DS/查询尝试路径/原始响应 |
 | NS 变更向导 | 安全地批量改 NS | 选择域名、输入目标 NS、diff、风险提示、确认、进度、逐条结果 |
 | 账号 | 管理注册商连接 | 新增/编辑、移除账号（确认本地缓存与可选 CSV 行删除）、同步账号配置（导入行与待移除账号）、连接测试、只读/可写、最后同步、错误 |
 | 操作审计 | 追溯写操作 | 时间、账号、动作、结果、before/after、请求 ID、回滚入口 |

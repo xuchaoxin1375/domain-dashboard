@@ -1,18 +1,22 @@
 import { randomUUID } from "node:crypto";
 import {
+  DEFAULT_WHOIS_CONCURRENCY,
   MAX_WHOIS_BATCH,
+  MAX_WHOIS_CONCURRENCY,
+  MIN_WHOIS_CONCURRENCY,
   type WhoisBatchItem,
   type WhoisJob,
   type WhoisLookupResult,
-  type WhoisSummary,
 } from "@domain-dashboard/shared";
 import { HttpError } from "../http/errors.js";
+import type { WhoisJobHistoryRecorder } from "./history.js";
 import {
   invalidWhoisResult,
   normalizeWhoisInput,
   type WhoisServiceLookupOptions,
   whoisErrorMessage,
 } from "./lookup.js";
+import { emptyWhoisBatchItem, summarizeWhoisItems } from "./model.js";
 
 export interface WhoisLookupProvider {
   lookup(domain: string, options?: WhoisServiceLookupOptions): Promise<WhoisLookupResult>;
@@ -20,6 +24,9 @@ export interface WhoisLookupProvider {
 
 export interface WhoisJobManagerOptions {
   concurrency?: number;
+  concurrencyProvider?: () => number;
+  history?: WhoisJobHistoryRecorder;
+  onHistoryError?: (error: unknown, jobId: string) => void;
   now?: () => number;
   createId?: () => string;
 }
@@ -29,109 +36,14 @@ interface JobState {
   retryDomains: Set<string>;
 }
 
-function emptyBatchItem(
-  domain: string,
-  status: WhoisBatchItem["status"] = "queued",
-): WhoisBatchItem {
-  return {
-    domain,
-    status,
-    source: null,
-    tld: null,
-    unicodeName: null,
-    punycodeName: null,
-    registry: null,
-    reseller: null,
-    registrar: null,
-    registrarIanaId: null,
-    registrarUrl: null,
-    registrarEmail: null,
-    registrarPhone: null,
-    registrarAddress: null,
-    statuses: [],
-    statusDetails: [],
-    holdStatuses: [],
-    createdAt: null,
-    updatedAt: null,
-    expiresAt: null,
-    deletionDate: null,
-    transferLock: null,
-    nameservers: [],
-    nameserverDetails: [],
-    dnssec: null,
-    dsRecords: [],
-    privacyEnabled: null,
-    abuseEmail: null,
-    whoisServer: null,
-    rdapServers: [],
-    attempts: [],
-    errorCode: null,
-    errorMessage: null,
-    warnings: [],
-    fetchedAt: null,
-    durationMs: 0,
-    cached: false,
-  };
-}
-
 function invalidBatchItem(domain: string, now: number): WhoisBatchItem {
   const { raw: _raw, ...item } = invalidWhoisResult(domain, new Date(now));
-  return item;
+  return { ...item, startedAt: null };
 }
 
 function applyLookupResult(item: WhoisBatchItem, result: WhoisLookupResult): void {
   const { raw: _raw, ...fields } = result;
-  Object.assign(item, fields, { domain: item.domain });
-}
-
-export function summarizeWhoisItems(items: readonly WhoisBatchItem[]): WhoisSummary {
-  let queued = 0;
-  let running = 0;
-  let registered = 0;
-  let notRegistered = 0;
-  let invalid = 0;
-  let timeout = 0;
-  let failed = 0;
-  let cached = 0;
-  for (const item of items) {
-    switch (item.status) {
-      case "queued":
-        queued += 1;
-        break;
-      case "running":
-        running += 1;
-        break;
-      case "registered":
-        registered += 1;
-        if (item.cached) cached += 1;
-        break;
-      case "not_registered":
-        notRegistered += 1;
-        if (item.cached) cached += 1;
-        break;
-      case "invalid":
-        invalid += 1;
-        break;
-      case "timeout":
-        timeout += 1;
-        break;
-      case "failed":
-        failed += 1;
-        break;
-    }
-  }
-  return {
-    total: items.length,
-    completed: registered + notRegistered + invalid + timeout + failed,
-    queued,
-    running,
-    registered,
-    notRegistered,
-    invalid,
-    timeout,
-    failed,
-    cached,
-  };
+  Object.assign(item, fields, { domain: item.domain, startedAt: item.startedAt });
 }
 
 function snapshotJob(job: WhoisJob): WhoisJob {
@@ -140,14 +52,18 @@ function snapshotJob(job: WhoisJob): WhoisJob {
 
 /**
  * In-memory single-slot batch job manager. One running or most-recent
- * completed job is retained; jobs and their raw responses never persist.
+ * completed job is retained in memory; completed history rows are persisted
+ * through the optional history recorder.
  */
 export class WhoisJobManager {
   private state: JobState | null = null;
   private running: Promise<void> | null = null;
   private disposed = false;
   private readonly abortController = new AbortController();
-  private readonly concurrency: number;
+  private readonly fallbackConcurrency: number;
+  private readonly concurrencyProvider?: () => number;
+  private readonly history?: WhoisJobHistoryRecorder;
+  private readonly onHistoryError?: (error: unknown, jobId: string) => void;
   private readonly now: () => number;
   private readonly createId: () => string;
 
@@ -155,7 +71,13 @@ export class WhoisJobManager {
     private readonly service: WhoisLookupProvider,
     options: WhoisJobManagerOptions = {},
   ) {
-    this.concurrency = Math.max(1, Math.floor(options.concurrency ?? 2));
+    const configured = Math.floor(options.concurrency ?? DEFAULT_WHOIS_CONCURRENCY);
+    this.fallbackConcurrency = Number.isFinite(configured)
+      ? Math.max(MIN_WHOIS_CONCURRENCY, Math.min(MAX_WHOIS_CONCURRENCY, configured))
+      : DEFAULT_WHOIS_CONCURRENCY;
+    this.concurrencyProvider = options.concurrencyProvider;
+    this.history = options.history;
+    this.onHistoryError = options.onHistoryError;
     this.now = options.now ?? Date.now;
     this.createId = options.createId ?? randomUUID;
   }
@@ -195,7 +117,7 @@ export class WhoisJobManager {
       }
       items.push(
         normalized.valid
-          ? emptyBatchItem(normalized.domain)
+          ? emptyWhoisBatchItem(normalized.domain)
           : invalidBatchItem(normalized.domain, now),
       );
     }
@@ -207,6 +129,7 @@ export class WhoisJobManager {
     const job: WhoisJob = {
       id: this.createId(),
       status: queue.length > 0 ? "running" : "completed",
+      concurrency: this.resolveConcurrency(),
       createdAt,
       startedAt: createdAt,
       finishedAt: queue.length > 0 ? null : createdAt,
@@ -215,6 +138,7 @@ export class WhoisJobManager {
     };
     const state: JobState = { job, retryDomains: new Set() };
     this.state = state;
+    this.recordJob(job, () => this.history?.insertJob(snapshotJob(job)));
     if (queue.length > 0) {
       this.startExecution(state, queue);
     }
@@ -227,20 +151,28 @@ export class WhoisJobManager {
     if (job.status === "running") {
       throw new HttpError(409, "WHOIS_JOB_RUNNING", "任务仍在运行，请等待完成后再重试。");
     }
-    const retryable = job.items.filter(
-      (item) => item.status === "failed" || item.status === "timeout",
-    );
+    const retryable: Array<{ position: number; item: WhoisBatchItem }> = [];
+    job.items.forEach((item, position) => {
+      if (item.status === "failed" || item.status === "timeout") {
+        Object.assign(item, emptyWhoisBatchItem(item.domain, "queued"));
+        state.retryDomains.add(item.domain);
+        retryable.push({ position, item });
+      }
+    });
     if (retryable.length === 0) {
       throw new HttpError(409, "NO_RETRYABLE_ITEMS", "没有需要重试的失败或超时项。");
-    }
-    for (const item of retryable) {
-      Object.assign(item, emptyBatchItem(item.domain, "queued"));
-      state.retryDomains.add(item.domain);
     }
     job.status = "running";
     job.finishedAt = null;
     job.summary = summarizeWhoisItems(job.items);
-    this.startExecution(state, [...retryable]);
+    this.persistJob(job);
+    for (const { position, item } of retryable) {
+      this.persistItem(job, position, item);
+    }
+    this.startExecution(
+      state,
+      retryable.map((entry) => entry.item),
+    );
     return snapshotJob(job);
   }
 
@@ -248,6 +180,39 @@ export class WhoisJobManager {
     this.disposed = true;
     this.abortController.abort();
     await this.running?.catch(() => undefined);
+  }
+
+  private resolveConcurrency(): number {
+    let candidate = this.fallbackConcurrency;
+    if (this.concurrencyProvider) {
+      try {
+        const provided = Math.floor(this.concurrencyProvider());
+        if (Number.isFinite(provided)) candidate = provided;
+      } catch {
+        candidate = this.fallbackConcurrency;
+      }
+    }
+    return Math.max(MIN_WHOIS_CONCURRENCY, Math.min(MAX_WHOIS_CONCURRENCY, candidate));
+  }
+
+  private recordJob(job: WhoisJob, action: () => void): void {
+    try {
+      action();
+    } catch (error) {
+      this.onHistoryError?.(error, job.id);
+    }
+  }
+
+  private persistJob(job: WhoisJob): void {
+    if (!this.history) return;
+    this.recordJob(job, () => this.history?.saveJob(snapshotJob(job)));
+  }
+
+  private persistItem(job: WhoisJob, position: number, item: WhoisBatchItem): void {
+    if (!this.history) return;
+    this.recordJob(job, () =>
+      this.history?.saveItem(snapshotJob(job), position, structuredClone(item)),
+    );
   }
 
   private requireState(id: string): JobState {
@@ -269,13 +234,14 @@ export class WhoisJobManager {
     job.finishedAt = null;
     job.summary = summarizeWhoisItems(job.items);
     await Promise.resolve();
-    const workerCount = Math.max(1, Math.min(this.concurrency, queue.length));
+    const workerCount = Math.max(1, Math.min(job.concurrency, queue.length));
     await Promise.all(Array.from({ length: workerCount }, () => this.worker(state, queue)));
     if (this.disposed) return;
     job.status = "completed";
     job.finishedAt = new Date(this.now()).toISOString();
     job.summary = summarizeWhoisItems(job.items);
     state.retryDomains.clear();
+    this.persistJob(job);
   }
 
   private async worker(state: JobState, queue: WhoisBatchItem[]): Promise<void> {
@@ -283,9 +249,12 @@ export class WhoisJobManager {
     while (!this.disposed) {
       const item = queue.shift();
       if (!item) return;
+      const position = job.items.indexOf(item);
       const forceRefresh = state.retryDomains.delete(item.domain);
       item.status = "running";
+      item.startedAt = new Date(this.now()).toISOString();
       job.summary = summarizeWhoisItems(job.items);
+      if (position >= 0) this.persistItem(job, position, item);
       try {
         const result = await this.service.lookup(item.domain, {
           forceRefresh,
@@ -295,13 +264,16 @@ export class WhoisJobManager {
         applyLookupResult(item, result);
       } catch {
         if (this.disposed) return;
-        Object.assign(item, emptyBatchItem(item.domain, "failed"), {
+        const startedAt = item.startedAt;
+        Object.assign(item, emptyWhoisBatchItem(item.domain, "failed"), {
           errorCode: "INTERNAL_LOOKUP_ERROR",
           errorMessage: whoisErrorMessage("unknown"),
           fetchedAt: new Date(this.now()).toISOString(),
+          startedAt,
         });
       }
       job.summary = summarizeWhoisItems(job.items);
+      if (position >= 0) this.persistItem(job, position, item);
     }
   }
 }

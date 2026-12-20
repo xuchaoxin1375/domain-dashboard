@@ -1,6 +1,18 @@
 import { z } from "zod";
 
 export const MAX_WHOIS_BATCH = 500;
+export const MAX_WHOIS_HISTORY_DELETE = 500;
+export const DEFAULT_WHOIS_CONCURRENCY = 2;
+export const MIN_WHOIS_CONCURRENCY = 1;
+export const MAX_WHOIS_CONCURRENCY = 32;
+export const WHOIS_HISTORY_DEFAULT_PAGE_SIZE = 20;
+export const WHOIS_HISTORY_MAX_PAGE_SIZE = 100;
+
+export const whoisConcurrencySchema = z
+  .number()
+  .int()
+  .min(MIN_WHOIS_CONCURRENCY)
+  .max(MAX_WHOIS_CONCURRENCY);
 
 export const WHOIS_TERMINAL_STATUSES = [
   "registered",
@@ -14,7 +26,7 @@ export type WhoisTerminalStatus = (typeof WHOIS_TERMINAL_STATUSES)[number];
 export const WHOIS_ITEM_STATUSES = ["queued", "running", ...WHOIS_TERMINAL_STATUSES] as const;
 export type WhoisItemStatus = (typeof WHOIS_ITEM_STATUSES)[number];
 
-export const WHOIS_JOB_STATUSES = ["running", "completed"] as const;
+export const WHOIS_JOB_STATUSES = ["running", "completed", "interrupted"] as const;
 export type WhoisJobStatus = (typeof WHOIS_JOB_STATUSES)[number];
 
 export const WHOIS_SOURCES = ["rdap", "whois"] as const;
@@ -133,6 +145,7 @@ export type WhoisLookupResult = z.infer<typeof whoisLookupResultSchema>;
 export const whoisBatchItemSchema = z.object({
   ...whoisResultFields,
   status: z.enum(WHOIS_ITEM_STATUSES),
+  startedAt: nullableIso,
 });
 export type WhoisBatchItem = z.infer<typeof whoisBatchItemSchema>;
 
@@ -153,6 +166,7 @@ export type WhoisSummary = z.infer<typeof whoisSummarySchema>;
 export const whoisJobSchema = z.object({
   id: z.string().min(1).max(80),
   status: z.enum(WHOIS_JOB_STATUSES),
+  concurrency: whoisConcurrencySchema,
   createdAt: isoString,
   startedAt: nullableIso,
   finishedAt: nullableIso,
@@ -160,6 +174,55 @@ export const whoisJobSchema = z.object({
   items: z.array(whoisBatchItemSchema),
 });
 export type WhoisJob = z.infer<typeof whoisJobSchema>;
+
+export const whoisHistorySummarySchema = z.object({
+  id: z.string().min(1).max(80),
+  status: z.enum(WHOIS_JOB_STATUSES),
+  concurrency: whoisConcurrencySchema,
+  createdAt: isoString,
+  startedAt: nullableIso,
+  finishedAt: nullableIso,
+  summary: whoisSummarySchema,
+});
+export type WhoisHistorySummary = z.infer<typeof whoisHistorySummarySchema>;
+
+export const whoisHistoryListQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(WHOIS_HISTORY_MAX_PAGE_SIZE)
+      .default(WHOIS_HISTORY_DEFAULT_PAGE_SIZE),
+    status: z.enum(WHOIS_JOB_STATUSES).optional(),
+    q: z.string().trim().max(200).optional(),
+  })
+  .strict();
+export type WhoisHistoryListQuery = z.infer<typeof whoisHistoryListQuerySchema>;
+
+export const whoisHistoryListResponseSchema = z.object({
+  items: z.array(whoisHistorySummarySchema),
+  page: z.number().int().min(1),
+  pageSize: z.number().int().min(1).max(WHOIS_HISTORY_MAX_PAGE_SIZE),
+  total: z.number().int().nonnegative(),
+});
+export type WhoisHistoryListResponse = z.infer<typeof whoisHistoryListResponseSchema>;
+
+export const whoisHistoryDeleteBatchRequestSchema = z
+  .object({
+    ids: z.array(z.string().trim().min(1).max(80)).min(1).max(MAX_WHOIS_HISTORY_DELETE),
+  })
+  .strict();
+export type WhoisHistoryDeleteBatchRequest = z.infer<typeof whoisHistoryDeleteBatchRequestSchema>;
+
+export const whoisHistoryDeleteResponseSchema = z.object({
+  deleted: z.number().int().nonnegative(),
+});
+export type WhoisHistoryDeleteResponse = z.infer<typeof whoisHistoryDeleteResponseSchema>;
+
+export const whoisHistoryClearAllRequestSchema = z.object({}).strict();
+export type WhoisHistoryClearAllRequest = z.infer<typeof whoisHistoryClearAllRequestSchema>;
 
 export const whoisJobResponseSchema = z.object({
   job: whoisJobSchema.nullable(),

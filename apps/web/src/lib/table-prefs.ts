@@ -249,6 +249,34 @@ export const WHOIS_OPTIONAL_COLUMNS: WhoisOptionalColumnKey[] = [
   "durationMs",
 ];
 
+export type WhoisHistoryColumnKey =
+  | "createdAt"
+  | "status"
+  | "total"
+  | "registered"
+  | "notRegistered"
+  | "timeout"
+  | "failed"
+  | "invalid"
+  | "concurrency"
+  | "duration";
+
+export interface WhoisHistoryColumnConfig extends BaseColumnConfig<WhoisHistoryColumnKey> {}
+
+/** 注册局查询历史表：摘要列固定，仅提供列宽拖拽与持久化。 */
+export const WHOIS_HISTORY_COLUMNS: WhoisHistoryColumnConfig[] = [
+  { key: "createdAt", label: "查询时间", width: 168, min: 144, max: 240 },
+  { key: "status", label: "状态", width: 96, min: 88, max: 130 },
+  { key: "total", label: "域名数", width: 84, min: 76, max: 120 },
+  { key: "registered", label: "已注册", width: 84, min: 76, max: 120 },
+  { key: "notRegistered", label: "未注册", width: 84, min: 76, max: 120 },
+  { key: "timeout", label: "超时", width: 76, min: 68, max: 110 },
+  { key: "failed", label: "失败", width: 76, min: 68, max: 110 },
+  { key: "invalid", label: "无效", width: 76, min: 68, max: 110 },
+  { key: "concurrency", label: "并发", width: 76, min: 68, max: 110 },
+  { key: "duration", label: "耗时", width: 100, min: 88, max: 140 },
+];
+
 export interface TablePrefsState<K extends string, O extends string> {
   columns: Record<O, boolean>;
   columnOrder: K[];

@@ -4,6 +4,7 @@ import {
   DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
   DEFAULT_LIST_PAGE_SIZE,
   DEFAULT_SKIP_FRESH_MINUTES,
+  DEFAULT_WHOIS_CONCURRENCY,
   LIST_PAGE_SIZE_OPTIONS,
   type ListPageSize,
   listPageSizeSchema,
@@ -11,6 +12,7 @@ import {
   type Settings,
   type SettingsUpdate,
   settingsSchema,
+  whoisConcurrencySchema,
 } from "@domain-dashboard/shared";
 import { repoRoot } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
@@ -20,6 +22,7 @@ const SETTING_KEYS = {
   syncSkipFreshMinutes: "sync.skipFreshMinutes",
   domainsIgnoreAuthFailedAccounts: "domains.ignoreAuthFailedAccounts",
   listsDefaultPageSize: "lists.defaultPageSize",
+  whoisConcurrency: "whois.concurrency",
   accountsDirectory: "accounts.directory",
 } as const;
 
@@ -59,6 +62,17 @@ export function readIgnoreAuthFailedAccounts(database: AppDatabase): boolean {
   return DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
 }
 
+export function readWhoisConcurrency(database: AppDatabase): number {
+  const raw = getSetting(database, SETTING_KEYS.whoisConcurrency);
+  if (raw === null) return DEFAULT_WHOIS_CONCURRENCY;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return DEFAULT_WHOIS_CONCURRENCY;
+  const value = Number(trimmed);
+  if (String(value) !== trimmed) return DEFAULT_WHOIS_CONCURRENCY;
+  const parsed = whoisConcurrencySchema.safeParse(value);
+  return parsed.success ? parsed.data : DEFAULT_WHOIS_CONCURRENCY;
+}
+
 function readDefaultListPageSize(database: AppDatabase): ListPageSize {
   const raw = getSetting(database, SETTING_KEYS.listsDefaultPageSize);
   if (raw === null) return DEFAULT_LIST_PAGE_SIZE;
@@ -84,6 +98,9 @@ export function readSettings(database: AppDatabase, defaultAccountsDirectory: st
     },
     lists: {
       defaultPageSize: readDefaultListPageSize(database),
+    },
+    whois: {
+      concurrency: readWhoisConcurrency(database),
     },
     accounts: {
       directory: readAccountsDirectory(database, defaultAccountsDirectory),
@@ -112,6 +129,10 @@ export function updateSettings(
     const defaultListPageSize = update.lists?.defaultPageSize;
     if (defaultListPageSize !== undefined) {
       setSetting(database, SETTING_KEYS.listsDefaultPageSize, String(defaultListPageSize));
+    }
+    const whoisConcurrency = update.whois?.concurrency;
+    if (whoisConcurrency !== undefined) {
+      setSetting(database, SETTING_KEYS.whoisConcurrency, String(whoisConcurrency));
     }
     const accountsDirectory = update.accounts?.directory;
     if (accountsDirectory !== undefined) {

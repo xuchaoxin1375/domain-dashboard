@@ -14,16 +14,21 @@ import type {
   OpenproviderPaymentList,
   OpenproviderTransactionList,
   SettingsUpdate,
+  WhoisHistoryListQuery,
 } from "@domain-dashboard/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   advanceNameserverBatch,
   applyNameservers,
+  clearWhoisHistory,
   createAccount,
   createNameserverBatch,
   createWhoisJob,
   type DomainExportFormat,
+  deleteWhoisHistory,
+  deleteWhoisHistoryBatch,
   exportDomains,
+  exportWhoisHistoryCsv,
   exportWhoisJobCsv,
   getAccountImportList,
   getAccounts,
@@ -45,6 +50,8 @@ import {
   getOperation,
   getSettings,
   getStats,
+  getWhoisHistory,
+  getWhoisHistoryJob,
   getWhoisJob,
   lookupDomainWhois,
   lookupWhois,
@@ -557,5 +564,68 @@ export function useRetryWhoisJob() {
 export function useExportWhoisJob() {
   return useMutation({
     mutationFn: (id: string) => exportWhoisJobCsv(id),
+  });
+}
+
+export function useWhoisHistory(query: WhoisHistoryListQuery, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: ["whois-history", query],
+    queryFn: () => getWhoisHistory(query),
+    enabled: options.enabled ?? true,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    placeholderData: (previousData) => previousData,
+    refetchInterval: (current) =>
+      current.state.data?.items.some((item) => item.status === "running") ? 2000 : false,
+  });
+}
+
+export function useWhoisHistoryJob(id: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["whois-history-job", id],
+    queryFn: () => getWhoisHistoryJob(id as string),
+    enabled: enabled && Boolean(id),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.status === "running" ? 1000 : false),
+  });
+}
+
+export function useDeleteWhoisHistory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteWhoisHistory(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["whois-history"] });
+    },
+  });
+}
+
+export function useDeleteWhoisHistoryBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => deleteWhoisHistoryBatch(ids),
+    onSuccess: (_data, ids) => {
+      for (const id of ids) queryClient.removeQueries({ queryKey: ["whois-history-job", id] });
+      void queryClient.invalidateQueries({ queryKey: ["whois-history"] });
+    },
+  });
+}
+
+export function useClearWhoisHistory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => clearWhoisHistory(),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ["whois-history-job"] });
+      void queryClient.invalidateQueries({ queryKey: ["whois-history"] });
+    },
+  });
+}
+
+export function useExportWhoisHistory() {
+  return useMutation({
+    mutationFn: (id: string) => exportWhoisHistoryCsv(id),
   });
 }

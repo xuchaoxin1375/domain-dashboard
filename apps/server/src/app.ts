@@ -37,6 +37,8 @@ import { registerStatsRoutes } from "./routes/stats.js";
 import { registerSyncRunRoutes } from "./routes/sync-runs.js";
 import { registerWhoisRoutes } from "./routes/whois.js";
 import { seedMockData } from "./services/seed.js";
+import { readWhoisConcurrency } from "./settings/service.js";
+import { recoverInterruptedWhoisJobs, WhoisHistoryStore } from "./whois/history.js";
 import { WhoisJobManager } from "./whois/jobs.js";
 import { WhoisService } from "./whois/lookup.js";
 
@@ -81,6 +83,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   if (options.seed === true) seedMockData(database, options.config.masterKey);
   recoverInterruptedOperations(database);
   recoverInterruptedBatchRuns(database);
+  recoverInterruptedWhoisJobs(database);
 
   const startedAt = options.startedAt ?? new Date();
   const staticRoot =
@@ -177,7 +180,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     onError: (error, runId) => app.log.error({ err: error, runId }, "Sync run failed unexpectedly"),
   });
   const whoisService = options.whoisService ?? new WhoisService();
-  const whoisJobs = new WhoisJobManager(whoisService);
+  const whoisHistory = new WhoisHistoryStore(database);
+  const whoisJobs = new WhoisJobManager(whoisService, {
+    concurrencyProvider: () => readWhoisConcurrency(database),
+    history: whoisHistory,
+    onHistoryError: (error, jobId) => {
+      app.log.warn({ err: error, jobId }, "Failed to persist WHOIS query history");
+    },
+  });
   if (options.lifecycle) {
     options.lifecycle.getBusyDetails = () => countActiveWork(database, syncRuns);
   }
@@ -279,7 +289,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerWhoisRoutes(instance, database, whoisService, whoisJobs);
+      registerWhoisRoutes(instance, database, whoisService, whoisJobs, whoisHistory);
     },
     { prefix: "/api/v1" },
   );

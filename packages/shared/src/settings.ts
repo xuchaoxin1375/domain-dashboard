@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { whoisConcurrencySchema } from "./whois.js";
 
 export const DEFAULT_SKIP_FRESH_MINUTES = 0;
 export const MAX_SKIP_FRESH_MINUTES = 1440;
@@ -33,6 +34,11 @@ export const settingsSchema = z
         defaultPageSize: listPageSizeSchema,
       })
       .strict(),
+    whois: z
+      .object({
+        concurrency: whoisConcurrencySchema,
+      })
+      .strict(),
     accounts: z
       .object({
         directory: accountsDirectorySchema,
@@ -62,6 +68,12 @@ export const settingsUpdateSchema = z
       })
       .strict()
       .optional(),
+    whois: z
+      .object({
+        concurrency: whoisConcurrencySchema.optional(),
+      })
+      .strict()
+      .optional(),
     accounts: z
       .object({
         directory: accountsDirectorySchema.optional(),
@@ -75,6 +87,7 @@ export const settingsUpdateSchema = z
       value.sync?.skipFreshMinutes !== undefined ||
       value.domains?.ignoreAuthFailedAccounts !== undefined ||
       value.lists?.defaultPageSize !== undefined ||
+      value.whois?.concurrency !== undefined ||
       value.accounts?.directory !== undefined,
     {
       message: "At least one setting field is required.",

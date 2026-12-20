@@ -1,11 +1,14 @@
 import {
   DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
   DEFAULT_LIST_PAGE_SIZE,
+  DEFAULT_WHOIS_CONCURRENCY,
   LIST_PAGE_SIZE_OPTIONS,
   type ListPageSize,
   MAX_SKIP_FRESH_MINUTES,
+  MAX_WHOIS_CONCURRENCY,
   type SettingsUpdate,
   skipFreshMinutesSchema,
+  whoisConcurrencySchema,
 } from "@domain-dashboard/shared";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -25,15 +28,26 @@ import {
 } from "../lib/use-account-directory-validation.js";
 
 type DraftValidation = { ok: true; value: number } | { ok: false; message: string };
-type SettingsGroup = "sync" | "domains" | "lists" | "accounts";
+type SettingsGroup = "sync" | "domains" | "lists" | "whois" | "accounts";
 
 const VALIDATION_MESSAGE = `请输入 0–${MAX_SKIP_FRESH_MINUTES} 的整数分钟。`;
+const WHOIS_CONCURRENCY_MESSAGE = `请输入 1–${MAX_WHOIS_CONCURRENCY} 的整数并发数。`;
 
 function validateDraft(value: string): DraftValidation {
   const trimmed = value.trim();
   if (!/^\d+$/.test(trimmed)) return { ok: false, message: VALIDATION_MESSAGE };
   const parsed = skipFreshMinutesSchema.safeParse(Number(trimmed));
   if (!parsed.success) return { ok: false, message: VALIDATION_MESSAGE };
+  return { ok: true, value: parsed.data };
+}
+
+function validateWhoisDraft(value: string): DraftValidation {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return { ok: false, message: WHOIS_CONCURRENCY_MESSAGE };
+  const parsed = whoisConcurrencySchema.safeParse(Number(trimmed));
+  if (!parsed.success || String(parsed.data) !== trimmed) {
+    return { ok: false, message: WHOIS_CONCURRENCY_MESSAGE };
+  }
   return { ok: true, value: parsed.data };
 }
 
@@ -44,14 +58,17 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const inputRef = useRef<HTMLInputElement>(null);
+  const whoisInputRef = useRef<HTMLInputElement>(null);
   const accountsInputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const [activeGroup, setActiveGroup] = useState<SettingsGroup>("sync");
   const [draftValue, setDraftValue] = useState<string | null>(null);
   const [domainsDraftValue, setDomainsDraftValue] = useState<boolean | null>(null);
   const [listsDraftValue, setListsDraftValue] = useState<ListPageSize | null>(null);
+  const [whoisDraftValue, setWhoisDraftValue] = useState<string | null>(null);
   const [accountsDraftValue, setAccountsDraftValue] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [whoisError, setWhoisError] = useState<string | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
@@ -64,26 +81,32 @@ export function SettingsPage() {
   const savedValue = settingsQuery.data?.sync.skipFreshMinutes;
   const savedDomainsValue = settingsQuery.data?.domains.ignoreAuthFailedAccounts;
   const savedListsValue = settingsQuery.data?.lists.defaultPageSize;
+  const savedWhoisValue = settingsQuery.data?.whois.concurrency;
   const savedAccountsDirectory = settingsQuery.data?.accounts.directory;
   const hasData =
     savedValue !== undefined &&
     savedDomainsValue !== undefined &&
     savedListsValue !== undefined &&
+    savedWhoisValue !== undefined &&
     savedAccountsDirectory !== undefined;
   const saved = savedValue ?? 0;
   const savedDomains = savedDomainsValue ?? DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
   const savedLists = savedListsValue ?? DEFAULT_LIST_PAGE_SIZE;
+  const savedWhois = savedWhoisValue ?? DEFAULT_WHOIS_CONCURRENCY;
   const savedAccounts = savedAccountsDirectory ?? "";
   const draft = draftValue ?? (hasData ? String(saved) : "");
   const domainsDraft = domainsDraftValue ?? savedDomains;
   const listsDraft = listsDraftValue ?? savedLists;
+  const whoisDraft = whoisDraftValue ?? (hasData ? String(savedWhois) : "");
   const accountsDraft = accountsDraftValue ?? (hasData ? savedAccounts : "");
   const syncDirty = hasData && draftValue !== null && draftValue.trim() !== String(saved);
   const domainsDirty = hasData && domainsDraftValue !== null && domainsDraftValue !== savedDomains;
   const listsDirty = hasData && listsDraftValue !== null && listsDraftValue !== savedLists;
+  const whoisDirty =
+    hasData && whoisDraftValue !== null && whoisDraft.trim() !== String(savedWhois);
   const accountsDirty =
     hasData && accountsDraftValue !== null && accountsDraftValue.trim() !== savedAccounts;
-  const dirty = syncDirty || domainsDirty || listsDirty || accountsDirty;
+  const dirty = syncDirty || domainsDirty || listsDirty || whoisDirty || accountsDirty;
   const updateSaving = updateSettings.isPending;
   const saving = updateSaving || checkingBeforeSave;
   const accountsFeedbackInvalid =
@@ -164,6 +187,23 @@ export function SettingsPage() {
     if (saveError) setSaveError(null);
   }
 
+  function handleWhoisChange(value: string) {
+    setWhoisDraftValue(value);
+    if (whoisError) setWhoisError(null);
+    if (saveError) setSaveError(null);
+  }
+
+  function handleWhoisBlur() {
+    if (whoisDraftValue === null || !hasData) return;
+    const result = validateWhoisDraft(whoisDraft);
+    if (!result.ok) {
+      setWhoisError(result.message);
+      return;
+    }
+    setWhoisError(null);
+    if (result.value === savedWhois) setWhoisDraftValue(null);
+  }
+
   function handleAccountsChange(value: string) {
     setAccountsDraftValue(value);
     if (accountsError) setAccountsError(null);
@@ -206,8 +246,10 @@ export function SettingsPage() {
     setDraftValue(null);
     setDomainsDraftValue(null);
     setListsDraftValue(null);
+    setWhoisDraftValue(null);
     setAccountsDraftValue(null);
     setFieldError(null);
+    setWhoisError(null);
     setAccountsError(null);
     setSaveError(null);
     setOpeningPicker(false);
@@ -228,12 +270,23 @@ export function SettingsPage() {
     setFieldError(null);
     setSaveError(null);
     setAccountsError(null);
+    const whoisResult = validateWhoisDraft(whoisDraft);
+    if (!whoisResult.ok) {
+      setWhoisError(whoisResult.message);
+      setActiveGroup("whois");
+      window.requestAnimationFrame(() => whoisInputRef.current?.focus());
+      return;
+    }
+    setWhoisError(null);
     const update: SettingsUpdate = {};
     if (result.value !== saved) update.sync = { skipFreshMinutes: result.value };
     if (domainsDraftValue !== null && domainsDraftValue !== savedDomains) {
       update.domains = { ignoreAuthFailedAccounts: domainsDraftValue };
     }
     if (listsDirty) update.lists = { defaultPageSize: listsDraft };
+    if (whoisDirty || whoisResult.value !== savedWhois) {
+      update.whois = { concurrency: whoisResult.value };
+    }
     if (accountsDirty) {
       setCheckingBeforeSave(true);
       let outcome: DirectoryValidationOutcome;
@@ -250,12 +303,14 @@ export function SettingsPage() {
       }
       update.accounts = { directory: accountsDraft.trim() };
     }
-    if (!update.sync && !update.domains && !update.lists && !update.accounts) {
+    if (!update.sync && !update.domains && !update.lists && !update.whois && !update.accounts) {
       setDraftValue(null);
       setDomainsDraftValue(null);
       setListsDraftValue(null);
+      setWhoisDraftValue(null);
       setAccountsDraftValue(null);
       setFieldError(null);
+      setWhoisError(null);
       setAccountsError(null);
       directoryValidation.reset();
       return;
@@ -265,7 +320,9 @@ export function SettingsPage() {
       setDraftValue(null);
       setDomainsDraftValue(null);
       setListsDraftValue(null);
+      setWhoisDraftValue(null);
       setAccountsDraftValue(null);
+      setWhoisError(null);
       directoryValidation.reset();
       setAccountsError(null);
       const messages: string[] = [];
@@ -287,6 +344,9 @@ export function SettingsPage() {
       if (update.lists) {
         messages.push(`分页列表默认每页显示 ${next.lists.defaultPageSize} 条。`);
       }
+      if (update.whois) {
+        messages.push(`后续新建批量查询任务将使用 ${next.whois.concurrency} 个并发。`);
+      }
       if (update.accounts) {
         messages.push(`账号配置文件目录已更新为 ${next.accounts.directory}。`);
       }
@@ -297,6 +357,10 @@ export function SettingsPage() {
       if (update.accounts) {
         setAccountsError(message);
         setActiveGroup("accounts");
+      }
+      if (update.whois) {
+        setWhoisError(message);
+        setActiveGroup("whois");
       }
       notify("bad", "设置保存失败", message);
     }
@@ -379,6 +443,18 @@ export function SettingsPage() {
             <button
               className="settings-nav-item"
               type="button"
+              aria-current={activeGroup === "whois" ? "page" : undefined}
+              onClick={() => setActiveGroup("whois")}
+            >
+              <Icon name="search" size={17} />
+              <span>
+                <strong>注册局查询</strong>
+                <span>批量查询并发数</span>
+              </span>
+            </button>
+            <button
+              className="settings-nav-item"
+              type="button"
               aria-current={activeGroup === "accounts" ? "page" : undefined}
               onClick={() => setActiveGroup("accounts")}
             >
@@ -399,7 +475,9 @@ export function SettingsPage() {
                   ? "settings-domains-title"
                   : activeGroup === "lists"
                     ? "settings-lists-title"
-                    : "settings-accounts-title"
+                    : activeGroup === "whois"
+                      ? "settings-whois-title"
+                      : "settings-accounts-title"
             }
           >
             {activeGroup === "sync" ? (
@@ -430,6 +508,16 @@ export function SettingsPage() {
                 <div>
                   <h2 id="settings-lists-title">列表显示</h2>
                   <p>控制分页列表默认每页显示的项目数。</p>
+                </div>
+              </div>
+            ) : activeGroup === "whois" ? (
+              <div className="settings-panel-head">
+                <span className="settings-panel-icon" aria-hidden="true">
+                  <Icon name="search" size={18} />
+                </span>
+                <div>
+                  <h2 id="settings-whois-title">注册局查询</h2>
+                  <p>控制批量注册局查询的并行并发数。</p>
                 </div>
               </div>
             ) : (
@@ -588,6 +676,58 @@ export function SettingsPage() {
                     </p>
                     <p>
                       在单个列表底部切换“每页”只影响当次查看，不会修改这里的默认值；保存后对本实例所有设备生效。
+                    </p>
+                  </div>
+                </div>
+              ) : activeGroup === "whois" ? (
+                <div className="field settings-field">
+                  <div className="field-head">
+                    <label htmlFor="settings-whois-concurrency">批量查询并发数</label>
+                    {whoisDirty ? (
+                      <span className="settings-saved">
+                        已保存 <strong>{savedWhois}</strong> 个并发
+                      </span>
+                    ) : null}
+                  </div>
+                  <div
+                    className={`settings-number-field${whoisError ? " is-invalid" : ""}${saving ? " is-disabled" : ""}`}
+                  >
+                    <input
+                      ref={whoisInputRef}
+                      id="settings-whois-concurrency"
+                      type="number"
+                      min={1}
+                      max={MAX_WHOIS_CONCURRENCY}
+                      step={1}
+                      inputMode="numeric"
+                      value={whoisDraft}
+                      disabled={saving}
+                      aria-invalid={whoisError ? "true" : undefined}
+                      aria-describedby={
+                        whoisError
+                          ? "settings-whois-concurrency-help settings-whois-concurrency-error"
+                          : "settings-whois-concurrency-help"
+                      }
+                      onChange={(event) => handleWhoisChange(event.target.value)}
+                      onBlur={handleWhoisBlur}
+                    />
+                    <span className="settings-unit" aria-hidden="true">
+                      并发
+                    </span>
+                  </div>
+                  {whoisError ? (
+                    <p className="field-error" id="settings-whois-concurrency-error" role="alert">
+                      {whoisError}
+                    </p>
+                  ) : null}
+                  <div className="settings-help" id="settings-whois-concurrency-help">
+                    <p>
+                      新建批量查询任务时读取；运行中任务与重试沿用创建时的并发数。默认 2，可选范围为
+                      1–{MAX_WHOIS_CONCURRENCY}。
+                    </p>
+                    <p>提高并发会增加注册局限流与超时风险；保存后仅对后续新建任务生效。</p>
+                    <p>
+                      当前设置为 <strong>{whoisDraft || "—"}</strong> 个并发；本实例所有设备共用。
                     </p>
                   </div>
                 </div>

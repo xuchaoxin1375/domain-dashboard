@@ -331,4 +331,110 @@ describe("WhoisJobManager", () => {
     expect(calls).toHaveLength(1);
     expect(manager.get(created.id)?.status).toBe("running");
   });
+
+  it("reads dynamic concurrency, records item start times and preserves concurrency on retry", async () => {
+    const resolvers = new Map<string, (result: WhoisLookupResult) => void>();
+    const attempts = new Map<string, number>();
+    let configured = 3;
+    const inserted: WhoisJob[] = [];
+    const savedItems: Array<{ position: number; status: string; startedAt: string | null }> = [];
+    const savedJobs: WhoisJob[] = [];
+    const history = {
+      insertJob(job: WhoisJob) {
+        inserted.push(structuredClone(job));
+      },
+      saveItem(job: WhoisJob, position: number, item: WhoisJob["items"][number]) {
+        savedItems.push({ position, status: item.status, startedAt: item.startedAt });
+        savedJobs.push(structuredClone(job));
+      },
+      saveJob(job: WhoisJob) {
+        savedJobs.push(structuredClone(job));
+      },
+    };
+    const { manager, calls } = createManager(
+      (domain) =>
+        new Promise<WhoisLookupResult>((resolve) => {
+          attempts.set(domain, (attempts.get(domain) ?? 0) + 1);
+          if (domain === "fail.com" && (attempts.get(domain) ?? 0) === 1) {
+            resolve(lookupResult(domain, "failed", { errorCode: "blocked" }));
+            return;
+          }
+          if (domain === "fail.com" || domain === "ok.com") {
+            resolve(lookupResult(domain, "registered"));
+            return;
+          }
+          resolvers.set(domain, resolve);
+        }),
+      { concurrencyProvider: () => configured, history },
+    );
+
+    const created = manager.createJob(["a.com", "b.com", "c.com", "d.com"]);
+    expect(created.concurrency).toBe(3);
+    expect(inserted[0]).toMatchObject({ concurrency: 3, status: "running" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(calls.map((call) => call.domain)).toEqual(["a.com", "b.com", "c.com"]);
+    const runningSnapshot = manager.get(created.id);
+    expect(runningSnapshot?.summary).toMatchObject({ total: 4, queued: 1, running: 3 });
+    expect(
+      runningSnapshot?.items
+        .filter((item) => item.status === "running")
+        .every((item) => typeof item.startedAt === "string"),
+    ).toBe(true);
+    expect(savedItems.some((entry) => entry.status === "running" && entry.startedAt !== null)).toBe(
+      true,
+    );
+
+    configured = 1;
+    resolvers.get("a.com")?.(lookupResult("a.com", "registered"));
+    for (let attempt = 0; attempt < 100 && !resolvers.has("d.com"); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    expect(calls).toHaveLength(4);
+    resolvers.get("b.com")?.(lookupResult("b.com", "registered"));
+    resolvers.get("c.com")?.(lookupResult("c.com", "registered"));
+    resolvers.get("d.com")?.(lookupResult("d.com", "registered"));
+    const done = await waitForJob(manager, created.id);
+    expect(done.concurrency).toBe(3);
+    expect(done.items.every((item) => typeof item.startedAt === "string")).toBe(true);
+    expect(savedJobs.some((job) => job.status === "completed")).toBe(true);
+
+    const retrySource = manager.createJob(["fail.com", "ok.com"]);
+    expect(retrySource.concurrency).toBe(1);
+    const firstRun = await waitForJob(manager, retrySource.id);
+    expect(firstRun.items.find((item) => item.domain === "fail.com")?.status).toBe("failed");
+    configured = 4;
+    const retrying = manager.retry(retrySource.id);
+    expect(retrying.concurrency).toBe(1);
+    expect(retrying.items.find((item) => item.domain === "fail.com")).toMatchObject({
+      status: "queued",
+      startedAt: null,
+    });
+    const secondRun = await waitForJob(manager, retrySource.id);
+    expect(secondRun.concurrency).toBe(1);
+    expect(secondRun.items.find((item) => item.domain === "fail.com")?.status).toBe("registered");
+  });
+
+  it("keeps the job running when history persistence fails", async () => {
+    const errors: string[] = [];
+    const brokenHistory = {
+      insertJob() {
+        throw new Error("history unavailable");
+      },
+      saveItem() {
+        throw new Error("history unavailable");
+      },
+      saveJob() {
+        throw new Error("history unavailable");
+      },
+    };
+    const { manager } = createManager(async (domain) => lookupResult(domain, "registered"), {
+      history: brokenHistory,
+      onHistoryError: (_error, jobId) => errors.push(jobId),
+    });
+    const created = manager.createJob(["ok.com"]);
+    const done = await waitForJob(manager, created.id);
+    expect(done.status).toBe("completed");
+    expect(done.summary.registered).toBe(1);
+    expect(errors.length).toBeGreaterThan(0);
+  });
 });

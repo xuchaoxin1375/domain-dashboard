@@ -1,6 +1,27 @@
-import type { WhoisBatchItem } from "@domain-dashboard/shared";
+import type { WhoisBatchItem, WhoisJobStatus } from "@domain-dashboard/shared";
 
 export type WhoisDisplayStatus = WhoisBatchItem["status"];
+
+export const WHOIS_JOB_STATUS_LABELS: Record<WhoisJobStatus, string> = {
+  running: "进行中",
+  completed: "已完成",
+  interrupted: "已中断",
+};
+
+const JOB_STATUS_CLASS: Record<WhoisJobStatus, string> = {
+  running: "status-pending_verification",
+  completed: "status-active",
+  interrupted: "status-expiring",
+};
+
+export function WhoisJobStatusBadge({ status, title }: { status: WhoisJobStatus; title?: string }) {
+  return (
+    <span className={`status ${JOB_STATUS_CLASS[status]}`} title={title}>
+      <span className="status-dot" />
+      {WHOIS_JOB_STATUS_LABELS[status]}
+    </span>
+  );
+}
 
 export const WHOIS_STATUS_LABELS: Record<WhoisDisplayStatus, string> = {
   queued: "排队中",

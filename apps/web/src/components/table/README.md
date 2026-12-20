@@ -39,7 +39,7 @@
 ## 新增表格/类表格列表前
 
 - 先读 [前端表格设计与开发规范](../../../../../docs/design/frontend-table-design.md) 与 [DESIGN.md](../../../../../DESIGN.md) 表格章节，按项目根 [AGENTS.md](../../../../../AGENTS.md) 的门禁执行。
-- 先选定最接近的已验收实现作为参考模板（如 `AccountsPage.tsx` 的账号表与筛选面板/选择列/底部批量条、`AccountImportDialog.tsx` 的 `ImportRawTable`/`RemovedAccountsTable`、`SyncScopeDialog.tsx` 的可排序筛选选择表、`WhoisResultTable.tsx` 页面级结果表与 `WhoisToolPage.tsx` 的显示选项/列宽持久化写法），并在计划/回复中列出参考文件、复用原语与差异；复用本文原语和共享单元格 class（`.account-name-copy`、`.import-cell-text`、`.domain-open`/`.domain-name`、`AccountStatusBadge`、`StatusBadge`、`ProviderBadge`、`WhoisStatusBadge`），不另写一次性表格样式。
+- 先选定最接近的已验收实现作为参考模板（如 `AccountsPage.tsx` 的账号表与筛选面板/选择列/底部批量条、`AccountImportDialog.tsx` 的 `ImportRawTable`/`RemovedAccountsTable`、`SyncScopeDialog.tsx` 的可排序筛选选择表、`WhoisResultTable.tsx` 页面级结果表与 `WhoisToolPage.tsx` 的显示选项/列宽持久化写法、`WhoisHistoryTable.tsx` 的固定摘要列与 44px 选择/76px 操作粘性列历史表），并在计划/回复中列出参考文件、复用原语与差异；复用本文原语和共享单元格 class（`.account-name-copy`、`.import-cell-text`、`.domain-open`/`.domain-name`、`AccountStatusBadge`、`StatusBadge`、`ProviderBadge`、`WhoisStatusBadge`、`WhoisJobStatusBadge`），不另写一次性表格样式。
 - 单元格内容同样纳入验收：默认与最小列宽下长 ID/URL/中文/徽标在内容盒内省略或换行，完整值通过 `title`/展开取得；所有子元素不得越过单元格边界或与相邻列重叠。
 
 ## 与 Kumo 的关系

@@ -413,6 +413,7 @@ describe("sync runs", () => {
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
+      whois: { concurrency: 2 },
       accounts: { directory: path.join(dir, "domain_accounts") },
     });
 
@@ -471,6 +472,7 @@ describe("sync runs", () => {
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
+      whois: { concurrency: 2 },
       accounts: { directory: path.join(dir, "domain_accounts") },
     });
   });
