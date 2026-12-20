@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { Icon, type IconName } from "../lib/icons.js";
 import type { BaseColumnConfig, TablePrefsController } from "../lib/table-prefs.js";
-import { AnchoredPopover } from "./AnchoredPopover.js";
+import { AnchoredPopover, type PopoverDismissReason } from "./AnchoredPopover.js";
 
 type DisplayTab = "columns" | "order" | "widths";
 
@@ -118,12 +118,25 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
     setAnnouncement("已恢复全部默认设置");
   }
 
-  function handleDone() {
+  function closeAndRestoreFocus() {
     const target = anchorRef?.current ?? previousFocusRef.current;
     onClose();
     window.requestAnimationFrame(() => {
       if (target?.isConnected) target.focus();
     });
+  }
+
+  function handleDone() {
+    closeAndRestoreFocus();
+  }
+
+  function handleDismiss(reason: PopoverDismissReason) {
+    if (reason === "escape") {
+      closeAndRestoreFocus();
+      return;
+    }
+    // 点击外部时让焦点自然落到被点击元素，不把焦点抢回触发按钮。
+    onClose();
   }
 
   return (
@@ -133,6 +146,7 @@ export function DisplayPanel<C extends BaseColumnConfig<string>, O extends strin
       anchorRef={anchorRef}
       fallbackAnchorRef={previousFocusRef}
       maxWidth={360}
+      onDismiss={handleDismiss}
     >
       <span className="sr-only" role="status" aria-live="polite">
         {announcement}

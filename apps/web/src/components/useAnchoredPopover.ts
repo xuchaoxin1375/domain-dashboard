@@ -1,6 +1,19 @@
 import { type RefObject, useLayoutEffect } from "react";
+import { computeAnchoredPopoverHorizontal } from "../lib/popover-position.js";
 
 type AnchoredTarget = { readonly current: HTMLElement | null };
+
+/**
+ * 推开式抽屉打开时，气泡右缘停在抽屉左侧，保持“主内容与抽屉并列”的空间关系。
+ * 抽屉的平移进场动画不影响其布局宽度，因此按视口右缘与抽屉宽度计算边界。
+ */
+function findRightBoundary(viewportWidth: number): number {
+  const drawer = document.querySelector<HTMLElement>("dialog.drawer.drawer-push[open]");
+  if (!drawer) return viewportWidth;
+  const rect = drawer.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return viewportWidth;
+  return Math.min(viewportWidth, viewportWidth - rect.width);
+}
 
 /**
  * 非模态气泡面板的定位：以触发按钮为锚点，渲染时写入绝对定位、最大高度与箭头位置。
@@ -40,25 +53,25 @@ export function useAnchoredPopover({
       const isNarrow = window.matchMedia("(max-width: 640px)").matches;
       const containerRect = container ? container.getBoundingClientRect() : null;
       const containerLeft =
-        container && containerRect ? containerRect.left + container.clientLeft : 0;
+        container && containerRect ? containerRect.left + container.clientLeft : null;
       const containerTop = container && containerRect ? containerRect.top + container.clientTop : 0;
       const containerBottom =
         container && containerRect
           ? containerRect.top + container.clientTop + container.clientHeight
           : viewportHeight;
+      const rightBoundary = isNarrow ? viewportWidth : findRightBoundary(viewportWidth);
 
-      let width = Math.min(maxWidth, Math.max(0, viewportWidth - margin * 2));
-      let left: number;
-      if (isNarrow && container && containerRect) {
-        width = Math.max(0, Math.min(maxWidth, container.clientWidth - narrowInset * 2));
-        left = containerLeft + narrowInset;
-      } else {
-        const desiredLeft = anchorRect ? anchorRect.left : viewportWidth - margin - width;
-        left = Math.min(
-          Math.max(desiredLeft, margin),
-          Math.max(margin, viewportWidth - width - margin),
-        );
-      }
+      const { left, width } = computeAnchoredPopoverHorizontal({
+        anchorLeft: anchorRect ? anchorRect.left : null,
+        containerLeft,
+        containerWidth: container?.clientWidth ?? 0,
+        isNarrow,
+        maxWidth,
+        margin,
+        narrowInset,
+        viewportWidth,
+        rightBoundary,
+      });
 
       const topbarHeight =
         Number.parseFloat(
@@ -90,8 +103,9 @@ export function useAnchoredPopover({
           panel.style.bottom = `${viewportHeight - anchorRect.top + gap}px`;
         } else panel.style.top = `${anchorRect.bottom + gap}px`;
       } else {
+        const leftInContainer = left - (containerLeft ?? 0);
         panel.style.position = "absolute";
-        panel.style.left = `${left - containerLeft}px`;
+        panel.style.left = `${leftInContainer}px`;
         if (!anchorRect) panel.style.top = `${containerRect.height + gap}px`;
         else if (placeAbove) {
           panel.style.bottom = `${containerBottom - anchorRect.top + gap}px`;

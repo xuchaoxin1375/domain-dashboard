@@ -34,6 +34,7 @@ import {
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { AccountRemoveDialog } from "../components/AccountRemoveDialog.js";
 import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
+import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { EmptyState } from "../components/EmptyState.js";
@@ -547,9 +548,11 @@ export function AccountsPage() {
     setDisplayOpen(false);
   }
 
-  function closeFilterPanel() {
+  function closeFilterPanel(reason?: PopoverDismissReason) {
     setFilterOpen(false);
-    window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    if (reason !== "outside") {
+      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    }
   }
 
   function applyFilterPanel() {

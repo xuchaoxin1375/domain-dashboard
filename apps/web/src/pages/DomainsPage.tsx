@@ -29,6 +29,7 @@ import {
   useSettings,
   useStats,
 } from "../api/queries.js";
+import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { DomainDrawer } from "../components/DomainDrawer.js";
@@ -241,9 +242,11 @@ export function DomainsPage() {
     [setParams],
   );
 
-  function closeFilterPanel() {
+  function closeFilterPanel(reason?: PopoverDismissReason) {
     setFilterOpen(false);
-    window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    if (reason !== "outside") {
+      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    }
   }
 
   function applyFilterPanel() {

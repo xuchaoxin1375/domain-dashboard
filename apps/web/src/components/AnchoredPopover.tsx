@@ -1,7 +1,9 @@
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { useAnchoredPopover } from "./useAnchoredPopover.js";
 
 type AnchoredTarget = { readonly current: HTMLElement | null };
+
+export type PopoverDismissReason = "escape" | "outside";
 
 /** 共享的非模态锚定气泡外壳：.popover-panel + .popover-arrow，定位见 useAnchoredPopover。 */
 export function AnchoredPopover({
@@ -10,6 +12,7 @@ export function AnchoredPopover({
   maxWidth,
   className,
   label,
+  onDismiss,
   children,
 }: {
   anchorRef?: AnchoredTarget;
@@ -17,10 +20,43 @@ export function AnchoredPopover({
   maxWidth: number;
   className?: string;
   label: string;
+  onDismiss?: (reason: PopoverDismissReason) => void;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   useAnchoredPopover({ panelRef, anchorRef, fallbackAnchorRef, maxWidth });
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const dismiss = onDismissRef.current;
+      const panel = panelRef.current;
+      if (!dismiss || !panel) return;
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (panel.contains(target)) return;
+      const anchor = anchorRef?.current ?? fallbackAnchorRef?.current ?? null;
+      // 触发按钮由自身 click 切换开合，避免在同一次点击中先按外部关闭再被重新打开。
+      if (anchor?.contains(target)) return;
+      dismiss("outside");
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      const panel = panelRef.current;
+      if (!panel) return;
+      // 焦点在其他已打开的弹窗/抽屉内时，让该层优先处理 Esc（例如列宽拖动取消由 defaultPrevented 拦住）。
+      const activeDialog = document.activeElement?.closest("dialog[open]");
+      if (activeDialog && !activeDialog.contains(panel)) return;
+      onDismissRef.current?.("escape");
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [anchorRef, fallbackAnchorRef]);
 
   return (
     <div

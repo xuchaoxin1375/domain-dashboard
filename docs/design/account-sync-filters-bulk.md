@@ -44,7 +44,7 @@
 #### 账号页筛选面板与口径
 
 - 搜索框保留在工具栏并即时防抖(250ms)写入 URL `q`，匹配账号标签、账号 ID、注册商标识与注册商显示名，忽略大小写，行为与现状一致。
-- 工具栏移除独立状态下拉，改为“筛选”按钮打开 `FilterPanel`（锚定“筛选”按钮的带箭头三段式气泡：固定标题、可滚动 `.popover-body` 字段区、固定“取消/应用筛选”底栏；共享 `AnchoredPopover` 定位，宽 520px、下方不足翻到上方、<=640px 相对工具栏卡片两侧 8px）；面板内提供以下字段，采用草稿/应用分离，点“应用筛选”才写入 URL 并回到第 1 页，“取消”丢弃草稿不改变结果，取消/应用后焦点回到“筛选”按钮：
+- 工具栏移除独立状态下拉，改为“筛选”按钮打开 `FilterPanel`（锚定“筛选”按钮的带箭头三段式气泡：固定标题、可滚动 `.popover-body` 字段区、固定“取消/应用筛选”底栏；共享 `AnchoredPopover` 定位，宽 520px、视口与推开式抽屉边界夹取、下方不足翻到上方、<=640px 相对工具栏卡片两侧 8px）；面板内提供以下字段，采用草稿/应用分离，点“应用筛选”才写入 URL 并回到第 1 页，“取消”、点击面板外或按 Esc 关闭都丢弃草稿不改变结果（取消/应用/Esc 回焦“筛选”按钮，点外不抢焦点）：
 
 | 字段 | 查询参数 | 可选值与匹配规则 |
 | --- | --- | --- |
@@ -152,7 +152,7 @@
 | --- | --- | --- |
 | 账号主表、列宽、列顺序与单元格模板 | [AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx)、[table-prefs.ts](../../apps/web/src/lib/table-prefs.ts)、[table/README.md](../../apps/web/src/components/table/README.md) | 继续使用 `ACCOUNT_TABLE_COLUMNS`、`useAccountTablePrefs`、`ResizableColgroup`、`ColumnResizer`、`useColumnOrderDrag`、`FillerHeaderCell`/`FillerBodyCell`、`tableMinWidth`、`.account-name-copy`、`.expiry-cell`、`ProviderBadge`；新增 44px 前导选择列时传 `leadingWidth` 并把 `tableMinWidth` 固定宽改为 `44 + 280`；状态列复用 `AccountStatusBadge` |
 | 选择列与跨筛选选择 | [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx)、[AccountImportDialog.tsx](../../apps/web/src/components/AccountImportDialog.tsx) 的 `RemovedAccountsTable` | 复用 `.col-check` 粘性 44px 选择列、表头三态 checkbox、`.row-check` 与 `.is-selected` 行态；账号表增加跨页选择的工具栏“全选当前筛选”按钮与底部批量条 |
-| 筛选面板与生效 chips | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[FilterPanel.tsx](../../apps/web/src/components/FilterPanel.tsx)、[AnchoredPopover.tsx](../../apps/web/src/components/AnchoredPopover.tsx) | 复用 `.filter-panel`、`.filter-grid`、`.popover-body`、`.panel-actions`、`.chips-row`/`.chip` 与共享锚定气泡外壳；账号页为 5 个字段的面板，草稿/应用分离，URL 查询参数与账号页现有分页/排序共存；取消/应用回焦筛选触发按钮 |
+| 筛选面板与生效 chips | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[FilterPanel.tsx](../../apps/web/src/components/FilterPanel.tsx)、[AnchoredPopover.tsx](../../apps/web/src/components/AnchoredPopover.tsx) | 复用 `.filter-panel`、`.filter-grid`、`.popover-body`、`.panel-actions`、`.chips-row`/`.chip` 与共享锚定气泡外壳（含推开式抽屉边界夹取、点击外部/Esc 关闭）；账号页为 5 个字段的面板，草稿/应用分离，URL 查询参数与账号页现有分页/排序共存；取消/应用/Esc 回焦筛选触发按钮，点外关闭不抢焦点 |
 | 底部批量条与紧凑主次按钮 | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx) | 复用 `.bulk-bar`、`.bulk-count`、`.bulk-sub`、`.bulk-actions`、`.page-with-bulk`、`.split-btn` 贴合布局与共享 `.btn`；主按钮“刷新所选（N）”+ 警示图标次按钮“强制刷新所选…”（无菜单，直接打开确认弹窗），新增强制确认 `Dialog` 与禁用原因副文本 |
 | 同步范围弹层表格 | [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx)、`SYNC_SCOPE_COLUMNS` | 复用现有表格与列宽协议；表头增加 `.th-head`/`.th-sort`/`.sort-icon` 排序按钮、摘要增加仅看已选按钮、跳过预览列改为原因文案；不新增表格或一次性样式 |
 | 同步结果面板 | [SyncRunPanel.tsx](../../apps/web/src/components/SyncRunPanel.tsx) | 保留现有 `<details>`/明细结构与聚合按钮；只增加 `.toolbar` 筛选工具条，不改为表格或工作台 |
