@@ -41,7 +41,6 @@ import { NamesiloBillingDialog } from "../components/NamesiloBillingDialog.js";
 import { OpenproviderBillingDialog } from "../components/OpenproviderBillingDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
-import { SplitButton } from "../components/SplitButton.js";
 import { SyncActions } from "../components/SyncActions.js";
 import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
@@ -1704,29 +1703,32 @@ export function AccountsPage() {
             ) : null}
           </div>
           <div className="bulk-actions">
-            <SplitButton
-              buttonClassName="btn-primary btn-sm"
-              menuPlacement="top"
-              label={`刷新所选（${selectedLiveCount}）`}
-              icon="refresh"
-              menuLabel="选择批量刷新方式"
-              primaryTitle={
+            <button
+              className="btn btn-primary btn-sm"
+              type="button"
+              title={
                 bulkSyncDisabled
                   ? bulkBusyReason || bulkMockHint || "当前不可刷新所选账号"
                   : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
               }
               disabled={bulkSyncDisabled}
-              onPrimary={() => void refreshSelected()}
-              items={[
-                {
-                  id: "force-refresh-selected",
-                  label: "强制刷新所选…",
-                  description: "忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商",
-                  icon: "alert",
-                  onSelect: openForceConfirm,
-                },
-              ]}
-            />
+              onClick={() => void refreshSelected()}
+            >
+              <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              title={
+                bulkSyncDisabled
+                  ? bulkBusyReason || bulkMockHint || "当前不可强制刷新所选账号"
+                  : "忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
+              }
+              disabled={bulkSyncDisabled}
+              onClick={openForceConfirm}
+            >
+              <Icon name="alert" size={15} /> 强制刷新所选…
+            </button>
             <button
               className="btn btn-secondary btn-sm"
               type="button"

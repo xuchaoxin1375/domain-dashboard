@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../lib/icons.js";
 import { completedItemCount, isSyncRunActive } from "../lib/sync-runs.js";
-import { SplitButton } from "./SplitButton.js";
 import { useSyncRunContext } from "./SyncRunProvider.js";
 import { SyncScopeDialog } from "./SyncScopeDialog.js";
 
@@ -16,7 +15,7 @@ export function SyncActions({
   const activeRun = isSyncRunActive(run) ? run : null;
   const disabled = Boolean(activeRun) || starting || !hasLiveAccounts;
   const [scopeOpen, setScopeOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const scopeButtonRef = useRef<HTMLButtonElement>(null);
   const wasScopeOpenRef = useRef(false);
 
   useEffect(() => {
@@ -26,7 +25,7 @@ export function SyncActions({
     }
     wasScopeOpenRef.current = false;
     const frame = window.requestAnimationFrame(() => {
-      containerRef.current?.querySelector<HTMLButtonElement>(".split-btn-toggle")?.focus();
+      scopeButtonRef.current?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
   }, [scopeOpen]);
@@ -38,6 +37,9 @@ export function SyncActions({
       : starting
         ? "正在启动同步任务"
         : "从所有真实账号拉取最新域名列表，不改动 DNS 或名称服务器";
+  const scopeTitle = disabled
+    ? primaryTitle
+    : "按注册商或指定账号选择同步范围，不改动 DNS 或名称服务器";
 
   const label = activeRun ? (
     <>
@@ -54,28 +56,33 @@ export function SyncActions({
 
   return (
     <>
-      <div className="sync-actions" ref={containerRef}>
-        <SplitButton
-          label={label}
-          icon={activeRun || starting ? undefined : "refresh"}
-          onPrimary={() => {
+      <div className="sync-actions">
+        <button
+          className={`btn ${buttonClassName}`}
+          type="button"
+          title={primaryTitle}
+          disabled={disabled}
+          onClick={() => {
             if (disabled) return;
             void start();
           }}
-          items={[
-            {
-              id: "sync-scope",
-              label: "选择同步范围…",
-              description: "按注册商或指定账号刷新",
-              icon: "filter",
-              onSelect: () => setScopeOpen(true),
-            },
-          ]}
-          menuLabel="更多同步方式"
-          buttonClassName={buttonClassName}
-          primaryTitle={primaryTitle}
+        >
+          {activeRun || starting ? null : <Icon name="refresh" size={15} />}
+          {label}
+        </button>
+        <button
+          ref={scopeButtonRef}
+          className="btn btn-secondary"
+          type="button"
+          title={scopeTitle}
           disabled={disabled}
-        />
+          onClick={() => {
+            if (disabled) return;
+            setScopeOpen(true);
+          }}
+        >
+          <Icon name="filter" size={15} /> 选择同步范围…
+        </button>
       </div>
       {hasLiveAccounts ? (
         <SyncScopeDialog open={scopeOpen} onClose={() => setScopeOpen(false)} />

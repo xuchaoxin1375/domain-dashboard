@@ -18,7 +18,7 @@
 ### 范围
 
 - 包含：
-  - 账号页 [AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx)：工具栏筛选面板、5 类条件与 URL 参数的解析/校验/写入、生效 chips、清除筛选、`AccountStatusBadge` 状态列对齐；44px 粘性选择列、表头三态 checkbox、工具栏“全选当前筛选/取消当前筛选选择”按钮、底部批量条与副文本、跨分页/筛选保留选择与清理失效选择、刷新所选 Split Button、强制刷新确认 Dialog、跳过/恢复全量刷新调用与缓存合并。
+  - 账号页 [AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx)：工具栏筛选面板、5 类条件与 URL 参数的解析/校验/写入、生效 chips、清除筛选、`AccountStatusBadge` 状态列对齐；44px 粘性选择列、表头三态 checkbox、工具栏“全选当前筛选/取消当前筛选选择”按钮、底部批量条与副文本、跨分页/筛选保留选择与清理失效选择、刷新所选与强制刷新所选并列按钮、强制刷新确认 Dialog、跳过/恢复全量刷新调用与缓存合并。
   - 同步范围弹层 [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx) 与 [sync-scope.ts](../../apps/web/src/lib/sync-scope.ts)：跳过原因筛选、按列排序、仅看已选、筛选外已选计数、强制风险分类计数；保持现有表头三态、全选/取消当前结果、清空已选、空态、列宽与请求构造。
   - 同步结果面板 [SyncRunPanel.tsx](../../apps/web/src/components/SyncRunPanel.tsx)：全部账号明细的搜索、执行状态筛选与计数、筛选无结果空态、切换任务重置。
   - 共享 schema 与账号批量接口：`POST /api/v1/accounts/sync-paused` 请求/响应 schema、服务端路由与事务更新、客户端 API 与 mutation hook。
@@ -61,7 +61,7 @@
 - AC-03 [MUST]：Given 账号页存在多页账号，When 使用表头 checkbox、行 checkbox、工具栏“全选当前筛选(N)/取消当前筛选选择(N)”与分页/排序/筛选变化，Then 表头三态 checkbox 只管理当前页(全选/取消/indeterminate 正确)；工具栏按钮只影响当前筛选结果且文案随全选状态切换；已选跨分页、排序、搜索与筛选保留；当前筛选外的已选数量在批量条副文本显示；被移除/不存在的账号 ID 自动清理；刷新页面或“清除选择”后清空。
 - AC-04 [MUST]：Given 已选择至少一个账号，When 查看底部批量条与禁用场景，Then 批量条固定底部出现且不推动行、不遮挡表尾，显示已选总数与筛选外已选/Mock 不参与/任务进行中等副文本；所选全部为 Mock 或同步任务运行中/启动中时“刷新所选…”“跳过全量刷新”“恢复全量刷新”禁用并显示可见原因；真实与 Mock 混合时匹配文案显示 Mock 数量且刷新/跳过/恢复只作用于真实账号；“清除选择”始终可用；所有控件有可访问名且键盘可达。
 - AC-05 [MUST]：Given 已选真实账号且无运行中同步任务，When 点击“刷新所选(N)”，Then 前端以所选真实账号构造 `POST /api/v1/sync-runs` 请求(完整选中的注册商以 `providerIds`、部分选中账号以 `accountIds` 表达，显式 `force:false`；不含 Mock)，成功启动后清空选择并显示同步面板与顶栏进度；启动失败(409/422/网络)保留筛选、选择与批量条并显示可行动错误，不伪造进度。
-- AC-06 [MUST]：Given 已选真实账号且无运行中同步任务，When 从批量条菜单选择“强制刷新所选…”并操作确认弹窗，Then 弹窗显示所选真实账号数、按手动跳过/认证失败阻断/近期已同步/无跳过规则的分类计数与风险说明，默认焦点在安全选项“取消”；取消不发送请求并保留选择；确认后以冻结目标快照的 `accountIds` 与 `force:true` 启动请求，提交中防重入；失败保留弹窗错误与选择，成功后清空选择并关闭弹窗。
+- AC-06 [MUST]：Given 已选真实账号且无运行中同步任务，When 点击批量条“强制刷新所选…”次按钮并操作确认弹窗，Then 弹窗显示所选真实账号数、按手动跳过/认证失败阻断/近期已同步/无跳过规则的分类计数与风险说明，默认焦点在安全选项“取消”；取消不发送请求并保留选择；确认后以冻结目标快照的 `accountIds` 与 `force:true` 启动请求，提交中防重入；失败保留弹窗错误与选择，成功后清空选择并关闭弹窗。
 - AC-07 [MUST]：Given 已选真实账号且无运行中同步任务，When 点击“跳过全量刷新(N)”或“恢复全量刷新(N)”，Then 分别以所选真实账号 ID 与 `paused:true/false` 调用 `POST /api/v1/accounts/sync-paused`；成功以响应 `updated` 合并账号缓存与列表状态、保留选择与筛选并给出成功提示(“跳过”不改写错误字段，“恢复”清空认证失败阻断字段且不改变 `status`)；失败保留原状态、选择与筛选并显示错误；请求进行中禁用按钮防重入；含 Mock 时不向服务端发送 Mock ID。
 - AC-08 [MUST]：Given 调用 `POST /api/v1/accounts/sync-paused`，When 请求体与账号状态满足以下边界，Then 行为符合契约：合法 1–200 个 live 账号 ID(重复按首次去重)在单事务更新并返回与去重后请求顺序一致的完整 `AccountSummary[]`、不含凭据且幂等；空数组/超过 200/非字符串/缺少或非布尔 `paused` 返回 `400 VALIDATION_ERROR`；任一 ID 不存在返回 `404 NOT_FOUND`；任一账号非 live 返回 `422 INVALID_ACCOUNT`；后两类错误不修改任何账号；认证/CSRF 与既有写接口一致；日志不包含凭据。
 - AC-09 [MUST]：Given 打开同步范围弹层且存在不同跳过规则的 live 账号，When 使用跳过规则筛选(不会跳过/手动跳过/认证失败阻断/近期已同步，阈值 0 时近期已同步禁用并说明)、其他筛选与“仅看已选(N)/显示全部”切换，Then 过滤按 AND 生效、与强制开关无关(强制关闭显示 `将跳过 · 原因`/`不会跳过`，强制开启显示 `将强制 · 原因`/`不会跳过`)；摘要显示已选/总数、域名数与当前筛选外已选数量；“全选/取消当前结果”“清空已选”、表头三态、重置筛选(保留已选)与空态/重置入口行为正确；筛选变化不丢失已选。
@@ -172,15 +172,15 @@
   - 选择与批量条：单行选中 `已选 1 个账号`；全选当前筛选 35 后按钮变“取消当前筛选选择（35）”；筛选 Hostinger 后显示 `其中 34 个不在当前筛选结果`；表头 checkbox 只选当前页 10；清除选择后批量条消失；1440 视口批量条过渡结束后居中(rect x=533..1155)，选中行 `.col-check`/`.col-actions` 背景 `rgb(236, 238, 240)` 不透明。
   - 批量刷新与失败：拦截 `POST /sync-runs` 返回 409 时请求体为 `{"providerIds":["hostinger"],"force":false}`，错误显示“批量操作未完成/已有同步任务正在进行…”并保留 1 个选择；请求挂起时批量条副文本“正在启动同步任务，请稍候”，除“清除选择”外按钮全部禁用；强制确认弹窗默认焦点“取消”、显示分类计数、取消无请求；强制请求挂起时按钮“启动中…”禁用，失败后弹窗保持并显示“无法开始强制同步”与错误，取消后选择保留。
   - 批量跳过/恢复：对 Hostinger 健康账号执行“跳过全量刷新（1）”后 API 状态 `syncPaused=true`、错误字段不变，toast“已跳过全量刷新”；执行“恢复全量刷新（1）”后 `syncPaused=false`、`lastErrorCode/lastErrorMessage=null`、状态仍 `connected`，toast“已恢复全量刷新”；请求挂起时副文本“正在更新全量刷新设置，请稍候”且按钮禁用；中止后保留原状态与选择并显示错误；测试结束状态已恢复。
-  - 范围弹层提交失败与运行中状态：拦截 `/sync-runs/current` 返回运行中任务时，同步面板显示进度且批量条副文本为“同步任务进行中，完成后可批量操作”，除“清除选择”外按钮及 Split Button 禁用；范围弹层选择注册商 Hostinger、账号升序、强制开启后提交返回 409，弹层保持打开并显示“无法开始同步/已有同步任务正在进行…”，筛选 1/35、已选 35/35、升序与强制勾选全部保留。
+  - 范围弹层提交失败与运行中状态：拦截 `/sync-runs/current` 返回运行中任务时，同步面板显示进度且批量条副文本为“同步任务进行中，完成后可批量操作”，除“清除选择”外按钮（含“刷新所选”“强制刷新所选…”）禁用；范围弹层选择注册商 Hostinger、账号升序、强制开启后提交返回 409，弹层保持打开并显示“无法开始同步/已有同步任务正在进行…”，筛选 1/35、已选 35/35、升序与强制勾选全部保留。
   - 表格量测：1700/1440/1280 下账号表 `<th>` 宽度为 44/200/130/90/120/100/196/112/280(与默认值误差 0)，所有表头文案 `scrollWidth == clientWidth` 且与把手重叠面积 0，无越界单元格；1280 页面 `scrollWidth=clientWidth=1280`，仅 `.table-scroll` 内部横滚(client 966 / scroll 1272)；全部列按 Home 到最小宽度(180/120/84/108/96/112/108)仍无截断/重叠/越界；方向键 ArrowRight 使账号列 +8 且仅该列变化，刷新后保持，Enter 恢复；拖动注册商把手 +40 仅该列变化(+40)；拖动表头“账号”到“注册商”后列顺序变化，`col-check` 仍为首列、`col-actions` 仍为末列，显示选项“恢复默认列顺序”恢复原顺序；范围弹层默认列宽 `44/200/130/120/124/196/180` 文案无截断、重叠 0，Home 最小列宽 `180/130/108/116/140/160` 仍通过且单元格无越界。
-  - 范围弹层：1440 打开为 1040×760；默认 `已选 35 / 35 个账号`、六列表头默认注册商 `aria-sort=ascending`；注册商筛选 Hostinger 得 1/35 并显示“当前筛选外已选 34 个”；清空已选后选 1 行并开启仅看已选得 1 行与“显示全部”，取消勾选后自动退出仅看已选；跳过规则选项为“全部跳过规则/不会跳过/手动跳过/认证失败阻断/近期已同步”(阈值 5，均可用)；账号列升序 `Ab002` → 降序 `zqymgm9898` 且 `aria-sort` 正确；开启强制后风险说明显示“所选账号中 3 个原本会跳过：3 个认证失败阻断”，单元格显示“将强制 · 认证失败阻断”，全程无 `POST` 请求；关闭弹层(Esc/取消)后焦点回到“更多同步方式”。
+  - 范围弹层：1440 打开为 1040×760；默认 `已选 35 / 35 个账号`、六列表头默认注册商 `aria-sort=ascending`；注册商筛选 Hostinger 得 1/35 并显示“当前筛选外已选 34 个”；清空已选后选 1 行并开启仅看已选得 1 行与“显示全部”，取消勾选后自动退出仅看已选；跳过规则选项为“全部跳过规则/不会跳过/手动跳过/认证失败阻断/近期已同步”(阈值 5，均可用)；账号列升序 `Ab002` → 降序 `zqymgm9898` 且 `aria-sort` 正确；开启强制后风险说明显示“所选账号中 3 个原本会跳过：3 个认证失败阻断”，单元格显示“将强制 · 认证失败阻断”，全程无 `POST` 请求；关闭弹层(Esc/取消)后焦点回到“选择同步范围…”次按钮。
   - 窄屏 390×844：页面无横向溢出(scrollWidth=clientWidth=390)；筛选面板宽 348 位于视口内；单行选中后批量条 rect 12..378、高 124，按钮换行且全部可见；范围弹层全屏 390×844、正文无横向溢出、摘要操作与筛选工具条在视口内换行。
   - 控制台：上述正常路径 0 error；失败/挂起场景的 `409`/`ERR_FAILED` 控制台记录来自刻意拦截/中止请求，属于预期测试错误，无未捕获 pageerror。
   - 证据产物(仓库外)：`C:\Users\Administrator\AppData\Local\Temp\opencode\dd-verify\`，包括 `final-verify-result.json`、`test_filters.py`/`test_bulk.py`/`test_scope.py`/`measure_accounts.py`/`measure_min.py`/`final_verify.py`/`test_narrow.py`/`test_busy_failures.py` 及截图 `accounts-initial-1440.png`、`accounts-filter-panel-1440.png`、`accounts-filtered-hostinger-1440.png`、`accounts-bulk-one-1440.png`、`accounts-bulk-filtered-1440.png`、`accounts-force-confirm-1440.png`、`accounts-bulk-refresh-error-1440.png`、`sync-scope-initial-1440.png`、`sync-scope-only-selected-1440.png`、`sync-scope-force-1440.png`、`final-accounts-bulk-1440.png`、`final-sync-scope-1440.png`、`final-accounts-reordered-1440.png`、`accounts-390.png`、`accounts-filter-panel-390.png`、`accounts-bulk-390.png`、`sync-scope-390.png`、`final-bulk-errors-1440.png`、`test_active_scope_error.py`、`final-active-run-bulk-1440.png`、`final-scope-submit-error-1440.png`。
 - E4(隔离环境 `http://127.0.0.1:8799/`，临时数据目录 + 本地 Spaceship 桩，不访问真实注册商、不触碰实际数据；验证后已停止并确认 8799/18799 无监听)：
   - 准备：创建 Alpha Live(2 域名)、Beta Live(只读且已暂停全量刷新)、Flaky Live(桩在同步时返回 401)、Mock Demo(Mock)；设置跳过阈值 0。
-  - Mock 批量限制：筛选 Mock 并选中后批量条显示“已选 1 个账号 · 所选均为 Mock 账号，不参与同步操作”，“刷新所选（0）”“跳过全量刷新（0）”“恢复全量刷新（0）”、Split Button 下拉均禁用，“清除选择”可用。
+  - Mock 批量限制：筛选 Mock 并选中后批量条显示“已选 1 个账号 · 所选均为 Mock 账号，不参与同步操作”，“刷新所选（0）”“强制刷新所选…”“跳过全量刷新（0）”“恢复全量刷新（0）”均禁用，“清除选择”可用。
   - 普通批量刷新：筛选真实并全选 3 个账号，点击“刷新所选（3）”发送 `{"providerIds":["spaceship"],"force":false}`，成功后清空选择；任务终态 `partial`、summary `total:3,succeeded:1,failed:1,skipped:1`，条目为 Alpha Live succeeded、Beta Live skipped/paused、Flaky Live failed(unauthorized)。
   - 同步结果面板：展开“全部账号与执行明细”后状态选项为 `全部（3）`、`失败（1）`、`跳过（1）`、`成功（1）`、`已取消（0）`、`等待或进行中（0）`；筛选失败得 Flaky Live，搜索 alpha 叠加失败显示无匹配与“清除筛选”，清除后搜索 alpha 得 Alpha Live，筛选跳过得 Beta Live；顶部“重试失败项（1）”保持存在。
   - 强制刷新成功：选择 Alpha Live，打开强制确认后确认，发送 `{"accountIds":["b3f0054a-c9f8-4f5a-94ff-f7952c16c1a2"],"force":true}`，成功后清空选择；任务 `force:true,status:completed,summary.succeeded:1`。
@@ -191,3 +191,4 @@
 
 - 2026-12-19：新建 SPEC-0015(Draft，待确认)，用户确认按 P0 实现；确认后按上文实现并完成验证，状态更新为 Implemented，记录 E1–E5 并将 AC-01–AC-14 标记 PASS。
 - 2026-12-19：已同步修订 [SPEC-0006](0006-sync-scope-selection.md) 与设计说明中“跳过预览只有预计跳过/不会跳过”“强制开启仅显示将强制”“不做排序/仅看已选”的边界描述；`POST /sync-runs` 请求范围/跳过规则/默认语义保持不变。
+- 2026-12-20：按设计规则整改单选项 Split Button：账号页批量条“刷新所选（N）”与“强制刷新所选…”改为并列可见按钮，不再使用单项下拉菜单；AC-06 与界面/验证描述同步更新，批量请求与确认弹窗语义不变。

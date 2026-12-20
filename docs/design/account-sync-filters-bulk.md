@@ -1,7 +1,7 @@
 ## 账号筛选与批量同步操作设计
 
-- 状态：Implemented（2026-12-19 用户确认按 SPEC-0015 实现 P0 并完成验证，证据见 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md#验证证据)）
-- 日期：2026-12-19
+- 状态：Implemented（2026-12-19 用户确认按 SPEC-0015 实现 P0 并完成验证，证据见 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md#验证证据)；2026-12-20 将批量条单选项 Split Button 整改为并列按钮）
+- 日期：2026-12-19（2026-12-20 拆分按钮整改）
 - 关联：[SPEC-0015：账号筛选与批量同步操作](../specs/0015-account-sync-filters-bulk.md)、[表格筛选与批量操作差距清单与方案](table-filter-bulk-gap-inventory.md)、[按注册商与指定账号刷新域名设计](sync-scope-selection.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[API 契约](api-contract.md)、[前端表格设计与开发规范](frontend-table-design.md)、[设计令牌与组件规则](../../DESIGN.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 范围：账号页筛选与批量条、同步范围弹层、同步结果面板的账号明细筛选、账号批量跳过/恢复全量刷新接口；不改变同步任务调度、注册商并发、跳过规则判定逻辑、域名页与其他表格。
 
@@ -35,7 +35,7 @@
 
 - **按条件筛选并批量调整全量刷新**：用户在账号页打开“筛选”，选择注册商/类型/权限模式/账号状态/全量刷新规则中的一项或多项并应用，列表计数与 chips 更新；勾选若干账号或点击“全选当前筛选”；点击“跳过全量刷新（N）”或“恢复全量刷新（N）”，成功后列表状态与跳过预览筛选结果更新，选择保留。
 - **批量刷新所选**：用户勾选一批真实账号后点击“刷新所选（N）”，按当前跳过规则启动一个 `SyncRun`；成功后清空选择并显示同步面板与顶栏进度；失败时保留选择、筛选和批量条并给出可行动错误。
-- **强制刷新所选**：用户从批量条 Split Button 菜单选择“强制刷新所选…”，确认弹窗列出所选真实账号数与按跳过原因的分类计数；取消不发送请求；确认后仅以冻结的所选真实账号 ID 与 `force: true` 启动同步。
+- **强制刷新所选**：用户点击批量条“强制刷新所选…”次按钮，确认弹窗列出所选真实账号数与按跳过原因的分类计数；取消不发送请求；确认后仅以冻结的所选真实账号 ID 与 `force: true` 启动同步。
 - **在同步范围弹层精确选择**：用户打开范围弹层，按跳过原因(不会跳过/手动跳过/认证失败阻断/近期已同步)与账号状态等筛选，必要时开启“仅看已选”复核选择；点击表头排序；查看强制风险计数后提交。
 - **核对同步结果**：任务运行中或结束后，用户在同步面板展开“全部账号与执行明细”，按标签/ID 搜索或按失败/跳过/成功/取消/等待或进行中筛选，聚合重试按钮保持原目标。
 
@@ -69,8 +69,7 @@
   - Mock 账号数量(`其中 M 个 Mock 账号不参与同步操作`)；若所选全部为 Mock，显示 `所选均为 Mock 账号，不参与同步操作`。
   - 同步任务进行中/启动中时显示 `同步任务进行中，完成后可批量操作` 或 `正在启动同步任务`；对应批量按钮禁用。
 - 批量条动作固定为：
-  - Split Button 主按钮“刷新所选（N）”（N 为所选真实账号数），菜单项“强制刷新所选…”；N 为 0 或同步任务进行中/启动中时整组禁用。
-    - 已知交互问题(2026-12-20)：当前为单选项菜单，展开后再点唯一项属于多余步骤；按 [设计令牌与组件规则](../../DESIGN.md) 的“拆分按钮”规则，待改为在“刷新所选（N）”主按钮旁直接提供可见次按钮“强制刷新所选…”，不再使用单选项菜单。
+  - 并列按钮“刷新所选（N）”（主按钮，遵守跳过规则）与“强制刷新所选…”（次按钮，打开确认弹窗）；N 为 0 或同步任务进行中/启动中时两个按钮均禁用(2026-12-20 按 [设计令牌与组件规则](../../DESIGN.md) 的“拆分按钮”规则，将原单选项 Split Button 改为并列可见按钮)。
   - “跳过全量刷新（N）”与“恢复全量刷新（N）”次按钮；N 为 0 或同步任务进行中/启动中时禁用。
   - “清除选择”按钮，始终可用。
 - 批量条修改只影响 `.bulk-actions` 与 `.bulk-sub`，不改变表格列协议与现有列顺序偏好；`useColumnOrderDrag` 仅作用于数据列，选择列、操作列、填充列不参与拖动/排序/显示选项。
@@ -154,10 +153,10 @@
 | 账号主表、列宽、列顺序与单元格模板 | [AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx)、[table-prefs.ts](../../apps/web/src/lib/table-prefs.ts)、[table/README.md](../../apps/web/src/components/table/README.md) | 继续使用 `ACCOUNT_TABLE_COLUMNS`、`useAccountTablePrefs`、`ResizableColgroup`、`ColumnResizer`、`useColumnOrderDrag`、`FillerHeaderCell`/`FillerBodyCell`、`tableMinWidth`、`.account-name-copy`、`.expiry-cell`、`ProviderBadge`；新增 44px 前导选择列时传 `leadingWidth` 并把 `tableMinWidth` 固定宽改为 `44 + 280`；状态列复用 `AccountStatusBadge` |
 | 选择列与跨筛选选择 | [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx)、[AccountImportDialog.tsx](../../apps/web/src/components/AccountImportDialog.tsx) 的 `RemovedAccountsTable` | 复用 `.col-check` 粘性 44px 选择列、表头三态 checkbox、`.row-check` 与 `.is-selected` 行态；账号表增加跨页选择的工具栏“全选当前筛选”按钮与底部批量条 |
 | 筛选面板与生效 chips | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[FilterPanel.tsx](../../apps/web/src/components/FilterPanel.tsx)、[AnchoredPopover.tsx](../../apps/web/src/components/AnchoredPopover.tsx) | 复用 `.filter-panel`、`.filter-grid`、`.popover-body`、`.panel-actions`、`.chips-row`/`.chip` 与共享锚定气泡外壳；账号页为 5 个字段的面板，草稿/应用分离，URL 查询参数与账号页现有分页/排序共存；取消/应用回焦筛选触发按钮 |
-| 底部批量条与主操作菜单 | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[SplitButton.tsx](../../apps/web/src/components/SplitButton.tsx) | 复用 `.bulk-bar`、`.bulk-count`、`.bulk-sub`、`.bulk-actions`、`.page-with-bulk` 与 `SplitButton`；动作改为同步相关批量操作，新增强制确认 `Dialog` 与禁用原因副文本 |
+| 底部批量条与主操作按钮 | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx) | 复用 `.bulk-bar`、`.bulk-count`、`.bulk-sub`、`.bulk-actions`、`.page-with-bulk` 与共享 `.btn btn-primary btn-sm` / `.btn btn-secondary btn-sm`；动作改为同步相关批量操作，新增强制确认 `Dialog` 与禁用原因副文本；与域名页导出的双菜单项 Split Button 不同，这里两个动作直接可见 |
 | 同步范围弹层表格 | [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx)、`SYNC_SCOPE_COLUMNS` | 复用现有表格与列宽协议；表头增加 `.th-head`/`.th-sort`/`.sort-icon` 排序按钮、摘要增加仅看已选按钮、跳过预览列改为原因文案；不新增表格或一次性样式 |
 | 同步结果面板 | [SyncRunPanel.tsx](../../apps/web/src/components/SyncRunPanel.tsx) | 保留现有 `<details>`/明细结构与聚合按钮；只增加 `.toolbar` 筛选工具条，不改为表格或工作台 |
-| 对话框与菜单 | [Dialog.tsx](../../apps/web/src/components/Dialog.tsx)、[SplitButton.tsx](../../apps/web/src/components/SplitButton.tsx) | 强制刷新确认复用原生 `Dialog`(标题、说明、底部操作、默认焦点在取消、Esc 关闭回焦)；批量条复用 Split Button 顶部弹出菜单行为 |
+| 对话框 | [Dialog.tsx](../../apps/web/src/components/Dialog.tsx) | 强制刷新确认复用原生 `Dialog`(标题、说明、底部操作、默认焦点在取消、Esc 关闭回焦)；批量条使用并列可见按钮，不再复用单选项 Split Button 菜单 |
 
 验收项：1280 与更宽视口下，账号表 `<th>` 渲染宽度与默认/持久化值一致(误差 ≤1px)，容器更宽由填充列吸收；表头文案矩形与列宽把手矩形重叠为 0；默认与最小列宽下所有单元格子元素不越过边界、长标签/ID 省略并保留 `title`；列宽拖动只改目标列、键盘方向键 8px/Shift 32px/Home/End/Enter/双击恢复、Esc 取消，刷新后保持；列顺序拖动只改数据列，选择列/操作列/填充列不参与；`.col-check` 与 `.col-actions` 粘性背景不透明并跟随 hover/selected；批量条固定底部不推动行、不遮挡表尾；筛选面板/选择/批量条/确认弹窗可键盘操作且焦点可见；页面无横向溢出，窄视口下批量条与筛选工具条可换行。
 
@@ -227,7 +226,7 @@ flowchart TB
 
 - 单元测试：账号筛选纯函数(标签/ID/注册商大小写、五类筛选 AND、显示状态口径、`accountSkipPreview` 四类规则、阈值 0/大于 0)；选择辅助(当前页切换、筛选结果全选/取消、保留与清理)；范围弹层按原因筛选、强制显示文案、排序稳定与 tie-break；同步面板明细搜索与状态分组；共享批量请求 schema 接受/拒绝边界。
 - 服务端测试：批量接口成功暂停/恢复、恢复清空认证失败字段、不改变状态/域名/凭据、重复 ID 去重、空/超限/非布尔/未知 ID/Mock 拒绝且全量不变、事务原子性、幂等与响应字段；认证/CSRF 由现有钩子覆盖的回归。
-- 前端/组件测试：批量条显示与禁用副文本、Split Button 菜单与强制确认默认焦点、取消不请求、失败保留选择与筛选、成功清空选择/保留跳过恢复选择；范围弹层仅看已选空态与重置；同步面板筛选重置。
+- 前端/组件测试：批量条显示与禁用副文本、并列的“刷新所选”/“强制刷新所选…”按钮与强制确认默认焦点、取消不请求、失败保留选择与筛选、成功清空选择/保留跳过恢复选择；范围弹层仅看已选空态与重置；同步面板筛选重置。
 - 实际入口走查：`pnpm check` 与 `pnpm build` 通过后，在 `http://127.0.0.1:8765/` 重启加载最新构建。以只读/可逆操作为主验证：筛选面板五字段与 chips、表头/行选择跨页保留、跳过/恢复全量刷新与失败恢复、强制确认取消、范围弹层原因筛选/排序/仅看已选/风险计数、同步结果面板筛选。真实批量刷新会调用注册商 API，仅在用户确认目标账号后执行，或使用隔离环境/Mock 验证请求构造；不执行真实 NS 写入。
 - 表格验收：按 [前端表格设计与开发规范](frontend-table-design.md) 与 [DESIGN.md](../../DESIGN.md) 实测账号表与范围弹层的默认/最小列宽、表头与把手重叠为 0、单元格边界、粘性列背景、列宽拖动/键盘/恢复/持久化、列顺序拖动不误触；1280 与更宽视口量测并实际查看截图，窄视口检查无页面横向溢出；记录浏览器控制台错误与服务端日志异常，逐项标记通过/失败/未执行/不适用。
 - 文档同步(实现完成时)：`README.md`、`DESIGN.md`(账号页与弹层规则)、`docs/design/api-contract.md`、`docs/design/sync-scope-selection.md`(更新被取代的跳过预览筛选与排序行为)、`docs/design/sync-runs-and-account-domains.md`(如涉及)、`docs/design/frontend-table-design.md`(参考实现)、`apps/web/src/components/table/README.md`(如选择列用法需要)与本规格/设计说明。

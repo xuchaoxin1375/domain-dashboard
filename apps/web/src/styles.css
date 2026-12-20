@@ -3584,16 +3584,11 @@ dialog.drawer[open] {
   }
 
   .page-actions .sync-actions {
-    flex: 1 1 180px;
+    flex: 1 1 100%;
     min-width: 0;
   }
 
-  .page-actions .sync-actions .split-btn {
-    display: flex;
-    width: 100%;
-  }
-
-  .page-actions .sync-actions .split-btn-main {
+  .page-actions .sync-actions > .btn {
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -6219,16 +6214,11 @@ dialog.modal.modal-import {
   }
 
   .page-actions .sync-actions {
-    flex: 1 1 180px;
+    flex: 1 1 100%;
     min-width: 0;
   }
 
-  .page-actions .sync-actions .split-btn {
-    display: flex;
-    width: 100%;
-  }
-
-  .page-actions .sync-actions .split-btn-main {
+  .page-actions .sync-actions > .btn {
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -7249,6 +7239,9 @@ dialog.modal.modal-import {
 
 .sync-actions {
   display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   min-width: 0;
 }
 
