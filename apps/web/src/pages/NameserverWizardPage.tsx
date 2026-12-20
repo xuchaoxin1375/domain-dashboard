@@ -599,10 +599,12 @@ export function NameserverWizardPage() {
                                 <StatusBadge
                                   status={domain.statusNorm}
                                   accountBlocked={domain.accountBlocked}
+                                  showScope
                                 />
                                 <AccountStatusBadge
                                   status={domain.accountStatus}
                                   accountBlocked={domain.accountBlocked}
+                                  showScope
                                 />
                               </span>
                               <span className="picker-compact-meta">

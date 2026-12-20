@@ -2957,6 +2957,10 @@ body.col-reordering * {
   flex: none;
 }
 
+.status-scope {
+  font-weight: 500;
+}
+
 .status-active {
   color: #146c32;
   background: #e9f6ed;
@@ -3755,6 +3759,13 @@ dialog.drawer[open] {
 
 .drawer-title-row {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.drawer-title-badges {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;

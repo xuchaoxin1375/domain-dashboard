@@ -7,9 +7,11 @@ import {
 export function AccountStatusBadge({
   status,
   accountBlocked = false,
+  showScope = false,
 }: {
   status: AccountStatus;
   accountBlocked?: boolean;
+  showScope?: boolean;
 }) {
   const display = resolveDomainAccountDisplayStatus(status, accountBlocked);
   const title =
@@ -23,7 +25,10 @@ export function AccountStatusBadge({
   return (
     <span className={`status account-status-${display}`} title={title}>
       <span className="status-dot" />
-      {DOMAIN_ACCOUNT_STATUS_LABELS[display]}
+      <span className="status-text">
+        {showScope ? <span className="status-scope">账号：</span> : null}
+        {DOMAIN_ACCOUNT_STATUS_LABELS[display]}
+      </span>
     </span>
   );
 }

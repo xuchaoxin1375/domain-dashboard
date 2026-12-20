@@ -506,13 +506,18 @@ export function DomainDrawer({
                 {split ? <span className="domain-tld">{split.suffix}</span> : null}
               </span>
               {domain ? (
-                <>
-                  <StatusBadge status={domain.statusNorm} accountBlocked={domain.accountBlocked} />
+                <span className="drawer-title-badges">
+                  <StatusBadge
+                    status={domain.statusNorm}
+                    accountBlocked={domain.accountBlocked}
+                    showScope
+                  />
                   <AccountStatusBadge
                     status={domain.accountStatus}
                     accountBlocked={domain.accountBlocked}
+                    showScope
                   />
-                </>
+                </span>
               ) : null}
             </div>
             {domain ? (

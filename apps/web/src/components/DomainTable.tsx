@@ -421,10 +421,12 @@ export function DomainTable({
                       <StatusBadge
                         status={domain.statusNorm}
                         accountBlocked={domain.accountBlocked}
+                        showScope
                       />
                       <AccountStatusBadge
                         status={domain.accountStatus}
                         accountBlocked={domain.accountBlocked}
+                        showScope
                       />
                     </div>
                     <div className="domain-card-meta">

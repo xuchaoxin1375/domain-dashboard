@@ -269,6 +269,7 @@ export function DashboardPage() {
                     <StatusBadge
                       status={domain.statusNorm}
                       accountBlocked={domain.accountBlocked}
+                      showScope
                     />
                   </span>
                   <span className="attention-expiry">
@@ -280,6 +281,7 @@ export function DashboardPage() {
                     <AccountStatusBadge
                       status={domain.accountStatus}
                       accountBlocked={domain.accountBlocked}
+                      showScope
                     />
                   </span>
                   <Icon name="chevronRight" size={14} className="row-chevron" />

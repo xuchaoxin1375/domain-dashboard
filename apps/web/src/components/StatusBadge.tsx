@@ -8,9 +8,11 @@ import {
 export function StatusBadge({
   status,
   accountBlocked = false,
+  showScope = false,
 }: {
   status: NormalizedStatus;
   accountBlocked?: boolean;
+  showScope?: boolean;
 }) {
   const display = resolveDomainDisplayStatus(status, accountBlocked);
   return (
@@ -23,7 +25,10 @@ export function StatusBadge({
       }
     >
       <span className="status-dot" />
-      {DOMAIN_DISPLAY_STATUS_LABELS[display] ?? display}
+      <span className="status-text">
+        {showScope ? <span className="status-scope">域名：</span> : null}
+        {DOMAIN_DISPLAY_STATUS_LABELS[display] ?? display}
+      </span>
     </span>
   );
 }
