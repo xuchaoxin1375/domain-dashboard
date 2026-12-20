@@ -5,7 +5,11 @@ import {
   PROVIDER_LOCK_KNOWN,
   type SortOrder,
 } from "@domain-dashboard/shared";
-import { useState } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  useState,
+} from "react";
 import {
   daysUntil,
   formatDateShort,
@@ -27,6 +31,7 @@ import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 import { StatusHelpButton } from "./StatusHelpButton.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
+import { RowContextMenu, type RowContextMenuEntry } from "./table/RowContextMenu.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 import { type ColumnOrderDragController, useColumnOrderDrag } from "./table/useColumnOrderDrag.js";
 
@@ -262,6 +267,7 @@ export function DomainTable({
   onTogglePage,
   onCopy,
   isNarrow,
+  rowContextMenu,
 }: {
   items: DomainSummary[];
   selected: Set<string>;
@@ -276,8 +282,16 @@ export function DomainTable({
   onTogglePage: () => void;
   onCopy: (domain: DomainSummary) => void;
   isNarrow: boolean;
+  rowContextMenu?: (domain: DomainSummary) => RowContextMenuEntry[];
 }) {
   const [openCardId, setOpenCardId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    domain: DomainSummary;
+    x: number;
+    y: number;
+    focusMode: "pointer" | "keyboard";
+    returnFocus: HTMLElement | null;
+  } | null>(null);
   const drag = useColumnOrderDrag<ColumnKey>({
     getLabel: (key) => findColumn(key).label,
     onMove: prefs.moveColumnTo,
@@ -286,6 +300,51 @@ export function DomainTable({
   const lastColumnKey = columns[columns.length - 1]?.key;
   const allSelected = items.length > 0 && items.every((domain) => selected.has(domain.id));
   const someSelected = items.some((domain) => selected.has(domain.id));
+
+  function openRowContextMenu(event: ReactMouseEvent<HTMLTableRowElement>, domain: DomainSummary) {
+    if (!rowContextMenu) return;
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest("input, textarea, select, a[href], [contenteditable='true']")
+    ) {
+      return;
+    }
+    if (window.getSelection()?.toString().trim()) return;
+    event.preventDefault();
+    setContextMenu({
+      domain,
+      x: event.clientX,
+      y: event.clientY,
+      focusMode: "pointer",
+      returnFocus: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    });
+  }
+
+  function handleRowContextKeyDown(
+    event: ReactKeyboardEvent<HTMLTableRowElement>,
+    domain: DomainSummary,
+  ) {
+    if (!rowContextMenu) return;
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    setContextMenu({
+      domain,
+      x: Math.min(window.innerWidth - 270, rect.left + 320),
+      y: rect.bottom - 4,
+      focusMode: "keyboard",
+      returnFocus: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    });
+  }
+
+  function closeRowContextMenu(restoreFocus: boolean) {
+    const current = contextMenu;
+    setContextMenu(null);
+    if (restoreFocus && current?.returnFocus?.isConnected) {
+      current.returnFocus.focus({ preventScroll: true });
+    }
+  }
 
   if (isNarrow) {
     return (
@@ -443,135 +502,153 @@ export function DomainTable({
   }
 
   return (
-    <section
-      className="table-scroll domains-table-scroll"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
-      tabIndex={0}
-      aria-label="域名列表，可横向滚动"
-    >
-      <span className="sr-only" role="status" aria-live="polite">
-        {drag.liveMessage}
-      </span>
-      <table
-        className="data-table"
-        style={{
-          minWidth: tableMinWidth(
-            columns,
-            prefs.prefs.widths,
-            SELECT_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH,
-          ),
-        }}
+    <>
+      <section
+        className="table-scroll domains-table-scroll"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
+        tabIndex={0}
+        aria-label="域名列表，可横向滚动"
       >
-        <caption className="sr-only">域名列表</caption>
-        <ResizableColgroup
-          columns={columns}
-          widths={prefs.prefs.widths}
-          leadingWidth={SELECT_COLUMN_WIDTH}
-          trailingWidth={ACTIONS_COLUMN_WIDTH}
-        />
-        <thead>
-          <tr>
-            <th scope="col" className="col-check">
-              <input
-                className="page-check"
-                type="checkbox"
-                aria-label={selectAllLabel}
-                checked={allSelected}
-                ref={(element) => {
-                  if (element) element.indeterminate = someSelected && !allSelected;
-                }}
-                disabled={items.length === 0}
-                onChange={onTogglePage}
-              />
-            </th>
-            {columns.map((column) =>
-              column.sortKey ? (
-                <SortHeader
-                  key={column.key}
-                  column={column}
-                  sort={sort}
-                  order={order}
-                  onSort={onSort}
-                  prefs={prefs}
-                  drag={drag}
-                  isLast={column.key === lastColumnKey}
-                />
-              ) : (
-                <PlainHeader
-                  key={column.key}
-                  column={column}
-                  prefs={prefs}
-                  drag={drag}
-                  isLast={column.key === lastColumnKey}
-                />
-              ),
-            )}
-            <FillerHeaderCell />
-            <th scope="col" className="col-actions">
-              <span className="sr-only">操作</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((domain) => (
-            <tr
-              className={`is-clickable ${selected.has(domain.id) ? "is-selected" : ""} ${
-                domain.id === activeId ? "is-active" : ""
-              }`.trim()}
-              key={domain.id}
-              onClick={(event) => {
-                if (
-                  (event.target as HTMLElement).closest(
-                    "button, a, input, select, textarea, label, summary",
-                  )
-                ) {
-                  return;
-                }
-                if (window.getSelection()?.toString().trim()) return;
-                onOpen(domain.id);
-              }}
-            >
-              <td className="col-check">
+        <span className="sr-only" role="status" aria-live="polite">
+          {drag.liveMessage}
+        </span>
+        <table
+          className="data-table"
+          style={{
+            minWidth: tableMinWidth(
+              columns,
+              prefs.prefs.widths,
+              SELECT_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH,
+            ),
+          }}
+        >
+          <caption className="sr-only">域名列表</caption>
+          <ResizableColgroup
+            columns={columns}
+            widths={prefs.prefs.widths}
+            leadingWidth={SELECT_COLUMN_WIDTH}
+            trailingWidth={ACTIONS_COLUMN_WIDTH}
+          />
+          <thead>
+            <tr>
+              <th scope="col" className="col-check">
                 <input
-                  className="row-check"
+                  className="page-check"
                   type="checkbox"
-                  aria-label={`选择 ${domain.name}`}
-                  checked={selected.has(domain.id)}
-                  onChange={() => onToggleSelect(domain)}
+                  aria-label={selectAllLabel}
+                  checked={allSelected}
+                  ref={(element) => {
+                    if (element) element.indeterminate = someSelected && !allSelected;
+                  }}
+                  disabled={items.length === 0}
+                  onChange={onTogglePage}
                 />
-              </td>
-              {columns.map((column) => (
-                <BodyCell
-                  key={column.key}
-                  column={column}
-                  domain={domain}
-                  onOpen={() => onOpen(domain.id)}
-                  onCopy={() => onCopy(domain)}
-                />
-              ))}
-              <FillerBodyCell />
-              <td className="col-actions">
-                <span className="table-actions">
-                  <button
-                    className="icon-btn icon-btn-sm"
-                    type="button"
-                    aria-label={
-                      domain.accountMode === "read_write"
-                        ? `编辑 ${domain.name}`
-                        : `查看 ${domain.name} 详情`
-                    }
-                    title={domain.accountMode === "read_write" ? "编辑名称服务器" : "查看详情"}
-                    onClick={() => onOpen(domain.id)}
-                  >
-                    <Icon name={domain.accountMode === "read_write" ? "pencil" : "eye"} size={15} />
-                  </button>
-                </span>
-              </td>
+              </th>
+              {columns.map((column) =>
+                column.sortKey ? (
+                  <SortHeader
+                    key={column.key}
+                    column={column}
+                    sort={sort}
+                    order={order}
+                    onSort={onSort}
+                    prefs={prefs}
+                    drag={drag}
+                    isLast={column.key === lastColumnKey}
+                  />
+                ) : (
+                  <PlainHeader
+                    key={column.key}
+                    column={column}
+                    prefs={prefs}
+                    drag={drag}
+                    isLast={column.key === lastColumnKey}
+                  />
+                ),
+              )}
+              <FillerHeaderCell />
+              <th scope="col" className="col-actions">
+                <span className="sr-only">操作</span>
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+          </thead>
+          <tbody>
+            {items.map((domain) => (
+              <tr
+                className={`is-clickable ${selected.has(domain.id) ? "is-selected" : ""} ${
+                  domain.id === activeId ? "is-active" : ""
+                } ${contextMenu?.domain.id === domain.id ? "is-context-target" : ""}`.trim()}
+                key={domain.id}
+                onContextMenu={(event) => openRowContextMenu(event, domain)}
+                onKeyDown={(event) => handleRowContextKeyDown(event, domain)}
+                onClick={(event) => {
+                  if (
+                    (event.target as HTMLElement).closest(
+                      "button, a, input, select, textarea, label, summary",
+                    )
+                  ) {
+                    return;
+                  }
+                  if (window.getSelection()?.toString().trim()) return;
+                  onOpen(domain.id);
+                }}
+              >
+                <td className="col-check">
+                  <input
+                    className="row-check"
+                    type="checkbox"
+                    aria-label={`选择 ${domain.name}`}
+                    checked={selected.has(domain.id)}
+                    onChange={() => onToggleSelect(domain)}
+                  />
+                </td>
+                {columns.map((column) => (
+                  <BodyCell
+                    key={column.key}
+                    column={column}
+                    domain={domain}
+                    onOpen={() => onOpen(domain.id)}
+                    onCopy={() => onCopy(domain)}
+                  />
+                ))}
+                <FillerBodyCell />
+                <td className="col-actions">
+                  <span className="table-actions">
+                    <button
+                      className="icon-btn icon-btn-sm"
+                      type="button"
+                      aria-label={
+                        domain.accountMode === "read_write"
+                          ? `编辑 ${domain.name}`
+                          : `查看 ${domain.name} 详情`
+                      }
+                      title={domain.accountMode === "read_write" ? "编辑名称服务器" : "查看详情"}
+                      onClick={() => onOpen(domain.id)}
+                    >
+                      <Icon
+                        name={domain.accountMode === "read_write" ? "pencil" : "eye"}
+                        size={15}
+                      />
+                    </button>
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      {contextMenu && rowContextMenu ? (
+        <RowContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          targetLabel={contextMenu.domain.name}
+          ariaLabel={`${contextMenu.domain.name} 操作`}
+          items={rowContextMenu(contextMenu.domain)}
+          focusMode={contextMenu.focusMode}
+          onClose={closeRowContextMenu}
+        />
+      ) : null}
+    </>
   );
 }
 

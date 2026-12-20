@@ -4,6 +4,7 @@
 
 - `ColumnResizer`：表头分隔线拖动、方向键 8px / Shift 32px、Home/End、Enter/双击恢复、Esc 取消；数据表和表格式选择器共用。
 - `useColumnOrderDrag`：表头整格拖动调整数据列顺序（横向移动 ≥5px 触发、忽略 `.col-resizer`/`.th-info`/表单控件、拖动结束抑制一次 click、Esc/blur/pointercancel 取消、靠近滚动容器边缘自动横滚、返回表头 `data-column-key`/`data-column-dragging`/`data-column-drop` 属性与 `aria-live` 文案）；三张主数据表与表格式选择器共用，触屏不启用。共享 CSS 状态为 `body.col-reordering`、`th[data-column-dragging="true"]`、`th[data-column-drop="before"|"after"]`。
+- `RowContextMenu`（[`RowContextMenu.tsx`](RowContextMenu.tsx) + [`../../lib/context-menu.ts`](../../lib/context-menu.ts)）：行/条目的共享右键上下文菜单 portal 组件；复用 `.row-context-menu*` 与 `.is-context-target` 共享样式，提供 `role="menu"`/`menuitem`/`separator`、portal 视口内翻转夹取（`positionContextMenu`）、焦点进入与回焦、方向键/`Home`/`End`/`Enter`/`Space`/`Esc`、点外部/滚动/`resize` 关闭、禁用项可见原因；动作由页面注入并复用既有能力，不新增仅右键可见的操作。域名表参考实现见 [`DomainTable.tsx`](../../components/DomainTable.tsx) 与 [`DomainsPage.tsx`](../../pages/DomainsPage.tsx)。
 - `ResizableColgroup`：数据列精确像素宽度 + 无宽度填充列；必须在表头/表体对应放 `FillerHeaderCell` / `FillerBodyCell`；数据表和表格式选择器共用。
 - `FillerHeaderCell` / `FillerBodyCell`：无宽度填充列的成对单元格，与固定宽度列配合吸收容器剩余宽度；数据表和表格式选择器共用。
 - `table-geometry.ts`：`clampColumnWidth`、`defaultColumnWidths`、`sumColumnWidths`、`tableMinWidth`、`headerFitWidth`。

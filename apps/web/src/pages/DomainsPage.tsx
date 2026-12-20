@@ -39,6 +39,7 @@ import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { SplitButton } from "../components/SplitButton.js";
 import { useToast } from "../components/ToastProvider.js";
+import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -412,6 +413,41 @@ export function DomainsPage() {
       .catch(() => notify("bad", "复制失败", "请手动选择文本复制。"));
   }
 
+  function buildDomainContextMenu(domain: DomainSummary): RowContextMenuEntry[] {
+    const selectedDomain = selected.has(domain.id);
+    const readOnly = domain.accountMode !== "read_write";
+    return [
+      {
+        kind: "item",
+        id: "edit",
+        label: readOnly ? "查看详情" : "编辑",
+        icon: readOnly ? "eye" : "pencil",
+        onSelect: () => openDrawer(domain.id),
+      },
+      {
+        kind: "item",
+        id: "registry",
+        label: "注册局查询",
+        icon: "search",
+        onSelect: () => navigate(`/whois?domain=${encodeURIComponent(domain.name)}`),
+      },
+      {
+        kind: "item",
+        id: "copy",
+        label: "复制域名",
+        icon: "copy",
+        onSelect: () => copyDomain(domain),
+      },
+      {
+        kind: "item",
+        id: "select",
+        label: selectedDomain ? "取消勾选此域名" : "勾选此域名",
+        icon: selectedDomain ? "checkSquare" : "square",
+        onSelect: () => toggleSelect(domain),
+      },
+    ];
+  }
+
   function openExportDialog(format: DomainExportFormat) {
     setExportFormat(format);
     setExportScope(selectedOnly && selected.size > 0 ? "selected" : "filtered");
@@ -582,6 +618,7 @@ export function DomainsPage() {
         onTogglePage={togglePage}
         onCopy={copyDomain}
         isNarrow={isNarrow}
+        rowContextMenu={buildDomainContextMenu}
       />
       <div className="table-footer domains-table-footer">
         <span>

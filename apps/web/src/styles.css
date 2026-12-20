@@ -1247,6 +1247,132 @@ body.sidebar-collapsed .main {
   line-height: 1.45;
 }
 
+/* row context menu */
+.row-context-menu {
+  position: fixed;
+  z-index: 100;
+  width: 248px;
+  padding: 6px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elev-3);
+  outline: none;
+  animation: row-context-menu-in var(--dur-fast) var(--ease-out);
+}
+
+@keyframes row-context-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.row-context-menu-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 9px 7px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--c-border);
+  color: var(--c-text-3);
+  font-size: var(--text-2xs);
+}
+
+.row-context-menu-header svg {
+  flex: none;
+}
+
+.row-context-menu-target {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-text-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+}
+
+.row-context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--c-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+}
+
+.row-context-menu-item:hover:not(:disabled),
+.row-context-menu-item:focus-visible {
+  background: var(--c-surface-2);
+  outline: none;
+}
+
+.row-context-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--c-focus);
+}
+
+.row-context-menu-item:active:not(:disabled) {
+  background: var(--c-surface-3);
+}
+
+.row-context-menu-item:disabled {
+  color: var(--c-text-3);
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+
+.row-context-menu-icon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--c-text-3);
+}
+
+.row-context-menu-item:hover:not(:disabled) .row-context-menu-icon,
+.row-context-menu-item:focus-visible .row-context-menu-icon {
+  color: var(--c-text-2);
+}
+
+.row-context-menu-item:disabled .row-context-menu-icon {
+  color: var(--c-border-strong);
+}
+
+.row-context-menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-context-menu-hint {
+  flex: none;
+  color: var(--c-text-3);
+  font-size: var(--text-2xs);
+  font-weight: 400;
+}
+
+.row-context-menu-sep {
+  height: 1px;
+  margin: 5px 4px;
+  border: 0;
+  background: var(--c-border);
+}
+
 /* ------------------------------------------------------------------ cards */
 
 .card {
@@ -2721,6 +2847,15 @@ body.col-reordering * {
   background: #dbe7fa;
 }
 
+.data-table tbody tr.is-context-target td,
+.data-table tbody tr.is-context-target:hover td {
+  background: var(--c-primary-soft);
+}
+
+.data-table tbody tr.is-context-target td:first-child {
+  box-shadow: inset 3px 0 0 var(--c-primary);
+}
+
 .data-table tbody tr:last-child td {
   border-bottom: 0;
 }
@@ -2758,6 +2893,11 @@ body.col-reordering * {
 
 .data-table tbody tr.is-active .col-check,
 .data-table tbody tr.is-active .col-actions {
+  background: var(--c-primary-soft);
+}
+
+.data-table tbody tr.is-context-target .col-check,
+.data-table tbody tr.is-context-target .col-actions {
   background: var(--c-primary-soft);
 }
 
