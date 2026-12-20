@@ -10,7 +10,7 @@ import {
   skipFreshMinutesSchema,
   whoisConcurrencySchema,
 } from "@domain-dashboard/shared";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useAccountImportList, useSettings, useUpdateSettings } from "../api/queries.js";
 import { AccountImportFilePreview } from "../components/AccountImportFilePreview.js";
@@ -33,6 +33,58 @@ type SettingsGroup = "sync" | "domains" | "lists" | "whois" | "accounts";
 const VALIDATION_MESSAGE = `请输入 0–${MAX_SKIP_FRESH_MINUTES} 的整数分钟。`;
 const WHOIS_CONCURRENCY_MESSAGE = `请输入 1–${MAX_WHOIS_CONCURRENCY} 的整数并发数。`;
 
+const SETTINGS_SECTIONS: {
+  id: SettingsGroup;
+  title: string;
+  anchorId: string;
+  titleId: string;
+  keywords: string[];
+}[] = [
+  {
+    id: "sync",
+    title: "同步",
+    anchorId: "settings-section-sync",
+    titleId: "settings-sync-title",
+    keywords: ["全量刷新", "跳过阈值", "跳过最近已同步", "分钟", "sync", "skipFreshMinutes"],
+  },
+  {
+    id: "domains",
+    title: "域名统计",
+    anchorId: "settings-section-domains",
+    titleId: "settings-domains-title",
+    keywords: ["忽略认证失败账号", "默认统计范围", "认证失败", "ignoreAuthFailedAccounts"],
+  },
+  {
+    id: "lists",
+    title: "列表显示",
+    anchorId: "settings-section-lists",
+    titleId: "settings-lists-title",
+    keywords: ["默认列表项目数", "每页", "分页", "列表", "defaultPageSize"],
+  },
+  {
+    id: "whois",
+    title: "注册局查询",
+    anchorId: "settings-section-whois",
+    titleId: "settings-whois-title",
+    keywords: ["批量查询并发数", "并发", "whois", "concurrency"],
+  },
+  {
+    id: "accounts",
+    title: "账号配置",
+    anchorId: "settings-section-accounts",
+    titleId: "settings-accounts-title",
+    keywords: ["配置文件目录", "配置文件预览", "目录", "CSV", "accounts", "directory"],
+  },
+];
+
+const FIELD_INPUT_IDS: Record<SettingsGroup, string> = {
+  sync: "settings-skip-fresh",
+  domains: "settings-ignore-auth-failed",
+  lists: "settings-default-page-size",
+  whois: "settings-whois-concurrency",
+  accounts: "settings-accounts-directory",
+};
+
 function validateDraft(value: string): DraftValidation {
   const trimmed = value.trim();
   if (!/^\d+$/.test(trimmed)) return { ok: false, message: VALIDATION_MESSAGE };
@@ -51,17 +103,79 @@ function validateWhoisDraft(value: string): DraftValidation {
   return { ok: true, value: parsed.data };
 }
 
+function sectionMatches(section: (typeof SETTINGS_SECTIONS)[number], terms: string[]) {
+  if (terms.length === 0) return true;
+  const haystack = `${section.title} ${section.keywords.join(" ")}`.toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
+
+function SettingsRow({
+  label,
+  labelFor,
+  labelId,
+  descriptionId,
+  description,
+  modifiedValue,
+  onReset,
+  children,
+}: {
+  label: string;
+  labelFor?: string;
+  labelId?: string;
+  descriptionId: string;
+  description: ReactNode;
+  modifiedValue?: ReactNode;
+  onReset?: () => void;
+  children: ReactNode;
+}) {
+  const modified = modifiedValue !== undefined;
+  return (
+    <div className={`settings-row${modified ? " is-modified" : ""}`}>
+      <div className="settings-row-info">
+        {labelFor ? (
+          <label className="settings-row-label" htmlFor={labelFor}>
+            {label}
+          </label>
+        ) : (
+          <span className="settings-row-label" id={labelId}>
+            {label}
+          </span>
+        )}
+        <div className="settings-row-desc" id={descriptionId}>
+          {description}
+        </div>
+      </div>
+      <div className="settings-row-control">
+        {children}
+        {modified ? (
+          <div className="settings-modified">
+            <span>已修改，已保存为 {modifiedValue}</span>
+            {onReset ? (
+              <button
+                className="btn-link settings-reset"
+                type="button"
+                title="恢复为已保存值"
+                onClick={onReset}
+              >
+                <Icon name="rotate" size={12} /> 恢复此项
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const settingsQuery = useSettings();
   const updateSettings = useUpdateSettings();
   const { notify } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const whoisInputRef = useRef<HTMLInputElement>(null);
-  const accountsInputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
-  const [activeGroup, setActiveGroup] = useState<SettingsGroup>("sync");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeSection, setActiveSection] = useState<SettingsGroup>("sync");
   const [draftValue, setDraftValue] = useState<string | null>(null);
   const [domainsDraftValue, setDomainsDraftValue] = useState<boolean | null>(null);
   const [listsDraftValue, setListsDraftValue] = useState<ListPageSize | null>(null);
@@ -75,7 +189,7 @@ export function SettingsPage() {
   const [openingPicker, setOpeningPicker] = useState(false);
   const [checkingBeforeSave, setCheckingBeforeSave] = useState(false);
   const directoryValidation = useAccountDirectoryValidation();
-  const importListQuery = useAccountImportList(activeGroup === "accounts");
+  const importListQuery = useAccountImportList();
   const nativePickerAvailable = hasDesktopDirectoryPicker();
 
   const savedValue = settingsQuery.data?.sync.skipFreshMinutes;
@@ -111,6 +225,45 @@ export function SettingsPage() {
   const saving = updateSaving || checkingBeforeSave;
   const accountsFeedbackInvalid =
     Boolean(accountsError) || isDirectoryValidationInvalid(directoryValidation.state);
+  const searchTerms = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const searching = searchTerms.length > 0;
+  const visibleSections = SETTINGS_SECTIONS.filter((section) =>
+    sectionMatches(section, searchTerms),
+  );
+
+  const visibleSectionKey = visibleSections.map((section) => section.id).join(",");
+
+  useEffect(() => {
+    if (!hasData) return;
+    const visibleIds = visibleSectionKey.split(",").filter(Boolean) as SettingsGroup[];
+    const firstId = visibleIds[0];
+    const lastId = visibleIds[visibleIds.length - 1];
+    if (!firstId || !lastId) return;
+    const updateActiveSection = () => {
+      const threshold = 56 + 96;
+      const scrollHeight = document.documentElement.scrollHeight;
+      const atBottom =
+        scrollHeight > window.innerHeight + 2 &&
+        window.scrollY + window.innerHeight >= scrollHeight - 2;
+      let current = atBottom ? lastId : firstId;
+      if (!atBottom) {
+        for (const id of visibleIds) {
+          const section = document.getElementById(`settings-section-${id}`);
+          if (section && section.getBoundingClientRect().top <= threshold) {
+            current = id;
+          }
+        }
+      }
+      setActiveSection((previous) => (previous === current ? previous : current));
+    };
+    updateActiveSection();
+    window.addEventListener("scroll", updateActiveSection, { passive: true });
+    window.addEventListener("resize", updateActiveSection);
+    return () => {
+      window.removeEventListener("scroll", updateActiveSection);
+      window.removeEventListener("resize", updateActiveSection);
+    };
+  }, [hasData, visibleSectionKey]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -157,6 +310,58 @@ export function SettingsPage() {
       document.removeEventListener("click", handleClick, true);
     };
   }, [dirty, location.pathname, location.search]);
+
+  function clearSearch() {
+    setSearchQuery("");
+    document.getElementById("settings-search-input")?.focus();
+  }
+
+  function scrollToSection(anchorId: string) {
+    const target = document.getElementById(anchorId);
+    if (!target) return;
+    setActiveSection(anchorId.replace("settings-section-", "") as SettingsGroup);
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }
+
+  function revealField(group: SettingsGroup) {
+    if (searchQuery) setSearchQuery("");
+    const id = FIELD_INPUT_IDS[group];
+    window.setTimeout(() => {
+      const field = document.getElementById(id);
+      field?.scrollIntoView({ block: "center" });
+      field?.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  function resetSyncField() {
+    setDraftValue(null);
+    setFieldError(null);
+    setSaveError(null);
+  }
+
+  function resetDomainsField() {
+    setDomainsDraftValue(null);
+    setSaveError(null);
+  }
+
+  function resetListsField() {
+    setListsDraftValue(null);
+    setSaveError(null);
+  }
+
+  function resetWhoisField() {
+    setWhoisDraftValue(null);
+    setWhoisError(null);
+    setSaveError(null);
+  }
+
+  function resetAccountsField() {
+    setAccountsDraftValue(null);
+    setAccountsError(null);
+    setSaveError(null);
+    directoryValidation.reset();
+  }
 
   function handleChange(value: string) {
     setDraftValue(value);
@@ -234,7 +439,7 @@ export function SettingsPage() {
       setAccountsError(null);
       if (saveError) setSaveError(null);
       void directoryValidation.validateNow(picked);
-      window.setTimeout(() => accountsInputRef.current?.focus(), 0);
+      window.setTimeout(() => document.getElementById("settings-accounts-directory")?.focus(), 0);
     } catch {
       setAccountsError("无法打开系统目录选择窗口，请手动输入路径。");
     } finally {
@@ -263,8 +468,7 @@ export function SettingsPage() {
     if (!result.ok) {
       setFieldError(result.message);
       setSaveError(null);
-      setActiveGroup("sync");
-      window.requestAnimationFrame(() => inputRef.current?.focus());
+      revealField("sync");
       return;
     }
     setFieldError(null);
@@ -273,8 +477,7 @@ export function SettingsPage() {
     const whoisResult = validateWhoisDraft(whoisDraft);
     if (!whoisResult.ok) {
       setWhoisError(whoisResult.message);
-      setActiveGroup("whois");
-      window.requestAnimationFrame(() => whoisInputRef.current?.focus());
+      revealField("whois");
       return;
     }
     setWhoisError(null);
@@ -297,8 +500,7 @@ export function SettingsPage() {
       }
       if (!outcome.valid) {
         if (outcome.stale && outcome.message) setAccountsError(outcome.message);
-        setActiveGroup("accounts");
-        window.setTimeout(() => accountsInputRef.current?.focus(), 0);
+        revealField("accounts");
         return;
       }
       update.accounts = { directory: accountsDraft.trim() };
@@ -356,11 +558,11 @@ export function SettingsPage() {
       setSaveError(`保存失败：${message}`);
       if (update.accounts) {
         setAccountsError(message);
-        setActiveGroup("accounts");
+        revealField("accounts");
       }
       if (update.whois) {
         setWhoisError(message);
-        setActiveGroup("whois");
+        revealField("whois");
       }
       notify("bad", "设置保存失败", message);
     }
@@ -402,506 +604,491 @@ export function SettingsPage() {
           </button>
         </div>
       ) : (
-        <form className="settings-layout" noValidate onSubmit={(event) => void handleSubmit(event)}>
-          <nav className="settings-nav" aria-label="设置分组">
-            <button
-              className="settings-nav-item"
-              type="button"
-              aria-current={activeGroup === "sync" ? "page" : undefined}
-              onClick={() => setActiveGroup("sync")}
-            >
-              <Icon name="refresh" size={17} />
-              <span>
-                <strong>同步</strong>
-                <span>全量刷新跳过阈值</span>
-              </span>
-            </button>
-            <button
-              className="settings-nav-item"
-              type="button"
-              aria-current={activeGroup === "domains" ? "page" : undefined}
-              onClick={() => setActiveGroup("domains")}
-            >
-              <Icon name="globe" size={17} />
-              <span>
-                <strong>域名统计</strong>
-                <span>默认统计范围</span>
-              </span>
-            </button>
-            <button
-              className="settings-nav-item"
-              type="button"
-              aria-current={activeGroup === "lists" ? "page" : undefined}
-              onClick={() => setActiveGroup("lists")}
-            >
-              <Icon name="columns" size={17} />
-              <span>
-                <strong>列表显示</strong>
-                <span>默认列表项目数</span>
-              </span>
-            </button>
-            <button
-              className="settings-nav-item"
-              type="button"
-              aria-current={activeGroup === "whois" ? "page" : undefined}
-              onClick={() => setActiveGroup("whois")}
-            >
-              <Icon name="search" size={17} />
-              <span>
-                <strong>注册局查询</strong>
-                <span>批量查询并发数</span>
-              </span>
-            </button>
-            <button
-              className="settings-nav-item"
-              type="button"
-              aria-current={activeGroup === "accounts" ? "page" : undefined}
-              onClick={() => setActiveGroup("accounts")}
-            >
-              <Icon name="folder" size={17} />
-              <span>
-                <strong>账号配置</strong>
-                <span>配置文件目录与预览</span>
-              </span>
-            </button>
-          </nav>
+        <form className="settings-page" noValidate onSubmit={(event) => void handleSubmit(event)}>
+          {settingsQuery.isError ? (
+            <div className="alert alert-warning" role="status">
+              <Icon name="alertCircle" size={16} />
+              <div>
+                <strong>设置刷新失败</strong>，当前显示的是上次读取的值。
+                <button
+                  className="btn-link"
+                  type="button"
+                  style={{ marginLeft: 8 }}
+                  onClick={() => void settingsQuery.refetch()}
+                >
+                  重试
+                </button>
+              </div>
+            </div>
+          ) : null}
 
-          <section
-            className="settings-panel"
-            aria-labelledby={
-              activeGroup === "sync"
-                ? "settings-sync-title"
-                : activeGroup === "domains"
-                  ? "settings-domains-title"
-                  : activeGroup === "lists"
-                    ? "settings-lists-title"
-                    : activeGroup === "whois"
-                      ? "settings-whois-title"
-                      : "settings-accounts-title"
-            }
-          >
-            {activeGroup === "sync" ? (
-              <div className="settings-panel-head">
-                <span className="settings-panel-icon" aria-hidden="true">
-                  <Icon name="refresh" size={18} />
-                </span>
-                <div>
-                  <h2 id="settings-sync-title">同步</h2>
-                  <p>控制全量刷新如何跳过近期已同步的账号。</p>
-                </div>
-              </div>
-            ) : activeGroup === "domains" ? (
-              <div className="settings-panel-head">
-                <span className="settings-panel-icon" aria-hidden="true">
-                  <Icon name="globe" size={18} />
-                </span>
-                <div>
-                  <h2 id="settings-domains-title">域名统计</h2>
-                  <p>控制默认统计范围与忽略规则。</p>
-                </div>
-              </div>
-            ) : activeGroup === "lists" ? (
-              <div className="settings-panel-head">
-                <span className="settings-panel-icon" aria-hidden="true">
-                  <Icon name="columns" size={18} />
-                </span>
-                <div>
-                  <h2 id="settings-lists-title">列表显示</h2>
-                  <p>控制分页列表默认每页显示的项目数。</p>
-                </div>
-              </div>
-            ) : activeGroup === "whois" ? (
-              <div className="settings-panel-head">
-                <span className="settings-panel-icon" aria-hidden="true">
-                  <Icon name="search" size={18} />
-                </span>
-                <div>
-                  <h2 id="settings-whois-title">注册局查询</h2>
-                  <p>控制批量注册局查询的并行并发数。</p>
-                </div>
-              </div>
-            ) : (
-              <div className="settings-panel-head">
-                <span className="settings-panel-icon" aria-hidden="true">
-                  <Icon name="folder" size={18} />
-                </span>
-                <div>
-                  <h2 id="settings-accounts-title">账号配置</h2>
-                  <p>设置账号配置文件目录，并按文件预览解析结果。</p>
-                </div>
-              </div>
-            )}
-
-            <div className="settings-panel-body">
-              {settingsQuery.isError ? (
-                <div className="alert alert-warning" role="status">
-                  <Icon name="alertCircle" size={16} />
-                  <div>
-                    <strong>设置刷新失败</strong>，当前显示的是上次读取的值。
-                    <button
-                      className="btn-link"
-                      type="button"
-                      style={{ marginLeft: 8 }}
-                      onClick={() => void settingsQuery.refetch()}
-                    >
-                      重试
-                    </button>
-                  </div>
-                </div>
+          <search className="settings-toolbar">
+            <label className="sr-only" htmlFor="settings-search-input">
+              搜索设置
+            </label>
+            <div className="settings-search">
+              <Icon name="search" size={16} />
+              <input
+                id="settings-search-input"
+                type="search"
+                value={searchQuery}
+                placeholder="搜索设置"
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={searching ? "settings-search-summary" : undefined}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && searchQuery) {
+                    event.preventDefault();
+                    setSearchQuery("");
+                  }
+                }}
+              />
+              {searchQuery ? (
+                <button
+                  className="settings-search-clear"
+                  type="button"
+                  aria-label="清除搜索"
+                  title="清除搜索"
+                  onClick={clearSearch}
+                >
+                  <Icon name="x" size={14} />
+                </button>
               ) : null}
+            </div>
+            {searching ? (
+              <p
+                className="settings-search-summary"
+                id="settings-search-summary"
+                role="status"
+                aria-live="polite"
+              >
+                {visibleSections.length > 0
+                  ? `找到 ${visibleSections.length} 项设置`
+                  : "没有匹配的设置"}
+              </p>
+            ) : null}
+          </search>
 
-              {activeGroup === "sync" ? (
-                <div className="field settings-field">
-                  <div className="field-head">
-                    <label htmlFor="settings-skip-fresh">
-                      全量刷新跳过阈值
-                      <span className="sr-only">（分钟）</span>
-                    </label>
-                    {syncDirty ? (
-                      <span className="settings-saved">
-                        已保存 <strong>{saved}</strong> 分钟
-                      </span>
-                    ) : null}
-                  </div>
-                  <div
-                    className={`settings-number-field${fieldError ? " is-invalid" : ""}${saving ? " is-disabled" : ""}`}
+          {visibleSections.length === 0 ? (
+            <div className="settings-empty">
+              <Icon name="search" size={20} />
+              <p>没有找到与“{searchQuery.trim()}”匹配的设置。</p>
+              <p className="settings-empty-hint">可以尝试搜索“并发”“分页”“目录”或分组名称。</p>
+              <button className="btn btn-secondary" type="button" onClick={clearSearch}>
+                清除搜索
+              </button>
+            </div>
+          ) : (
+            <div className="settings-body">
+              <nav className="settings-toc" aria-label="设置分组快速跳转">
+                {visibleSections.map((section) => (
+                  <button
+                    key={section.id}
+                    className="settings-toc-link"
+                    type="button"
+                    aria-current={activeSection === section.id ? "location" : undefined}
+                    onClick={() => scrollToSection(section.anchorId)}
                   >
-                    <input
-                      ref={inputRef}
-                      id="settings-skip-fresh"
-                      type="number"
-                      min={0}
-                      max={MAX_SKIP_FRESH_MINUTES}
-                      step={5}
-                      inputMode="numeric"
-                      value={draft}
-                      disabled={saving}
-                      aria-invalid={fieldError ? "true" : undefined}
-                      aria-describedby={
-                        fieldError
-                          ? "settings-skip-fresh-help settings-skip-fresh-error"
-                          : "settings-skip-fresh-help"
-                      }
-                      onChange={(event) => handleChange(event.target.value)}
-                      onBlur={handleBlur}
-                    />
-                    <span className="settings-unit" aria-hidden="true">
-                      分钟
-                    </span>
-                  </div>
-                  {fieldError ? (
-                    <p className="field-error" id="settings-skip-fresh-error" role="alert">
-                      {fieldError}
-                    </p>
-                  ) : null}
-                  <div className="settings-help" id="settings-skip-fresh-help">
-                    <p>
-                      <strong>0</strong> 表示不跳过。上次成功同步在阈值内的账号，全量刷新时会跳过。
-                    </p>
-                    <p>仅对全量刷新生效；单账号同步、失败重试始终强制执行。</p>
-                    <p>保存后对本实例所有设备生效，并在下一次全量刷新时使用。</p>
-                  </div>
-                </div>
-              ) : activeGroup === "domains" ? (
-                <div className="field settings-field">
-                  <div className="field-head">
-                    <label htmlFor="settings-ignore-auth-failed">忽略认证失败账号</label>
-                    {domainsDirty ? (
-                      <span className="settings-saved">
-                        已保存 <strong>{savedDomains ? "开启" : "关闭"}</strong>
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="settings-check-control">
-                    <input
-                      id="settings-ignore-auth-failed"
-                      type="checkbox"
-                      checked={domainsDraft}
-                      disabled={saving}
-                      aria-describedby="settings-ignore-auth-failed-help"
-                      onChange={(event) => handleDomainsChange(event.target.checked)}
-                    />
-                    <label htmlFor="settings-ignore-auth-failed">
-                      {domainsDraft ? "已开启" : "已关闭"}
-                    </label>
-                  </div>
-                  <div className="settings-help" id="settings-ignore-auth-failed-help">
-                    <p>
-                      开启（默认）：概览默认统计、侧栏域名数、域名默认列表与计数、账号页摘要、默认导出和名称服务器候选都不计入账号认证失败账号及其全部域名（含被停止解析等状态）。
-                    </p>
-                    <p>这些域名仍可在域名分类中选择“账号认证失败”或“全部域名”查看、筛选与导出。</p>
-                    <p>
-                      关闭后，默认口径改为全部本地域名，重新纳入这些账号；不会删除数据，也不改变同步。
-                    </p>
-                  </div>
-                </div>
-              ) : activeGroup === "lists" ? (
-                <div className="field settings-field">
-                  <div className="field-head">
-                    <label htmlFor="settings-default-page-size">默认列表项目数</label>
-                    {listsDirty ? (
-                      <span className="settings-saved">
-                        已保存 <strong>{savedLists}</strong> 条
-                      </span>
-                    ) : null}
-                  </div>
-                  <div
-                    className={`settings-number-field settings-select-field${saving ? " is-disabled" : ""}`}
+                    {section.title}
+                  </button>
+                ))}
+              </nav>
+              <div className="settings-sections" id="settings-sections">
+                {visibleSections.map((section) => (
+                  <section
+                    key={section.id}
+                    id={section.anchorId}
+                    className="settings-section"
+                    aria-labelledby={section.titleId}
                   >
-                    <select
-                      id="settings-default-page-size"
-                      value={listsDraft}
-                      disabled={saving}
-                      aria-describedby="settings-default-page-size-help"
-                      onChange={(event) => handleListsChange(event.target.value)}
-                    >
-                      {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                        <option key={size} value={size}>
-                          {size}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="settings-unit" aria-hidden="true">
-                      条 / 页
-                    </span>
-                  </div>
-                  <div className="settings-help" id="settings-default-page-size-help">
-                    <p>
-                      新打开的分页列表默认每页显示 <strong>{listsDraft}</strong> 条；首次使用默认 50
-                      条。
-                    </p>
-                    <p>
-                      适用于域名、账号、批次历史与逐域名结果、NS 候选域名和 OpenProvider
-                      账单等分页列表。
-                    </p>
-                    <p>
-                      在单个列表底部切换“每页”只影响当次查看，不会修改这里的默认值；保存后对本实例所有设备生效。
-                    </p>
-                  </div>
-                </div>
-              ) : activeGroup === "whois" ? (
-                <div className="field settings-field">
-                  <div className="field-head">
-                    <label htmlFor="settings-whois-concurrency">批量查询并发数</label>
-                    {whoisDirty ? (
-                      <span className="settings-saved">
-                        已保存 <strong>{savedWhois}</strong> 个并发
-                      </span>
-                    ) : null}
-                  </div>
-                  <div
-                    className={`settings-number-field${whoisError ? " is-invalid" : ""}${saving ? " is-disabled" : ""}`}
-                  >
-                    <input
-                      ref={whoisInputRef}
-                      id="settings-whois-concurrency"
-                      type="number"
-                      min={1}
-                      max={MAX_WHOIS_CONCURRENCY}
-                      step={1}
-                      inputMode="numeric"
-                      value={whoisDraft}
-                      disabled={saving}
-                      aria-invalid={whoisError ? "true" : undefined}
-                      aria-describedby={
-                        whoisError
-                          ? "settings-whois-concurrency-help settings-whois-concurrency-error"
-                          : "settings-whois-concurrency-help"
-                      }
-                      onChange={(event) => handleWhoisChange(event.target.value)}
-                      onBlur={handleWhoisBlur}
-                    />
-                    <span className="settings-unit" aria-hidden="true">
-                      并发
-                    </span>
-                  </div>
-                  {whoisError ? (
-                    <p className="field-error" id="settings-whois-concurrency-error" role="alert">
-                      {whoisError}
-                    </p>
-                  ) : null}
-                  <div className="settings-help" id="settings-whois-concurrency-help">
-                    <p>
-                      新建批量查询任务时读取；运行中任务与重试沿用创建时的并发数。默认 2，可选范围为
-                      1–{MAX_WHOIS_CONCURRENCY}。
-                    </p>
-                    <p>提高并发会增加注册局限流与超时风险；保存后仅对后续新建任务生效。</p>
-                    <p>
-                      当前设置为 <strong>{whoisDraft || "—"}</strong> 个并发；本实例所有设备共用。
-                    </p>
-                  </div>
-                </div>
+                    <h2 id={section.titleId} className="settings-section-title">
+                      {section.title}
+                    </h2>
+                    {section.id === "sync" ? (
+                      <SettingsRow
+                        label="全量刷新跳过阈值"
+                        labelFor="settings-skip-fresh"
+                        descriptionId="settings-skip-fresh-help"
+                        description={
+                          <>
+                            <p>
+                              <strong>0</strong>{" "}
+                              表示不跳过。上次成功同步在阈值内的账号，全量刷新时会跳过。
+                            </p>
+                            <p>仅对全量刷新生效；单账号同步、失败重试始终强制执行。</p>
+                            <p>保存后对本实例所有设备生效，并在下一次全量刷新时使用。</p>
+                          </>
+                        }
+                        modifiedValue={
+                          syncDirty ? (
+                            <>
+                              <strong>{saved}</strong> 分钟
+                            </>
+                          ) : undefined
+                        }
+                        onReset={resetSyncField}
+                      >
+                        <div
+                          className={`settings-number-field${fieldError ? " is-invalid" : ""}${saving ? " is-disabled" : ""}`}
+                        >
+                          <input
+                            id="settings-skip-fresh"
+                            type="number"
+                            min={0}
+                            max={MAX_SKIP_FRESH_MINUTES}
+                            step={5}
+                            inputMode="numeric"
+                            value={draft}
+                            disabled={saving}
+                            aria-invalid={fieldError ? "true" : undefined}
+                            aria-describedby={
+                              fieldError
+                                ? "settings-skip-fresh-help settings-skip-fresh-error"
+                                : "settings-skip-fresh-help"
+                            }
+                            onChange={(event) => handleChange(event.target.value)}
+                            onBlur={handleBlur}
+                          />
+                          <span className="settings-unit" aria-hidden="true">
+                            分钟
+                          </span>
+                        </div>
+                        {fieldError ? (
+                          <p className="field-error" id="settings-skip-fresh-error" role="alert">
+                            {fieldError}
+                          </p>
+                        ) : null}
+                      </SettingsRow>
+                    ) : section.id === "domains" ? (
+                      <SettingsRow
+                        label="忽略认证失败账号"
+                        labelId="settings-ignore-auth-failed-label"
+                        descriptionId="settings-ignore-auth-failed-help"
+                        description={
+                          <>
+                            <p>
+                              开启（默认）：概览默认统计、侧栏域名数、域名默认列表与计数、账号页摘要、默认导出和名称服务器候选都不计入账号认证失败账号及其全部域名（含被停止解析等状态）。
+                            </p>
+                            <p>
+                              这些域名仍可在域名分类中选择“账号认证失败”或“全部域名”查看、筛选与导出。
+                            </p>
+                            <p>
+                              关闭后，默认口径改为全部本地域名，重新纳入这些账号；不会删除数据，也不改变同步。
+                            </p>
+                          </>
+                        }
+                        modifiedValue={
+                          domainsDirty ? (
+                            <strong>{savedDomains ? "开启" : "关闭"}</strong>
+                          ) : undefined
+                        }
+                        onReset={resetDomainsField}
+                      >
+                        <label className={`settings-check-control${saving ? " is-disabled" : ""}`}>
+                          <input
+                            id="settings-ignore-auth-failed"
+                            type="checkbox"
+                            checked={domainsDraft}
+                            disabled={saving}
+                            aria-labelledby="settings-ignore-auth-failed-label"
+                            aria-describedby="settings-ignore-auth-failed-help"
+                            onChange={(event) => handleDomainsChange(event.target.checked)}
+                          />
+                          <span>{domainsDraft ? "已开启" : "已关闭"}</span>
+                        </label>
+                      </SettingsRow>
+                    ) : section.id === "lists" ? (
+                      <SettingsRow
+                        label="默认列表项目数"
+                        labelFor="settings-default-page-size"
+                        descriptionId="settings-default-page-size-help"
+                        description={
+                          <>
+                            <p>
+                              新打开的分页列表默认每页显示 <strong>{listsDraft}</strong>{" "}
+                              条；首次使用默认 50 条。
+                            </p>
+                            <p>
+                              适用于域名、账号、批次历史与逐域名结果、NS 候选域名和 OpenProvider
+                              账单等分页列表。
+                            </p>
+                            <p>
+                              在单个列表底部切换“每页”只影响当次查看，不会修改这里的默认值；保存后对本实例所有设备生效。
+                            </p>
+                          </>
+                        }
+                        modifiedValue={
+                          listsDirty ? (
+                            <>
+                              <strong>{savedLists}</strong> 条
+                            </>
+                          ) : undefined
+                        }
+                        onReset={resetListsField}
+                      >
+                        <div
+                          className={`settings-number-field settings-select-field${saving ? " is-disabled" : ""}`}
+                        >
+                          <select
+                            id="settings-default-page-size"
+                            value={listsDraft}
+                            disabled={saving}
+                            aria-describedby="settings-default-page-size-help"
+                            onChange={(event) => handleListsChange(event.target.value)}
+                          >
+                            {LIST_PAGE_SIZE_OPTIONS.map((size) => (
+                              <option key={size} value={size}>
+                                {size}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="settings-unit" aria-hidden="true">
+                            条 / 页
+                          </span>
+                        </div>
+                      </SettingsRow>
+                    ) : section.id === "whois" ? (
+                      <SettingsRow
+                        label="批量查询并发数"
+                        labelFor="settings-whois-concurrency"
+                        descriptionId="settings-whois-concurrency-help"
+                        description={
+                          <>
+                            <p>
+                              新建批量查询任务时读取；运行中任务与重试沿用创建时的并发数。默认
+                              2，可选范围为 1–{MAX_WHOIS_CONCURRENCY}。
+                            </p>
+                            <p>提高并发会增加注册局限流与超时风险；保存后仅对后续新建任务生效。</p>
+                            <p>
+                              当前设置为 <strong>{whoisDraft || "—"}</strong>{" "}
+                              个并发；本实例所有设备共用。
+                            </p>
+                          </>
+                        }
+                        modifiedValue={
+                          whoisDirty ? (
+                            <>
+                              <strong>{savedWhois}</strong> 个并发
+                            </>
+                          ) : undefined
+                        }
+                        onReset={resetWhoisField}
+                      >
+                        <div
+                          className={`settings-number-field${whoisError ? " is-invalid" : ""}${saving ? " is-disabled" : ""}`}
+                        >
+                          <input
+                            id="settings-whois-concurrency"
+                            type="number"
+                            min={1}
+                            max={MAX_WHOIS_CONCURRENCY}
+                            step={1}
+                            inputMode="numeric"
+                            value={whoisDraft}
+                            disabled={saving}
+                            aria-invalid={whoisError ? "true" : undefined}
+                            aria-describedby={
+                              whoisError
+                                ? "settings-whois-concurrency-help settings-whois-concurrency-error"
+                                : "settings-whois-concurrency-help"
+                            }
+                            onChange={(event) => handleWhoisChange(event.target.value)}
+                            onBlur={handleWhoisBlur}
+                          />
+                          <span className="settings-unit" aria-hidden="true">
+                            并发
+                          </span>
+                        </div>
+                        {whoisError ? (
+                          <p
+                            className="field-error"
+                            id="settings-whois-concurrency-error"
+                            role="alert"
+                          >
+                            {whoisError}
+                          </p>
+                        ) : null}
+                      </SettingsRow>
+                    ) : (
+                      <>
+                        <SettingsRow
+                          label="配置文件目录"
+                          labelFor="settings-accounts-directory"
+                          descriptionId="settings-accounts-directory-help"
+                          description={
+                            <>
+                              <p>
+                                账号凭据目录是唯一配置真源；这里的路径用于“同步账号配置”和下方预览。
+                              </p>
+                              <p>
+                                支持绝对路径、相对仓库根目录的路径与 <code>~</code> 展开。
+                              </p>
+                              <p>
+                                {nativePickerAvailable
+                                  ? "可点击“选择目录”调起系统文件夹选择窗口并回填路径；选择后仍需保存。"
+                                  : "当前通过浏览器访问，浏览器不会向网页提供本机目录的完整路径，请手动输入路径；在 Electron 桌面端可使用“选择目录”调起系统窗口。"}
+                              </p>
+                              <p>输入或失焦后会实时校验目录是否存在且可读取；无效路径不能保存。</p>
+                              <p>
+                                未在此保存时回退到环境变量 <code>DD_ACCOUNTS_DIR</code> 或默认目录。
+                              </p>
+                            </>
+                          }
+                          modifiedValue={
+                            accountsDirty ? (
+                              <strong title={savedAccounts}>{savedAccounts || "—"}</strong>
+                            ) : undefined
+                          }
+                          onReset={resetAccountsField}
+                        >
+                          <div className="settings-path-field">
+                            <input
+                              id="settings-accounts-directory"
+                              type="text"
+                              value={accountsDraft}
+                              disabled={saving}
+                              spellCheck={false}
+                              placeholder="例如 C:/Users/.../deploy_configs/domain_accounts 或 ~/Desktop/..."
+                              aria-invalid={accountsFeedbackInvalid ? "true" : undefined}
+                              aria-describedby="settings-accounts-directory-feedback settings-accounts-directory-help"
+                              onChange={(event) => handleAccountsChange(event.target.value)}
+                              onBlur={handleAccountsBlur}
+                            />
+                            {nativePickerAvailable ? (
+                              <button
+                                className="btn btn-secondary"
+                                type="button"
+                                disabled={saving || openingPicker}
+                                onClick={() => void pickNativeDirectory()}
+                              >
+                                <Icon
+                                  name={openingPicker ? "loader" : "folder"}
+                                  size={14}
+                                  className={openingPicker ? "spin" : undefined}
+                                />
+                                {openingPicker ? "正在打开…" : "选择目录"}
+                              </button>
+                            ) : null}
+                          </div>
+                          <DirectoryValidationFeedback
+                            id="settings-accounts-directory-feedback"
+                            state={directoryValidation.state}
+                            serverError={accountsError}
+                            onRetry={() => {
+                              setAccountsError(null);
+                              void directoryValidation.validateNow(accountsDraft);
+                            }}
+                          />
+                        </SettingsRow>
+
+                        <div className="settings-preview">
+                          <div className="settings-preview-head">
+                            <div>
+                              <h3>配置文件预览</h3>
+                              <p>按文件查看已保存目录中的 CSV 解析结果；不显示任何凭据。</p>
+                            </div>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              type="button"
+                              disabled={importListQuery.isFetching}
+                              onClick={() => void importListQuery.refetch()}
+                            >
+                              <Icon
+                                name={importListQuery.isFetching ? "loader" : "refresh"}
+                                size={13}
+                                className={importListQuery.isFetching ? "spin" : undefined}
+                              />
+                              刷新
+                            </button>
+                          </div>
+                          {accountsDirty ? (
+                            <p className="field-help">
+                              当前目录修改尚未保存，下面预览的是已保存目录：{savedAccounts}
+                            </p>
+                          ) : null}
+                          {importListQuery.isPending ? (
+                            <div className="import-loading">
+                              <Icon name="loader" size={15} className="spin" /> 正在读取配置文件…
+                            </div>
+                          ) : importListQuery.isError ? (
+                            <div className="inline-error">
+                              <Icon name="alert" size={15} />
+                              <span>
+                                {importListQuery.error instanceof Error
+                                  ? importListQuery.error.message
+                                  : "无法读取配置目录。"}
+                              </span>
+                            </div>
+                          ) : importListQuery.data ? (
+                            <AccountImportFilePreview data={importListQuery.data} />
+                          ) : null}
+                        </div>
+                      </>
+                    )}
+                  </section>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <footer className="settings-savebar">
+            <div
+              className={`settings-save-status ${saveError ? "is-error" : dirty ? "is-dirty" : ""}`}
+              role="status"
+            >
+              {saveError ? (
+                <>
+                  <Icon name="alertCircle" size={14} />
+                  <span>{saveError}</span>
+                </>
+              ) : checkingBeforeSave ? (
+                <>
+                  <Icon name="loader" size={14} className="spin" />
+                  <span>正在校验配置文件目录…</span>
+                </>
+              ) : updateSaving ? (
+                <>
+                  <Icon name="loader" size={14} className="spin" />
+                  <span>正在保存设置…</span>
+                </>
+              ) : dirty ? (
+                <>
+                  <Icon name="info" size={14} />
+                  <span>有未保存的更改；保存后对本实例所有设备生效。</span>
+                </>
               ) : (
                 <>
-                  <div className="field settings-field">
-                    <div className="field-head">
-                      <label htmlFor="settings-accounts-directory">配置文件目录</label>
-                      {accountsDirty ? (
-                        <span className="settings-saved">
-                          已保存 <strong>{savedAccounts}</strong>
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="settings-path-field">
-                      <input
-                        ref={accountsInputRef}
-                        id="settings-accounts-directory"
-                        type="text"
-                        value={accountsDraft}
-                        disabled={saving}
-                        spellCheck={false}
-                        placeholder="例如 C:/Users/.../deploy_configs/domain_accounts 或 ~/Desktop/..."
-                        aria-invalid={accountsFeedbackInvalid ? "true" : undefined}
-                        aria-describedby="settings-accounts-directory-feedback settings-accounts-directory-help"
-                        onChange={(event) => handleAccountsChange(event.target.value)}
-                        onBlur={handleAccountsBlur}
-                      />
-                      {nativePickerAvailable ? (
-                        <button
-                          className="btn btn-secondary"
-                          type="button"
-                          disabled={saving || openingPicker}
-                          onClick={() => void pickNativeDirectory()}
-                        >
-                          <Icon
-                            name={openingPicker ? "loader" : "folder"}
-                            size={14}
-                            className={openingPicker ? "spin" : undefined}
-                          />
-                          {openingPicker ? "正在打开…" : "选择目录"}
-                        </button>
-                      ) : null}
-                    </div>
-                    <DirectoryValidationFeedback
-                      id="settings-accounts-directory-feedback"
-                      state={directoryValidation.state}
-                      serverError={accountsError}
-                      onRetry={() => {
-                        setAccountsError(null);
-                        void directoryValidation.validateNow(accountsDraft);
-                      }}
-                    />
-                    <div className="settings-help" id="settings-accounts-directory-help">
-                      <p>账号凭据目录是唯一配置真源；这里的路径用于“同步账号配置”和下方预览。</p>
-                      <p>
-                        支持绝对路径、相对仓库根目录的路径与 <code>~</code> 展开。
-                      </p>
-                      <p>
-                        {nativePickerAvailable
-                          ? "可点击“选择目录”调起系统文件夹选择窗口并回填路径；选择后仍需保存。"
-                          : "当前通过浏览器访问，浏览器不会向网页提供本机目录的完整路径，请手动输入路径；在 Electron 桌面端可使用“选择目录”调起系统窗口。"}
-                      </p>
-                      <p>输入或失焦后会实时校验目录是否存在且可读取；无效路径不能保存。</p>
-                      <p>
-                        未在此保存时回退到环境变量 <code>DD_ACCOUNTS_DIR</code> 或默认目录。
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="settings-preview">
-                    <div className="settings-preview-head">
-                      <div>
-                        <h3>配置文件预览</h3>
-                        <p>按文件查看已保存目录中的 CSV 解析结果；不显示任何凭据。</p>
-                      </div>
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        type="button"
-                        disabled={importListQuery.isFetching}
-                        onClick={() => void importListQuery.refetch()}
-                      >
-                        <Icon
-                          name={importListQuery.isFetching ? "loader" : "refresh"}
-                          size={13}
-                          className={importListQuery.isFetching ? "spin" : undefined}
-                        />
-                        刷新
-                      </button>
-                    </div>
-                    {accountsDirty ? (
-                      <p className="field-help">
-                        当前目录修改尚未保存，下面预览的是已保存目录：{savedAccounts}
-                      </p>
-                    ) : null}
-                    {importListQuery.isPending ? (
-                      <div className="import-loading">
-                        <Icon name="loader" size={15} className="spin" /> 正在读取配置文件…
-                      </div>
-                    ) : importListQuery.isError ? (
-                      <div className="inline-error">
-                        <Icon name="alert" size={15} />
-                        <span>
-                          {importListQuery.error instanceof Error
-                            ? importListQuery.error.message
-                            : "无法读取配置目录。"}
-                        </span>
-                      </div>
-                    ) : importListQuery.data ? (
-                      <AccountImportFilePreview data={importListQuery.data} />
-                    ) : null}
-                  </div>
+                  <Icon name="checkCircle" size={14} />
+                  <span>当前设置已保存。</span>
                 </>
               )}
             </div>
-
-            <footer className="settings-savebar">
-              <div
-                className={`settings-save-status ${saveError ? "is-error" : dirty ? "is-dirty" : ""}`}
-                role="status"
+            <div className="settings-save-actions">
+              <button
+                className="btn btn-secondary"
+                type="button"
+                disabled={!dirty || saving}
+                onClick={resetDraft}
               >
-                {saveError ? (
+                撤销更改
+              </button>
+              <button
+                className="btn btn-primary"
+                type="submit"
+                disabled={!dirty || saving}
+                aria-busy={saving || undefined}
+              >
+                {saving ? (
                   <>
-                    <Icon name="alertCircle" size={14} />
-                    <span>{saveError}</span>
-                  </>
-                ) : checkingBeforeSave ? (
-                  <>
-                    <Icon name="loader" size={14} className="spin" />
-                    <span>正在校验配置文件目录…</span>
-                  </>
-                ) : updateSaving ? (
-                  <>
-                    <Icon name="loader" size={14} className="spin" />
-                    <span>正在保存设置…</span>
-                  </>
-                ) : dirty ? (
-                  <>
-                    <Icon name="info" size={14} />
-                    <span>有未保存的更改；保存后对本实例所有设备生效。</span>
+                    <Icon name="loader" size={15} className="spin" /> 保存中…
                   </>
                 ) : (
-                  <>
-                    <Icon name="checkCircle" size={14} />
-                    <span>当前设置已保存。</span>
-                  </>
+                  "保存设置"
                 )}
-              </div>
-              <div className="settings-save-actions">
-                <button
-                  className="btn btn-secondary"
-                  type="button"
-                  disabled={!dirty || saving}
-                  onClick={resetDraft}
-                >
-                  撤销更改
-                </button>
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={!dirty || saving}
-                  aria-busy={saving || undefined}
-                >
-                  {saving ? (
-                    <>
-                      <Icon name="loader" size={15} className="spin" /> 保存中…
-                    </>
-                  ) : (
-                    "保存设置"
-                  )}
-                </button>
-              </div>
-            </footer>
-          </section>
+              </button>
+            </div>
+          </footer>
         </form>
       )}
 
