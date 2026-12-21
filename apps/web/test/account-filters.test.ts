@@ -57,9 +57,13 @@ describe("account filter helpers", () => {
       status: "auth_failed",
       sync: "fresh",
     });
+    expect(parseAccountFilters(new URLSearchParams("status=attention"))).toEqual({
+      ...EMPTY_ACCOUNT_FILTERS,
+      status: "attention",
+    });
     expect(
       parseAccountFilters(
-        new URLSearchParams("provider=nope&kind=x&mode=x&status=attention&sync=affected"),
+        new URLSearchParams("provider=nope&kind=x&mode=x&status=bogus&sync=affected"),
       ),
     ).toEqual(EMPTY_ACCOUNT_FILTERS);
     expect(hasAccountFilters(EMPTY_ACCOUNT_FILTERS)).toBe(false);
@@ -120,6 +124,7 @@ describe("account filter helpers", () => {
     expect(ids({ status: "auth_failed" })).toEqual(["h-auth"]);
     expect(ids({ status: "error" })).toEqual(["o-error"]);
     expect(ids({ status: "unknown" })).toEqual(["s-unknown"]);
+    expect(ids({ status: "attention" })).toEqual(["h-auth", "o-error"]);
     expect(ids({ sync: "participating" })).toEqual(["s-normal", "s-unknown", "m-mock"]);
     expect(ids({ sync: "paused" })).toEqual(["o-error"]);
     expect(ids({ sync: "auth_blocked" })).toEqual(["h-auth"]);

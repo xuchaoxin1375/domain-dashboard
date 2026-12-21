@@ -1,7 +1,6 @@
 import {
   ACCOUNT_STATUSES,
   type AccountSummary,
-  DOMAIN_ACCOUNT_STATUS_LABELS,
   LIST_PAGE_SIZE_OPTIONS,
   type ListPageSize,
   PROVIDER_LABELS,
@@ -50,6 +49,7 @@ import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import {
   ACCOUNT_KIND_FILTER_LABELS,
   ACCOUNT_KIND_FILTER_VALUES,
+  ACCOUNT_STATUS_FILTER_LABELS,
   ACCOUNT_STATUS_FILTER_VALUES,
   ACCOUNT_SYNC_FILTER_LABELS,
   ACCOUNT_SYNC_FILTER_VALUES,
@@ -89,8 +89,6 @@ const ACCOUNT_SELECT_COLUMN_WIDTH = 44;
 type AccountSortOrder = "asc" | "desc";
 const ACCOUNT_DEFAULT_SORT: AccountColumnKey = "provider";
 const ACCOUNT_DEFAULT_ORDER: AccountSortOrder = "asc";
-
-const ACCOUNT_STATUS_LABELS = DOMAIN_ACCOUNT_STATUS_LABELS;
 
 interface AccountFilters extends AccountFilterState {
   sort: AccountColumnKey;
@@ -820,7 +818,7 @@ export function AccountsPage() {
             ) : null}
             {filters.status ? (
               <span className="chip">
-                状态：{ACCOUNT_STATUS_LABELS[filters.status]}
+                状态：{ACCOUNT_STATUS_FILTER_LABELS[filters.status]}
                 <button
                   type="button"
                   aria-label="移除账号状态筛选"
@@ -909,7 +907,7 @@ export function AccountsPage() {
                 <option value="">全部状态</option>
                 {ACCOUNT_STATUS_FILTER_VALUES.map((value) => (
                   <option key={value} value={value}>
-                    {ACCOUNT_STATUS_LABELS[value]}
+                    {ACCOUNT_STATUS_FILTER_LABELS[value]}
                   </option>
                 ))}
               </select>

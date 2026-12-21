@@ -1,14 +1,22 @@
 import {
   type AccountSummary,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
-  type DomainAccountDisplayStatus,
+  DOMAIN_ACCOUNT_STATUS_LABELS,
   PROVIDER_LABELS,
   PROVIDERS,
   type ProviderId,
 } from "@domain-dashboard/shared";
 import { accountDisplayStatus, accountSkipPreview } from "./sync-scope.js";
 
-export const ACCOUNT_STATUS_FILTER_VALUES = DOMAIN_ACCOUNT_DISPLAY_STATUSES;
+export const ACCOUNT_STATUS_FILTER_VALUES = [
+  ...DOMAIN_ACCOUNT_DISPLAY_STATUSES,
+  "attention",
+] as const;
+export type AccountStatusFilter = (typeof ACCOUNT_STATUS_FILTER_VALUES)[number];
+export const ACCOUNT_STATUS_FILTER_LABELS: Record<AccountStatusFilter, string> = {
+  ...DOMAIN_ACCOUNT_STATUS_LABELS,
+  attention: "异常（认证失败/需要处理）",
+};
 export const ACCOUNT_KIND_FILTER_VALUES = ["live", "mock"] as const;
 export type AccountKindFilter = (typeof ACCOUNT_KIND_FILTER_VALUES)[number];
 export const ACCOUNT_SYNC_FILTER_VALUES = [
@@ -35,7 +43,7 @@ export interface AccountFilterState {
   q: string;
   provider: "" | ProviderId;
   kind: "" | AccountKindFilter;
-  status: "" | DomainAccountDisplayStatus;
+  status: "" | AccountStatusFilter;
   sync: "" | AccountSyncFilter;
 }
 
@@ -58,8 +66,8 @@ export function parseAccountFilters(params: URLSearchParams): AccountFilterState
     kind: ACCOUNT_KIND_FILTER_VALUES.includes(kind as AccountKindFilter)
       ? (kind as AccountKindFilter)
       : "",
-    status: ACCOUNT_STATUS_FILTER_VALUES.includes(status as DomainAccountDisplayStatus)
-      ? (status as DomainAccountDisplayStatus)
+    status: ACCOUNT_STATUS_FILTER_VALUES.includes(status as AccountStatusFilter)
+      ? (status as AccountStatusFilter)
       : "",
     sync: ACCOUNT_SYNC_FILTER_VALUES.includes(sync as AccountSyncFilter)
       ? (sync as AccountSyncFilter)
@@ -73,6 +81,18 @@ export function hasAccountFilters(filters: AccountFilterState): boolean {
   );
 }
 
+export function accountMatchesStatusFilter(
+  account: AccountSummary,
+  status: AccountFilterState["status"],
+): boolean {
+  if (!status) return true;
+  const displayStatus = accountDisplayStatus(account);
+  if (status === "attention") {
+    return displayStatus === "auth_failed" || displayStatus === "error";
+  }
+  return displayStatus === status;
+}
+
 export function filterAccounts(
   accounts: readonly AccountSummary[],
   filters: AccountFilterState,
@@ -83,7 +103,7 @@ export function filterAccounts(
   return accounts.filter((account) => {
     if (filters.provider && account.provider !== filters.provider) return false;
     if (filters.kind && account.kind !== filters.kind) return false;
-    if (filters.status && accountDisplayStatus(account) !== filters.status) return false;
+    if (!accountMatchesStatusFilter(account, filters.status)) return false;
     if (filters.sync) {
       const reason = accountSkipPreview(account, skipFreshMinutes, nowMs);
       if (filters.sync === "participating" ? reason !== null : reason !== filters.sync)

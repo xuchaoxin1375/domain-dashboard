@@ -1,4 +1,10 @@
-import { DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS, type DomainSummary } from "@domain-dashboard/shared";
+import {
+  type AccountSummary,
+  DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
+  DOMAIN_ACCOUNT_STATUS_LABELS,
+  type DomainSummary,
+} from "@domain-dashboard/shared";
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useAccounts, useDomains, useSettings, useStats } from "../api/queries.js";
 import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
@@ -10,9 +16,17 @@ import { StatusBadge } from "../components/StatusBadge.js";
 import { SyncActions } from "../components/SyncActions.js";
 import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
+import {
+  ACCOUNT_HEALTH_DEFAULT_LIMIT,
+  ACCOUNT_HEALTH_STATUS_LABELS,
+  type AccountHealthStatusFilter,
+  buildAccountHealthView,
+  RECENT_ACCOUNT_WINDOW_DAYS,
+} from "../lib/account-health.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { daysUntil, formatDateShort, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { accountDisplayStatus } from "../lib/sync-scope.js";
 
 const ATTENTION = new Set([
   "expired",
@@ -33,6 +47,10 @@ function expiryText(domain: DomainSummary) {
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const [showAllHealth, setShowAllHealth] = useState(false);
+  const [healthStatusFilter, setHealthStatusFilter] = useState<AccountHealthStatusFilter | null>(
+    null,
+  );
   const statsQuery = useStats({});
   const accountsQuery = useAccounts();
   const settingsQuery = useSettings();
@@ -129,18 +147,74 @@ export function DashboardPage() {
           ? `共 ${attentionTotal} 个，展示最紧急的 ${attention.length} 个；单击行查看域名详情`
           : `共 ${attentionTotal} 个；单击行查看域名详情`;
   const domainBuckets = stats.buckets;
-  const attentionAccounts = accounts.filter((account) => account.status !== "connected");
-  const healthyCount = accounts.filter((account) => account.status === "connected").length;
-  const uncheckedCount = accounts.filter((account) => account.status === "unknown").length;
-  const accountPreview = [...accounts]
-    .sort(
-      (a, b) =>
-        (a.status === "error" ? 0 : a.status === "unknown" ? 1 : 2) -
-          (b.status === "error" ? 0 : b.status === "unknown" ? 1 : 2) ||
-        b.domainCount - a.domainCount ||
-        a.label.localeCompare(b.label, "zh-CN"),
-    )
-    .slice(0, 6);
+  const healthView = buildAccountHealthView(accounts, { statusFilter: healthStatusFilter });
+  const accountPreview = healthView.visibleAccounts;
+  const remainingHealthAccounts = healthView.remainingAccounts;
+  const { healthyCount, problemCount, uncheckedCount } = healthView;
+  const healthStatusLabel = healthStatusFilter
+    ? ACCOUNT_HEALTH_STATUS_LABELS[healthStatusFilter]
+    : null;
+  const healthStatusDetailLabel =
+    healthStatusFilter === "problem" ? "需要处理（含认证失败）" : healthStatusLabel;
+  const healthSubtitle = healthStatusFilter
+    ? `仅显示${healthStatusDetailLabel}的账号；再次点击该状态返回重点账号视图`
+    : showAllHealth
+      ? "当前展开全部账号，完整列表在账号页"
+      : `默认只显示有问题（认证失败/需要处理）或最近 ${RECENT_ACCOUNT_WINDOW_DAYS} 天添加的账号，最多 ${ACCOUNT_HEALTH_DEFAULT_LIMIT} 个`;
+  const healthEmptyText = healthStatusFilter
+    ? `当前没有${healthStatusDetailLabel}的账号。`
+    : `当前没有需要处理或最近 ${RECENT_ACCOUNT_WINDOW_DAYS} 天添加的账号。`;
+  const healthFooterCount = healthStatusFilter
+    ? `显示 ${accountPreview.length} 个${healthStatusLabel}账号（共 ${accounts.length} 个）`
+    : showAllHealth
+      ? `显示全部 ${accounts.length} 个账号`
+      : healthView.focusCount > accountPreview.length
+        ? `显示 ${accountPreview.length} / ${healthView.focusCount} 个重点账号（共 ${accounts.length} 个）`
+        : `显示 ${accountPreview.length} / ${accounts.length} 个账号`;
+
+  function toggleHealthStatusFilter(status: AccountHealthStatusFilter) {
+    setShowAllHealth(false);
+    setHealthStatusFilter((current) => (current === status ? null : status));
+  }
+
+  function toggleShowAllHealth() {
+    if (showAllHealth) {
+      setShowAllHealth(false);
+      return;
+    }
+    setHealthStatusFilter(null);
+    setShowAllHealth(true);
+  }
+
+  function renderHealthAccountRow(account: AccountSummary) {
+    const displayStatus = accountDisplayStatus(account);
+    return (
+      <button
+        className="account-health-row health-row"
+        type="button"
+        key={account.id}
+        onClick={() => navigate(`/accounts?q=${encodeURIComponent(account.label)}`)}
+      >
+        <span className="account-health-copy">
+          <strong>{account.label}</strong>
+          <span>
+            <ProviderBadge provider={account.provider} /> · {relativeTime(account.lastCheckedAt)}
+          </span>
+        </span>
+        <span
+          className={`connection ${
+            displayStatus === "normal" ? "ok" : displayStatus === "unknown" ? "unknown" : "bad"
+          }`}
+        >
+          <span className="status-dot" />
+          {DOMAIN_ACCOUNT_STATUS_LABELS[displayStatus]}
+        </span>
+        <span className="account-health-count">{account.domainCount}</span>
+        <Icon name="chevronRight" size={14} className="row-chevron" />
+      </button>
+    );
+  }
+
   const maxProvider = Math.max(...stats.byProvider.map((entry) => entry.count), 1);
   const buckets = stats.expiringBuckets;
   const bucketTotal = Object.values(buckets).reduce((sum, value) => sum + value, 0) || 1;
@@ -289,102 +363,6 @@ export function DashboardPage() {
           )}
         </section>
 
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">账号健康</h2>
-              <p className="card-subtitle">优先展示需要处理的账号，完整列表在账号页</p>
-            </div>
-            <button className="btn-link" type="button" onClick={() => navigate("/accounts")}>
-              管理账号
-            </button>
-          </div>
-          <div className="card-body">
-            <div className="health-summary">
-              <div className="health-metric">
-                <span>正常</span>
-                <strong>{healthyCount}</strong>
-              </div>
-              <div className={`health-metric ${attentionAccounts.length > 0 ? "bad" : ""}`}>
-                <span>需要处理</span>
-                <strong>{attentionAccounts.length}</strong>
-              </div>
-              <div className="health-metric">
-                <span>未检查</span>
-                <strong>{uncheckedCount}</strong>
-              </div>
-            </div>
-
-            {attentionAccounts.length === 0 ? (
-              <div className="health-ok">
-                <Icon name="checkCircle" size={17} />
-                <span>所有账号连接正常。</span>
-              </div>
-            ) : null}
-
-            <div className="account-health">
-              {accountPreview.map((account) => (
-                <button
-                  className="account-health-row health-row"
-                  type="button"
-                  key={account.id}
-                  onClick={() => navigate(`/accounts?q=${encodeURIComponent(account.label)}`)}
-                >
-                  <span className="account-health-copy">
-                    <strong>{account.label}</strong>
-                    <span>
-                      <ProviderBadge provider={account.provider} /> ·{" "}
-                      {relativeTime(account.lastCheckedAt)}
-                    </span>
-                  </span>
-                  <span
-                    className={`connection ${
-                      account.status === "connected"
-                        ? "ok"
-                        : account.status === "error"
-                          ? "bad"
-                          : "unknown"
-                    }`}
-                  >
-                    <span className="status-dot" />
-                    {account.status === "connected"
-                      ? "正常"
-                      : account.status === "error" && account.lastErrorCode === "PROVIDER_AUTH"
-                        ? "认证失败"
-                        : account.status === "error"
-                          ? "需要处理"
-                          : "未检查"}
-                  </span>
-                  <span className="account-health-count">{account.domainCount}</span>
-                  <Icon name="chevronRight" size={14} className="row-chevron" />
-                </button>
-              ))}
-            </div>
-
-            <div className="health-footer">
-              <span>
-                {accountPreview.length === accounts.length
-                  ? `共 ${accounts.length} 个账号`
-                  : `显示 ${accountPreview.length} / ${accounts.length} 个账号`}
-              </span>
-              <span className="health-footer-links">
-                {attentionAccounts.length > 0 ? (
-                  <button
-                    className="btn-link"
-                    type="button"
-                    onClick={() => navigate("/accounts?status=attention")}
-                  >
-                    查看需要处理
-                  </button>
-                ) : null}
-                <button className="btn-link" type="button" onClick={() => navigate("/accounts")}>
-                  查看全部账号
-                </button>
-              </span>
-            </div>
-          </div>
-        </section>
-
         <div className="distribution-grid">
           <section className="card">
             <div className="card-header">
@@ -457,6 +435,114 @@ export function DashboardPage() {
             </div>
           </section>
         </div>
+
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">账号健康</h2>
+              <p className="card-subtitle">{healthSubtitle}</p>
+            </div>
+            <button className="btn-link" type="button" onClick={() => navigate("/accounts")}>
+              管理账号
+            </button>
+          </div>
+          <div className="card-body">
+            <fieldset className="health-summary" aria-label="按账号状态筛选">
+              <button
+                className="health-metric"
+                type="button"
+                aria-pressed={healthStatusFilter === "normal"}
+                title={
+                  healthStatusFilter === "normal" ? "取消筛选，返回重点账号" : "只显示正常账号"
+                }
+                onClick={() => toggleHealthStatusFilter("normal")}
+              >
+                <span>正常</span>
+                <strong>{healthyCount}</strong>
+              </button>
+              <button
+                className={`health-metric ${problemCount > 0 ? "bad" : ""}`}
+                type="button"
+                aria-pressed={healthStatusFilter === "problem"}
+                title={
+                  healthStatusFilter === "problem"
+                    ? "取消筛选，返回重点账号"
+                    : "只显示需要处理（含认证失败）的账号"
+                }
+                onClick={() => toggleHealthStatusFilter("problem")}
+              >
+                <span>需要处理</span>
+                <strong>{problemCount}</strong>
+              </button>
+              <button
+                className="health-metric"
+                type="button"
+                aria-pressed={healthStatusFilter === "unknown"}
+                title={
+                  healthStatusFilter === "unknown" ? "取消筛选，返回重点账号" : "只显示未检查账号"
+                }
+                onClick={() => toggleHealthStatusFilter("unknown")}
+              >
+                <span>未检查</span>
+                <strong>{uncheckedCount}</strong>
+              </button>
+            </fieldset>
+
+            {accountPreview.length === 0 ? (
+              <div className="health-ok">
+                <Icon name="checkCircle" size={17} />
+                <span>{healthEmptyText}</span>
+              </div>
+            ) : (
+              <div className="account-health">{accountPreview.map(renderHealthAccountRow)}</div>
+            )}
+
+            {remainingHealthAccounts.length > 0 ? (
+              <div
+                id="account-health-all-panel"
+                className={`health-all-panel ${showAllHealth ? "is-open" : ""}`}
+                aria-hidden={!showAllHealth}
+              >
+                <div className="health-all-inner">
+                  <div className="account-health">
+                    {remainingHealthAccounts.map(renderHealthAccountRow)}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="health-footer">
+              <span>{healthFooterCount}</span>
+              <span className="health-footer-links">
+                {remainingHealthAccounts.length > 0 || showAllHealth ? (
+                  <button
+                    className="btn-link"
+                    type="button"
+                    aria-expanded={showAllHealth && remainingHealthAccounts.length > 0}
+                    aria-controls={
+                      remainingHealthAccounts.length > 0 ? "account-health-all-panel" : undefined
+                    }
+                    onClick={toggleShowAllHealth}
+                  >
+                    {showAllHealth ? "收起全部账号" : `显示全部账号（${accounts.length}）`}
+                  </button>
+                ) : null}
+                {problemCount > 0 ? (
+                  <button
+                    className="btn-link"
+                    type="button"
+                    onClick={() => navigate("/accounts?status=attention")}
+                  >
+                    查看需要处理
+                  </button>
+                ) : null}
+                <button className="btn-link" type="button" onClick={() => navigate("/accounts")}>
+                  查看全部账号
+                </button>
+              </span>
+            </div>
+          </div>
+        </section>
       </div>
     </>
   );
