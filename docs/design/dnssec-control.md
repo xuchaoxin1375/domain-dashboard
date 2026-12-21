@@ -1,6 +1,6 @@
 # DNSSEC 控制与 NS 变更防护
 
-- 状态：Accepted（2026-12-21 用户确认按设计实现；已实现并通过自动化、隔离实例浏览器走查与实际入口重启验证；用户已验收通过并提交 `3059701`；真实 OpenProvider 写入待用户授权测试域名验证）
+- 状态：Accepted（2026-12-21 已实现并验证；真实 OpenProvider 写入待授权测试域名验证）
 - 日期：2026-12-21
 - 关联：[SPEC-0023](../specs/0023-dnssec-control.md)、[OpenProvider 真实接入](openprovider-live.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[API 契约](api-contract.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[DESIGN.md](../../DESIGN.md)、[前端表格设计与开发规范](frontend-table-design.md)
 
