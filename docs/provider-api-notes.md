@@ -2,7 +2,7 @@
 
 这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项，也记录已调研但未接入平台的契约与阻塞点。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
 
-最后更新：2026-12-18。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步，另提供只读账单查询（余额、交易、支付、发票）；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Wix 已按受限范围完成接入与 fixture 测试（外部域名清单 + 按域名读取/NS 写入，无全量列表、无到期/续费/锁/生命周期字段）；2026-12-18 补齐 `wix.csv` 域名与全权限 API Key 后，`registered-domains` 仍被 Wix 平台以 403 内部权限限制阻塞（同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；Wix Domains skills 文档声明用户上下文、不可用 API key），**真实只读同步与写入仍未验证**；Ultahost 已完成真实接入（单个 API Key、分页列表 + 逐域名详情、可写 NS 但无回读接口、专用 `ULTAHOST_PROXY` 应对 Cloudflare 挑战），验证结果见下文与 [Ultahost 真实接入](design/ultahost-live.md)；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
+最后更新：2026-12-21。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步，另提供只读账单查询（余额、交易、支付、发票）；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Wix 已按受限范围完成接入与 fixture 测试（外部域名清单 + 按域名读取/NS 写入，无全量列表、无到期/续费/锁/生命周期字段）；2026-12-18 补齐 `wix.csv` 域名与全权限 API Key 后，`registered-domains` 仍被 Wix 平台以 403 内部权限限制阻塞（同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；Wix Domains skills 文档声明用户上下文、不可用 API key），**真实只读同步与写入仍未验证**；Ultahost 已完成真实接入（单个 API Key、分页列表 + 逐域名详情、可写 NS 但无回读接口、专用 `ULTAHOST_PROXY` 应对 Cloudflare 挑战），验证结果见下文与 [Ultahost 真实接入](design/ultahost-live.md)；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
 
 ## 当前状态快照
 
@@ -140,9 +140,9 @@
 | 自动续费显示 `—` | Hostinger 域名 API 不提供该字段，不是“关闭” |
 | NS 5–6 个执行失败 | Hostinger 最多 4 个；减少到 4 个以内 |
 
-## OpenProvider API（live，读写 NS；只读账单）
+## OpenProvider API（live，读写 NS、关闭 DNSSEC；只读账单）
 
-2026-12-14 完成真实接入：支持用户名/密码自动登录换 token，也支持直接填 API Token；连接测试、账号创建、手动同步、列表/详情/导出使用真实数据。NS 写入通过 `PUT /v1/domains/{id}` 实现，`OPENPROVIDER_CAPABILITIES.updateNameservers=true`；尚未用真实域名执行写入。2026-12-17 增加只读账单查询（余额、交易、支付、发票）。设计说明见 [OpenProvider 真实接入](design/openprovider-live.md) 与 [OpenProvider 账单查询](design/openprovider-billing.md)。
+2026-12-14 完成真实接入：支持用户名/密码自动登录换 token，也支持直接填 API Token；连接测试、账号创建、手动同步、列表/详情/导出使用真实数据。NS 写入通过 `PUT /v1/domains/{id}` 实现，`OPENPROVIDER_CAPABILITIES.updateNameservers=true`；尚未用真实域名执行写入。2026-12-17 增加只读账单查询（余额、交易、支付、发票）。2026-12-21 增加 DNSSEC 状态读取与单域名关闭（`is_dnssec_enabled=false` + `dnssec_keys=[]`，写入前读取、写入后回读）；fixture 测试通过，**真实写入与请求体接受语义未实测**。设计说明见 [OpenProvider 真实接入](design/openprovider-live.md)、[OpenProvider 账单查询](design/openprovider-billing.md) 与 [DNSSEC 控制与 NS 变更防护](design/dnssec-control.md)。
 
 ### 基础信息
 
@@ -156,6 +156,7 @@
 | 列表 | `GET /v1/domains?limit=100&offset=0`；响应 `data.results[]` 和 `data.total` |
 | 详情 | `GET /v1/domains/{id}`；本轮同步不逐域名请求 |
 | 更新域名 / NS | `PUT /v1/domains/{id}`；写 `name_servers`；原域名使用 `ns_group` 时同时发送 `ns_group: ""` 清空分组，再回读详情 |
+| DNSSEC 读取 / 关闭 | 列表与详情已返回 `is_dnssec_enabled`、`dnssec`（`signedDelegation` / `unsigned`）与 `dnssec_keys[]`；关闭使用 `PUT /v1/domains/{id}` 提交 `{ is_dnssec_enabled: false, dnssec_keys: [] }` 并 `GET` 回读；超时/回读未确认不更新本地状态 |
 | 只读账单（已验证） | `GET /v1/resellers?with_settings=true`（`balance`/`reserved_balance`/`settings.currency`）；`GET /v1/transactions`、`/v1/payments`、`/v1/invoices` + `limit`/`offset` 分页；不发送 `order`/`order_by`（实测 `code=871`），`with_settings` 必须为 `true`（`1` 返回 `code=80`） |
 | 其他能力 | 注册、转入、续费、删除、DNS zone/record、SSL、billing、customers 等 |
 
@@ -190,7 +191,8 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 
 ### 限制与未覆盖
 
-- **写操作范围**：已实现 NS 写入；自动续费、锁定、隐私、DNSSEC、联系人等写操作未实现。
+- **写操作范围**：已实现 NS 写入与单域名关闭 DNSSEC（真实写入均未验证）；自动续费、锁定、隐私、联系人、DNSSEC 重新开启/编辑 DNSKEY 等写操作未实现。
+- **DNSSEC 写入未实测与传播延迟**：关闭 DNSSEC 的真实写路径、`is_dnssec_enabled: false` 与 `dnssec_keys: []` 同时提交在自定义 NS 域名上的接受情况尚未用真实域名验证；回读只反映 OpenProvider 侧记录，不等同注册局 DS 已立即移除。官方建议切换至非 OpenProvider NS 前等待 24 小时，Cloudflare 文档提示常见 DS TTL 为 24–48 小时，NS 预览在成功关闭后 24 小时内继续提示风险。
 - **没有静态 API key**：认证是 username/password 换 48 小时 bearer token；API Token 模式 48 小时后失效，需要手动更新。
 - **官方文档未描述只读 scope**：token 可代表账号执行操作；应用层通过账号 `mode` 和 `updateNameservers` capability 控制写入。
 - **IP 白名单**：API 与控制面板分别配置 IP 白名单/黑名单；未授权 IP 会返回 `10005 Access denied`。
@@ -534,7 +536,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **Spaceship 续费日期**：API 不返回，界面保持 `—`。
 - **Hostinger 5–6 个 NS**：预览阶段不会提前阻断，只在执行阶段逐项失败；如经常使用，应在预览中按 provider 增加限制风险。
 - **Excel 批量导入**：当前只读取账号凭据目录中的 CSV；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
-- **OpenProvider**：NS 写入已实现并通过 fixture 测试，未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；自动续费/锁定/隐私等写操作未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。只读账单查询已实现并真实只读验证（余额、交易、支付、发票空态），不调用财务写操作，不提供 PDF 下载代理或账单导出；有效账单链接仅以新标签页打开。
+- **OpenProvider**：NS 写入与单域名关闭 DNSSEC 已实现并通过 fixture 测试，均未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；DNSSEC 关闭请求体与回读语义待真实测试域名验证，重新开启/编辑未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。只读账单查询已实现并真实只读验证（余额、交易、支付、发票空态），不调用财务写操作，不提供 PDF 下载代理或账单导出；有效账单链接仅以新标签页打开。
 - **NameSilo**：NS 写入（`changeNameServers`）与回读已实现并通过 fixture 测试，未用真实域名验证；逐域名详情串行 1000ms，大账号同步耗时线性增长；不返回续费日期，自动续费/锁定/隐私等写操作未实现；只读账单查询已实现并仅调用 GET，未提供充值/下单/续费等写操作；自动化必须使用 `/apibatch`，不回退 `/api`。
 - **Wix**：受限接入；公开 API 无全量已注册域名列表，需外部域名清单；不返回到期/续费/自动续费/转移锁/生命周期；NS 仅支持恰好 2 个。2026-12-18 实测全权限账号级 API Key（含 Manage Domains）调用 `registered-domains` 仍 403，要求内部权限 `premium:domains:v1:registered_domain:get_registered_domain`（公开文档与 API Keys Manager 无此项）；同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；Wix Domains skills 文档声明这些调用运行在用户上下文、不可用 API key。需 Wix 支持修复/确认后才能完成真实只读同步、连接测试与导出走查；真实 NS 写入未执行。不调用 `manage.wix.com/_api/my-domains`、`premium-assets` 等内部接口。
 - **Ultahost**：官方 API 不返回当前名称服务器与转移锁，无读取 NS/锁定端点；NS 写入（`update_nameservers`，2–5 个）仅 fixture 验证，未用真实域名执行，写后无法回读，操作项固定为 `unknown`/`READBACK_UNVERIFIED`；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显是否与目标一致，回显只用于确认 API 已受理，不作为回读结果，匹配/不一致均保持 `unknown` 并给出对应安全提示；不实现自动续费/锁定/EPP/联系人/DNS 写操作；直连被 Cloudflare 挑战时需要配置 `ULTAHOST_PROXY`；`donotrenew` 按 WHMCS Do Not Renew 语义映射自动续费（0 开启/1 关闭），未通过真实账号双状态样本核对；`idprotection` 映射隐私；`get_domains` 实测 limit=1000 可用但同步固定 limit=100 分页。

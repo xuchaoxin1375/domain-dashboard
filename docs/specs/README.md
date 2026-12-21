@@ -71,3 +71,4 @@
 | [SPEC-0020](0020-default-list-page-size.md) | 设置页开放默认列表项目数 | Implemented | 2026-12-20 | [设计说明（兼任 spec）](0020-default-list-page-size.md)、[设置页面设计](../design/settings-page.md) |
 | [SPEC-0021](0021-whois-history-concurrency.md) | 注册局查询并发状态与查询历史 | Implemented | 2026-12-20 | [设计说明](../design/whois-history-concurrency.md) |
 | [SPEC-0022](0022-api-contract-tooling.md) | API 契约工具链与文档一致性治理 | Implemented | 2026-12-21 | [设计说明（兼任 spec）](0022-api-contract-tooling.md)、[API 契约](../design/api-contract.md) |
+| [SPEC-0023](0023-dnssec-control.md) | DNSSEC 控制与 NS 变更防护 | Implemented | 2026-12-21 | [设计说明](../design/dnssec-control.md) |

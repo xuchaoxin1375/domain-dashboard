@@ -2,6 +2,8 @@ import { OPENPROVIDER_CAPABILITIES } from "@domain-dashboard/shared";
 import {
   type ProviderAdapter,
   type ProviderContext,
+  type ProviderDnssecSnapshot,
+  type ProviderDnssecWriteResult,
   type ProviderDomain,
   SyncAbortError,
   type WriteResult,
@@ -13,7 +15,7 @@ import {
   type OpenProviderUpdateDomainData,
   openProviderRequest,
 } from "./api.js";
-import { mapOpenProviderDomain } from "./map.js";
+import { mapOpenProviderDnssecSnapshot, mapOpenProviderDomain } from "./map.js";
 
 const PAGE_SIZE = 100;
 
@@ -145,25 +147,31 @@ export class OpenProviderProvider implements ProviderAdapter {
     return domain.nameservers.map((record) => record.host);
   }
 
+  private async resolveDomainId(ctx: ProviderContext, domain: ProviderDomain): Promise<string> {
+    let id = providerDomainId(domain);
+    if (!id) {
+      id = providerDomainId(await this.getDomain(ctx, domain.name));
+    }
+    if (!id) {
+      throw new OpenProviderApiError(
+        404,
+        "DOMAIN_NOT_FOUND",
+        "缺少 OpenProvider 域名 ID，请先同步该账号。",
+      );
+    }
+    return id;
+  }
+
   async updateNameservers(
     ctx: ProviderContext,
     domain: ProviderDomain,
     target: string[],
   ): Promise<WriteResult> {
-    let id = providerDomainId(domain);
-    if (!id) {
-      try {
-        id = providerDomainId(await this.getDomain(ctx, domain.name));
-      } catch (error) {
-        return writeFailure(error);
-      }
-    }
-    if (!id) {
-      return {
-        ok: false,
-        errorCode: "DOMAIN_NOT_FOUND",
-        errorMessage: "缺少 OpenProvider 域名 ID，请先同步该账号。",
-      };
+    let id: string;
+    try {
+      id = await this.resolveDomainId(ctx, domain);
+    } catch (error) {
+      return writeFailure(error);
     }
 
     const body: {
@@ -201,6 +209,54 @@ export class OpenProviderProvider implements ProviderAdapter {
     } catch {
       // 写入请求已发出；回读失败时返回空结果，由上层标记为 unknown。
       return { ok: true, nameservers: [] };
+    }
+  }
+
+  async readDnssec(ctx: ProviderContext, domain: ProviderDomain): Promise<ProviderDnssecSnapshot> {
+    const id = await this.resolveDomainId(ctx, domain);
+    const detail = await openProviderRequest<OpenProviderDomainItem>(
+      ctx.credentials,
+      ctx.accountId,
+      `/domains/${encodeURIComponent(id)}`,
+    );
+    return mapOpenProviderDnssecSnapshot(detail);
+  }
+
+  async disableDnssec(
+    ctx: ProviderContext,
+    domain: ProviderDomain,
+  ): Promise<ProviderDnssecWriteResult> {
+    let id: string;
+    try {
+      id = await this.resolveDomainId(ctx, domain);
+    } catch (error) {
+      return writeFailure(error);
+    }
+
+    try {
+      await openProviderRequest<OpenProviderUpdateDomainData>(
+        ctx.credentials,
+        ctx.accountId,
+        `/domains/${encodeURIComponent(id)}`,
+        {
+          method: "PUT",
+          // OpenProvider 接收 DNSKEY/keyData；空数组与关闭标志同时提交以清空自定义 NS 密钥。
+          body: JSON.stringify({ is_dnssec_enabled: false, dnssec_keys: [] }),
+        },
+      );
+    } catch (error) {
+      return writeFailure(error);
+    }
+
+    try {
+      const detail = await openProviderRequest<OpenProviderDomainItem>(
+        ctx.credentials,
+        ctx.accountId,
+        `/domains/${encodeURIComponent(id)}`,
+      );
+      return { ok: true, readback: mapOpenProviderDnssecSnapshot(detail) };
+    } catch {
+      return { ok: true, readback: null };
     }
   }
 }

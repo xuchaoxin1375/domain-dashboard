@@ -1,6 +1,7 @@
 import {
   batchCount,
   type DomainSummary,
+  isDnssecRiskCode,
   LIST_PAGE_SIZE_OPTIONS,
   type ListPageSize,
   MAX_NAMESERVER_BATCH,
@@ -128,6 +129,7 @@ export function NameserverWizardPage() {
   const [generalError, setGeneralError] = useState("");
   const [createError, setCreateError] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const [dnssecConfirm, setDnssecConfirm] = useState(false);
   const [plan, setPlan] = useState<NameserverPlan | null>(null);
   const [pickerListRef, pickerListWidth] = useElementWidth<HTMLDivElement>();
   const pickerWidths = useColumnWidths(PICKER_COLUMNS_STORAGE_KEY, PICKER_COLUMNS);
@@ -335,6 +337,7 @@ export function NameserverWizardPage() {
       });
       setPlan(result);
       setConfirm(false);
+      setDnssecConfirm(false);
       setCreateError("");
       setStep(3);
     } catch (error) {
@@ -342,12 +345,30 @@ export function NameserverWizardPage() {
     }
   }
 
+  const requiredDnssecRiskCodes = plan
+    ? [
+        ...new Set(
+          plan.items
+            .filter((item) => item.eligible)
+            .flatMap((item) => item.riskCodes)
+            .filter((code) => isDnssecRiskCode(code)),
+        ),
+      ]
+    : [];
+  const needsDnssecAck = requiredDnssecRiskCodes.length > 0;
+
   async function execute() {
-    if (!plan || !confirm) return;
+    if (!plan || !confirm || (needsDnssecAck && !dnssecConfirm)) return;
     setCreateError("");
     try {
       const batch = await createBatchMutation.mutateAsync({
-        input: { domainIds: [...selected], targetNameservers: plan.targetNameservers },
+        input: {
+          domainIds: [...selected],
+          targetNameservers: plan.targetNameservers,
+          ...(requiredDnssecRiskCodes.length > 0
+            ? { acknowledgedRiskCodes: requiredDnssecRiskCodes }
+            : {}),
+        },
         key: createIdempotencyKey(),
       });
       notify("ok", "批次已创建", "正在打开执行详情…");
@@ -1086,6 +1107,19 @@ export function NameserverWizardPage() {
                     <div>没有发现阻断项。确认后将创建批次并逐条回读结果。</div>
                   </div>
                 )}
+                {needsDnssecAck ? (
+                  <label className="check-row" style={{ marginBottom: 14 }}>
+                    <input
+                      type="checkbox"
+                      checked={dnssecConfirm}
+                      onChange={(event) => setDnssecConfirm(event.target.checked)}
+                    />
+                    <span>
+                      我已知晓 DNSSEC 可能导致解析中断的风险，并确认已在注册商/DNS
+                      侧完成关闭或密钥迁移准备
+                    </span>
+                  </label>
+                ) : null}
                 <div className="diff-scroll">
                   <table className="diff-table">
                     <thead>
@@ -1189,6 +1223,7 @@ export function NameserverWizardPage() {
                     type="button"
                     disabled={
                       !confirm ||
+                      (needsDnssecAck && !dnssecConfirm) ||
                       plan.summary.eligible === 0 ||
                       createBatchMutation.isPending ||
                       plannedBatches === 0

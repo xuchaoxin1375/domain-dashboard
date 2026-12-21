@@ -1,5 +1,5 @@
-import type { NormalizedStatus } from "@domain-dashboard/shared";
-import type { ProviderDomain } from "../types.js";
+import { type NormalizedStatus, resolveDomainDnssecStatus } from "@domain-dashboard/shared";
+import type { ProviderDnssecSnapshot, ProviderDomain } from "../types.js";
 import type { OpenProviderDomainItem } from "./api.js";
 
 const EXPIRING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -59,6 +59,21 @@ function redactDomain(item: OpenProviderDomainItem): Record<string, unknown> {
   return safe;
 }
 
+export function mapOpenProviderDnssecSnapshot(
+  item: OpenProviderDomainItem,
+): ProviderDnssecSnapshot {
+  const isDnssecEnabled =
+    typeof item.is_dnssec_enabled === "boolean" ? item.is_dnssec_enabled : null;
+  const dnssec = typeof item.dnssec === "string" ? item.dnssec : null;
+  const dnssecKeys = Array.isArray(item.dnssec_keys) ? item.dnssec_keys : null;
+  return {
+    status: resolveDomainDnssecStatus("openprovider", { isDnssecEnabled, dnssec }),
+    isDnssecEnabled,
+    dnssec,
+    dnssecKeys,
+  };
+}
+
 export function mapOpenProviderDomain(
   item: OpenProviderDomainItem,
   now: Date = new Date(),
@@ -102,8 +117,8 @@ export function mapOpenProviderDomain(
       softQuarantineExpiryDate: isoOrNull(item.soft_quarantine_expiry_date),
       hardQuarantineExpiryDate: isoOrNull(item.hard_quarantine_expiry_date),
       verificationEmailStatus: item.verification_email_status ?? null,
-      isDnssecEnabled: Boolean(item.is_dnssec_enabled),
-      dnssec: item.dnssec ?? null,
+      isDnssecEnabled: typeof item.is_dnssec_enabled === "boolean" ? item.is_dnssec_enabled : null,
+      dnssec: typeof item.dnssec === "string" ? item.dnssec : null,
       isPremium: Boolean(item.is_premium),
       isHostedWhois: Boolean(item.is_hosted_whois),
       tradeAllowed: Boolean(item.trade_allowed),

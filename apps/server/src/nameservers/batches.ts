@@ -32,7 +32,13 @@ import {
   operations,
 } from "../db/schema.js";
 import { HttpError } from "../http/errors.js";
-import { applyPreview, createPlan, createPreview, getOperation } from "./service.js";
+import {
+  applyPreview,
+  createPlan,
+  createPreview,
+  getOperation,
+  requiredDnssecRiskCodesForItems,
+} from "./service.js";
 
 const EMPTY_SUMMARY = emptyOperationSummary();
 const ACTIVE_STATUSES = ["pending", "running"] as const;
@@ -238,6 +244,7 @@ function startNextBatch(
     applied = applyPreview(database, config, {
       previewId: preview.id,
       idempotencyKey: `ns-batch:${row.id}:${row.nextBatchIndex}`,
+      acknowledgedRiskCodes: requiredDnssecRiskCodesForItems(preview.items),
     });
   } catch (error) {
     const message =
@@ -301,6 +308,19 @@ export function createBatchRun(
   const eligibleIds = plan.items.filter((item) => item.eligible).map((item) => item.domainId);
   if (eligibleIds.length === 0) {
     throw new HttpError(409, "NO_ELIGIBLE_DOMAINS", "没有可执行本次变更的域名。");
+  }
+  const requiredRiskCodes = requiredDnssecRiskCodesForItems(plan.items);
+  if (requiredRiskCodes.length > 0) {
+    const acknowledged = new Set(input.acknowledgedRiskCodes ?? []);
+    const missing = requiredRiskCodes.filter((code) => !acknowledged.has(code));
+    if (missing.length > 0) {
+      throw new HttpError(
+        409,
+        "DNSSEC_ACK_REQUIRED",
+        "域名存在 DNSSEC 风险，需要先确认已知晓风险。",
+        { riskCodes: missing },
+      );
+    }
   }
 
   const now = new Date();

@@ -503,7 +503,11 @@ describe("Ultahost account integration", () => {
       method: "POST",
       url: "/api/v1/nameservers/apply",
       headers: { ...authHeaders(), "idempotency-key": "ultahost-apply-1" },
-      payload: { previewId: previewBody.id, confirmed: true },
+      payload: {
+        previewId: previewBody.id,
+        confirmed: true,
+        acknowledgedRiskCodes: ["DNSSEC_STATUS_UNKNOWN"],
+      },
     });
     expect(applied.statusCode).toBe(202);
     const operation = await waitForOperation(applied.json().operationId as string);

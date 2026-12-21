@@ -16,6 +16,7 @@ import type {
   AccountUpdate,
   AuthSession,
   AuthStatus,
+  DnssecDisableResult,
   DomainDetail,
   DomainListQuery,
   DomainListResponse,
@@ -351,6 +352,17 @@ export function getStats(filters: Partial<DomainListQuery>): Promise<StatsSummar
 
 export function getDomain(id: string): Promise<DomainDetail> {
   return apiFetch(`/domains/${encodeURIComponent(id)}`);
+}
+
+export function disableDomainDnssec(
+  id: string,
+  idempotencyKey: string,
+): Promise<DnssecDisableResult> {
+  return apiFetch(`/domains/${encodeURIComponent(id)}/dnssec/disable`, {
+    method: "POST",
+    headers: { "idempotency-key": idempotencyKey },
+    body: JSON.stringify({ confirmed: true }),
+  });
 }
 
 export function matchDomains(input: DomainMatchRequest): Promise<DomainMatchResponse> {

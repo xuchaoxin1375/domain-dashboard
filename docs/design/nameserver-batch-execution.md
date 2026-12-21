@@ -95,7 +95,7 @@
 
 ### `POST /nameservers/plan`
 
-请求体与 preview 相同，`domainIds` 1–500。返回 `targetNameservers`、`summary`、`items`、`risks`，不写 `nameserver_previews`，不产生可执行凭证。只用于确认页。
+请求体与 preview 相同，`domainIds` 1–500。返回 `targetNameservers`、`summary`、`items`、`risks`，不写 `nameserver_previews`，不产生可执行凭证。只用于确认页。DNSSEC 风险与 `acknowledgedRiskCodes`、`409 DNSSEC_ACK_REQUIRED` 以及批次后续批沿用创建时确认的扩展见 [DNSSEC 控制与 NS 变更防护](dnssec-control.md) 与 [SPEC-0023](../specs/0023-dnssec-control.md)。
 
 ### `POST /nameservers/batches`
 

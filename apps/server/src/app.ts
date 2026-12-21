@@ -330,7 +330,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerDomainRoutes(instance, database);
+      registerDomainRoutes(instance, database, options.config);
     },
     { prefix: "/api/v1/domains" },
   );

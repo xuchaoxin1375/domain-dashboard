@@ -19,6 +19,10 @@ let lastLoginBody: unknown = null;
 let lastPutBody: unknown = null;
 let lastPutPath = "";
 let requiredToken: string | null = null;
+let detailStatus = 200;
+let failDetailAfterPut = false;
+let ignorePut = false;
+let destroyOnPut = false;
 
 function domainItem(index: number): OpenProviderDomainItem {
   const name = index === 0 ? "example" : `domain${index}`;
@@ -99,6 +103,11 @@ beforeAll(async () => {
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/domains/")) {
+      if (detailStatus !== 200 || (failDetailAfterPut && putCalls > 0)) {
+        response.statusCode = detailStatus !== 200 ? detailStatus : 500;
+        response.end(JSON.stringify({ code: 500, desc: "Detail unavailable.", data: null }));
+        return;
+      }
       const id = url.pathname.slice("/domains/".length);
       const domain = domains.find((item) => String(item.id) === id);
       if (!domain) {
@@ -114,6 +123,10 @@ beforeAll(async () => {
       putCalls += 1;
       lastPutPath = url.pathname;
       lastPutBody = await readJson(request);
+      if (destroyOnPut) {
+        request.socket.destroy();
+        return;
+      }
       if (putStatus !== 200) {
         response.statusCode = putStatus;
         response.end(JSON.stringify({ code: 422, desc: "Provider rejected.", data: null }));
@@ -129,16 +142,33 @@ beforeAll(async () => {
       const body = lastPutBody as {
         name_servers?: Array<{ name: string; seq_nr?: number }>;
         ns_group?: string;
+        is_dnssec_enabled?: boolean;
+        dnssec_keys?: unknown[];
       };
       const item = domains[index] as OpenProviderDomainItem;
-      domains[index] = {
-        ...item,
-        name_servers: (body.name_servers ?? []).map((ns, position) => ({
-          name: ns.name,
-          seq_nr: ns.seq_nr ?? position + 1,
-        })),
-        ...(body.ns_group === "" ? { ns_group: undefined } : {}),
-      };
+      if (!ignorePut) {
+        domains[index] = {
+          ...item,
+          ...(body.name_servers
+            ? {
+                name_servers: body.name_servers.map((ns, position) => ({
+                  name: ns.name,
+                  seq_nr: ns.seq_nr ?? position + 1,
+                })),
+              }
+            : {}),
+          ...(body.ns_group === "" ? { ns_group: undefined } : {}),
+          ...(typeof body.is_dnssec_enabled === "boolean"
+            ? {
+                is_dnssec_enabled: body.is_dnssec_enabled,
+                dnssec: body.is_dnssec_enabled ? "signedDelegation" : "unsigned",
+                ...(Array.isArray(body.dnssec_keys)
+                  ? { dnssec_keys: body.dnssec_keys as never }
+                  : {}),
+              }
+            : {}),
+        };
+      }
       response.end(JSON.stringify({ code: 0, desc: "", data: { id: item.id, status: "ACT" } }));
       return;
     }
@@ -163,6 +193,10 @@ beforeEach(() => {
   lastPutBody = null;
   lastPutPath = "";
   requiredToken = null;
+  detailStatus = 200;
+  failDetailAfterPut = false;
+  ignorePut = false;
+  destroyOnPut = false;
   domains = [domainItem(0), { ...domainItem(1), status: "REQ", type: "TRANSFER" }];
 });
 
@@ -293,5 +327,102 @@ describe("OpenProviderProvider", () => {
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe("PROVIDER_REJECTED");
     expect(putCalls).toBe(1);
+  });
+
+  it("reads and disables DNSSEC with readback", async () => {
+    domains = [
+      {
+        ...domainItem(0),
+        is_dnssec_enabled: true,
+        dnssec: "signedDelegation",
+        dnssec_keys: [
+          { protocol: 3, flags: 257, alg: 8, pub_key: "PUBLIC-KEY-VALUE", readonly: 1 },
+        ],
+      },
+    ];
+    const provider = new OpenProviderProvider();
+    const ctx = context("dnssec-write-account");
+    const domain = await provider.getDomain(ctx, "example.com");
+
+    const before = await provider.readDnssec(ctx, domain);
+    expect(before).toMatchObject({
+      status: "enabled",
+      isDnssecEnabled: true,
+      dnssec: "signedDelegation",
+    });
+    expect(before.dnssecKeys).toHaveLength(1);
+
+    const result = await provider.disableDnssec(ctx, domain);
+    expect(result).toEqual({
+      ok: true,
+      readback: {
+        status: "disabled",
+        isDnssecEnabled: false,
+        dnssec: "unsigned",
+        dnssecKeys: [],
+      },
+    });
+    expect(putCalls).toBe(1);
+    expect(lastPutPath).toBe("/domains/30780000");
+    expect(lastPutBody).toEqual({ is_dnssec_enabled: false, dnssec_keys: [] });
+  });
+
+  it("returns no readback when the OpenProvider detail read fails after writing", async () => {
+    domains = [
+      {
+        ...domainItem(0),
+        is_dnssec_enabled: true,
+        dnssec: "signedDelegation",
+      },
+    ];
+    failDetailAfterPut = true;
+    const provider = new OpenProviderProvider();
+    const ctx = context("dnssec-readback-account");
+    const domain = await provider.getDomain(ctx, "example.com");
+    const result = await provider.disableDnssec(ctx, domain);
+    expect(result.ok).toBe(true);
+    expect(result.readback).toBeNull();
+    expect(putCalls).toBe(1);
+  });
+
+  it("maps DNSSEC write rejection and network failure", async () => {
+    domains = [
+      {
+        ...domainItem(0),
+        is_dnssec_enabled: true,
+        dnssec: "signedDelegation",
+      },
+    ];
+    const provider = new OpenProviderProvider();
+    const ctx = context("dnssec-reject-account");
+    const domain = await provider.getDomain(ctx, "example.com");
+
+    putStatus = 422;
+    const rejected = await provider.disableDnssec(ctx, domain);
+    expect(rejected.ok).toBe(false);
+    expect(rejected.errorCode).toBe("PROVIDER_REJECTED");
+
+    putStatus = 200;
+    destroyOnPut = true;
+    const unavailable = await provider.disableDnssec(ctx, domain);
+    expect(unavailable.ok).toBe(false);
+    expect(unavailable.errorCode).toBe("PROVIDER_UNAVAILABLE");
+  });
+
+  it("reports enabled when the provider ignores the DNSSEC disable update", async () => {
+    domains = [
+      {
+        ...domainItem(0),
+        is_dnssec_enabled: true,
+        dnssec: "signedDelegation",
+      },
+    ];
+    ignorePut = true;
+    const provider = new OpenProviderProvider();
+    const ctx = context("dnssec-ignore-account");
+    const domain = await provider.getDomain(ctx, "example.com");
+    const result = await provider.disableDnssec(ctx, domain);
+    expect(result.ok).toBe(true);
+    expect(result.readback?.status).toBe("enabled");
   });
 });

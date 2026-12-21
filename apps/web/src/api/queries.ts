@@ -27,6 +27,7 @@ import {
   type DomainExportFormat,
   deleteWhoisHistory,
   deleteWhoisHistoryBatch,
+  disableDomainDnssec,
   exportDomains,
   exportWhoisHistoryCsv,
   exportWhoisJobCsv,
@@ -474,6 +475,12 @@ export function useApplyNameservers() {
       void queryClient.invalidateQueries({ queryKey: ["domains"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
+  });
+}
+
+export function useDisableDomainDnssec() {
+  return useMutation({
+    mutationFn: ({ id, key }: { id: string; key: string }) => disableDomainDnssec(id, key),
   });
 }
 

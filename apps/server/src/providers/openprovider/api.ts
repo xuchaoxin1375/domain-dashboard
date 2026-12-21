@@ -18,6 +18,15 @@ export interface OpenProviderNameServer {
   ip6?: string;
 }
 
+export interface OpenProviderDnssecKey {
+  protocol?: number;
+  flags?: number;
+  alg?: number;
+  pub_key?: string;
+  readonly?: number;
+  [key: string]: unknown;
+}
+
 export interface OpenProviderDomainItem {
   id: number;
   reseller_id?: number;
@@ -41,8 +50,9 @@ export interface OpenProviderDomainItem {
   hard_quarantine_expiry_date?: string | null;
   verification_email_status?: string | null;
   can_renew?: boolean;
-  is_dnssec_enabled?: boolean;
-  dnssec?: string;
+  is_dnssec_enabled?: boolean | null;
+  dnssec?: string | null;
+  dnssec_keys?: OpenProviderDnssecKey[] | null;
   is_premium?: boolean;
   is_hosted_whois?: boolean;
   trade_allowed?: boolean;

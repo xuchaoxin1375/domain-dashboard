@@ -1,5 +1,7 @@
 import {
+  type DnssecDisableResult,
   type DomainDetail,
+  isDnssecRiskCode,
   type NameserverPreview,
   PROVIDER_AUTO_RENEW_KNOWN,
   PROVIDER_LABELS,
@@ -13,6 +15,7 @@ import { Link } from "react-router";
 import { ApiError } from "../api/client.js";
 import {
   useApplyNameservers,
+  useDisableDomainDnssec,
   useDomain,
   useDomainWhoisLookup,
   useOperation,
@@ -36,6 +39,7 @@ import { useToast } from "./ToastProvider.js";
 import { WhoisDetails } from "./WhoisDetails.js";
 
 type NsMode = "view" | "edit" | "confirm" | "running" | "done";
+type DnssecMode = "view" | "confirm" | "running" | "result";
 
 const PUSH_DRAWER_QUERY = "(min-width: 1200px)";
 
@@ -48,6 +52,17 @@ const OPERATION_STATUS_LABELS: Record<string, string> = {
   interrupted: "已中断",
   unknown: "未确认",
   skipped: "未执行",
+};
+
+const OPERATION_ACTION_LABELS: Record<string, string> = {
+  "nameservers.update": "名称服务器变更",
+  "dnssec.disable": "关闭 DNSSEC",
+};
+
+const DNSSEC_STATUS_LABELS: Record<DomainDetail["dnssec"]["status"], string> = {
+  enabled: "开启",
+  disabled: "关闭",
+  unknown: "未知",
 };
 
 function editableNameservers(domain: DomainDetail, max: number): string[] {
@@ -234,9 +249,17 @@ export function DomainDrawer({
   const [nsErrors, setNsErrors] = useState<Record<number, string>>({});
   const [nsGeneralError, setNsGeneralError] = useState("");
   const [preview, setPreview] = useState<NameserverPreview | null>(null);
+  const [dnssecAck, setDnssecAck] = useState(false);
   const [operationId, setOperationId] = useState<string | null>(null);
+  const [dnssecMode, setDnssecMode] = useState<DnssecMode>("view");
+  const [dnssecResult, setDnssecResult] = useState<DnssecDisableResult | null>(null);
+  const [dnssecError, setDnssecError] = useState("");
+  const dnssecKeyRef = useRef<string | null>(null);
+  const dnssecCancelRef = useRef<HTMLButtonElement>(null);
+  const dnssecTriggerRef = useRef<HTMLButtonElement>(null);
   const previewMutation = usePreviewNameservers();
   const applyMutation = useApplyNameservers();
+  const disableDnssecMutation = useDisableDomainDnssec();
   const operation = useOperation(operationId);
   const whoisLookup = useDomainWhoisLookup();
   const [whoisResult, setWhoisResult] = useState<WhoisLookupResult | null>(null);
@@ -311,7 +334,12 @@ export function DomainDrawer({
     setNsErrors({});
     setNsGeneralError("");
     setPreview(null);
+    setDnssecAck(false);
     setOperationId(null);
+    setDnssecMode("view");
+    setDnssecResult(null);
+    setDnssecError("");
+    dnssecKeyRef.current = null;
     completedOperationRef.current = null;
     autoEditRef.current = null;
     whoisRequestRef.current += 1;
@@ -320,6 +348,14 @@ export function DomainDrawer({
     setWhoisError("");
     setWhoisPending(false);
   }, [domainId]);
+
+  useEffect(() => {
+    if (dnssecMode !== "confirm") return;
+    const frame = window.requestAnimationFrame(() => {
+      dnssecCancelRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [dnssecMode]);
 
   useEffect(() => {
     if (!domain || !writable) return;
@@ -392,6 +428,7 @@ export function DomainDrawer({
     setNsErrors({});
     setNsGeneralError("");
     setPreview(null);
+    setDnssecAck(false);
     setOperationId(null);
     completedOperationRef.current = null;
     setNsMode("edit");
@@ -444,17 +481,27 @@ export function DomainDrawer({
         return;
       }
       setPreview(result);
+      setDnssecAck(false);
       setNsMode("confirm");
     } catch (error) {
       setNsGeneralError(error instanceof ApiError ? error.message : "预览失败，请稍后重试。");
     }
   }
 
+  const dnssecRisks = preview ? preview.risks.filter((risk) => isDnssecRiskCode(risk.code)) : [];
+  const dnssecRiskCodes = dnssecRisks.map((risk) => risk.code);
+  const needsDnssecAck = dnssecRisks.length > 0;
+
   async function confirmApply() {
     if (!preview) return;
+    if (needsDnssecAck && !dnssecAck) return;
     try {
       const result = await applyMutation.mutateAsync({
-        input: { previewId: preview.id, confirmed: true },
+        input: {
+          previewId: preview.id,
+          confirmed: true,
+          ...(dnssecRiskCodes.length > 0 ? { acknowledgedRiskCodes: dnssecRiskCodes } : {}),
+        },
         key: createIdempotencyKey(),
       });
       setOperationId(result.operationId);
@@ -468,9 +515,56 @@ export function DomainDrawer({
     setNsErrors({});
     setNsGeneralError("");
     setPreview(null);
+    setDnssecAck(false);
     setOperationId(null);
     completedOperationRef.current = null;
     setNsMode("edit");
+  }
+
+  function startDnssecConfirm() {
+    setDnssecError("");
+    setDnssecResult(null);
+    dnssecKeyRef.current = createIdempotencyKey();
+    setDnssecMode("confirm");
+  }
+
+  function cancelDnssecConfirm() {
+    setDnssecError("");
+    dnssecKeyRef.current = null;
+    setDnssecMode("view");
+    window.requestAnimationFrame(() => dnssecTriggerRef.current?.focus());
+  }
+
+  async function confirmDisableDnssec() {
+    if (!domain) return;
+    const key = dnssecKeyRef.current ?? createIdempotencyKey();
+    dnssecKeyRef.current = key;
+    setDnssecError("");
+    setDnssecMode("running");
+    try {
+      const result = await disableDnssecMutation.mutateAsync({ id: domain.id, key });
+      setDnssecResult(result);
+      setDnssecMode("result");
+      if (result.status === "succeeded" && domainId) {
+        queryClient.setQueryData<DomainDetail>(["domain", domainId], (current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            dnssec: { ...current.dnssec, status: "disabled", canDisable: false },
+          };
+        });
+        void queryClient.invalidateQueries({ queryKey: ["domain", domainId] });
+        void queryClient.invalidateQueries({ queryKey: ["domains"] });
+      }
+    } catch (error) {
+      if (error instanceof ApiError) {
+        dnssecKeyRef.current = null;
+        setDnssecError(error.message);
+      } else {
+        setDnssecError("请求未完成，请核对 OpenProvider 后台状态后重试。");
+      }
+      setDnssecMode("confirm");
+    }
   }
 
   const split = domain ? splitDomain(domain.name, domain.tld) : null;
@@ -608,6 +702,175 @@ export function DomainDrawer({
                     </div>
                   ))}
                 </dl>
+              </section>
+              <section className="drawer-section">
+                <div className="drawer-section-title">
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <Icon name="shield" size={14} /> DNSSEC
+                  </span>
+                  <span>
+                    {domain.accountKind === "mock"
+                      ? "不支持"
+                      : DNSSEC_STATUS_LABELS[domain.dnssec.status]}
+                  </span>
+                </div>
+                {domain.accountKind === "mock" ? (
+                  <div className="callout">Mock 账号不支持 DNSSEC 状态读取或关闭。</div>
+                ) : !domain.dnssec.supported ? (
+                  <div className="callout">
+                    <Icon name="info" size={14} /> 当前注册商 API 不返回 DNSSEC
+                    状态，本面板无法读取或关闭 DNSSEC；请在注册商后台确认已关闭后再切换名称服务器。
+                  </div>
+                ) : (
+                  <>
+                    {domain.dnssec.status === "enabled" ? (
+                      <div className="alert alert-warning">
+                        <Icon name="alert" size={15} />
+                        <div>
+                          <strong>DNSSEC 已启用</strong>
+                          <br />
+                          启用 DNSSEC 时切换名称服务器（例如迁往 Cloudflare）可能导致解析失败。
+                        </div>
+                      </div>
+                    ) : domain.dnssec.status === "disabled" ? (
+                      <div className="callout">
+                        DNSSEC 已关闭。如需重新开启，请在 OpenProvider 或 DNS
+                        服务商控制台操作；本面板本版本只支持关闭。
+                      </div>
+                    ) : (
+                      <div className="callout">
+                        无法确认 DNSSEC 状态；请重新同步该账号或到 OpenProvider 控制台核对。
+                      </div>
+                    )}
+                    {domain.dnssec.status === "enabled" && !domain.dnssec.canDisable ? (
+                      <p className="field-help" style={{ marginTop: 8 }}>
+                        {domain.accountMode === "read_write"
+                          ? "当前域名状态不支持关闭 DNSSEC。"
+                          : "只读账号不能关闭 DNSSEC。"}
+                      </p>
+                    ) : null}
+                    {domain.dnssec.canDisable && dnssecMode === "view" ? (
+                      <div style={{ marginTop: 10 }}>
+                        <button
+                          ref={dnssecTriggerRef}
+                          className="btn btn-secondary btn-sm"
+                          type="button"
+                          onClick={startDnssecConfirm}
+                        >
+                          <Icon name="lock" size={13} /> 关闭 DNSSEC…
+                        </button>
+                      </div>
+                    ) : null}
+                    {dnssecMode === "confirm" ? (
+                      <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+                        <div className="alert alert-warning">
+                          <Icon name="alert" size={15} />
+                          <div>
+                            <strong>关闭 DNSSEC 前请确认影响</strong>
+                            <br />
+                            将向 OpenProvider 提交关闭 DNSSEC，移除域名的 DNSKEY 与注册局 DS
+                            记录；不会修改名称服务器。
+                            <br />
+                            准备将域名接入 Cloudflare 时，关闭后需等待 DS 缓存过期（常见 24–48
+                            小时，可用 dig DS 或注册局查询确认）再切换名称服务器。
+                            <br />
+                            完成后会回读注册商状态；回读未确认时会提示到 OpenProvider 后台核对。
+                          </div>
+                        </div>
+                        {dnssecError ? (
+                          <div className="inline-error" role="alert">
+                            <Icon name="alert" size={15} />
+                            <span>{dnssecError}</span>
+                          </div>
+                        ) : null}
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            ref={dnssecCancelRef}
+                            className="btn btn-secondary btn-sm"
+                            type="button"
+                            onClick={cancelDnssecConfirm}
+                          >
+                            取消
+                          </button>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            type="button"
+                            disabled={disableDnssecMutation.isPending}
+                            onClick={() => void confirmDisableDnssec()}
+                          >
+                            <Icon name="check" size={13} /> 确认关闭 DNSSEC
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                    {dnssecMode === "running" ? (
+                      <div className="callout" role="status" style={{ marginTop: 10 }}>
+                        <Icon name="loader" size={14} className="spin" /> 正在向 OpenProvider
+                        提交并回读…
+                      </div>
+                    ) : null}
+                    {dnssecMode === "result" && dnssecResult ? (
+                      <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+                        {dnssecResult.status === "succeeded" ? (
+                          <div className="alert alert-success" role="status">
+                            <Icon name="checkCircle" size={16} />
+                            <div>
+                              <strong>
+                                {dnssecResult.changed
+                                  ? "DNSSEC 已关闭并回读确认"
+                                  : "DNSSEC 已是关闭状态，已更新本地状态"}
+                              </strong>
+                              <br />
+                              {dnssecResult.changed
+                                ? "注册局或解析器缓存可能仍需 24–48 小时过期；请在切换名称服务器前用 dig DS 或注册局查询确认 DS 已消失。"
+                                : "当前注册商侧已为关闭状态。"}
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div
+                              className={
+                                dnssecResult.status === "failed"
+                                  ? "alert alert-danger"
+                                  : "alert alert-warning"
+                              }
+                              role="alert"
+                            >
+                              <Icon name="alert" size={16} />
+                              <div>
+                                <strong>
+                                  {dnssecResult.status === "failed"
+                                    ? "关闭失败"
+                                    : dnssecResult.status === "interrupted"
+                                      ? "操作已中断"
+                                      : "关闭结果未确认"}
+                                </strong>
+                                <br />
+                                {dnssecResult.errorMessage ??
+                                  (dnssecResult.status === "failed"
+                                    ? "注册商拒绝了本次变更。"
+                                    : "未收到注册商确认，请核对实际状态。")}
+                                {dnssecResult.status !== "failed"
+                                  ? " 请到 OpenProvider 后台或重新同步核对，确认前不要切换名称服务器。"
+                                  : ""}
+                              </div>
+                            </div>
+                            <div>
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                type="button"
+                                onClick={startDnssecConfirm}
+                              >
+                                <Icon name="refresh" size={13} />{" "}
+                                {dnssecResult.status === "failed" ? "重试" : "重新确认"}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </section>
               <section className="drawer-section">
                 <div className="drawer-section-title">
@@ -763,6 +1026,19 @@ export function DomainDrawer({
                         ))}
                       </div>
                     ) : null}
+                    {needsDnssecAck ? (
+                      <label className="check-row" style={{ marginTop: 10 }}>
+                        <input
+                          type="checkbox"
+                          checked={dnssecAck}
+                          onChange={(event) => setDnssecAck(event.target.checked)}
+                        />
+                        <span>
+                          我已知晓 DNSSEC 可能导致解析中断的风险，并确认已在注册商/DNS
+                          侧完成关闭或密钥迁移准备
+                        </span>
+                      </label>
+                    ) : null}
                   </>
                 ) : null}
                 {nsMode === "running" || nsMode === "done" ? (
@@ -894,7 +1170,7 @@ export function DomainDrawer({
                   <div className="ops-list">
                     {domain.recentOperations.map((recent) => (
                       <div className="op-row" key={recent.id}>
-                        <strong>名称服务器变更</strong>
+                        <strong>{OPERATION_ACTION_LABELS[recent.action] ?? "操作"}</strong>
                         <span>
                           {OPERATION_STATUS_LABELS[recent.status] ?? recent.status} ·{" "}
                           {formatDateLong(recent.createdAt)}
@@ -930,7 +1206,7 @@ export function DomainDrawer({
               <button
                 className="btn btn-primary"
                 type="button"
-                disabled={applyMutation.isPending}
+                disabled={applyMutation.isPending || (needsDnssecAck && !dnssecAck)}
                 onClick={() => void confirmApply()}
               >
                 <Icon name="network" size={15} />{" "}
@@ -962,7 +1238,14 @@ export function DomainDrawer({
               </button>
             ) : null}
             {nsMode === "confirm" ? (
-              <button className="btn btn-secondary" type="button" onClick={() => setNsMode("edit")}>
+              <button
+                className="btn btn-secondary"
+                type="button"
+                onClick={() => {
+                  setDnssecAck(false);
+                  setNsMode("edit");
+                }}
+              >
                 返回修改
               </button>
             ) : null}

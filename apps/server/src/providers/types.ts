@@ -1,5 +1,6 @@
 import type {
   AccountMode,
+  DomainDnssecStatus,
   ProviderCapabilities,
   ProviderId,
   SyncProgress,
@@ -71,6 +72,21 @@ export interface WriteResult {
   providerRequestId?: string;
 }
 
+export interface ProviderDnssecSnapshot {
+  status: DomainDnssecStatus;
+  isDnssecEnabled: boolean | null;
+  dnssec: string | null;
+  dnssecKeys: unknown[] | null;
+}
+
+export interface ProviderDnssecWriteResult {
+  ok: boolean;
+  /** null means the write was accepted but no readback could be obtained or verified. */
+  readback?: ProviderDnssecSnapshot | null;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export interface ProviderAdapter {
   readonly provider: ProviderId;
   readonly capabilities: ProviderCapabilities;
@@ -85,4 +101,6 @@ export interface ProviderAdapter {
     domain: ProviderDomain,
     target: string[],
   ): Promise<WriteResult>;
+  readDnssec?(ctx: ProviderContext, domain: ProviderDomain): Promise<ProviderDnssecSnapshot>;
+  disableDnssec?(ctx: ProviderContext, domain: ProviderDomain): Promise<ProviderDnssecWriteResult>;
 }

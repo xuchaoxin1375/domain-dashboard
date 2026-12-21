@@ -118,6 +118,7 @@ pnpm start
 - 跳过与阈值：“系统 → 设置”页面（`/settings`）左侧分组导航包含“同步”“域名统计”“列表显示”“注册局查询”“账号配置”五组：“同步”提供“全量刷新跳过最近 N 分钟内已同步的账号（0–1440 分钟）”，“域名统计”提供默认开启的“忽略认证失败账号”开关，“列表显示”提供“默认列表项目数”下拉（10/20/50/100 条，首次默认 50），“注册局查询”提供“批量查询并发数”数值输入（1–32，首次默认 2；新建批量任务读取并固化，运行中与重试沿用任务值），“账号配置”提供配置文件目录与 CSV 预览；设置保存在服务端 SQLite，对所有设备生效；概览与账号页页头快捷输入与设置页共用同一份同步阈值，不再使用 `localStorage`。按规则刷新（全量或范围弹层强制关闭）生效；范围弹层开启“强制同步”时忽略这些规则且有效阈值为 0；账号表“跳过全量”可持久标记账号，401/403 认证失败会在下次按规则刷新自动跳过；跳过项保留在结果中并显示原因与上次同步时间，单账号同步/重试/刷新跳过项始终强制执行。账号表“最后同步”显示相对时间与精确时间 tooltip。修改域名统计开关后概览、侧栏、域名页与账号页查询自动刷新。默认列表项目数作用于域名、账号、批次历史、批次逐域名结果、NS 候选域名与 OpenProvider 账单弹窗；各列表底部“每页”选择器与 URL 显式 `pageSize`（域名/账号/批次历史）仅覆盖当次查看，选项统一为 10/20/50/100，不修改已保存默认值；详见 [SPEC-0020](docs/specs/0020-default-list-page-size.md)。
 - 账号域名：账号表“域名数”列带箭头直链到 `/domains?accountId=<id>`；域名页显示账号作用域条与可回退面包屑，并修复单独按账号筛选时筛选 chip 与清除入口不显示的问题。
 - NS 变更：域名详情抽屉打开即进入 NS 编辑态（可写账号），保存前展示一次确认与风险；批量仍走三步向导，选择域名支持注册商/账号/状态筛选与清单选择（粘贴或文件导入，可切换清理）。两种入口都复用预览 diff、幂等键、逐域名回读、部分失败与重试入口；Spaceship、Hostinger、OpenProvider 与 NameSilo 写入后都调用详情接口回读。OpenProvider 使用 NS 分组的域名会先清空分组再写入自定义 NS。
+- DNSSEC 控制与 NS 变更防护：域名详情新增 DNSSEC 区块，基于同步字段展示开启 / 关闭 / 未知（仅 live OpenProvider 提供真实控制，Mock 与其他注册商显示不支持或未知）；OpenProvider 可写 live 账号支持单域名关闭 DNSSEC（`POST /api/v1/domains/:id/dnssec/disable`，需确认与 `Idempotency-Key`，写入前后读取并回读，成功才更新本地状态，回读未确认/失败不标记关闭且不自动重试，操作记录进入“最近操作”并支持启动中断恢复）。名称服务器预览对 OpenProvider 已启用、live 未知状态及最近 24 小时成功关闭过 DNSSEC 的域名显示 `DNSSEC_*` 风险；详情抽屉与批量向导要求额外勾选确认，服务端校验 `acknowledgedRiskCodes`，缺失返回 `409 DNSSEC_ACK_REQUIRED`（批次后续批沿用创建时确认）；不自动组合关闭 DNSSEC 与切换 NS，关闭后需等待 DS 缓存过期（常见 24–48 小时）；详见 [DNSSEC 控制与 NS 变更防护设计](docs/design/dnssec-control.md) 与 [SPEC-0023](docs/specs/0023-dnssec-control.md)。
 - 长清单批次：向导单次最多选择 500 个域名，确认后按每 50 个一批自动推进；每批仍走“预览 → apply → 回读”，限流、认证失败或服务重启会暂停，剩余批次可继续。批次清单、目标 NS、进度、暂停原因和逐批结果保存在服务端，关闭页面后当前批继续、未开始的批次停在待继续。
 - 批次历史：侧栏“批次历史”与 `/nameservers/batches` 可查看任意设备的批次记录、逐域名结果和继续/停止入口；同一时间只允许一个 `pending`/`running` 批次。
 - 窄屏：侧栏抽屉、表格转卡片、卡片保留排序/列显隐/全选/分页等价入口。
@@ -125,9 +126,9 @@ pnpm start
 ### 本轮边界
 
 - Spaceship、Hostinger、OpenProvider、NameSilo 已接真实读取并验证；Ultahost 已接真实读取并完成真实只读验证，官方 API 不返回当前名称服务器与转移锁、NS 写入 2–5 个且写后无法回读（结果标记未知），直连被 Cloudflare 挑战时需配置 `ULTAHOST_PROXY`，NS 写入尚未用真实域名验证；Wix 为受限接入（外部域名清单、无全量列表端点、无到期/自动续费/转移锁/生命周期字段、NS 仅支持恰好 2 个），本机 `wix.csv` 已补齐 `domains=brithomehardwareuk.com` 与全权限账号级 API Key，但 Wix 平台仍对 `registered-domains` 端点返回 403，要求公开文档与 API Keys Manager 均未列出的内部权限 `premium:domains:v1:registered_domain:get_registered_domain`（同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 均为 200），已导入的 Wix 账号同步失败、无域名入库，Wix 真实只读同步/导出与 NS 写入尚未验证（详见 [SPEC-0011](docs/specs/0011-wix-live.md) 与 [API 接入状态](docs/provider-api-notes.md)）；六家 NS 写入路径已实现并有 fixture 测试，但尚未用真实域名执行变更与回读（Ultahost 无回读接口）。OpenProvider 的 `ns_group` 清空路径同样未实测。
-- OpenProvider 已接真实同步（2026-12-14 实测 21 个域名，当前账号 68 个域名）与只读账单查询（余额、预留余额、交易记录、支付记录、发票空态）；NameSilo 已接真实同步（2026-12-17 只读验证连接与 1 个域名同步）与只读账单查询（余额、订单列表、订单明细）；NS 写入已实现，自动续费/锁定/隐私等写操作未实现，不提供充值、下单或续费入口。西部数码、Truehost 未接入。各注册商的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
+- OpenProvider 已接真实同步（2026-12-14 实测 21 个域名，当前账号 68 个域名）与只读账单查询（余额、预留余额、交易记录、支付记录、发票空态）；NameSilo 已接真实同步（2026-12-17 只读验证连接与 1 个域名同步）与只读账单查询（余额、订单列表、订单明细）；NS 写入与 OpenProvider 关闭 DNSSEC 已实现并有 fixture 测试，但**尚未用真实域名执行真实写入**（OpenProvider 关闭请求体 `{ is_dnssec_enabled: false, dnssec_keys: [] }` 的接受语义也待真实测试域名验证）；自动续费/锁定/隐私等写操作、DNSSEC 重新开启、其他注册商 DNSSEC 控制未实现，不提供充值、下单或续费入口。西部数码、Truehost 未接入。各注册商的 API 调研与阻塞点见 [域名注册商 API 接入状态与限制](docs/provider-api-notes.md)。
 - 2026-12-14 起新建账号与目录导入默认可写；已有 live 只读账号已通过数据库迁移改为可写。需要只读保护时在账号编辑弹窗切回只读，NS 向导会跳过只读账号的域名。
-- 域名详情抽屉已支持直接编辑 NS；DNS 记录（A/AAAA/CNAME/MX/TXT 等）仍未实现，记为后续缺口。
+- 域名详情抽屉已支持直接编辑 NS 与 DNSSEC 状态查看 / OpenProvider 关闭；DNS 记录（A/AAAA/CNAME/MX/TXT 等）仍未实现，记为后续缺口；DNSSEC 仅支持查看与关闭，不支持编辑 DNSKEY 或重新开启；非 OpenProvider 注册商无 DNSSEC 状态读取/写入 API，界面显示未知并在 NS 变更时要求人工确认。
 - 批次执行不启动服务端后台自动推进：关闭页面后当前批继续执行，但不会自动开始下一批；需回到批次详情页继续。批次历史默认保留，暂不自动清理。
 - live 注册商写入按每域名 2 秒保守节流，Mock 为 15ms；该间隔是保守估计，不是注册商承诺的配额。真实 NS 写入仍未用真实域名验证。
 - 同步任务仅保存在服务端内存：同一时间只运行一个任务，提供当前/最近一次进度、取消与重试；服务重启后丢弃未完成任务，不提供独立同步任务中心、历史任务页或定时同步。
@@ -165,6 +166,8 @@ pnpm start
 - [Spaceship 真实接入](docs/design/spaceship-live.md)
 - [Hostinger 真实接入](docs/design/hostinger-live.md)
 - [OpenProvider 真实接入](docs/design/openprovider-live.md)
+- [DNSSEC 控制与 NS 变更防护](docs/design/dnssec-control.md)
+- [DNSSEC 控制与 NS 变更防护（SPEC-0023）](docs/specs/0023-dnssec-control.md)
 - [NameSilo 真实接入](docs/design/namesilo-live.md)
 - [NameSilo 真实接入（SPEC-0007）](docs/specs/0007-namesilo-live.md)
 - [Wix 真实接入（受限）](docs/design/wix-live.md)

@@ -61,7 +61,8 @@
 | 409 | `SETUP_ALREADY_COMPLETED` | 已完成首次设置 |
 | 409 | `PREVIEW_EXPIRED` | NS 预览已过期，需要重新预览 |
 | 409 | `PREVIEW_CONSUMED` | 预览已被使用 |
-| 409 | `INELIGIBLE_DOMAIN` | 预览中有域名不再满足写入条件 |
+| 409 | `INELIGIBLE_DOMAIN` | 预览中有域名不再满足写入条件，或只读账号尝试关闭 DNSSEC |
+| 409 | `DNSSEC_ACK_REQUIRED` | NS apply 或批次创建缺少必需的风险确认码，`details.riskCodes` 列出缺少的码 |
 | 409 | `BATCH_TOO_LARGE` | 超过单次选择或单批上限 |
 | 409 | `BATCH_RUN_ACTIVE` | 已有 `pending` / `running` 批次 |
 | 409 | `BATCH_NOT_RESUMABLE` | 当前批次状态不允许继续 |
@@ -86,6 +87,7 @@
 | 422 | `IMPORT_ROW_NOT_IMPORTABLE` | 该行不可导入（未变化、冲突或缺少凭据） |
 | 422 | `IMPORT_EMPTY` | 配置中没有可导入的有效行 |
 | 422 | `CREDENTIALS_INVALID` | 保存的凭据无法解密，需要重新填写 |
+| 422 | `DNSSEC_UNSUPPORTED` | 当前注册商、账号类型或适配器不支持关闭 DNSSEC |
 | 422 | `BILLING_UNSUPPORTED` | 仅指定注册商的真实账号支持账单查询 |
 | 422 | `NO_SYNCABLE_ACCOUNTS` | 没有可同步的 live 账号 |
 | 422 | `PROVIDER_AUTH` | 注册商认证失败 |
@@ -269,12 +271,19 @@ interface DomainDetail extends DomainSummary {
   rawStatus: string;
   recentOperations: Array<{
     id: string;
-    action: "nameservers.update";
+    action: "nameservers.update" | "dnssec.disable";
     status: OperationStatus;
     createdAt: string;
   }>;
+  dnssec: {
+    status: "enabled" | "disabled" | "unknown";
+    supported: boolean;   // provider 支持 DNSSEC 读取且账号为 live
+    canDisable: boolean;  // supported && status === "enabled" && accountMode === "read_write"
+  };
 }
 ```
+
+`dnssec` 为服务端基于 `flags` 派生的只读视图：非支持 provider 与 Mock 账号为 `unknown/false/false`；OpenProvider 以 `isDnssecEnabled`/`dnssec` 判断，字段缺失或冲突返回 `unknown`（冲突按启用处理）。详情不暴露完整原始响应，`recentOperations` 同时包含名称服务器与 DNSSEC 关闭操作。
 
 界面“域名状态”徽标由 `resolveDomainDisplayStatus(statusNorm, accountBlocked)` 派生：仅当 `accountBlocked = true` 且 `statusNorm = active` 时显示 `data_stale`（中性灰“数据过期”），其他情况显示原标准状态；界面“账号状态”徽标由 `resolveDomainAccountDisplayStatus(accountStatus, accountBlocked)` 派生为 `正常 / 认证失败 / 需要处理 / 未检查`，独立展示。API 返回 `statusNorm`、`accountStatus` 与 `accountBlocked`，不返回派生显示字段；CSV 列保持不变。完整判定规则见[域名状态判定与显示规则](domain-status.md)。
 
@@ -1233,6 +1242,26 @@ interface OpenproviderBillingList<T> {
 
 响应：`DomainDetail`。不存在返回 `404 NOT_FOUND`。
 
+### `POST /domains/:id/dnssec/disable`
+
+仅支持 OpenProvider 可写 live 账号单域名关闭 DNSSEC，响应 `Cache-Control: no-store`。
+
+请求头：`X-CSRF-Token`、`Idempotency-Key`（8–120 字符）。请求体：
+
+```json
+{ "confirmed": true }
+```
+
+约束与结果：
+
+- 校验通过后创建 `operations`（`action = "dnssec.disable"`）与单条 `operation_items` 记录；先实时读取 OpenProvider 详情，已关闭时不发 PUT，返回 `200` 且 `status = "succeeded"`、`changed = false`。
+- 否则 `PUT /v1/domains/{id}` 提交 `{ "is_dnssec_enabled": false, "dnssec_keys": [] }`，再 `GET` 回读；仅当回读明确关闭才返回 `succeeded`、`changed = true` 并更新本地 `flagsJson`/`rawJson`/`detailSyncedAt`。
+- 回读失败返回 `status = "unknown"`、`errorCode = "READBACK_UNVERIFIED"`；回读仍开启/未知返回 `unknown` + `READBACK_MISMATCH`；PUT 被拒返回 `failed`；PUT 网络超时/不可用返回 `unknown` + `PROVIDER_UNAVAILABLE`。`failed`/`unknown` 不更新本地为关闭、不自动重试。
+- `beforeStatus`/`readbackStatus` 使用 `enabled | disabled | unknown`；`readbackStatus` 可为 `null`。响应 schema：`DnssecDisableResult`。
+- 同一 `Idempotency-Key` 同域名重复请求返回首次记录结果且不重复调用上游；同一键用于其他域名或操作返回 `409 IDEMPOTENCY_CONFLICT`。
+- 只读账号返回 `409 INELIGIBLE_DOMAIN`；非 OpenProvider/Mock 返回 `422 DNSSEC_UNSUPPORTED`；域名不存在 `404 NOT_FOUND`；缺少/非法幂等头或 `confirmed !== true` 返回 `400 VALIDATION_ERROR`；这些前置错误不创建 operation、不调用注册商写接口。
+- `GET /operations/:id` 仅返回 `nameservers.update` 操作；`dnssec.disable` 的详情在域名 `recentOperations` 中体现，结果由本端点同步返回。
+
 ### `POST /domains/match`
 
 按粘贴或导入的域名清单做精确匹配，始终在本地全库中匹配，不受列表当前分类、搜索或筛选影响，也不接受筛选参数。单次最多 500 个名称；`normalize` 默认 `true`，服务端会统一小写、去掉首尾空白、协议、开头 `www.`、路径、端口和末尾点，并去重。`normalize: false` 时按原始输入精确匹配存储名称，不自动处理大小写、协议、`www.` 或路径。
@@ -1405,6 +1434,11 @@ interface OpenproviderBillingList<T> {
 | `NS_GROUP_RESET` | OpenProvider 域名使用 NS 分组，切换会解除分组；该路径尚未真实验证 |
 | `CURRENT_NAMESERVERS_UNKNOWN` | Ultahost 等接口不返回当前 NS，无法比较差异且写后无法回读 |
 | `PROVIDER_NAMESERVER_LIMIT` | 目标 NS 数量不满足该注册商限制（如 Wix 仅支持 2 个） |
+| `DNSSEC_ENABLED` | live 域名（当前为 OpenProvider）已启用 DNSSEC；切 NS 可能导致解析失败 |
+| `DNSSEC_STATUS_UNKNOWN` | live 域名所属注册商 API 不返回 DNSSEC 状态，或字段缺失/冲突；切 NS 前需人工确认 |
+| `DNSSEC_RECENTLY_DISABLED` | 最近 24 小时内通过本面板成功关闭过 DNSSEC 且当前非启用；旧 DS 可能仍在缓存 |
+
+DNSSEC 风险仅对 live 账号域名计算，Mock 账号不产生；最近关闭窗口为 24 小时（`DNSSEC_DS_COOLDOWN_MS`）。风险提示不改变 `eligible` 判定。
 
 ### `POST /nameservers/apply`
 
@@ -1418,7 +1452,8 @@ interface OpenproviderBillingList<T> {
 ```json
 {
   "previewId": "p1b2…",
-  "confirmed": true
+  "confirmed": true,
+  "acknowledgedRiskCodes": ["DNSSEC_ENABLED"]
 }
 ```
 
@@ -1426,6 +1461,7 @@ interface OpenproviderBillingList<T> {
 
 - 预览必须存在、未过期、未消费。
 - `confirmed` 必须为 `true`。
+- 若已保存预览的 eligible 项包含 DNSSEC 风险码，`acknowledgedRiskCodes` 必须覆盖全部必需码，否则返回 `409 DNSSEC_ACK_REQUIRED`，`details.riskCodes` 列出缺少的码；无 DNSSEC 风险时可省略该字段。
 - 重新校验所有域名资格；有不合格项返回 `409 INELIGIBLE_DOMAIN`，`details` 列出域名与原因，不静默跳过。
 - 同一 `Idempotency-Key` 重复提交返回同一 operation，不重复写入。
 - 创建 operation，状态 `queued`，返回 `202`；后台逐域名执行。
@@ -1543,13 +1579,15 @@ interface OperationSummary {
 ```json
 {
   "domainIds": ["d1b2…", "d3c4…"],
-  "targetNameservers": ["ns1.edgehost.net", "ns2.edgehost.net"]
+  "targetNameservers": ["ns1.edgehost.net", "ns2.edgehost.net"],
+  "acknowledgedRiskCodes": ["DNSSEC_STATUS_UNKNOWN"]
 }
 ```
 
 约束：
 
 - `domainIds` 1–500；服务端重新计算可执行域名，排除只读或不可变更项后写入批次清单。
+- 若重新计算的计划中 eligible 项包含 DNSSEC 风险码，`acknowledgedRiskCodes` 必须覆盖全部必需码，否则返回 `409 DNSSEC_ACK_REQUIRED`，`details.riskCodes` 列出缺少的码，不创建批次；无 DNSSEC 风险时可省略该字段。批次后续批内部预览与 apply 沿用创建时授权，不要求前端再次提供确认码。
 - 没有可执行域名返回 `409 NO_ELIGIBLE_DOMAINS`；已有 `pending` / `running` 批次返回 `409 BATCH_RUN_ACTIVE`。
 - 同一 `Idempotency-Key` 重复提交返回同一批次，不重复创建。
 - 单批大小固定 50；`totalBatches = ceil(eligible / 50)`。

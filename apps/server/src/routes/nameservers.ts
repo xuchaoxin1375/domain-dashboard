@@ -18,7 +18,7 @@ import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
-import { HttpError } from "../http/errors.js";
+import { requireIdempotencyKey } from "../http/idempotency.js";
 import {
   advanceBatchRun,
   createBatchRun,
@@ -28,17 +28,6 @@ import {
   stopBatchRun,
 } from "../nameservers/batches.js";
 import { applyPreview, createPlan, createPreview, getOperation } from "../nameservers/service.js";
-
-function idempotencyKey(value: string | string[] | undefined): string {
-  if (typeof value !== "string" || value.trim().length < 8 || value.length > 120) {
-    throw new HttpError(
-      400,
-      "VALIDATION_ERROR",
-      "Idempotency-Key header is required and must be 8-120 characters.",
-    );
-  }
-  return value.trim();
-}
 
 export function registerNameserverRoutes(
   app: FastifyInstance,
@@ -69,7 +58,7 @@ export function registerNameserverRoutes(
       },
     },
     async (request, reply) => {
-      const key = idempotencyKey(request.headers["idempotency-key"]);
+      const key = requireIdempotencyKey(request.headers["idempotency-key"]);
       return reply.code(201).send(createBatchRun(database, request.body, key));
     },
   );
@@ -157,10 +146,11 @@ export function registerNameserverRoutes(
       },
     },
     async (request, reply) => {
-      const key = idempotencyKey(request.headers["idempotency-key"]);
+      const key = requireIdempotencyKey(request.headers["idempotency-key"]);
       const result = applyPreview(database, config, {
         previewId: request.body.previewId,
         idempotencyKey: key,
+        acknowledgedRiskCodes: request.body.acknowledgedRiskCodes,
       });
       return reply.code(202).send(result);
     },

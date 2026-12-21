@@ -2,7 +2,7 @@
 
 - 状态：Accepted，真实读取；NS 写入已实现但未真实执行；只读账单查询已实现并验证
 - 日期：2026-12-14（账单查询 2026-12-17）
-- 关联：[Spaceship 真实接入](spaceship-live.md)、[Hostinger 真实接入](hostinger-live.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)
+- 关联：[Spaceship 真实接入](spaceship-live.md)、[Hostinger 真实接入](hostinger-live.md)、[OpenProvider 账单查询](openprovider-billing.md)、[DNSSEC 控制与 NS 变更防护](dnssec-control.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)
 
 ## 目标
 
@@ -17,7 +17,7 @@
 
 ## 非目标
 
-- 不实现自动续费、转移锁、WHOIS 隐私、DNSSEC、联系人等写操作。
+- 基础接入阶段不实现自动续费、转移锁、WHOIS 隐私、联系人等写操作；DNSSEC 状态读取与单域名关闭由 [DNSSEC 控制与 NS 变更防护](dnssec-control.md) 单独扩展（真实写入未验证，不提供重新开启）。
 - 不实现注册、购买、转移、续费、删除、DNS 记录管理。
 - 不实现定时同步、后台任务中心、断点续跑。
 - 不把 48 小时 token 持久化到数据库；token 只做进程内短期缓存。

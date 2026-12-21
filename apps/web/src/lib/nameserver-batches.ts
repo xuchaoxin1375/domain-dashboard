@@ -194,6 +194,8 @@ export const BATCH_ERROR_MESSAGES: Record<string, string> = {
   BATCH_APPLY_FAILED: "创建或提交下一批失败，批次已暂停。请检查原因后点“继续剩余批次”重试当前批。",
   BATCH_TOO_LARGE: `单次最多选择 ${MAX_NAMESERVER_SELECTION} 个域名。`,
   INELIGIBLE_DOMAIN: "部分域名已不再符合变更条件，请重新生成执行计划。",
+  DNSSEC_ACK_REQUIRED:
+    "域名存在 DNSSEC 风险，确认状态已变化或尚未确认；请返回重新生成执行计划并勾选 DNSSEC 风险确认后再提交。",
 };
 
 /** Map known batch API error codes to actionable Chinese copy. */
@@ -215,6 +217,7 @@ const ITEM_ERROR_MESSAGES: Record<string, string> = {
   PROVIDER_RATE_LIMITED: "注册商 API 限流，请稍后重试。",
   PROVIDER_AUTH: "注册商认证失败，请检查账号凭据。",
   READBACK_UNVERIFIED: "回读未确认，请人工核对。",
+  READBACK_MISMATCH: "注册商回读与目标不一致，请人工核对。",
   INTERRUPTED: "操作被服务重启中断，请先检查注册商中的实际状态。",
   NOT_FOUND: "域名已不存在。",
   READ_ONLY_ACCOUNT: "账号为只读，未执行变更。",

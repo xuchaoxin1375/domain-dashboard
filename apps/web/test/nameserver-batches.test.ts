@@ -167,6 +167,9 @@ describe("nameserver batch error helpers", () => {
     expect(batchErrorMessage({ code: "BATCH_RUN_ACTIVE", message: "English" }, "fallback")).toBe(
       "已有其他名称服务器批次正在执行，请先完成或停止当前批次。",
     );
+    expect(
+      batchErrorMessage({ code: "DNSSEC_ACK_REQUIRED", message: "English" }, "兜底提示"),
+    ).toContain("DNSSEC 风险");
     expect(batchErrorMessage({ code: "UNKNOWN", message: "raw English" }, "兜底提示")).toBe(
       "兜底提示",
     );

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DOMAIN_DNSSEC_STATUSES } from "./dnssec.js";
 import { MAX_DOMAIN_MATCH } from "./domains.js";
 import {
   ACCOUNT_MODES,
@@ -95,20 +96,55 @@ export const domainSummarySchema = z.object({
 });
 export type DomainSummary = z.infer<typeof domainSummarySchema>;
 
+export const OPERATION_ACTIONS = ["nameservers.update", "dnssec.disable"] as const;
+export type OperationAction = (typeof OPERATION_ACTIONS)[number];
+
 export const recentOperationSchema = z.object({
   id,
-  action: z.literal("nameservers.update"),
+  action: z.enum(OPERATION_ACTIONS),
   status: z.enum(OPERATION_STATUSES),
   createdAt: isoString,
 });
 export type RecentOperation = z.infer<typeof recentOperationSchema>;
 
+export const domainDnssecSchema = z.object({
+  status: z.enum(DOMAIN_DNSSEC_STATUSES),
+  supported: z.boolean(),
+  canDisable: z.boolean(),
+});
+export type DomainDnssecInfo = z.infer<typeof domainDnssecSchema>;
+
 export const domainDetailSchema = domainSummarySchema.extend({
   flags: z.record(z.string(), z.unknown()),
   rawStatus: z.string(),
   recentOperations: z.array(recentOperationSchema),
+  dnssec: domainDnssecSchema,
 });
 export type DomainDetail = z.infer<typeof domainDetailSchema>;
+
+export const dnssecDisableRequestSchema = z.object({
+  confirmed: z.literal(true),
+});
+export type DnssecDisableRequest = z.infer<typeof dnssecDisableRequestSchema>;
+
+export const DNSSEC_DISABLE_RESULT_STATUSES = [
+  "succeeded",
+  "unknown",
+  "failed",
+  "interrupted",
+] as const;
+export type DnssecDisableResultStatusValue = (typeof DNSSEC_DISABLE_RESULT_STATUSES)[number];
+
+export const dnssecDisableResultSchema = z.object({
+  operationId: id,
+  status: z.enum(DNSSEC_DISABLE_RESULT_STATUSES),
+  changed: z.boolean(),
+  beforeStatus: z.enum(DOMAIN_DNSSEC_STATUSES),
+  readbackStatus: z.enum(DOMAIN_DNSSEC_STATUSES).nullable(),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+});
+export type DnssecDisableResult = z.infer<typeof dnssecDisableResultSchema>;
 
 export const domainListQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
@@ -264,6 +300,7 @@ export type NameserverPreview = z.infer<typeof nameserverPreviewSchema>;
 export const nameserverApplyRequestSchema = z.object({
   previewId: id,
   confirmed: z.literal(true),
+  acknowledgedRiskCodes: z.array(z.string().min(1).max(80)).max(20).optional(),
 });
 export type NameserverApplyRequest = z.infer<typeof nameserverApplyRequestSchema>;
 
@@ -368,6 +405,7 @@ export type NameserverBatchAdvance = z.infer<typeof nameserverBatchAdvanceSchema
 export const nameserverBatchCreateRequestSchema = z.object({
   domainIds: z.array(id).min(1).max(MAX_NAMESERVER_SELECTION),
   targetNameservers: z.array(z.string().min(1).max(253)).min(2).max(6),
+  acknowledgedRiskCodes: z.array(z.string().min(1).max(80)).max(20).optional(),
 });
 export type NameserverBatchCreateRequest = z.infer<typeof nameserverBatchCreateRequestSchema>;
 

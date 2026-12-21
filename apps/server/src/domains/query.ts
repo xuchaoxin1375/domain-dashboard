@@ -6,7 +6,9 @@ import {
   type Nameserver,
   normalizeDomainName,
   PROVIDER_AUTO_RENEW_KNOWN,
+  PROVIDER_DNSSEC_SUPPORTED,
   PROVIDER_LOCK_KNOWN,
+  resolveDomainDnssecStatus,
   STATUS_ORDER,
   type StatsSummary,
 } from "@domain-dashboard/shared";
@@ -377,9 +379,14 @@ export function getDomainDetail(database: AppDatabase, id: string): DomainDetail
     .get() as (DomainRow & { flagsJson: string; rawJson: string }) | undefined;
 
   if (!row) return null;
+  const flags = parseRecord(row.flagsJson);
+  const provider = row.provider as DomainSummary["provider"];
+  const supported = PROVIDER_DNSSEC_SUPPORTED[provider] && row.accountKind === "live";
+  const dnssecStatus = supported ? resolveDomainDnssecStatus(provider, flags) : "unknown";
   const recent = database.db
     .select({
       id: operations.id,
+      action: operations.action,
       status: operations.status,
       createdAt: operations.createdAt,
     })
@@ -392,14 +399,22 @@ export function getDomainDetail(database: AppDatabase, id: string): DomainDetail
 
   return {
     ...toSummary(row),
-    flags: parseRecord(row.flagsJson),
+    flags,
     rawStatus: row.statusRaw,
     recentOperations: recent.map((item) => ({
       id: item.id,
-      action: "nameservers.update" as const,
+      action:
+        item.action === "dnssec.disable"
+          ? ("dnssec.disable" as const)
+          : ("nameservers.update" as const),
       status: item.status as DomainDetail["recentOperations"][number]["status"],
       createdAt: item.createdAt.toISOString(),
     })),
+    dnssec: {
+      status: dnssecStatus,
+      supported,
+      canDisable: supported && dnssecStatus === "enabled" && row.accountMode === "read_write",
+    },
   };
 }
 

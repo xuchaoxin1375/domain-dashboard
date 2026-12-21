@@ -4908,7 +4908,8 @@
                           "action": {
                             "type": "string",
                             "enum": [
-                              "nameservers.update"
+                              "nameservers.update",
+                              "dnssec.disable"
                             ]
                           },
                           "status": {
@@ -4935,6 +4936,31 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "dnssec": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "enabled",
+                            "disabled",
+                            "unknown"
+                          ]
+                        },
+                        "supported": {
+                          "type": "boolean"
+                        },
+                        "canDisable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "supported",
+                        "canDisable"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -4964,7 +4990,123 @@
                     "syncError",
                     "flags",
                     "rawStatus",
-                    "recentOperations"
+                    "recentOperations",
+                    "dnssec"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/domains/{id}/dnssec/disable": {
+      "post": {
+        "tags": [
+          "domains"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmed": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                },
+                "required": [
+                  "confirmed"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "succeeded",
+                        "unknown",
+                        "failed",
+                        "interrupted"
+                      ]
+                    },
+                    "changed": {
+                      "type": "boolean"
+                    },
+                    "beforeStatus": {
+                      "type": "string",
+                      "enum": [
+                        "enabled",
+                        "disabled",
+                        "unknown"
+                      ]
+                    },
+                    "readbackStatus": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "enabled",
+                            "disabled",
+                            "unknown"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "errorCode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "errorMessage": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "status",
+                    "changed",
+                    "beforeStatus",
+                    "readbackStatus",
+                    "errorCode",
+                    "errorMessage"
                   ],
                   "additionalProperties": false
                 }
@@ -8816,6 +8958,15 @@
                       "minLength": 1,
                       "maxLength": 253
                     }
+                  },
+                  "acknowledgedRiskCodes": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
                   }
                 },
                 "required": [
@@ -11446,6 +11597,15 @@
                     "enum": [
                       true
                     ]
+                  },
+                  "acknowledgedRiskCodes": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
                   }
                 },
                 "required": [

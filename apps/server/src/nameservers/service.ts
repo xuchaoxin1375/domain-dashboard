@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   type AccountMode,
+  DNSSEC_DS_COOLDOWN_MS,
   emptyOperationSummary,
+  isDnssecRiskCode,
   MAX_NAMESERVER_BATCH,
   MAX_NAMESERVER_SELECTION,
   type NameserverPlan,
@@ -16,9 +18,10 @@ import {
   operationAbortReason,
   PROVIDER_NAMESERVER_LIMITS,
   type ProviderId,
+  resolveDomainDnssecStatus,
   summarizeOperationItems,
 } from "@domain-dashboard/shared";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import { accountCredentials, getAccountRow } from "../accounts/repository.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
@@ -29,9 +32,9 @@ import {
   operations,
   providerAccounts,
 } from "../db/schema.js";
+import { domainRowToProviderDomain } from "../domains/provider-domain.js";
 import { HttpError } from "../http/errors.js";
 import { createProvider } from "../providers/index.js";
-import type { ProviderDomain } from "../providers/types.js";
 
 const PREVIEW_TTL_MS = 10 * 60_000;
 const LIVE_WRITE_INTERVAL_MS = 2_000;
@@ -83,26 +86,17 @@ function parseJson<T>(value: string, fallback: T): T {
   }
 }
 
-function toProviderDomain(row: typeof domains.$inferSelect): ProviderDomain {
-  return {
-    name: row.name,
-    unicodeName: row.unicodeName,
-    tld: row.tld,
-    statusRaw: row.statusRaw,
-    statusNorm: row.statusNorm as ProviderDomain["statusNorm"],
-    lifecycle: row.lifecycle,
-    expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
-    renewalAt: row.renewalAt ? row.renewalAt.toISOString() : null,
-    autoRenew: row.autoRenew,
-    locked: row.locked,
-    privacy: row.privacy,
-    nameservers: parseJson(row.nameserversJson, []),
-    flags: parseJson(row.flagsJson, {}),
-    raw: parseJson(row.rawJson, {}),
-    lastSyncedAt: row.lastSyncedAt.toISOString(),
-    detailSyncedAt: row.detailSyncedAt ? row.detailSyncedAt.toISOString() : null,
-    syncError: row.syncError,
-  };
+export function requiredDnssecRiskCodesForItems(
+  items: Array<{ eligible: boolean; riskCodes: string[] }>,
+): string[] {
+  const codes = new Set<string>();
+  for (const item of items) {
+    if (!item.eligible) continue;
+    for (const code of item.riskCodes) {
+      if (isDnssecRiskCode(code)) codes.add(code);
+    }
+  }
+  return [...codes];
 }
 
 function domainRows(database: AppDatabase, ids: string[]) {
@@ -141,6 +135,28 @@ function buildPreview(
 
   const targets = normalizeTargetNameservers(input.targetNameservers);
   const targetSet = new Set(targets);
+  const recentCutoff = new Date(Date.now() - DNSSEC_DS_COOLDOWN_MS);
+  const recentDisabledRows =
+    ids.length === 0
+      ? []
+      : database.db
+          .select({ domainId: operationItems.domainId })
+          .from(operations)
+          .innerJoin(operationItems, eq(operationItems.operationId, operations.id))
+          .where(
+            and(
+              eq(operations.action, "dnssec.disable"),
+              eq(operations.status, "succeeded"),
+              gte(operations.finishedAt, recentCutoff),
+              inArray(operationItems.domainId, ids),
+            ),
+          )
+          .all();
+  const recentlyDisabled = new Set(
+    recentDisabledRows
+      .map((row) => row.domainId)
+      .filter((value): value is string => typeof value === "string"),
+  );
   const items = rows.map(({ domain, account }): PreviewItemWithDiff => {
     const current = parseJson<Array<{ host: string }>>(domain.nameserversJson, []).map((ns) =>
       ns.host.toLowerCase(),
@@ -164,6 +180,14 @@ function buildPreview(
     const limit = PROVIDER_NAMESERVER_LIMITS[provider] ?? { min: 2, max: 6 };
     const withinProviderLimit = targets.length >= limit.min && targets.length <= limit.max;
     if (!withinProviderLimit) riskCodes.push("PROVIDER_NAMESERVER_LIMIT");
+    if (account.kind === "live") {
+      const dnssecStatus = resolveDomainDnssecStatus(provider, flags);
+      if (dnssecStatus === "enabled") riskCodes.push("DNSSEC_ENABLED");
+      else if (dnssecStatus === "unknown") riskCodes.push("DNSSEC_STATUS_UNKNOWN");
+      if (dnssecStatus !== "enabled" && recentlyDisabled.has(domain.id)) {
+        riskCodes.push("DNSSEC_RECENTLY_DISABLED");
+      }
+    }
     return {
       domainId: domain.id,
       name: domain.name,
@@ -255,6 +279,34 @@ function buildPreview(
       domainIds: limitItems.map((item) => item.domainId),
     });
   }
+  const dnssecEnabledItems = items.filter((item) => item.riskCodes.includes("DNSSEC_ENABLED"));
+  if (dnssecEnabledItems.length > 0) {
+    risks.push({
+      code: "DNSSEC_ENABLED",
+      message: `${dnssecEnabledItems.length} 个域名已启用 DNSSEC；直接切换名称服务器可能导致解析失败。请先在注册商处关闭 DNSSEC 或完成密钥迁移，并等待 DS 缓存过期（常见 24–48 小时，可用 dig DS 确认）。`,
+      domainIds: dnssecEnabledItems.map((item) => item.domainId),
+    });
+  }
+  const dnssecUnknownItems = items.filter((item) =>
+    item.riskCodes.includes("DNSSEC_STATUS_UNKNOWN"),
+  );
+  if (dnssecUnknownItems.length > 0) {
+    risks.push({
+      code: "DNSSEC_STATUS_UNKNOWN",
+      message: `${dnssecUnknownItems.length} 个域名的 DNSSEC 状态无法通过注册商 API 确认；切换名称服务器前请到注册商后台确认 DNSSEC 已关闭，或在目标 DNS 完成密钥迁移并等待 DS 缓存过期。`,
+      domainIds: dnssecUnknownItems.map((item) => item.domainId),
+    });
+  }
+  const dnssecRecentlyDisabledItems = items.filter((item) =>
+    item.riskCodes.includes("DNSSEC_RECENTLY_DISABLED"),
+  );
+  if (dnssecRecentlyDisabledItems.length > 0) {
+    risks.push({
+      code: "DNSSEC_RECENTLY_DISABLED",
+      message: `${dnssecRecentlyDisabledItems.length} 个域名在最近 24 小时内关闭过 DNSSEC；注册局或解析器可能仍缓存旧 DS，请先用 dig DS 或注册局查询确认 DS 已移除后再切换名称服务器。`,
+      domainIds: dnssecRecentlyDisabledItems.map((item) => item.domainId),
+    });
+  }
 
   const preview: Omit<NameserverPreview, "id" | "expiresAt"> = {
     targetNameservers: targets,
@@ -313,7 +365,11 @@ export function createPlan(database: AppDatabase, input: NameserverPlanRequest):
 export function applyPreview(
   database: AppDatabase,
   config: AppConfig,
-  input: { previewId: string; idempotencyKey: string },
+  input: {
+    previewId: string;
+    idempotencyKey: string;
+    acknowledgedRiskCodes?: string[];
+  },
 ): { operationId: string; status: OperationStatus } {
   const existing = database.db
     .select({ id: operations.id, status: operations.status })
@@ -341,6 +397,19 @@ export function applyPreview(
   const storedItems = parseJson<
     Array<NameserverPreview["items"][number] & { added: string[]; removed: string[] }>
   >(preview.itemsJson, []);
+  const requiredRiskCodes = requiredDnssecRiskCodesForItems(storedItems);
+  if (requiredRiskCodes.length > 0) {
+    const acknowledged = new Set(input.acknowledgedRiskCodes ?? []);
+    const missing = requiredRiskCodes.filter((code) => !acknowledged.has(code));
+    if (missing.length > 0) {
+      throw new HttpError(
+        409,
+        "DNSSEC_ACK_REQUIRED",
+        "域名存在 DNSSEC 风险，需要先确认已知晓风险。",
+        { riskCodes: missing },
+      );
+    }
+  }
   const rows = domainRows(
     database,
     storedItems.map((item) => item.domainId),
@@ -484,7 +553,7 @@ async function processOperation(
       );
       const account = getAccountRow(database, row.account.id);
       if (!account) throw new Error("Account vanished.");
-      const domain = toProviderDomain(row.domain);
+      const domain = domainRowToProviderDomain(row.domain);
       const result = await adapter.updateNameservers(
         {
           accountId: account.id,
@@ -608,7 +677,9 @@ async function processOperation(
 
 export function getOperation(database: AppDatabase, id: string): Operation {
   const row = database.db.select().from(operations).where(eq(operations.id, id)).get();
-  if (!row) throw new HttpError(404, "NOT_FOUND", "Operation not found.");
+  if (row?.action !== "nameservers.update") {
+    throw new HttpError(404, "NOT_FOUND", "Operation not found.");
+  }
   const items = database.db
     .select()
     .from(operationItems)
@@ -646,12 +717,22 @@ export function recoverInterruptedOperations(database: AppDatabase): void {
   const running = database.db
     .select({ id: operations.id })
     .from(operations)
-    .where(and(eq(operations.status, "running"), eq(operations.action, "nameservers.update")))
+    .where(
+      and(
+        eq(operations.status, "running"),
+        inArray(operations.action, ["nameservers.update", "dnssec.disable"]),
+      ),
+    )
     .all();
   const queued = database.db
     .select({ id: operations.id })
     .from(operations)
-    .where(and(eq(operations.status, "queued"), eq(operations.action, "nameservers.update")))
+    .where(
+      and(
+        eq(operations.status, "queued"),
+        inArray(operations.action, ["nameservers.update", "dnssec.disable"]),
+      ),
+    )
     .all();
   for (const operation of [...running, ...queued]) {
     database.db
