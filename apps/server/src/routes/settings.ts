@@ -1,12 +1,14 @@
 import {
   accountDirectoryValidationRequestSchema,
+  accountDirectoryValidationSchema,
   type Settings,
+  settingsSchema,
   settingsUpdateSchema,
 } from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
-import { HttpError } from "../http/errors.js";
 import { checkAccountsDirectory, requireReadableAccountsDirectory } from "../settings/directory.js";
 import { readSettings, updateSettings } from "../settings/service.js";
 
@@ -15,24 +17,40 @@ export function registerSettingsRoutes(
   database: AppDatabase,
   config: AppConfig,
 ): void {
-  app.get("/", async (): Promise<Settings> => readSettings(database, config.accountsDirectory));
+  const typed = app.withTypeProvider<ZodTypeProvider>();
 
-  app.post("/accounts-directory/validate", async (request) => {
-    const parsed = accountDirectoryValidationRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid directory.", parsed.error.issues);
-    }
-    return checkAccountsDirectory(parsed.data.directory);
-  });
+  typed.get(
+    "/",
+    { schema: { tags: ["settings"], response: { 200: settingsSchema } } },
+    async (): Promise<Settings> => readSettings(database, config.accountsDirectory),
+  );
 
-  app.patch("/", async (request): Promise<Settings> => {
-    const parsed = settingsUpdateSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid settings.", parsed.error.issues);
-    }
-    if (parsed.data.accounts?.directory !== undefined) {
-      requireReadableAccountsDirectory(parsed.data.accounts.directory);
-    }
-    return updateSettings(database, parsed.data, config.accountsDirectory);
-  });
+  typed.post(
+    "/accounts-directory/validate",
+    {
+      schema: {
+        tags: ["settings"],
+        body: accountDirectoryValidationRequestSchema,
+        response: { 200: accountDirectoryValidationSchema },
+      },
+    },
+    async (request) => checkAccountsDirectory(request.body.directory),
+  );
+
+  typed.patch(
+    "/",
+    {
+      schema: {
+        tags: ["settings"],
+        body: settingsUpdateSchema,
+        response: { 200: settingsSchema },
+      },
+    },
+    async (request): Promise<Settings> => {
+      if (request.body.accounts?.directory !== undefined) {
+        requireReadableAccountsDirectory(request.body.accounts.directory);
+      }
+      return updateSettings(database, request.body, config.accountsDirectory);
+    },
+  );
 }

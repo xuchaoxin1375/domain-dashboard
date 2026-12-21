@@ -195,6 +195,16 @@ export const exportQuerySchema = domainListQuerySchema.omit({ page: true, pageSi
 });
 export type ExportQuery = z.infer<typeof exportQuerySchema>;
 
+export const exportSelectedRequestSchema = z.object({
+  ids: z.array(id).min(1).max(1000),
+});
+export type ExportSelectedRequest = z.infer<typeof exportSelectedRequestSchema>;
+
+export const idParamSchema = z.object({
+  id: z.string().min(1),
+});
+export type IdParam = z.infer<typeof idParamSchema>;
+
 export const nameserverPreviewRequestSchema = z.object({
   domainIds: z.array(id).min(1).max(MAX_NAMESERVER_BATCH),
   targetNameservers: z.array(z.string().min(1).max(253)).min(2).max(6),
@@ -808,15 +818,6 @@ export const openproviderInvoiceListSchema = z.object({
   items: z.array(openproviderInvoiceSchema),
 });
 export type OpenproviderInvoiceList = z.infer<typeof openproviderInvoiceListSchema>;
-
-export const apiErrorSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string(),
-    details: z.unknown().optional(),
-  }),
-});
-export type ApiError = z.infer<typeof apiErrorSchema>;
 
 export const healthSchema = z.object({
   status: z.literal("ok"),

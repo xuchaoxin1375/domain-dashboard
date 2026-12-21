@@ -1,5 +1,6 @@
 import {
   domainWhoisLookupRequestSchema,
+  idParamSchema,
   whoisHistoryClearAllRequestSchema,
   whoisHistoryDeleteBatchRequestSchema,
   whoisHistoryDeleteResponseSchema,
@@ -11,11 +12,13 @@ import {
   whoisLookupRequestSchema,
   whoisLookupResultSchema,
 } from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { AppDatabase } from "../db/client.js";
 import { domains } from "../db/schema.js";
 import { HttpError } from "../http/errors.js";
+import { optionalJsonBody } from "../http/schemas.js";
 import { whoisCsvFilename, whoisJobCsv } from "../whois/csv.js";
 import type { WhoisHistoryStore } from "../whois/history.js";
 import type { WhoisJobManager } from "../whois/jobs.js";
@@ -30,145 +33,197 @@ export function registerWhoisRoutes(
   whoisJobs: WhoisJobManager,
   whoisHistory: WhoisHistoryStore,
 ): void {
-  app.post("/whois/lookup", async (request) => {
-    const parsed = whoisLookupRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid WHOIS lookup request.",
-        parsed.error.issues,
-      );
-    }
-    const result = await whoisService.lookup(parsed.data.domain, {
-      forceRefresh: parsed.data.refresh === true,
-    });
-    return whoisLookupResultSchema.parse(result);
-  });
+  const typed = app.withTypeProvider<ZodTypeProvider>();
 
-  app.post("/domains/:id/whois", async (request) => {
-    const parsed = domainWhoisLookupRequestSchema.safeParse(request.body ?? {});
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid WHOIS lookup request.",
-        parsed.error.issues,
-      );
-    }
-    const id = (request.params as { id: string }).id;
-    const row = database.db
-      .select({ name: domains.name })
-      .from(domains)
-      .where(eq(domains.id, id))
-      .get();
-    if (!row) throw new HttpError(404, "NOT_FOUND", "Domain not found.");
-    const result = await whoisService.lookup(row.name, {
-      forceRefresh: parsed.data.refresh === true,
-    });
-    return whoisLookupResultSchema.parse(result);
-  });
-
-  app.post("/whois/jobs", async (request, reply) => {
-    const parsed = whoisJobCreateRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid WHOIS job request.",
-        parsed.error.issues,
-      );
-    }
-    const job = whoisJobs.createJob(parsed.data.domains);
-    return reply.code(202).send(whoisJobSchema.parse(job));
-  });
-
-  app.get("/whois/jobs/current", async () =>
-    whoisJobResponseSchema.parse({ job: whoisJobs.current() }),
+  typed.post(
+    "/whois/lookup",
+    {
+      schema: {
+        tags: ["whois"],
+        body: whoisLookupRequestSchema,
+        response: { 200: whoisLookupResultSchema },
+      },
+    },
+    async (request) =>
+      whoisService.lookup(request.body.domain, {
+        forceRefresh: request.body.refresh === true,
+      }),
   );
 
-  app.get("/whois/jobs/:id", async (request) => {
-    const job = whoisJobs.get((request.params as { id: string }).id);
-    if (!job) throw new HttpError(404, "NOT_FOUND", "WHOIS job not found.");
-    return whoisJobSchema.parse(job);
-  });
+  typed.post(
+    "/domains/:id/whois",
+    {
+      schema: {
+        tags: ["whois"],
+        params: idParamSchema,
+        body: optionalJsonBody(domainWhoisLookupRequestSchema),
+        response: { 200: whoisLookupResultSchema },
+      },
+    },
+    async (request) => {
+      const row = database.db
+        .select({ name: domains.name })
+        .from(domains)
+        .where(eq(domains.id, request.params.id))
+        .get();
+      if (!row) throw new HttpError(404, "NOT_FOUND", "Domain not found.");
+      return whoisService.lookup(row.name, {
+        forceRefresh: request.body.refresh === true,
+      });
+    },
+  );
 
-  app.post("/whois/jobs/:id/retry", async (request, reply) => {
-    const job = whoisJobs.retry((request.params as { id: string }).id);
-    return reply.code(202).send(whoisJobSchema.parse(job));
-  });
+  typed.post(
+    "/whois/jobs",
+    {
+      schema: {
+        tags: ["whois"],
+        body: whoisJobCreateRequestSchema,
+        response: { 202: whoisJobSchema },
+      },
+    },
+    async (request, reply) => reply.code(202).send(whoisJobs.createJob(request.body.domains)),
+  );
 
-  app.get("/whois/jobs/:id/export.csv", async (request, reply) => {
-    const job = whoisJobs.get((request.params as { id: string }).id);
-    if (!job) throw new HttpError(404, "NOT_FOUND", "WHOIS job not found.");
-    if (job.status === "running") {
-      throw new HttpError(409, "WHOIS_JOB_RUNNING", "任务仍在运行，完成后才能导出 CSV。");
-    }
-    return sendWhoisCsv(reply, job);
-  });
+  typed.get(
+    "/whois/jobs/current",
+    { schema: { tags: ["whois"], response: { 200: whoisJobResponseSchema } } },
+    async () => ({ job: whoisJobs.current() }),
+  );
 
-  app.get("/whois/history", async (request, reply) => {
-    const parsed = whoisHistoryListQuerySchema.safeParse(request.query);
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid WHOIS history query.",
-        parsed.error.issues,
-      );
-    }
-    reply.header("cache-control", "no-store");
-    return whoisHistoryListResponseSchema.parse(whoisHistory.list(parsed.data));
-  });
+  typed.get(
+    "/whois/jobs/:id",
+    {
+      schema: {
+        tags: ["whois"],
+        params: idParamSchema,
+        response: { 200: whoisJobSchema },
+      },
+    },
+    async (request) => {
+      const job = whoisJobs.get(request.params.id);
+      if (!job) throw new HttpError(404, "NOT_FOUND", "WHOIS job not found.");
+      return job;
+    },
+  );
 
-  app.get("/whois/history/:id", async (request, reply) => {
-    const job = whoisHistory.get((request.params as { id: string }).id);
-    if (!job) throw new HttpError(404, "NOT_FOUND", "历史记录不存在或已删除。");
-    reply.header("cache-control", "no-store");
-    return whoisJobSchema.parse(job);
-  });
+  typed.post(
+    "/whois/jobs/:id/retry",
+    {
+      schema: {
+        tags: ["whois"],
+        params: idParamSchema,
+        response: { 202: whoisJobSchema },
+      },
+    },
+    async (request, reply) => reply.code(202).send(whoisJobs.retry(request.params.id)),
+  );
 
-  app.delete("/whois/history/:id", async (request) => {
-    const deleted = whoisHistory.delete((request.params as { id: string }).id);
-    return whoisHistoryDeleteResponseSchema.parse({ deleted });
-  });
+  typed.get(
+    "/whois/jobs/:id/export.csv",
+    {
+      schema: {
+        tags: ["whois"],
+        description: "导出已完成 WHOIS 批量任务 CSV（text/csv; charset=utf-8，带 UTF-8 BOM）。",
+        params: idParamSchema,
+      },
+    },
+    async (request, reply) => {
+      const job = whoisJobs.get(request.params.id);
+      if (!job) throw new HttpError(404, "NOT_FOUND", "WHOIS job not found.");
+      if (job.status === "running") {
+        throw new HttpError(409, "WHOIS_JOB_RUNNING", "任务仍在运行，完成后才能导出 CSV。");
+      }
+      return sendWhoisCsv(reply, job);
+    },
+  );
 
-  app.post("/whois/history/delete-batch", async (request) => {
-    const parsed = whoisHistoryDeleteBatchRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid WHOIS history delete request.",
-        parsed.error.issues,
-      );
-    }
-    const deleted = whoisHistory.deleteBatch(parsed.data.ids);
-    return whoisHistoryDeleteResponseSchema.parse({ deleted });
-  });
+  typed.get(
+    "/whois/history",
+    {
+      schema: {
+        tags: ["whois"],
+        querystring: whoisHistoryListQuerySchema,
+        response: { 200: whoisHistoryListResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      return whoisHistory.list(request.query);
+    },
+  );
 
-  app.post("/whois/history/clear-all", async (request) => {
-    const parsed = whoisHistoryClearAllRequestSchema.safeParse(request.body ?? {});
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid WHOIS history clear request.",
-        parsed.error.issues,
-      );
-    }
-    const deleted = whoisHistory.clearAll();
-    return whoisHistoryDeleteResponseSchema.parse({ deleted });
-  });
+  typed.get(
+    "/whois/history/:id",
+    {
+      schema: {
+        tags: ["whois"],
+        params: idParamSchema,
+        response: { 200: whoisJobSchema },
+      },
+    },
+    async (request, reply) => {
+      const job = whoisHistory.get(request.params.id);
+      if (!job) throw new HttpError(404, "NOT_FOUND", "历史记录不存在或已删除。");
+      reply.header("cache-control", "no-store");
+      return job;
+    },
+  );
 
-  app.get("/whois/history/:id/export.csv", async (request, reply) => {
-    const job = whoisHistory.get((request.params as { id: string }).id);
-    if (!job) throw new HttpError(404, "NOT_FOUND", "历史记录不存在或已删除。");
-    if (job.status === "running") {
-      throw new HttpError(409, "WHOIS_JOB_RUNNING", "任务仍在运行，完成后才能导出 CSV。");
-    }
-    return sendWhoisCsv(reply, job);
-  });
+  typed.delete(
+    "/whois/history/:id",
+    {
+      schema: {
+        tags: ["whois"],
+        params: idParamSchema,
+        response: { 200: whoisHistoryDeleteResponseSchema },
+      },
+    },
+    async (request) => ({ deleted: whoisHistory.delete(request.params.id) }),
+  );
+
+  typed.post(
+    "/whois/history/delete-batch",
+    {
+      schema: {
+        tags: ["whois"],
+        body: whoisHistoryDeleteBatchRequestSchema,
+        response: { 200: whoisHistoryDeleteResponseSchema },
+      },
+    },
+    async (request) => ({ deleted: whoisHistory.deleteBatch(request.body.ids) }),
+  );
+
+  typed.post(
+    "/whois/history/clear-all",
+    {
+      schema: {
+        tags: ["whois"],
+        body: optionalJsonBody(whoisHistoryClearAllRequestSchema),
+        response: { 200: whoisHistoryDeleteResponseSchema },
+      },
+    },
+    async () => ({ deleted: whoisHistory.clearAll() }),
+  );
+
+  typed.get(
+    "/whois/history/:id/export.csv",
+    {
+      schema: {
+        tags: ["whois"],
+        description: "导出 WHOIS 历史任务 CSV（text/csv; charset=utf-8，带 UTF-8 BOM）。",
+        params: idParamSchema,
+      },
+    },
+    async (request, reply) => {
+      const job = whoisHistory.get(request.params.id);
+      if (!job) throw new HttpError(404, "NOT_FOUND", "历史记录不存在或已删除。");
+      if (job.status === "running") {
+        throw new HttpError(409, "WHOIS_JOB_RUNNING", "任务仍在运行，完成后才能导出 CSV。");
+      }
+      return sendWhoisCsv(reply, job);
+    },
+  );
 }
 
 function sendWhoisCsv(

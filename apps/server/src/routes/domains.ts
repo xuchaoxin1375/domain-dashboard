@@ -1,45 +1,66 @@
 import {
+  domainDetailSchema,
   domainListQuerySchema,
   domainListResponseSchema,
   domainMatchRequestSchema,
   domainMatchResponseSchema,
+  idParamSchema,
 } from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import type { AppDatabase } from "../db/client.js";
 import { getDomainDetail, listDomains, matchDomains } from "../domains/query.js";
 import { HttpError } from "../http/errors.js";
 
 export function registerDomainRoutes(app: FastifyInstance, database: AppDatabase): void {
-  app.get("/", async (request) => {
-    const query = domainListQuerySchema.parse(request.query);
-    const result = listDomains(database, query);
-    return domainListResponseSchema.parse({
-      items: result.items,
-      page: query.page,
-      pageSize: query.pageSize,
-      total: result.total,
-    });
-  });
+  const typed = app.withTypeProvider<ZodTypeProvider>();
 
-  app.post("/match", async (request) => {
-    const parsed = domainMatchRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid domain match request.",
-        parsed.error.issues,
-      );
-    }
-    return domainMatchResponseSchema.parse(
-      matchDomains(database, parsed.data.names, parsed.data.normalize),
-    );
-  });
+  typed.get(
+    "/",
+    {
+      schema: {
+        tags: ["domains"],
+        querystring: domainListQuerySchema,
+        response: { 200: domainListResponseSchema },
+      },
+    },
+    async (request) => {
+      const query = request.query;
+      const result = listDomains(database, query);
+      return {
+        items: result.items,
+        page: query.page,
+        pageSize: query.pageSize,
+        total: result.total,
+      };
+    },
+  );
 
-  app.get("/:id", async (request) => {
-    const id = (request.params as { id: string }).id;
-    const detail = getDomainDetail(database, id);
-    if (!detail) throw new HttpError(404, "NOT_FOUND", "Domain not found.");
-    return detail;
-  });
+  typed.post(
+    "/match",
+    {
+      schema: {
+        tags: ["domains"],
+        body: domainMatchRequestSchema,
+        response: { 200: domainMatchResponseSchema },
+      },
+    },
+    async (request) => matchDomains(database, request.body.names, request.body.normalize),
+  );
+
+  typed.get(
+    "/:id",
+    {
+      schema: {
+        tags: ["domains"],
+        params: idParamSchema,
+        response: { 200: domainDetailSchema },
+      },
+    },
+    async (request) => {
+      const detail = getDomainDetail(database, request.params.id);
+      if (!detail) throw new HttpError(404, "NOT_FOUND", "Domain not found.");
+      return detail;
+    },
+  );
 }

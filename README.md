@@ -141,7 +141,7 @@ pnpm start
 ### 工程
 
 - 全 TypeScript pnpm workspace：`apps/server`、`apps/web`、`apps/desktop`、`packages/shared`。
-- Fastify + SQLite/Drizzle + React/Vite/Tailwind；Zod 契约在 `packages/shared`；Electron 桌面壳使用 Electron 45.7.0（`apps/desktop`，TypeScript 编译为 CJS），由 `scripts/package-electron.mjs` 与 electron-builder 26.18 生成 NSIS 安装器。
+- Fastify + SQLite/Drizzle + React/Vite/Tailwind；Zod 契约在 `packages/shared`，路由通过 `@fastify/type-provider-zod` 绑定请求/响应 schema，`@fastify/swagger` 生成 `GET /api/v1/openapi.json` 与仓库快照 `docs/design/openapi.json`（`pnpm openapi:generate` 更新，`pnpm check` 校验路由覆盖、快照与错误码表）；Electron 桌面壳使用 Electron 45.7.0（`apps/desktop`，TypeScript 编译为 CJS），由 `scripts/package-electron.mjs` 与 electron-builder 26.18 生成 NSIS 安装器。
 - 服务默认只监听 `127.0.0.1:8765`；可选 `DD_LAN_ACCESS=1` 或启动选项 `--lan`/`--no-lan`/`--host`/`--port` 开启或覆盖局域网访问，未显式设置 `DD_AUTH_MODE` 时自动切换为密码认证。运行时数据、会话密钥与主密钥均在 `data/`，不进入版本库。
 - 真实注册商凭据依赖 `data/master.key` 加密；丢失该文件后旧凭据无法解密，需要重新录入。备份数据库时同时备份 `master.key`；完整步骤见 [启动、配置与数据运维](docs/runbook.md)。
 - 账号凭据目录默认 `~/Desktop/deploy_configs/domain_accounts`，可用 `DD_ACCOUNTS_DIR` 覆盖；CSV 含明文凭据，不应提交到仓库。
@@ -211,6 +211,8 @@ pnpm start
 - [局域网访问](docs/design/lan-access.md)
 - [局域网固定监听地址校验与失效恢复（SPEC-0014）](docs/design/lan-host-stability.md)
 - [API 契约](docs/design/api-contract.md)
+- [机器可读 API 契约（OpenAPI 3.1 快照）](docs/design/openapi.json)
+- [API 契约工具链与文档一致性治理（SPEC-0022）](docs/specs/0022-api-contract-tooling.md)
 - [设计令牌与组件规则](DESIGN.md)
 - [表格组件复用说明](apps/web/src/components/table/README.md)
 - [多注册商域名管理面板调研报告](docs/multi-registrar-domain-panel-research.md)

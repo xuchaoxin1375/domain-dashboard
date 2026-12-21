@@ -2,11 +2,15 @@ import { randomBytes } from "node:crypto";
 import {
   type AuthSession,
   type AuthStatus,
+  authSessionSchema,
+  authStatusSchema,
   loginRequestSchema,
   type RuntimeCapabilities,
   setupRequestSchema,
 } from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
 import type { AuthMode } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { getSetting, setSetting } from "../db/settings.js";
@@ -63,73 +67,94 @@ export function registerAuthRoutes(
   lanAccess: boolean,
   runtime: RuntimeCapabilities,
 ): void {
-  app.get("/status", async (request): Promise<AuthStatus> => {
-    if (authMode === "off") {
+  const typed = app.withTypeProvider<ZodTypeProvider>();
+
+  typed.get(
+    "/status",
+    { schema: { tags: ["auth"], response: { 200: authStatusSchema } } },
+    async (request): Promise<AuthStatus> => {
+      if (authMode === "off") {
+        return {
+          authMode,
+          lanAccess,
+          setupRequired: false,
+          setupAllowed: false,
+          authenticated: true,
+          user: LOCAL_USER,
+          csrfToken: await ensureOfflineSession(request),
+          runtime,
+        };
+      }
+
+      const setupRequired = !getSetting(database, "auth.password_hash");
+      const session = sessionData(request);
+      const authenticated = session.authenticated === true && Boolean(session.csrfToken);
       return {
         authMode,
         lanAccess,
-        setupRequired: false,
-        setupAllowed: false,
-        authenticated: true,
-        user: LOCAL_USER,
-        csrfToken: await ensureOfflineSession(request),
+        setupRequired,
+        setupAllowed: setupRequired ? canSetInitialPassword(request, lanAccess) : false,
+        authenticated,
+        user: authenticated ? LOCAL_USER : null,
+        ...(authenticated && session.csrfToken ? { csrfToken: session.csrfToken } : {}),
         runtime,
       };
-    }
+    },
+  );
 
-    const setupRequired = !getSetting(database, "auth.password_hash");
-    const session = sessionData(request);
-    const authenticated = session.authenticated === true && Boolean(session.csrfToken);
-    return {
-      authMode,
-      lanAccess,
-      setupRequired,
-      setupAllowed: setupRequired ? canSetInitialPassword(request, lanAccess) : false,
-      authenticated,
-      user: authenticated ? LOCAL_USER : null,
-      ...(authenticated && session.csrfToken ? { csrfToken: session.csrfToken } : {}),
-      runtime,
-    };
-  });
+  typed.post(
+    "/setup",
+    {
+      schema: {
+        tags: ["auth"],
+        body: setupRequestSchema,
+        response: { 201: authSessionSchema },
+      },
+    },
+    async (request, reply) => {
+      if (authMode === "off") {
+        throw new HttpError(
+          409,
+          "AUTH_DISABLED",
+          "Password authentication is disabled for this local instance.",
+        );
+      }
+      if (getSetting(database, "auth.password_hash")) {
+        throw new HttpError(409, "SETUP_ALREADY_COMPLETED", "Setup has already been completed.");
+      }
+      if (!canSetInitialPassword(request, lanAccess)) {
+        const localPort =
+          request.socket.localPort && request.socket.localPort > 0
+            ? request.socket.localPort
+            : 8765;
+        throw new HttpError(
+          403,
+          "SETUP_LOCAL_ONLY",
+          `首次设置只能在服务器本机打开 http://127.0.0.1:${localPort}/ 完成。`,
+        );
+      }
+      const problem = passwordProblem(request.body.password);
+      if (problem) throw new HttpError(400, "VALIDATION_ERROR", problem);
+      setSetting(database, "auth.password_hash", hashPassword(request.body.password));
+      const token = randomBytes(32).toString("base64url");
+      const session = sessionData(request);
+      session.csrfToken = token;
+      session.authenticated = true;
+      await request.session.save();
+      return reply.code(201).send(sessionResponse(token));
+    },
+  );
 
-  app.post("/setup", async (request, reply) => {
-    if (authMode === "off") {
-      throw new HttpError(
-        409,
-        "AUTH_DISABLED",
-        "Password authentication is disabled for this local instance.",
-      );
-    }
-    if (getSetting(database, "auth.password_hash")) {
-      throw new HttpError(409, "SETUP_ALREADY_COMPLETED", "Setup has already been completed.");
-    }
-    if (!canSetInitialPassword(request, lanAccess)) {
-      const localPort =
-        request.socket.localPort && request.socket.localPort > 0 ? request.socket.localPort : 8765;
-      throw new HttpError(
-        403,
-        "SETUP_LOCAL_ONLY",
-        `首次设置只能在服务器本机打开 http://127.0.0.1:${localPort}/ 完成。`,
-      );
-    }
-    const parsed = setupRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid password.", parsed.error.issues);
-    }
-    const problem = passwordProblem(parsed.data.password);
-    if (problem) throw new HttpError(400, "VALIDATION_ERROR", problem);
-    setSetting(database, "auth.password_hash", hashPassword(parsed.data.password));
-    const token = randomBytes(32).toString("base64url");
-    const session = sessionData(request);
-    session.csrfToken = token;
-    session.authenticated = true;
-    await request.session.save();
-    return reply.code(201).send(sessionResponse(token));
-  });
-
-  app.post(
+  typed.post(
     "/login",
-    { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } },
+    {
+      config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
+      schema: {
+        tags: ["auth"],
+        body: loginRequestSchema,
+        response: { 200: authSessionSchema },
+      },
+    },
     async (request) => {
       if (authMode === "off") {
         throw new HttpError(
@@ -138,12 +163,8 @@ export function registerAuthRoutes(
           "Password authentication is disabled for this local instance.",
         );
       }
-      const parsed = loginRequestSchema.safeParse(request.body);
-      if (!parsed.success) {
-        throw new HttpError(401, "INVALID_CREDENTIALS", "Incorrect password.");
-      }
       const stored = getSetting(database, "auth.password_hash");
-      if (!stored || !verifyPassword(parsed.data.password, stored)) {
+      if (!stored || !verifyPassword(request.body.password, stored)) {
         throw new HttpError(401, "INVALID_CREDENTIALS", "Incorrect password.");
       }
       const token = randomBytes(32).toString("base64url");
@@ -155,14 +176,22 @@ export function registerAuthRoutes(
     },
   );
 
-  app.post("/logout", async (request, reply) => {
-    await request.session.destroy();
-    return reply.code(204).send();
-  });
+  typed.post(
+    "/logout",
+    { schema: { tags: ["auth"], response: { 204: z.undefined() } } },
+    async (request, reply) => {
+      await request.session.destroy();
+      return reply.code(204).send();
+    },
+  );
 
-  app.get("/me", async (request) => {
-    const token =
-      authMode === "off" ? await ensureOfflineSession(request) : requireAuthenticated(request);
-    return sessionResponse(token);
-  });
+  typed.get(
+    "/me",
+    { schema: { tags: ["auth"], response: { 200: authSessionSchema } } },
+    async (request) => {
+      const token =
+        authMode === "off" ? await ensureOfflineSession(request) : requireAuthenticated(request);
+      return sessionResponse(token);
+    },
+  );
 }

@@ -10,6 +10,7 @@ import {
   type AccountMode,
   type AccountRemovalCandidate,
   type AccountStatus,
+  type ApiErrorCode,
   normalizeDomainInventory,
   PROVIDER_LABELS,
   type ProviderId,
@@ -84,7 +85,7 @@ export interface ParsedImportFile {
 
 export class AccountImportError extends Error {
   constructor(
-    readonly code: string,
+    readonly code: ApiErrorCode,
     message: string,
   ) {
     super(message);

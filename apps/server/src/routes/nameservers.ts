@@ -1,4 +1,5 @@
 import {
+  idParamSchema,
   nameserverApplyRequestSchema,
   nameserverBatchActionResponseSchema,
   nameserverBatchAdvanceSchema,
@@ -9,9 +10,11 @@ import {
   nameserverPlanRequestSchema,
   nameserverPlanSchema,
   nameserverPreviewRequestSchema,
+  nameserverPreviewSchema,
   operationAcceptedSchema,
   operationSchema,
 } from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
@@ -42,81 +45,136 @@ export function registerNameserverRoutes(
   database: AppDatabase,
   config: AppConfig,
 ): void {
-  app.post("/nameservers/plan", async (request) => {
-    const parsed = nameserverPlanRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid plan request.", parsed.error.issues);
-    }
-    return nameserverPlanSchema.parse(createPlan(database, parsed.data));
-  });
+  const typed = app.withTypeProvider<ZodTypeProvider>();
 
-  app.post("/nameservers/batches", async (request, reply) => {
-    const parsed = nameserverBatchCreateRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid batch create request.",
-        parsed.error.issues,
-      );
-    }
-    const key = idempotencyKey(request.headers["idempotency-key"]);
-    const result = createBatchRun(database, parsed.data, key);
-    return reply.code(201).send(nameserverBatchActionResponseSchema.parse(result));
-  });
+  typed.post(
+    "/nameservers/plan",
+    {
+      schema: {
+        tags: ["nameservers"],
+        body: nameserverPlanRequestSchema,
+        response: { 200: nameserverPlanSchema },
+      },
+    },
+    async (request) => createPlan(database, request.body),
+  );
 
-  app.get("/nameservers/batches", async (request) => {
-    const parsed = nameserverBatchListQuerySchema.safeParse(request.query);
-    if (!parsed.success) {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid batch query.", parsed.error.issues);
-    }
-    return nameserverBatchListResponseSchema.parse(listBatchRuns(database, parsed.data));
-  });
+  typed.post(
+    "/nameservers/batches",
+    {
+      schema: {
+        tags: ["nameservers"],
+        body: nameserverBatchCreateRequestSchema,
+        response: { 201: nameserverBatchActionResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      const key = idempotencyKey(request.headers["idempotency-key"]);
+      return reply.code(201).send(createBatchRun(database, request.body, key));
+    },
+  );
 
-  app.get("/nameservers/batches/:id", async (request) => {
-    const id = (request.params as { id: string }).id;
-    return nameserverBatchDetailSchema.parse(getBatchRunDetail(database, id));
-  });
+  typed.get(
+    "/nameservers/batches",
+    {
+      schema: {
+        tags: ["nameservers"],
+        querystring: nameserverBatchListQuerySchema,
+        response: { 200: nameserverBatchListResponseSchema },
+      },
+    },
+    async (request) => listBatchRuns(database, request.query),
+  );
 
-  app.post("/nameservers/batches/:id/advance", async (request, reply) => {
-    const id = (request.params as { id: string }).id;
-    const result = advanceBatchRun(database, config, id);
-    return reply.code(202).send(nameserverBatchAdvanceSchema.parse(result));
-  });
+  typed.get(
+    "/nameservers/batches/:id",
+    {
+      schema: {
+        tags: ["nameservers"],
+        params: idParamSchema,
+        response: { 200: nameserverBatchDetailSchema },
+      },
+    },
+    async (request) => getBatchRunDetail(database, request.params.id),
+  );
 
-  app.post("/nameservers/batches/:id/resume", async (request) => {
-    const id = (request.params as { id: string }).id;
-    return nameserverBatchActionResponseSchema.parse(resumeBatchRun(database, id));
-  });
+  typed.post(
+    "/nameservers/batches/:id/advance",
+    {
+      schema: {
+        tags: ["nameservers"],
+        params: idParamSchema,
+        response: { 202: nameserverBatchAdvanceSchema },
+      },
+    },
+    async (request, reply) =>
+      reply.code(202).send(advanceBatchRun(database, config, request.params.id)),
+  );
 
-  app.post("/nameservers/batches/:id/stop", async (request) => {
-    const id = (request.params as { id: string }).id;
-    return nameserverBatchActionResponseSchema.parse(stopBatchRun(database, id));
-  });
+  typed.post(
+    "/nameservers/batches/:id/resume",
+    {
+      schema: {
+        tags: ["nameservers"],
+        params: idParamSchema,
+        response: { 200: nameserverBatchActionResponseSchema },
+      },
+    },
+    async (request) => resumeBatchRun(database, request.params.id),
+  );
 
-  app.post("/nameservers/preview", async (request, reply) => {
-    const parsed = nameserverPreviewRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid preview request.", parsed.error.issues);
-    }
-    return reply.code(201).send(createPreview(database, parsed.data));
-  });
+  typed.post(
+    "/nameservers/batches/:id/stop",
+    {
+      schema: {
+        tags: ["nameservers"],
+        params: idParamSchema,
+        response: { 200: nameserverBatchActionResponseSchema },
+      },
+    },
+    async (request) => stopBatchRun(database, request.params.id),
+  );
 
-  app.post("/nameservers/apply", async (request, reply) => {
-    const parsed = nameserverApplyRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid apply request.", parsed.error.issues);
-    }
-    const key = idempotencyKey(request.headers["idempotency-key"]);
-    const result = applyPreview(database, config, {
-      previewId: parsed.data.previewId,
-      idempotencyKey: key,
-    });
-    return reply.code(202).send(operationAcceptedSchema.parse(result));
-  });
+  typed.post(
+    "/nameservers/preview",
+    {
+      schema: {
+        tags: ["nameservers"],
+        body: nameserverPreviewRequestSchema,
+        response: { 201: nameserverPreviewSchema },
+      },
+    },
+    async (request, reply) => reply.code(201).send(createPreview(database, request.body)),
+  );
 
-  app.get("/operations/:id", async (request) => {
-    const id = (request.params as { id: string }).id;
-    return operationSchema.parse(getOperation(database, id));
-  });
+  typed.post(
+    "/nameservers/apply",
+    {
+      schema: {
+        tags: ["nameservers"],
+        body: nameserverApplyRequestSchema,
+        response: { 202: operationAcceptedSchema },
+      },
+    },
+    async (request, reply) => {
+      const key = idempotencyKey(request.headers["idempotency-key"]);
+      const result = applyPreview(database, config, {
+        previewId: request.body.previewId,
+        idempotencyKey: key,
+      });
+      return reply.code(202).send(result);
+    },
+  );
+
+  typed.get(
+    "/operations/:id",
+    {
+      schema: {
+        tags: ["nameservers"],
+        params: idParamSchema,
+        response: { 200: operationSchema },
+      },
+    },
+    async (request) => getOperation(database, request.params.id),
+  );
 }

@@ -1,9 +1,15 @@
-import { type OpsShutdownAccepted, opsShutdownRequestSchema } from "@domain-dashboard/shared";
+import {
+  type OpsShutdownAccepted,
+  opsShutdownAcceptedSchema,
+  opsShutdownRequestSchema,
+} from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import type { SyncRunManager } from "../accounts/sync-runs.js";
 import { constantTimeEqual } from "../auth/csrf.js";
 import type { AppDatabase } from "../db/client.js";
 import { HttpError } from "../http/errors.js";
+import { optionalJsonBody } from "../http/schemas.js";
 import { isSameHostRequest } from "../network/local.js";
 import { countActiveWork, hasBusyWork, type ShutdownState } from "./lifecycle.js";
 
@@ -19,9 +25,16 @@ export function registerOpsRoutes(
   hooks: OpsControlHooks,
   shutdownState: ShutdownState = { inProgress: false },
 ): void {
-  app.post(
+  app.withTypeProvider<ZodTypeProvider>().post(
     "/shutdown",
-    { logLevel: "warn" },
+    {
+      logLevel: "warn",
+      schema: {
+        tags: ["system"],
+        body: optionalJsonBody(opsShutdownRequestSchema),
+        response: { 202: opsShutdownAcceptedSchema },
+      },
+    },
     async (request, reply): Promise<OpsShutdownAccepted> => {
       reply.header("cache-control", "no-store");
       if (
@@ -44,13 +57,9 @@ export function registerOpsRoutes(
       if (shutdownState.inProgress) {
         throw new HttpError(409, "OPS_IN_PROGRESS", "服务已在停止过程中。");
       }
-      const parsed = opsShutdownRequestSchema.safeParse(request.body ?? {});
-      if (!parsed.success) {
-        throw new HttpError(400, "VALIDATION_ERROR", "运维关闭请求无效。", parsed.error.issues);
-      }
       const busy = countActiveWork(database, syncRuns);
       if (hasBusyWork(busy)) {
-        if (!parsed.data.force) {
+        if (!request.body.force) {
           throw new HttpError(409, "OPS_BUSY", "仍有运行中的任务，需要显式强制才能停止。", busy);
         }
         request.log.warn({ busy }, "Local ops shutdown forced with active work");

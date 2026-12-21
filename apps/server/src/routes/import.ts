@@ -7,6 +7,7 @@ import {
   accountImportResetResultSchema,
   accountImportRowRequestSchema,
 } from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import {
   createImportedLiveAccount,
@@ -102,139 +103,149 @@ export function registerImportRoutes(
   config: AppConfig,
   syncRuns: Pick<SyncRunManager, "hasRunningRun">,
 ): void {
+  const typed = app.withTypeProvider<ZodTypeProvider>();
+
   // Import previews always reflect the CSV currently on disk; never let browsers cache old rows.
   app.addHook("onSend", async (_request, reply, payload) => {
     reply.header("cache-control", "no-store");
     return payload;
   });
 
-  app.get("/accounts", async () => {
-    try {
-      const directory = readAccountsDirectory(database, config.accountsDirectory);
-      return buildImportList(database, config, directory);
-    } catch (error) {
-      importHttpError(error);
-    }
-  });
-
-  app.patch("/accounts/directory", async (request) => {
-    const parsed = accountImportDirectoryUpdateSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid import directory.",
-        parsed.error.issues,
-      );
-    }
-    try {
-      const directory = requireReadableAccountsDirectory(parsed.data.directory);
-      const result = buildImportList(database, config, directory);
-      updateSettings(database, { accounts: { directory } }, config.accountsDirectory);
-      request.log.info({ directory }, "Account config directory updated");
-      return result;
-    } catch (error) {
-      importHttpError(error);
-    }
-  });
-
-  app.post("/accounts/apply", async (request, reply) => {
-    const parsed = accountImportRowRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid import row.", parsed.error.issues);
-    }
-    try {
-      const row = readImportRow(
-        readAccountsDirectory(database, config.accountsDirectory),
-        existingImportAccountsFromRows(listAccountRows(database), config.masterKey),
-        parsed.data.file,
-        parsed.data.fileHash,
-        parsed.data.row,
-      );
-      const credentials = row.credentials;
-      if (!credentials || (row.action !== "create" && row.action !== "update")) {
-        throw new HttpError(422, "IMPORT_ROW_NOT_IMPORTABLE", row.message ?? "该行不能导入。");
+  typed.get(
+    "/accounts",
+    { schema: { tags: ["accounts"], response: { 200: accountImportListSchema } } },
+    async () => {
+      try {
+        const directory = readAccountsDirectory(database, config.accountsDirectory);
+        return buildImportList(database, config, directory);
+      } catch (error) {
+        importHttpError(error);
       }
+    },
+  );
 
-      if (row.action === "update" && row.existingAccountId) {
-        const account = updateImportedLiveAccountCredentials(
-          database,
-          config,
-          row.existingAccountId,
-          credentials,
-          row.modeExplicit ? row.mode : undefined,
-          row.renamedFrom ? row.label : undefined,
-          row.domainInventory,
+  typed.patch(
+    "/accounts/directory",
+    {
+      schema: {
+        tags: ["accounts"],
+        body: accountImportDirectoryUpdateSchema,
+        response: { 200: accountImportListSchema },
+      },
+    },
+    async (request) => {
+      try {
+        const directory = requireReadableAccountsDirectory(request.body.directory);
+        const result = buildImportList(database, config, directory);
+        updateSettings(database, { accounts: { directory } }, config.accountsDirectory);
+        request.log.info({ directory }, "Account config directory updated");
+        return result;
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
+
+  typed.post(
+    "/accounts/apply",
+    {
+      schema: {
+        tags: ["accounts"],
+        body: accountImportRowRequestSchema,
+        response: { 200: accountImportApplyResultSchema, 201: accountImportApplyResultSchema },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const row = readImportRow(
+          readAccountsDirectory(database, config.accountsDirectory),
+          existingImportAccountsFromRows(listAccountRows(database), config.masterKey),
+          request.body.file,
+          request.body.fileHash,
+          request.body.row,
         );
+        const credentials = row.credentials;
+        if (!credentials || (row.action !== "create" && row.action !== "update")) {
+          throw new HttpError(422, "IMPORT_ROW_NOT_IMPORTABLE", row.message ?? "该行不能导入。");
+        }
+
+        if (row.action === "update" && row.existingAccountId) {
+          const account = updateImportedLiveAccountCredentials(
+            database,
+            config,
+            row.existingAccountId,
+            credentials,
+            row.modeExplicit ? row.mode : undefined,
+            row.renamedFrom ? row.label : undefined,
+            row.domainInventory,
+          );
+          request.log.info(
+            {
+              file: row.file,
+              row: row.row,
+              accountId: account.id,
+              action: "updated",
+              renamedFrom: row.renamedFrom,
+            },
+            "Account config row imported",
+          );
+          return reply.send({
+            account,
+            action: "updated",
+          });
+        }
+
+        const account = createImportedLiveAccount(database, config, {
+          provider: row.provider,
+          label: row.label,
+          mode: row.mode,
+          credentials,
+          domainInventory: row.domainInventory,
+        });
         request.log.info(
           {
             file: row.file,
             row: row.row,
             accountId: account.id,
-            action: "updated",
-            renamedFrom: row.renamedFrom,
+            action: "created",
           },
           "Account config row imported",
         );
-        return reply.send(
-          accountImportApplyResultSchema.parse({
-            account,
-            action: "updated",
-          }),
-        );
-      }
-
-      const account = createImportedLiveAccount(database, config, {
-        provider: row.provider,
-        label: row.label,
-        mode: row.mode,
-        credentials,
-        domainInventory: row.domainInventory,
-      });
-      request.log.info(
-        {
-          file: row.file,
-          row: row.row,
-          accountId: account.id,
-          action: "created",
-        },
-        "Account config row imported",
-      );
-      return reply.code(201).send(
-        accountImportApplyResultSchema.parse({
+        return reply.code(201).send({
           account,
           action: "created",
-        }),
-      );
-    } catch (error) {
-      importHttpError(error);
-    }
-  });
+        });
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
 
-  app.post("/accounts/reset", async (request, reply) => {
-    const parsed = accountImportResetRequestSchema.safeParse(request.body ?? {});
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        "Invalid import reset request.",
-        parsed.error.issues,
-      );
-    }
-    try {
-      const result = resetAccountsFromConfig(database, config, syncRuns, parsed.data);
-      request.log.info(
-        {
-          importedCount: result.importedCount,
-          skippedCount: result.skippedCount,
-          clearedAccounts: result.clearedAccounts,
-          clearedDomains: result.clearedDomains,
-        },
-        "Accounts reset from config",
-      );
-      return reply.send(accountImportResetResultSchema.parse(result));
-    } catch (error) {
-      importHttpError(error);
-    }
-  });
+  typed.post(
+    "/accounts/reset",
+    {
+      schema: {
+        tags: ["accounts"],
+        body: accountImportResetRequestSchema,
+        response: { 200: accountImportResetResultSchema },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const result = resetAccountsFromConfig(database, config, syncRuns, request.body);
+        request.log.info(
+          {
+            importedCount: result.importedCount,
+            skippedCount: result.skippedCount,
+            clearedAccounts: result.clearedAccounts,
+            clearedDomains: result.clearedDomains,
+          },
+          "Accounts reset from config",
+        );
+        return reply.send(result);
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
 }

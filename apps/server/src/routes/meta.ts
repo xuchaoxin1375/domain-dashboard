@@ -10,6 +10,7 @@ import {
   STATUS_LABELS,
   UNAVAILABLE_CAPABILITIES,
 } from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
@@ -22,8 +23,10 @@ export function registerMetaRoutes(
   _database: AppDatabase,
   config: AppConfig,
 ): void {
-  app.get("/", async (): Promise<Meta> => {
-    return metaSchema.parse({
+  app.withTypeProvider<ZodTypeProvider>().get(
+    "/",
+    { schema: { tags: ["system"], response: { 200: metaSchema } } },
+    async (): Promise<Meta> => ({
       version: APP_VERSION,
       mockMode: config.mockEnabled,
       maxNameserverBatch: MAX_NAMESERVER_BATCH,
@@ -38,6 +41,6 @@ export function registerMetaRoutes(
           : UNAVAILABLE_CAPABILITIES,
       })),
       statuses: NORMALIZED_STATUSES.map((id) => ({ id, label: STATUS_LABELS[id] })),
-    });
-  });
+    }),
+  );
 }

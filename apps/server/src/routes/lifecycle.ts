@@ -2,9 +2,11 @@ import {
   type LifecycleAccepted,
   type LifecycleAction,
   type LifecycleBusyDetails,
+  lifecycleAcceptedSchema,
   lifecycleRequestSchema,
   type RuntimeCapabilities,
 } from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import type { SyncRunManager } from "../accounts/sync-runs.js";
 import type { AppConfig } from "../config.js";
@@ -73,53 +75,59 @@ export function registerLifecycleRoutes(
   hooks?: LifecycleHooks,
   shutdownState: ShutdownState = { inProgress: false },
 ): void {
-  app.post("/lifecycle", async (request, reply): Promise<LifecycleAccepted> => {
-    if (config.lifecycleControl === "off" || !hooks) {
-      throw new HttpError(403, "LIFECYCLE_DISABLED", "当前运行环境未启用生命周期控制。");
-    }
-    if (
-      config.lanAccess ||
-      !isLoopbackAddress(request.ip) ||
-      !isLoopbackHostHeader(request.headers.host)
-    ) {
-      throw new HttpError(403, "LIFECYCLE_LOCAL_ONLY", "仅允许在服务所在本机执行此操作。");
-    }
-
-    const parsed = lifecycleRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      throw new HttpError(400, "VALIDATION_ERROR", "生命周期请求无效。", parsed.error.issues);
-    }
-    if (shutdownState.inProgress) {
-      throw new HttpError(409, "LIFECYCLE_IN_PROGRESS", "服务已在停止或重启过程中。");
-    }
-    const { action, force = false } = parsed.data;
-    if (action === "restart" && config.lifecycleControl !== "managed") {
-      throw new HttpError(409, "LIFECYCLE_RESTART_UNSUPPORTED", "当前运行环境不支持重启服务。");
-    }
-    if (!force) {
-      const busy = countActiveWork(database, syncRuns);
-      if (hasBusyWork(busy)) {
-        throw new HttpError(
-          409,
-          "LIFECYCLE_BUSY",
-          "仍有运行中的任务，需要确认后才能停止或重启。",
-          busy,
-        );
+  app.withTypeProvider<ZodTypeProvider>().post(
+    "/lifecycle",
+    {
+      schema: {
+        tags: ["system"],
+        body: lifecycleRequestSchema,
+        response: { 202: lifecycleAcceptedSchema },
+      },
+    },
+    async (request, reply): Promise<LifecycleAccepted> => {
+      if (config.lifecycleControl === "off" || !hooks) {
+        throw new HttpError(403, "LIFECYCLE_DISABLED", "当前运行环境未启用生命周期控制。");
       }
-    }
+      if (
+        config.lanAccess ||
+        !isLoopbackAddress(request.ip) ||
+        !isLoopbackHostHeader(request.headers.host)
+      ) {
+        throw new HttpError(403, "LIFECYCLE_LOCAL_ONLY", "仅允许在服务所在本机执行此操作。");
+      }
 
-    shutdownState.inProgress = true;
-    reply.header("connection", "close");
-    reply.code(202);
-    reply.raw.once("finish", () => {
-      setImmediate(() => {
-        try {
-          hooks.onShutdown(action);
-        } catch (error) {
-          app.log.error({ err: error }, "Lifecycle shutdown handler failed");
+      if (shutdownState.inProgress) {
+        throw new HttpError(409, "LIFECYCLE_IN_PROGRESS", "服务已在停止或重启过程中。");
+      }
+      const { action, force = false } = request.body;
+      if (action === "restart" && config.lifecycleControl !== "managed") {
+        throw new HttpError(409, "LIFECYCLE_RESTART_UNSUPPORTED", "当前运行环境不支持重启服务。");
+      }
+      if (!force) {
+        const busy = countActiveWork(database, syncRuns);
+        if (hasBusyWork(busy)) {
+          throw new HttpError(
+            409,
+            "LIFECYCLE_BUSY",
+            "仍有运行中的任务，需要确认后才能停止或重启。",
+            busy,
+          );
         }
+      }
+
+      shutdownState.inProgress = true;
+      reply.header("connection", "close");
+      reply.code(202);
+      reply.raw.once("finish", () => {
+        setImmediate(() => {
+          try {
+            hooks.onShutdown(action);
+          } catch (error) {
+            app.log.error({ err: error }, "Lifecycle shutdown handler failed");
+          }
+        });
       });
-    });
-    return { accepted: true, action };
-  });
+      return { accepted: true, action };
+    },
+  );
 }

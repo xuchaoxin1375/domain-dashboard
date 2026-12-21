@@ -1,10 +1,11 @@
 # 域名控制台 API 契约
 
-- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入
+- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁
 - 版本：`v1`
-- 日期：2026-12-17
-- 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)
-- 契约真源：`packages/shared/src/schemas.ts`；本文是人可读的契约说明与示例。OpenAPI 生成尚未接入，不单独维护第二套字段。
+- 日期：2026-12-21
+- 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约工具链与文档一致性治理（SPEC-0022）](../specs/0022-api-contract-tooling.md)
+- 契约真源：`packages/shared` 中的 Zod schema 与共享错误码；服务端路由通过 `@fastify/type-provider-zod` 绑定请求/响应 schema，`@fastify/swagger` 生成 OpenAPI 3.1 文档。本文是人可读的通用约定、业务约束与示例，端点级字段与枚举以 schema 与 OpenAPI 为准，不单独维护第二套字段。
+- 机器可读契约：`GET /api/v1/openapi.json`（认证规则与其余 API 相同；免密模式自动建立本地会话）；仓库快照为 `docs/design/openapi.json`，通过根目录 `pnpm openapi:generate` 重新生成，`pnpm check` 校对路由覆盖、快照与错误码表一致性。
 
 ## 总则
 
@@ -35,20 +36,28 @@
 }
 ```
 
+错误码集中在共享包 `packages/shared/src/errors.ts` 的 `ERROR_CODES` / `ApiErrorCode`，服务端 `HttpError`、`sendError`、`errorBody` 与账号导入错误都使用该联合类型；新增或删除错误码时同步更新下表，契约测试会核对两处一致。
+
 | HTTP | `code` | 含义 |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | 请求体、查询参数或字段校验失败 |
+| 400 | `VALIDATION_ERROR` | 请求体、查询参数或字段校验失败（请求的 provider 不可用时也可能为 422） |
 | 400 | `INVALID_NAMESERVER` | 目标 NS 不是合法 FQDN、数量不在 2–6 或重复 |
+| 400 | `CREDENTIALS_REQUIRED` | 缺少创建或更新账号必需的凭据或域名清单 |
+| 400 | `SYNC_NOT_SUPPORTED` | Mock 账号不支持手动同步或显式触发同步 |
+| 400 / 422 | `INVALID_ACCOUNT` | 账号类型不符合当前操作（非 live 账号、非配置来源账号等） |
 | 401 | `AUTH_REQUIRED` | 未登录或会话过期 |
 | 401 | `INVALID_CREDENTIALS` | 密码错误 |
 | 401 | `OPS_AUTH_REQUIRED` | 本机运维关闭缺少或携带无效 `X-Ops-Token` |
 | 403 | `CSRF_INVALID` | CSRF Token 缺失或不匹配 |
 | 403 | `OPS_LOCAL_ONLY` | 本机运维关闭请求不是同机来源或 `Host` 不匹配本机地址 |
-| 403 | `READ_ONLY_ACCOUNT` | 账号为只读，不允许写入 |
-| 403 | `FORBIDDEN` | 其他权限拒绝 |
+| 403 | `MOCK_DISABLED` | Mock 模式未开启或该运行形态不支持 Mock |
+| 403 | `SETUP_LOCAL_ONLY` | 首次设密请求不是来自服务器本机 |
 | 403 | `LIFECYCLE_DISABLED` | 生命周期控制未开启或该动作不受支持 |
 | 403 | `LIFECYCLE_LOCAL_ONLY` | 生命周期请求非回环来源、`Host` 非回环主机名或处于局域网模式 |
 | 404 | `NOT_FOUND` | 资源不存在 |
+| 404 | `CONFIG_NOT_FOUND` | 账号配置目录不存在、不是目录或不可读 |
+| 404 | `IMPORT_FILE_NOT_FOUND` | 配置目录中找不到请求的 CSV 文件 |
+| 409 | `AUTH_DISABLED` | `DD_AUTH_MODE=off` 下调用设密或登录接口 |
 | 409 | `SETUP_ALREADY_COMPLETED` | 已完成首次设置 |
 | 409 | `PREVIEW_EXPIRED` | NS 预览已过期，需要重新预览 |
 | 409 | `PREVIEW_CONSUMED` | 预览已被使用 |
@@ -69,14 +78,27 @@
 | 409 | `LIFECYCLE_IN_PROGRESS` | 实例已接受停止/重启请求，正在关闭 |
 | 409 | `OPS_BUSY` | 本机运维关闭存在运行中任务且未显式 `force`，`details` 为任务计数 |
 | 409 | `OPS_IN_PROGRESS` | 实例已接受运维关闭请求，正在关闭 |
+| 409 | `ACCOUNT_BUSY` | 账号或其域名正在同步、NS 操作或批次中，不能移除或全新导入 |
+| 409 | `CONFIG_CHANGED` | 配置文件在读取后发生变化 |
+| 409 | `CONFIG_UNVERIFIED` | 配置目录无法解析或没有 CSV，无法确认账号已移除 |
+| 422 | `CONFIG_INVALID` | CSV 文件无法解析或配置内容无效 |
+| 422 | `IMPORT_ROW_NOT_FOUND` | 配置文件中找不到指定行 |
+| 422 | `IMPORT_ROW_NOT_IMPORTABLE` | 该行不可导入（未变化、冲突或缺少凭据） |
+| 422 | `IMPORT_EMPTY` | 配置中没有可导入的有效行 |
+| 422 | `CREDENTIALS_INVALID` | 保存的凭据无法解密，需要重新填写 |
+| 422 | `BILLING_UNSUPPORTED` | 仅指定注册商的真实账号支持账单查询 |
 | 422 | `NO_SYNCABLE_ACCOUNTS` | 没有可同步的 live 账号 |
 | 422 | `PROVIDER_AUTH` | 注册商认证失败 |
 | 422 | `PROVIDER_RATE_LIMITED` | 注册商限流 |
-| 422 | `PROVIDER_ERROR` | 注册商返回不可分类错误 |
+| 422 | `PROVIDER_REJECTED` | 注册商业务拒绝（如订单不存在或参数被拒） |
 | 429 | `RATE_LIMITED` | 登录或接口限流 |
-| 500 | `INTERNAL` | 未预期错误 |
+| 500 | `INTERNAL` | 未预期错误或服务端响应不符合契约 |
+| 500 | `CONFIG_WRITE_FAILED` | 写回账号配置文件失败（移除账号为 500） |
+| 502 | `PROVIDER_ERROR` | 注册商返回不可分类错误或畸形响应 |
+| 502 | `PROVIDER_UNAVAILABLE` | 注册商网络或超时不可用 |
+| 502 | `SYNC_FAILED` | 账号同步失败，账号状态置为 `error` |
 
-错误响应不返回堆栈、SQL、凭据或注册商原始敏感字段。`details` 只放可行动信息。
+错误响应不返回堆栈、SQL、凭据或注册商原始敏感字段。`details` 只放可行动信息。`PROVIDER_EGRESS_BLOCKED` 等注册商细分错误码用于账号同步状态、`lastErrorCode` 或名称服务器逐项结果，不作为统一 HTTP 错误信封码；NS 预览的 `riskCodes` 是风险提示而非 HTTP 错误，见名称服务器章节。
 
 ## 枚举
 
@@ -215,6 +237,7 @@ interface DomainSummary {
   id: string;
   accountId: string;
   accountLabel: string;
+  accountKind: "mock" | "live";
   accountMode: AccountMode;
   accountStatus: AccountStatus;
   accountBlocked: boolean;
@@ -242,7 +265,6 @@ interface DomainSummary {
 
 ```ts
 interface DomainDetail extends DomainSummary {
-  accountMode: AccountMode;
   flags: Record<string, unknown>;
   rawStatus: string;
   recentOperations: Array<{
@@ -459,6 +481,7 @@ interface StatsSummary {
       "status": "connected",
       "capabilities": { "listDomains": true, "getDomain": true, "readNameservers": true, "updateNameservers": true, "dnsRecords": false, "renew": false },
       "domainCount": 420,
+      "domainInventory": [],
       "syncPaused": false,
       "lastErrorCode": null,
       "lastErrorMessage": null,
@@ -581,8 +604,6 @@ interface StatsSummary {
 ### `POST /accounts/:id/test`
 
 请求 body 可选。Wix 可传 `{ "domainInventory": ["example.com"] }` 使用已保存凭据测试新清单；其他 provider 忽略。不传时使用账号已保存清单。
-
-响应：
 
 响应：
 
@@ -1378,13 +1399,12 @@ interface OpenproviderBillingList<T> {
 
 | code | 含义 |
 |---|---|
-| `READ_ONLY_ACCOUNT` | 账号只读 |
-| `ABNORMAL_STATUS` | 域名处于被停止解析、待验证、赎回等异常状态 |
+| `READ_ONLY_ACCOUNT` | 账号只读，域名不可写入 |
+| `ABNORMAL_STATUS` | 域名处于被停止解析、待验证、宽限或赎回等异常状态 |
 | `ALREADY_MATCHING` | 当前 NS 与目标一致 |
 | `NS_GROUP_RESET` | OpenProvider 域名使用 NS 分组，切换会解除分组；该路径尚未真实验证 |
-| `BATCH_TOO_LARGE` | 超过批量上限 |
-| `STALE_DOMAIN` | 本地数据可能陈旧，需要先刷新 |
-| `PROVIDER_UNSUPPORTED` | provider 不支持 NS 写入 |
+| `CURRENT_NAMESERVERS_UNKNOWN` | Ultahost 等接口不返回当前 NS，无法比较差异且写后无法回读 |
+| `PROVIDER_NAMESERVER_LIMIT` | 目标 NS 数量不满足该注册商限制（如 Wix 仅支持 2 个） |
 
 ### `POST /nameservers/apply`
 

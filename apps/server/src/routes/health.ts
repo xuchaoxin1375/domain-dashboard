@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { HealthStatus } from "@domain-dashboard/shared";
-import { healthSchema } from "@domain-dashboard/shared";
+import { type HealthStatus, healthSchema } from "@domain-dashboard/shared";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
 import { repoRoot } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
@@ -54,17 +54,23 @@ export function registerHealthRoutes(
   buildDir = DEFAULT_SERVER_BUILD_DIR,
   webStaticRoot?: string | null,
 ): void {
-  app.get("/", async (): Promise<HealthStatus> => {
-    database.sqlite.prepare("SELECT 1").get();
-    return healthSchema.parse({
-      status: "ok",
-      service: "domain-dashboard",
-      version: "0.2.1",
-      database: "ok",
-      uptimeSeconds: Math.max(0, Math.round((Date.now() - startedAt.getTime()) / 1000)),
-      startedAt: startedAt.toISOString(),
-      buildChanged: hasNewerBuildArtifacts(buildDir, startedAt.getTime()),
-      webBuildId: readWebBuildId(webStaticRoot),
-    });
-  });
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .get(
+      "/",
+      { schema: { tags: ["system"], response: { 200: healthSchema } } },
+      async (): Promise<HealthStatus> => {
+        database.sqlite.prepare("SELECT 1").get();
+        return {
+          status: "ok",
+          service: "domain-dashboard",
+          version: "0.2.1",
+          database: "ok",
+          uptimeSeconds: Math.max(0, Math.round((Date.now() - startedAt.getTime()) / 1000)),
+          startedAt: startedAt.toISOString(),
+          buildChanged: hasNewerBuildArtifacts(buildDir, startedAt.getTime()),
+          webBuildId: readWebBuildId(webStaticRoot),
+        };
+      },
+    );
 }

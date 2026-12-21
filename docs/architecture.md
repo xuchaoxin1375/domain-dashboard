@@ -208,7 +208,7 @@ sequenceDiagram
   participant AD as ProviderAdapter
   participant P as 注册商 API
   U->>UI: 点击同步或等待定时任务
-  UI->>API: POST /api/v1/sync
+  UI->>API: POST /api/v1/sync-runs
   API->>SY: 创建同步任务
   SY->>AD: listDomains(account)
   AD->>P: 分页请求
@@ -295,46 +295,11 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 
 统一前缀 `/api/v1`；JSON 请求与响应；错误响应为 `{ "error": { "code", "message", "details?" } }`；列表使用 `page`、`pageSize`、`total`，`pageSize` 最大 200；写操作要求 CSRF Token，批量写要求 `Idempotency-Key`。
 
-| 端点 | 作用 |
-|---|---|
-| `GET /api/v1/auth/status` | 是否已完成首次设置、当前是否允许设密、当前是否登录 |
-| `POST /api/v1/auth/setup` | 首次设置密码并创建会话 |
-| `POST /api/v1/auth/login` | 登录 |
-| `POST /api/v1/auth/logout` | 退出 |
-| `GET /api/v1/auth/me` | 当前用户与 CSRF Token |
-| `GET /api/v1/accounts` | 账号列表、模式、连接状态、最后同步时间 |
-| `POST /api/v1/accounts` | 新增账号并加密保存凭据 |
-| `PATCH /api/v1/accounts/:id` | 修改标签、模式或凭据 |
-| `POST /api/v1/accounts/:id/remove` | 移除本地账号与域名缓存；配置来源账号可同时删除 CSV 对应行 |
-| `POST /api/v1/accounts/:id/test` | 连接测试 |
-| `GET /api/v1/domains` | 域名列表；支持分类、搜索、注册商、账号、标准状态、到期时间、排序、分页 |
-| `GET /api/v1/domains/:id` | 域名详情、原始状态、NS、最近操作 |
-| `POST /api/v1/whois/lookup` | 工具页任意单域名的 RDAP/WHOIS 注册局数据查询 |
-| `POST /api/v1/domains/:id/whois` | 查询详情抽屉当前域名的 RDAP/WHOIS 注册局数据 |
-| `POST /api/v1/whois/jobs` | 创建批量查询任务（读取并固化 `whois.concurrency`，写入历史） |
-| `GET /api/v1/whois/jobs/current` | 当前运行中或最近一次完成的批量查询内存任务 |
-| `GET /api/v1/whois/jobs/:id` | 当前/最近一次内存任务进度与逐项结果（含 `concurrency` 与 `startedAt`） |
-| `POST /api/v1/whois/jobs/:id/retry` | 重试批量任务中的失败或超时项（沿用任务并发） |
-| `GET /api/v1/whois/jobs/:id/export.csv` | 导出已完成的内存任务结果 CSV |
-| `GET /api/v1/whois/history` | 分页查询历史列表（状态筛选、任务 ID/域名搜索） |
-| `GET /api/v1/whois/history/:id` | 查询历史任务详情（结构化公开结果，不含 `raw`） |
-| `DELETE /api/v1/whois/history/:id` | 删除单条历史（运行中返回 409） |
-| `POST /api/v1/whois/history/delete-batch` | 批量删除历史（运行中返回 409） |
-| `POST /api/v1/whois/history/clear-all` | 清理全部历史（存在运行中任务返回 409） |
-| `GET /api/v1/whois/history/:id/export.csv` | 导出历史任务结果 CSV（运行中返回 409） |
-| `GET /api/v1/stats/summary` | 统计卡片与分布；接受与列表相同的筛选参数 |
-| `POST /api/v1/sync` | 触发账号或全量同步 |
-| `GET /api/v1/sync/runs/:id` | 同步进度与逐账号结果 |
-| `POST /api/v1/nameservers/preview` | 生成 NS 变更预览与风险提示 |
-| `POST /api/v1/nameservers/apply` | 执行预览对应的变更 |
-| `GET /api/v1/operations` | 操作审计列表 |
-| `GET /api/v1/operations/:id` | 操作详情与逐域名结果 |
-| `POST /api/v1/operations/:id/rollback` | 用 before 状态创建回滚操作 |
-| `GET /api/v1/export/domains.csv` | 按筛选条件导出 BOM CSV |
-| `POST /api/v1/export/domains.csv` | 按显式域名 ID 导出 CSV |
-| `GET /api/v1/export/domains.xlsx` | 按筛选条件导出 XLSX 工作簿 |
-| `POST /api/v1/export/domains.xlsx` | 按显式域名 ID 导出 XLSX 工作簿 |
-| `GET /api/v1/health` | 进程、数据库、调度器与版本健康检查 |
+完整端点清单、请求/响应 schema 与枚举由 Fastify 路由与 `packages/shared` 的 Zod 契约自动生成，不再在本文手工维护：
+
+- 运行时机器可读文档：`GET /api/v1/openapi.json`（OpenAPI 3.1；认证规则与其余 API 一致）。
+- 仓库快照：`docs/design/openapi.json`；通过根目录 `pnpm openapi:generate` 重新生成，`pnpm check` 校验其与已注册路由一致。
+- 通用约定、错误模型与业务约束：见 [API 契约](design/api-contract.md)；错误码联合类型定义在 `packages/shared/src/errors.ts`。
 
 筛选与排序字段白名单由 `packages/shared` 定义；服务端不直接拼接用户输入到 SQL。
 

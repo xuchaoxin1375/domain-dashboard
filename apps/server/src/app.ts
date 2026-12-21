@@ -6,6 +6,13 @@ import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import session from "@fastify/session";
 import staticPlugin from "@fastify/static";
+import swagger from "@fastify/swagger";
+import {
+  createJsonSchemaTransform,
+  hasZodFastifySchemaValidationErrors,
+  serializerCompiler,
+  validatorCompiler,
+} from "@fastify/type-provider-zod";
 import Fastify, { type FastifyInstance } from "fastify";
 import { SyncRunManager } from "./accounts/sync-runs.js";
 import { constantTimeEqual } from "./auth/csrf.js";
@@ -14,7 +21,8 @@ import { SqliteSessionStore } from "./auth/session-store.js";
 import type { AppConfig } from "./config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "./db/client.js";
 import { runMigrations } from "./db/migrations.js";
-import { errorBody, HttpError, sendError } from "./http/errors.js";
+import { errorBody, HttpError, sendError, validationErrorDetails } from "./http/errors.js";
+import { decorateOpenApiDocument } from "./http/openapi.js";
 import { recoverInterruptedBatchRuns } from "./nameservers/batches.js";
 import { recoverInterruptedOperations } from "./nameservers/service.js";
 import { registerAccountRoutes } from "./routes/accounts.js";
@@ -29,7 +37,7 @@ import {
   runtimeCapabilities,
   type ShutdownState,
 } from "./routes/lifecycle.js";
-import { registerMetaRoutes } from "./routes/meta.js";
+import { APP_VERSION, registerMetaRoutes } from "./routes/meta.js";
 import { registerNameserverRoutes } from "./routes/nameservers.js";
 import { type OpsControlHooks, registerOpsRoutes } from "./routes/ops.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
@@ -51,6 +59,11 @@ const PUBLIC_API_PATHS = new Set([
 ]);
 const OPS_CONTROL_PATHS = new Set(["/api/v1/system/ops/shutdown"]);
 
+export interface RegisteredRoute {
+  method: string | string[];
+  url: string;
+}
+
 export interface BuildAppOptions {
   config: AppConfig;
   database?: AppDatabase;
@@ -61,6 +74,8 @@ export interface BuildAppOptions {
   startedAt?: Date;
   serverBuildDir?: string;
   whoisService?: WhoisService;
+  /** 测试/契约检查用：路由注册时收到实际 method 与完整 URL。 */
+  onRoute?: (route: RegisteredRoute) => void;
 }
 
 function pathnameOf(url: string): string {
@@ -105,6 +120,51 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         }
       : false,
     bodyLimit: 1024 * 1024,
+  });
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  if (options.onRoute) {
+    app.addHook("onRoute", (route) => {
+      options.onRoute?.({ method: route.method, url: route.url });
+    });
+  }
+  const jsonSchemaTransform = createJsonSchemaTransform({
+    zodToJsonConfig: { target: "draft-2020-12" },
+  });
+  await app.register(swagger, {
+    openapi: {
+      openapi: "3.1.0",
+      info: {
+        title: "domain-dashboard API",
+        version: APP_VERSION,
+        description:
+          "本地单用户域名控制台 API。契约真源为 packages/shared 的 Zod schema 与 ERROR_CODES；通用约定见 docs/design/api-contract.md。",
+      },
+      tags: [
+        { name: "auth", description: "本地会话、首次设密与登录" },
+        { name: "accounts", description: "注册商账号、连接测试、账单与导入" },
+        { name: "domains", description: "域名列表、详情、匹配与统计" },
+        { name: "export", description: "域名 CSV/XLSX 导出" },
+        { name: "nameservers", description: "NS 预览、执行、批次与操作审计" },
+        { name: "whois", description: "注册局 WHOIS/RDAP 查询与历史" },
+        { name: "sync-runs", description: "服务端账号同步任务" },
+        { name: "settings", description: "应用设置与账号配置目录" },
+        { name: "system", description: "生命周期、运维与健康检查" },
+      ],
+    },
+    transform: (document) => {
+      const transformed = jsonSchemaTransform(document);
+      // 前缀插件中的 "/" 路由会生成带尾斜杠的 url；Fastify 同时接受无尾斜杠地址，
+      // 对外契约统一使用无尾斜杠路径，避免文档出现重复/不一致路径。
+      if (
+        typeof transformed.url === "string" &&
+        transformed.url.length > 1 &&
+        transformed.url.endsWith("/")
+      ) {
+        return { ...transformed, url: transformed.url.replace(/\/+$/, "") };
+      }
+      return transformed;
+    },
   });
 
   await app.register(cookie, { secret: options.config.sessionSecret });
@@ -169,11 +229,40 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (error instanceof HttpError) {
       return sendError(reply, error.statusCode, error.code, error.message, error.details);
     }
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      return sendError(
+        reply,
+        400,
+        "VALIDATION_ERROR",
+        "Invalid request parameters.",
+        validationErrorDetails(error.validation),
+      );
+    }
     if (error && typeof error === "object" && "issues" in error) {
       return sendError(reply, 400, "VALIDATION_ERROR", "Invalid request parameters.", error.issues);
     }
+    if (error && typeof error === "object" && "statusCode" in error) {
+      const statusCode = (error as { statusCode?: unknown }).statusCode;
+      const message = error instanceof Error && error.message ? error.message : undefined;
+      if (statusCode === 429) {
+        return sendError(
+          reply,
+          429,
+          "RATE_LIMITED",
+          message ?? "Too many requests. Please try again later.",
+        );
+      }
+      if (statusCode === 400) {
+        return sendError(reply, 400, "VALIDATION_ERROR", message ?? "Invalid request parameters.");
+      }
+    }
     request.log.error({ err: error }, "Unhandled request error");
     return sendError(reply, 500, "INTERNAL", "Unexpected server error.");
+  });
+
+  app.get("/api/v1/openapi.json", { schema: { hide: true } as never }, async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    return decorateOpenApiDocument(app.swagger() as Record<string, unknown>);
   });
 
   const syncRuns = new SyncRunManager(database, options.config, {
@@ -294,8 +383,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     { prefix: "/api/v1" },
   );
 
-  app.all("/api", (_request, reply) => sendError(reply, 404, "NOT_FOUND", "Endpoint not found."));
-  app.all("/api/*", (_request, reply) => sendError(reply, 404, "NOT_FOUND", "Endpoint not found."));
+  app.all("/api", { schema: { hide: true } as never }, (_request, reply) =>
+    sendError(reply, 404, "NOT_FOUND", "Endpoint not found."),
+  );
+  app.all("/api/*", { schema: { hide: true } as never }, (_request, reply) =>
+    sendError(reply, 404, "NOT_FOUND", "Endpoint not found."),
+  );
 
   if (staticRoot && fs.existsSync(staticRoot)) {
     await app.register(staticPlugin, {
@@ -308,6 +401,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.setNotFoundHandler((request, reply) => {
     if (request.url.startsWith("/api")) {
+      // 未注册 API 路径统一返回错误信封；404 路径不会进入 OpenAPI。
       return sendError(reply, 404, "NOT_FOUND", "Endpoint not found.");
     }
     if (staticRoot && fs.existsSync(path.join(staticRoot, "index.html"))) {
