@@ -1,26 +1,40 @@
 import {
   type AccountImportList,
+  type AccountRemovalCandidate,
+  type AccountStatus,
+  accountImportAdoptRequestSchema,
   accountImportApplyResultSchema,
   accountImportDirectoryUpdateSchema,
   accountImportListSchema,
   accountImportResetRequestSchema,
   accountImportResetResultSchema,
+  accountImportRowCreateRequestSchema,
   accountImportRowRequestSchema,
+  accountImportRowUpdateRequestSchema,
+  type ProviderId,
 } from "@domain-dashboard/shared";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
   createImportedLiveAccount,
   updateImportedLiveAccountCredentials,
 } from "../accounts/live.js";
-import { listAccountRows } from "../accounts/repository.js";
+import {
+  accountCredentials,
+  accountDomainInventory,
+  getAccountRow,
+  listAccountRows,
+} from "../accounts/repository.js";
 import type { SyncRunManager } from "../accounts/sync-runs.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
+import { providerAccounts } from "../db/schema.js";
 import { countDomainsByAccount } from "../domains/query.js";
 import { HttpError } from "../http/errors.js";
 import {
   AccountImportError,
+  adoptAccountToConfig,
   directoryFingerprint,
   existingImportAccountsFromRows,
   findRemovedAccounts,
@@ -28,6 +42,7 @@ import {
   publicImportFile,
   readImportDirectory,
   readImportRow,
+  saveImportRow,
 } from "../import/account-directory.js";
 import { resetAccountsFromConfig } from "../import/reset.js";
 import { requireReadableAccountsDirectory } from "../settings/directory.js";
@@ -40,10 +55,8 @@ function buildImportList(
 ): AccountImportList {
   const rows = listAccountRows(database);
   const domainCounts = countDomainsByAccount(database);
-  const files = readImportDirectory(
-    directory,
-    existingImportAccountsFromRows(rows, config.masterKey),
-  );
+  const existingAccounts = existingImportAccountsFromRows(rows, config.masterKey);
+  const files = readImportDirectory(directory, existingAccounts);
   const removal = findRemovedAccounts(
     files,
     rows.map((row) => ({
@@ -52,13 +65,30 @@ function buildImportList(
       kind: row.kind,
       origin: row.origin,
       label: row.label,
-      mode: row.mode,
       status: row.status,
       accountBlocked: row.status === "error" && row.lastErrorCode === "PROVIDER_AUTH",
       lastListSyncAt: row.lastListSyncAt,
       domainCount: domainCounts.get(row.id) ?? 0,
     })),
   );
+  const matchedAccountIds = new Set(
+    files.flatMap((file) =>
+      file.rows.flatMap((row) => (row.existingAccountId ? [row.existingAccountId] : [])),
+    ),
+  );
+  const unmanagedAccounts: AccountRemovalCandidate[] = rows
+    .filter(
+      (row) => row.kind === "live" && row.origin !== "config" && !matchedAccountIds.has(row.id),
+    )
+    .map((row) => ({
+      accountId: row.id,
+      provider: row.providerId as ProviderId,
+      label: row.label,
+      status: row.status as AccountStatus,
+      accountBlocked: row.status === "error" && row.lastErrorCode === "PROVIDER_AUTH",
+      domainCount: domainCounts.get(row.id) ?? 0,
+      lastListSyncAt: row.lastListSyncAt ? row.lastListSyncAt.toISOString() : null,
+    }));
   const freshFiles = readImportDirectory(directory, []);
   const resetPreview = freshImportPreview(freshFiles);
   const configAccounts = rows.filter(
@@ -71,6 +101,7 @@ function buildImportList(
     directory,
     files: files.map(publicImportFile),
     removedAccounts: removal.removedAccounts,
+    unmanagedAccounts,
     removalBlockedReason: removal.removalBlockedReason,
     fingerprint: directoryFingerprint(files),
     resetPreview,
@@ -91,7 +122,11 @@ function importHttpError(error: unknown): never {
         ? 404
         : error.code === "CONFIG_CHANGED"
           ? 409
-          : 422;
+          : error.code === "CONFIG_WRITE_FAILED"
+            ? 500
+            : error.code === "IMPORT_ROW_NOT_FOUND"
+              ? 404
+              : 422;
     throw new HttpError(status, error.code, error.message);
   }
   throw error;
@@ -175,7 +210,6 @@ export function registerImportRoutes(
             config,
             row.existingAccountId,
             credentials,
-            row.modeExplicit ? row.mode : undefined,
             row.renamedFrom ? row.label : undefined,
             row.domainInventory,
           );
@@ -198,7 +232,6 @@ export function registerImportRoutes(
         const account = createImportedLiveAccount(database, config, {
           provider: row.provider,
           label: row.label,
-          mode: row.mode,
           credentials,
           domainInventory: row.domainInventory,
         });
@@ -215,6 +248,133 @@ export function registerImportRoutes(
           account,
           action: "created",
         });
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
+
+  typed.post(
+    "/accounts/rows",
+    {
+      schema: {
+        tags: ["accounts"],
+        body: accountImportRowCreateRequestSchema,
+        response: { 200: accountImportListSchema },
+      },
+    },
+    async (request) => {
+      try {
+        const directory = readAccountsDirectory(database, config.accountsDirectory);
+        const saved = saveImportRow(directory, {
+          mode: "create",
+          file: request.body.file,
+          fileHash: request.body.fileHash,
+          values: request.body.values,
+        });
+        request.log.info(
+          { file: saved.file, row: saved.row, action: "create" },
+          "Account config row saved",
+        );
+        return buildImportList(database, config, directory);
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
+
+  typed.patch(
+    "/accounts/rows",
+    {
+      schema: {
+        tags: ["accounts"],
+        body: accountImportRowUpdateRequestSchema,
+        response: { 200: accountImportListSchema },
+      },
+    },
+    async (request) => {
+      try {
+        const directory = readAccountsDirectory(database, config.accountsDirectory);
+        const saved = saveImportRow(directory, {
+          mode: "update",
+          file: request.body.file,
+          fileHash: request.body.fileHash,
+          row: request.body.row,
+          values: request.body.values,
+        });
+        request.log.info(
+          { file: saved.file, row: saved.row, action: "update" },
+          "Account config row saved",
+        );
+        return buildImportList(database, config, directory);
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
+
+  typed.post(
+    "/accounts/adopt",
+    {
+      schema: {
+        tags: ["accounts"],
+        body: accountImportAdoptRequestSchema,
+        response: { 200: accountImportListSchema },
+      },
+    },
+    async (request) => {
+      try {
+        const row = getAccountRow(database, request.body.accountId);
+        if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
+        if (row.kind !== "live" || row.origin === "config") {
+          throw new HttpError(422, "INVALID_ACCOUNT", "仅未纳入 CSV 的手动 live 账号可写入 CSV。");
+        }
+        let credentials: ReturnType<typeof accountCredentials>;
+        try {
+          credentials = accountCredentials(row, config.masterKey);
+        } catch {
+          throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
+        }
+        const directory = readAccountsDirectory(database, config.accountsDirectory);
+        const existingAccounts = existingImportAccountsFromRows(
+          listAccountRows(database),
+          config.masterKey,
+        );
+        const adopted = adoptAccountToConfig(directory, existingAccounts, {
+          accountId: row.id,
+          provider: row.providerId as ProviderId,
+          label: row.label,
+          credentials,
+          domainInventory: accountDomainInventory(row),
+        });
+        try {
+          database.db
+            .update(providerAccounts)
+            .set({ origin: "config", updatedAt: new Date() })
+            .where(eq(providerAccounts.id, row.id))
+            .run();
+        } catch (error) {
+          try {
+            adopted.rollback();
+          } catch (rollbackError) {
+            request.log.error(
+              { err: rollbackError, accountId: row.id, file: adopted.file },
+              "Failed to roll back config CSV after account origin update failure",
+            );
+          }
+          throw error;
+        }
+        request.log.info(
+          {
+            accountId: row.id,
+            provider: row.providerId,
+            label: row.label,
+            file: adopted.file,
+            row: adopted.row,
+          },
+          "Manual account written to config CSV",
+        );
+        return buildImportList(database, config, directory);
       } catch (error) {
         importHttpError(error);
       }

@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createImportedLiveAccount } from "../src/accounts/live.js";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
+import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.js";
+import { createMockAccount } from "../src/services/seed.js";
 
 let spaceshipDelayMs = 0;
 const failingSpaceshipKeys = new Set<string>();
@@ -130,6 +133,7 @@ const config: AppConfig = {
 };
 
 let app: FastifyInstance;
+let database: AppDatabase;
 let cookie = "";
 let csrf = "";
 let key1AccountId = "";
@@ -167,13 +171,20 @@ async function pollRun(
 
 async function setSyncPaused(accountId: string, syncPaused: boolean) {
   const response = await app.inject({
-    method: "PATCH",
-    url: `/api/v1/accounts/${accountId}`,
+    method: "POST",
+    url: "/api/v1/accounts/sync-paused",
     headers: writeHeaders(),
-    payload: { syncPaused },
+    payload: { accountIds: [accountId], paused: syncPaused },
   });
   expect(response.statusCode).toBe(200);
-  return response.json() as {
+  const body = response.json() as {
+    updated: Array<{
+      id: string;
+      syncPaused: boolean;
+      lastErrorCode: string | null;
+    }>;
+  };
+  return body.updated[0] as {
     id: string;
     syncPaused: boolean;
     lastErrorCode: string | null;
@@ -264,7 +275,8 @@ beforeAll(async () => {
   process.env.HOSTINGER_API_BASE = `${base}/hostinger`;
   process.env.HOSTINGER_DETAIL_DELAY_MS = "5";
 
-  app = await buildApp({ config, seed: false, staticRoot: null });
+  database = openDatabase(config.dbPath);
+  app = await buildApp({ config, seed: false, staticRoot: null, database });
   const setup = await app.inject({
     method: "POST",
     url: "/api/v1/auth/setup",
@@ -276,20 +288,11 @@ beforeAll(async () => {
   cookie = `dd_session=${session?.value ?? ""}`;
 
   async function createAccount(provider: string, label: string, apiKey: string, apiSecret: string) {
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts",
-      headers: writeHeaders(),
-      payload: {
-        provider,
-        kind: "live",
-        label,
-        mode: "read_write",
-        credentials: { apiKey, apiSecret },
-      },
-    });
-    expect(response.statusCode).toBe(201);
-    return (response.json() as { id: string }).id;
+    return createImportedLiveAccount(database, config, {
+      provider: provider as "spaceship" | "hostinger",
+      label,
+      credentials: { apiKey, apiSecret },
+    }).id;
   }
 
   key1AccountId = await createAccount("spaceship", "Space One", "key1", "secret1");
@@ -300,6 +303,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
+  closeDatabase(database);
   delete process.env.SPACESHIP_API_BASE;
   delete process.env.HOSTINGER_API_BASE;
   delete process.env.HOSTINGER_DETAIL_DELAY_MS;
@@ -717,14 +721,12 @@ describe("sync runs", () => {
     });
     expect(missingAccount.statusCode).toBe(404);
 
-    const mockResponse = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts",
-      headers: writeHeaders(),
-      payload: { provider: "openprovider", kind: "mock", label: "Mock Account" },
-    });
-    expect(mockResponse.statusCode).toBe(201);
-    const mockId = (mockResponse.json() as { id: string }).id;
+    const mockId = createMockAccount(database, {
+      provider: "openprovider",
+      label: "Mock Account",
+      masterKey: config.masterKey,
+      credentials: { apiKey: "mock-key", apiSecret: "mock-secret" },
+    }).id;
     const mockSync = await app.inject({
       method: "POST",
       url: "/api/v1/sync-runs",

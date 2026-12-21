@@ -138,7 +138,6 @@ export async function syncAccountDomains(
   const ctx = {
     accountId: account.id,
     provider,
-    mode: account.mode as "read_only" | "read_write",
     credentials: accountCredentials(account, config.masterKey),
     domainInventory: accountDomainInventory(account),
     now: new Date(),

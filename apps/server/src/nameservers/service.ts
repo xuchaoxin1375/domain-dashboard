@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  type AccountMode,
   DNSSEC_DS_COOLDOWN_MS,
   emptyOperationSummary,
   isDnssecRiskCode,
@@ -165,7 +164,6 @@ function buildPreview(
     const added = targets.filter((host) => !current.includes(host));
     const removed = current.filter((host) => !targetSet.has(host));
     const riskCodes: string[] = [];
-    if (account.mode !== "read_write") riskCodes.push("READ_ONLY_ACCOUNT");
     if (ABNORMAL_STATUSES.has(domain.statusNorm)) riskCodes.push("ABNORMAL_STATUS");
     if (added.length === 0 && removed.length === 0) riskCodes.push("ALREADY_MATCHING");
     if (flags.nameserversKnown === false) riskCodes.push("CURRENT_NAMESERVERS_UNKNOWN");
@@ -194,7 +192,6 @@ function buildPreview(
       accountId: account.id,
       accountLabel: account.label,
       provider,
-      accountMode: account.mode as AccountMode,
       accountStatus: account.status as NameserverPreview["items"][number]["accountStatus"],
       accountBlocked: account.status === "error" && account.lastErrorCode === "PROVIDER_AUTH",
       statusNorm: domain.statusNorm as NameserverPreview["items"][number]["statusNorm"],
@@ -205,14 +202,13 @@ function buildPreview(
         removed: removed.length,
         unchanged: current.filter((host) => targetSet.has(host)).length,
       },
-      eligible: account.mode === "read_write" && withinProviderLimit,
+      eligible: withinProviderLimit,
       riskCodes,
       added,
       removed,
     };
   });
 
-  const readOnly = items.filter((item) => item.riskCodes.includes("READ_ONLY_ACCOUNT"));
   const abnormal = items.filter((item) => item.riskCodes.includes("ABNORMAL_STATUS"));
   const matching = items.filter((item) => item.riskCodes.includes("ALREADY_MATCHING"));
   const groupReset = items.filter((item) => item.riskCodes.includes("NS_GROUP_RESET"));
@@ -221,13 +217,6 @@ function buildPreview(
   );
   const limitItems = items.filter((item) => item.riskCodes.includes("PROVIDER_NAMESERVER_LIMIT"));
   const risks: NameserverPreview["risks"] = [];
-  if (readOnly.length > 0) {
-    risks.push({
-      code: "READ_ONLY_ACCOUNT",
-      message: `${readOnly.length} 个域名属于只读账号，不能执行变更。`,
-      domainIds: readOnly.map((item) => item.domainId),
-    });
-  }
   if (abnormal.length > 0) {
     risks.push({
       code: "ABNORMAL_STATUS",
@@ -419,7 +408,7 @@ export function applyPreview(
   const ineligible = storedItems
     .filter((item) => {
       const row = byId.get(item.domainId);
-      if (row?.account.mode !== "read_write") return true;
+      if (!row) return true;
       const limit = PROVIDER_NAMESERVER_LIMITS[row.domain.providerId as ProviderId] ?? {
         min: 2,
         max: 6,
@@ -532,20 +521,6 @@ async function processOperation(
       continue;
     }
 
-    if (row.account.mode !== "read_write") {
-      database.db
-        .update(operationItems)
-        .set({
-          status: "failed",
-          errorCode: "READ_ONLY_ACCOUNT",
-          errorMessage: "Account is read-only.",
-        })
-        .where(eq(operationItems.id, item.id))
-        .run();
-      await sleep(15);
-      continue;
-    }
-
     try {
       const adapter = createProvider(
         row.domain.providerId as ProviderId,
@@ -558,7 +533,6 @@ async function processOperation(
         {
           accountId: account.id,
           provider: account.providerId as ProviderId,
-          mode: account.mode as AccountMode,
           credentials: accountCredentials(account, config.masterKey),
           now: new Date(),
         },

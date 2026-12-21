@@ -1,11 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createImportedLiveAccount } from "../src/accounts/live.js";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
+import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-wix-api-"));
 const config: AppConfig = {
@@ -27,6 +29,7 @@ const config: AppConfig = {
 };
 
 let app: FastifyInstance;
+let database: AppDatabase;
 let server: Server;
 let cookie = "";
 let csrf = "";
@@ -117,7 +120,9 @@ beforeAll(async () => {
   process.env.WIX_API_BASE = `http://127.0.0.1:${address.port}`;
   process.env.WIX_DETAIL_DELAY_MS = "0";
 
-  app = await buildApp({ config, seed: false, staticRoot: null });
+  mkdirSync(config.accountsDirectory, { recursive: true });
+  database = openDatabase(config.dbPath);
+  app = await buildApp({ config, seed: false, staticRoot: null, database });
   const setup = await app.inject({
     method: "POST",
     url: "/api/v1/auth/setup",
@@ -133,45 +138,40 @@ afterAll(async () => {
   delete process.env.WIX_API_BASE;
   delete process.env.WIX_DETAIL_DELAY_MS;
   await app.close();
+  closeDatabase(database);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   rmSync(dir, { recursive: true, force: true });
 });
 
 describe("Wix account integration", () => {
-  it("requires Account ID, API Key and a domain inventory for connection tests", async () => {
-    const missingKey = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts/test-connection",
-      headers: authHeaders(),
-      payload: { provider: "wix" },
+  it("tests stored Wix inventory through the existing account test endpoint", async () => {
+    const missingDomains = createImportedLiveAccount(database, config, {
+      provider: "wix",
+      label: "Wix Empty",
+      credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account" },
+      domainInventory: [],
     });
-    expect(missingKey.statusCode).toBe(200);
-    expect(missingKey.json().ok).toBe(false);
-    expect(missingKey.json().message).toContain("Account ID");
-
-    const missingDomains = await app.inject({
+    const blocked = await app.inject({
       method: "POST",
-      url: "/api/v1/accounts/test-connection",
+      url: `/api/v1/accounts/${missingDomains.id}/test`,
       headers: authHeaders(),
-      payload: {
-        provider: "wix",
-        credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account" },
-        domainInventory: [],
-      },
+      payload: {},
     });
-    expect(missingDomains.statusCode).toBe(200);
-    expect(missingDomains.json().ok).toBe(false);
-    expect(missingDomains.json().message).toContain("至少一个域名");
+    expect(blocked.statusCode).toBe(200);
+    expect(blocked.json().ok).toBe(false);
+    expect(blocked.json().message).toContain("至少填写一个域名");
 
+    const account = createImportedLiveAccount(database, config, {
+      provider: "wix",
+      label: "Wix Probe",
+      credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account" },
+      domainInventory: ["example.com"],
+    });
     const ok = await app.inject({
       method: "POST",
-      url: "/api/v1/accounts/test-connection",
+      url: `/api/v1/accounts/${account.id}/test`,
       headers: authHeaders(),
-      payload: {
-        provider: "wix",
-        credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account" },
-        domainInventory: ["Example.COM"],
-      },
+      payload: {},
     });
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toMatchObject({ ok: true });
@@ -179,22 +179,21 @@ describe("Wix account integration", () => {
     expect(JSON.stringify(ok.json())).not.toContain("wix-secret-key");
   });
 
-  it("creates a Wix account with inventory, syncs, maps fields and strips contacts", async () => {
-    const created = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts",
-      headers: authHeaders(),
-      payload: {
-        provider: "wix",
-        label: "Wix Demo",
-        mode: "read_write",
-        credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account" },
-        domainInventory: ["Example.COM", "example.com"],
-      },
+  it("syncs an imported Wix account, maps fields and strips contacts", async () => {
+    const created = createImportedLiveAccount(database, config, {
+      provider: "wix",
+      label: "Wix Demo",
+      credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account" },
+      domainInventory: ["example.com"],
     });
-    expect(created.statusCode).toBe(201);
-    const account = created.json();
-    accountId = account.id;
+    accountId = created.id;
+    const synced = await app.inject({
+      method: "POST",
+      url: `/api/v1/accounts/${accountId}/sync`,
+      headers: authHeaders(),
+    });
+    expect(synced.statusCode).toBe(200);
+    const account = synced.json();
     expect(account).toMatchObject({
       provider: "wix",
       kind: "live",
@@ -279,35 +278,91 @@ describe("Wix account integration", () => {
     expect(csv.body).not.toContain("secret@example.com");
   });
 
-  it("updates inventory through PATCH, re-tests and syncs, and rejects invalid inventories", async () => {
+  it("updates inventory through CSV row editing and applying, then syncs", async () => {
+    writeFileSync(
+      path.join(config.accountsDirectory, "wix.csv"),
+      "label,account,api_key,account_id,domains\nWix Demo,account,wix-secret-key,wix-account,example.com\n",
+      "utf8",
+    );
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/import/accounts",
+      headers: { cookie },
+    });
+    expect(list.statusCode).toBe(200);
+    const file = (
+      list.json() as {
+        files: Array<{ name: string; fileHash: string; rows: Array<{ action: string }> }>;
+      }
+    ).files.find((item) => item.name === "wix.csv");
+    if (!file) throw new Error("wix.csv missing");
+    expect(file.rows[0]?.action).toBe("unchanged");
+
     const invalid = await app.inject({
       method: "PATCH",
-      url: `/api/v1/accounts/${accountId}`,
+      url: "/api/v1/import/accounts/rows",
       headers: authHeaders(),
-      payload: { domainInventory: ["not a domain"] },
+      payload: {
+        file: "wix.csv",
+        fileHash: file.fileHash,
+        row: 1,
+        values: ["Wix Demo", "account", "", "wix-account", "not a domain"],
+      },
     });
-    expect(invalid.statusCode).toBe(400);
+    expect(invalid.statusCode).toBe(422);
+    expect(invalid.json().error.code).toBe("VALIDATION_ERROR");
 
     const empty = await app.inject({
       method: "PATCH",
-      url: `/api/v1/accounts/${accountId}`,
+      url: "/api/v1/import/accounts/rows",
       headers: authHeaders(),
-      payload: { domainInventory: [] },
+      payload: {
+        file: "wix.csv",
+        fileHash: file.fileHash,
+        row: 1,
+        values: ["Wix Demo", "account", "", "wix-account", ""],
+      },
     });
-    expect(empty.statusCode).toBe(400);
-    expect(empty.json().error.code).toBe("CREDENTIALS_REQUIRED");
+    expect(empty.statusCode).toBe(422);
 
     const updated = await app.inject({
       method: "PATCH",
-      url: `/api/v1/accounts/${accountId}`,
+      url: "/api/v1/import/accounts/rows",
       headers: authHeaders(),
-      payload: { domainInventory: ["example.com", "second.com"] },
+      payload: {
+        file: "wix.csv",
+        fileHash: file.fileHash,
+        row: 1,
+        values: ["Wix Demo", "account", "", "wix-account", "example.com;second.com"],
+      },
     });
     expect(updated.statusCode).toBe(200);
-    expect(updated.json()).toMatchObject({
-      domainInventory: ["example.com", "second.com"],
-      domainCount: 2,
+    const updatedList = updated.json() as {
+      files: Array<{ name: string; fileHash: string; rows: Array<{ action: string }> }>;
+    };
+    const updatedFile = updatedList.files.find((item) => item.name === "wix.csv");
+    if (!updatedFile) throw new Error("updated wix.csv missing");
+    expect(updatedFile.rows[0]?.action).toBe("update");
+
+    const applied = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/apply",
+      headers: authHeaders(),
+      payload: { file: "wix.csv", fileHash: updatedFile.fileHash, row: 1 },
     });
+    expect(applied.statusCode).toBe(200);
+    expect(applied.json()).toMatchObject({
+      action: "updated",
+      account: { domainInventory: ["example.com", "second.com"] },
+    });
+
+    const synced = await app.inject({
+      method: "POST",
+      url: `/api/v1/accounts/${accountId}/sync`,
+      headers: authHeaders(),
+    });
+    expect(synced.statusCode).toBe(200);
+    expect(synced.json()).toMatchObject({ domainCount: 2 });
 
     const domains = await app.inject({
       method: "GET",

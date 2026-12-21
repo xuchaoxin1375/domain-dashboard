@@ -7,22 +7,26 @@ import type {
 } from "@domain-dashboard/shared";
 import {
   DOMAIN_ACCOUNT_STATUS_LABELS,
+  PROVIDER_LABELS,
   resolveDomainAccountDisplayStatus,
 } from "@domain-dashboard/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
+  adoptAccountToConfig,
   applyAccountImportRow,
+  createAccountImportRow,
   getAccountImportList,
   removeAccount,
   resetAccountImport,
   updateAccountImportDirectory,
+  updateAccountImportRow,
 } from "../api/client.js";
 import { csvColumns } from "../lib/csv-columns.js";
 import { hasDesktopDirectoryPicker, pickDesktopDirectory } from "../lib/desktop-directory.js";
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
-import { accountImportActionLabel, accountImportModeLabel } from "../lib/import-labels.js";
+import { accountImportActionLabel } from "../lib/import-labels.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import { REMOVED_ACCOUNT_COLUMNS } from "../lib/table-prefs.js";
 import {
@@ -44,6 +48,7 @@ import { ColumnResizer } from "./table/ColumnResizer.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
 const REMOVED_TAB = "__removed__";
+const UNMANAGED_TAB = "__unmanaged__";
 
 type RowPhase = "importing" | "imported" | "error";
 
@@ -57,6 +62,13 @@ interface DisplayRow {
   values: string[];
   parsed: AccountImportRow | null;
   key: string;
+}
+
+interface RowEditorState {
+  mode: "edit" | "create";
+  file: AccountImportFile;
+  rowNumber: number | null;
+  values: string[];
 }
 
 type ImportMode = "sync" | "clean";
@@ -84,12 +96,14 @@ interface ImportBatchResult {
 
 interface Props {
   open: boolean;
+  focusAccountId?: string | null;
   onClose: () => void;
   onImported: () => void;
 }
 
 const SELECT_COLUMN_WIDTH = 44;
-const ACTIONS_COLUMN_WIDTH = 96;
+const ACTIONS_COLUMN_WIDTH = 128;
+const REMOVED_ACTIONS_COLUMN_WIDTH = 96;
 
 function rowKey(row: AccountImportRow): string {
   return `${row.file}#${row.row}#${row.fileHash}`;
@@ -115,9 +129,11 @@ function ImportRawTable({
   busy,
   allVisibleSelected,
   someVisibleSelected,
+  highlightKey,
   onToggleVisible,
   onToggleRow,
   onImportRow,
+  onEditRow,
 }: {
   file: AccountImportFile;
   rows: DisplayRow[];
@@ -126,9 +142,11 @@ function ImportRawTable({
   busy: boolean;
   allVisibleSelected: boolean;
   someVisibleSelected: boolean;
+  highlightKey: string | null;
   onToggleVisible: () => void;
   onToggleRow: (row: AccountImportRow) => void;
   onImportRow: (row: AccountImportRow) => void;
+  onEditRow: (item: DisplayRow) => void;
 }) {
   const columns = useMemo(
     () => csvColumns(file.preview, { includeMaskedSuffix: true }),
@@ -153,7 +171,7 @@ function ImportRawTable({
             minWidth: tableMinWidth(columns, widths, SELECT_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH),
           }}
         >
-          <caption className="sr-only">{file.name} 原始 CSV 内容预览与导入操作</caption>
+          <caption className="sr-only">{file.name} 原始 CSV 内容预览、编辑与导入操作</caption>
           <ResizableColgroup
             columns={columns}
             widths={widths}
@@ -197,7 +215,7 @@ function ImportRawTable({
                 );
               })}
               <FillerHeaderCell />
-              <th scope="col" className="col-actions">
+              <th scope="col" className="col-actions" style={{ width: ACTIONS_COLUMN_WIDTH }}>
                 <span className="sr-only">操作</span>
               </th>
             </tr>
@@ -209,11 +227,15 @@ function ImportRawTable({
               const importable = parsed ? isImportable(parsed) : false;
               const imported = state?.phase === "imported";
               const checkboxDisabled = !importable || imported || busy;
+              const rowKeyLabel = `${file.name}#${item.rowNumber}`;
+              const rowClass = [
+                parsed && selected.has(item.key) ? "is-selected" : null,
+                highlightKey === rowKeyLabel ? "is-context-target" : null,
+              ]
+                .filter(Boolean)
+                .join(" ");
               return (
-                <tr
-                  key={item.key}
-                  className={parsed && selected.has(item.key) ? "is-selected" : undefined}
-                >
+                <tr key={item.key} className={rowClass || undefined} data-import-row={rowKeyLabel}>
                   <td className="col-check">
                     <input
                       className="row-check"
@@ -237,52 +259,67 @@ function ImportRawTable({
                     );
                   })}
                   <FillerBodyCell />
-                  <td className="col-actions">
+                  <td className="col-actions" style={{ width: ACTIONS_COLUMN_WIDTH }}>
                     {parsed ? (
-                      imported ? (
-                        <span
-                          className="import-row-note imported"
-                          title="已导入，尚未测试或同步；需要时请到账号页手动处理"
-                        >
-                          已导入
-                        </span>
-                      ) : importable ? (
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          type="button"
-                          disabled={busy}
-                          title={
-                            state?.phase === "error"
-                              ? (state.message ?? "导入失败，可重试")
-                              : "导入该行（仅保存本地账号与凭据，不测试、不同步）"
-                          }
-                          aria-label={
-                            state?.phase === "error"
-                              ? `重试导入 ${parsed.label}${state.message ? `：${state.message}` : ""}`
-                              : `导入 ${parsed.label}`
-                          }
-                          onClick={() => onImportRow(parsed)}
-                        >
-                          {state?.phase === "importing"
-                            ? "导入中"
-                            : state?.phase === "error"
-                              ? "重试"
-                              : "导入"}
-                        </button>
-                      ) : (
-                        <span
-                          className={
-                            parsed.action === "unchanged"
-                              ? "import-row-note"
-                              : "import-row-note blocked"
-                          }
-                          title={parsed.message ?? accountImportActionLabel(parsed.action)}
-                        >
-                          {accountImportActionLabel(parsed.action)}
-                        </span>
-                      )
+                      <span className="account-actions">
+                        {!file.error ? (
+                          <button
+                            className="icon-btn icon-btn-sm"
+                            type="button"
+                            disabled={busy}
+                            data-row-action="edit"
+                            title="编辑配置行（仅写回 CSV，不测试连接、不同步）"
+                            aria-label={`编辑 ${parsed.label}（${file.name} 第 ${item.rowNumber} 行）`}
+                            onClick={() => onEditRow(item)}
+                          >
+                            <Icon name="pencil" size={14} />
+                          </button>
+                        ) : null}
+                        {imported ? (
+                          <span
+                            className="import-row-note imported"
+                            title="已导入，尚未测试或同步；需要时请到账号页手动处理"
+                          >
+                            已导入
+                          </span>
+                        ) : importable ? (
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            type="button"
+                            disabled={busy}
+                            title={
+                              state?.phase === "error"
+                                ? (state.message ?? "导入失败，可重试")
+                                : "导入该行（仅保存本地账号与凭据，不测试、不同步）"
+                            }
+                            aria-label={
+                              state?.phase === "error"
+                                ? `重试导入 ${parsed.label}${state.message ? `：${state.message}` : ""}`
+                                : `导入 ${parsed.label}`
+                            }
+                            onClick={() => onImportRow(parsed)}
+                          >
+                            {state?.phase === "importing"
+                              ? "导入中"
+                              : state?.phase === "error"
+                                ? "重试"
+                                : "导入"}
+                          </button>
+                        ) : (
+                          <span
+                            className={
+                              parsed.action === "unchanged"
+                                ? "import-row-note"
+                                : "import-row-note blocked"
+                            }
+                            title={parsed.message ?? accountImportActionLabel(parsed.action)}
+                          >
+                            {accountImportActionLabel(parsed.action)}
+                          </span>
+                        )}
+                      </span>
                     ) : (
-                      <span className="sr-only">不可导入</span>
+                      <span className="sr-only">不可编辑或导入</span>
                     )}
                   </td>
                 </tr>
@@ -301,29 +338,43 @@ function accountStatusLabel(candidate: AccountRemovalCandidate): string {
   ];
 }
 
-function RemovedAccountsTable({
+function ConfigAccountsTable({
   candidates,
   selected,
-  errors,
+  errors = {},
   busy,
-  allVisibleSelected,
-  someVisibleSelected,
+  selectable = true,
+  allVisibleSelected = false,
+  someVisibleSelected = false,
+  highlightKey = null,
   onToggleVisible,
   onToggleRow,
-  onRemoveRow,
+  onActionRow,
+  actionLabel,
+  actionTitle,
+  ariaLabel,
+  caption,
 }: {
   candidates: AccountRemovalCandidate[];
-  selected: Set<string>;
-  errors: Record<string, string>;
+  selected?: Set<string>;
+  errors?: Record<string, string>;
   busy: boolean;
-  allVisibleSelected: boolean;
-  someVisibleSelected: boolean;
-  onToggleVisible: () => void;
-  onToggleRow: (candidate: AccountRemovalCandidate) => void;
-  onRemoveRow: (candidate: AccountRemovalCandidate) => void;
+  selectable?: boolean;
+  allVisibleSelected?: boolean;
+  someVisibleSelected?: boolean;
+  highlightKey?: string | null;
+  onToggleVisible?: () => void;
+  onToggleRow?: (candidate: AccountRemovalCandidate) => void;
+  onActionRow: (candidate: AccountRemovalCandidate) => void;
+  actionLabel: string;
+  actionTitle: (candidate: AccountRemovalCandidate, error?: string) => string;
+  ariaLabel: string;
+  caption: string;
 }) {
   const columns = REMOVED_ACCOUNT_COLUMNS;
   const { widths, setWidth } = useColumnWidths("account-import-dialog:removed-accounts", columns);
+  const selectedSet = selected ?? new Set<string>();
+  const leadingWidth = selectable ? SELECT_COLUMN_WIDTH : 0;
 
   return (
     <div className="table-card import-table-card">
@@ -331,38 +382,40 @@ function RemovedAccountsTable({
         className="table-scroll import-table-wrap"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
         tabIndex={0}
-        aria-label="待移除账号列表，可横向滚动"
+        aria-label={ariaLabel}
       >
         <table
           className="data-table"
           style={{
-            minWidth: tableMinWidth(columns, widths, SELECT_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH),
+            minWidth: tableMinWidth(columns, widths, leadingWidth + REMOVED_ACTIONS_COLUMN_WIDTH),
           }}
         >
-          <caption className="sr-only">配置文件中已不存在的本地账号列表</caption>
+          <caption className="sr-only">{caption}</caption>
           <ResizableColgroup
             columns={columns}
             widths={widths}
-            leadingWidth={SELECT_COLUMN_WIDTH}
-            trailingWidth={ACTIONS_COLUMN_WIDTH}
+            leadingWidth={selectable ? SELECT_COLUMN_WIDTH : undefined}
+            trailingWidth={REMOVED_ACTIONS_COLUMN_WIDTH}
           />
           <thead>
             <tr>
-              <th scope="col" className="col-check">
-                <input
-                  className="page-check"
-                  type="checkbox"
-                  aria-label="选择当前列表待移除账号"
-                  checked={allVisibleSelected}
-                  disabled={busy || candidates.length === 0}
-                  ref={(element) => {
-                    if (element) {
-                      element.indeterminate = someVisibleSelected && !allVisibleSelected;
-                    }
-                  }}
-                  onChange={onToggleVisible}
-                />
-              </th>
+              {selectable ? (
+                <th scope="col" className="col-check">
+                  <input
+                    className="page-check"
+                    type="checkbox"
+                    aria-label="选择当前列表待移除账号"
+                    checked={allVisibleSelected}
+                    disabled={busy || candidates.length === 0}
+                    ref={(element) => {
+                      if (element) {
+                        element.indeterminate = someVisibleSelected && !allVisibleSelected;
+                      }
+                    }}
+                    onChange={onToggleVisible}
+                  />
+                </th>
+              ) : null}
               {columns.map((column, index) => {
                 const width = widths[column.key] ?? column.width;
                 return (
@@ -383,7 +436,11 @@ function RemovedAccountsTable({
                 );
               })}
               <FillerHeaderCell />
-              <th scope="col" className="col-actions">
+              <th
+                scope="col"
+                className="col-actions"
+                style={{ width: REMOVED_ACTIONS_COLUMN_WIDTH }}
+              >
                 <span className="sr-only">操作</span>
               </th>
             </tr>
@@ -391,21 +448,30 @@ function RemovedAccountsTable({
           <tbody>
             {candidates.map((candidate) => {
               const error = errors[candidate.accountId];
+              const rowClass = [
+                selectedSet.has(candidate.accountId) ? "is-selected" : null,
+                highlightKey === candidate.accountId ? "is-context-target" : null,
+              ]
+                .filter(Boolean)
+                .join(" ");
               return (
                 <tr
                   key={candidate.accountId}
-                  className={selected.has(candidate.accountId) ? "is-selected" : undefined}
+                  className={rowClass || undefined}
+                  data-config-account={candidate.accountId}
                 >
-                  <td className="col-check">
-                    <input
-                      className="row-check"
-                      type="checkbox"
-                      aria-label={`选择 ${candidate.label}`}
-                      checked={selected.has(candidate.accountId)}
-                      disabled={busy}
-                      onChange={() => onToggleRow(candidate)}
-                    />
-                  </td>
+                  {selectable ? (
+                    <td className="col-check">
+                      <input
+                        className="row-check"
+                        type="checkbox"
+                        aria-label={`选择 ${candidate.label}`}
+                        checked={selectedSet.has(candidate.accountId)}
+                        disabled={busy}
+                        onChange={() => onToggleRow?.(candidate)}
+                      />
+                    </td>
+                  ) : null}
                   {columns.map((column) => {
                     switch (column.key) {
                       case "account":
@@ -455,18 +521,21 @@ function RemovedAccountsTable({
                     }
                   })}
                   <FillerBodyCell />
-                  <td className="col-actions">
+                  <td className="col-actions" style={{ width: REMOVED_ACTIONS_COLUMN_WIDTH }}>
                     <button
                       className="btn btn-secondary btn-sm"
                       type="button"
                       disabled={busy}
-                      title={error ?? "移除本地账号与域名缓存（会先确认）"}
+                      data-account-action={candidate.accountId}
+                      title={actionTitle(candidate, error)}
                       aria-label={
-                        error ? `重试移除 ${candidate.label}：${error}` : `移除 ${candidate.label}`
+                        error
+                          ? `重试${actionLabel} ${candidate.label}：${error}`
+                          : `${actionLabel} ${candidate.label}`
                       }
-                      onClick={() => onRemoveRow(candidate)}
+                      onClick={() => onActionRow(candidate)}
                     >
-                      {error ? "重试" : "移除"}
+                      {error ? "重试" : actionLabel}
                     </button>
                   </td>
                 </tr>
@@ -479,7 +548,7 @@ function RemovedAccountsTable({
   );
 }
 
-export function AccountImportDialog({ open, onClose, onImported }: Props) {
+export function AccountImportDialog({ open, focusAccountId = null, onClose, onImported }: Props) {
   const { notify } = useToast();
   const [data, setData] = useState<AccountImportList | null>(null);
   const [activeFile, setActiveFile] = useState("");
@@ -507,6 +576,19 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
   const [openingPicker, setOpeningPicker] = useState(false);
   const [importProgress, setImportProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState<string | null>(null);
+  const [rowEditor, setRowEditor] = useState<RowEditorState | null>(null);
+  const [rowSaving, setRowSaving] = useState(false);
+  const [rowError, setRowError] = useState<string | null>(null);
+  const [adoptTarget, setAdoptTarget] = useState<AccountRemovalCandidate | null>(null);
+  const [adoptBusy, setAdoptBusy] = useState(false);
+  const [adoptError, setAdoptError] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{
+    kind: "row" | "account";
+    key: string;
+    token: number;
+  } | null>(null);
+  const [highlightKey, setHighlightKey] = useState<string | null>(null);
+  const focusHandledRef = useRef<string | null>(null);
   const directoryValidation = useAccountDirectoryValidation();
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const runRef = useRef(0);
@@ -545,6 +627,15 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
         setDirectoryDraft("");
         setDirectoryError(null);
         setOpeningPicker(false);
+        setRowEditor(null);
+        setRowSaving(false);
+        setRowError(null);
+        setAdoptTarget(null);
+        setAdoptBusy(false);
+        setAdoptError(null);
+        setFocusRequest(null);
+        setHighlightKey(null);
+        focusHandledRef.current = null;
         directoryValidation.reset();
       }
 
@@ -589,7 +680,9 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
   const confirmingRemoval = removeDialogTargets.length > 0;
   const confirmingApply = applyPlan !== null;
   const confirmingClean = cleanPlan !== null;
-  const confirmingAny = confirmingRemoval || confirmingApply || confirmingClean;
+  const confirmingAdopt = adoptTarget !== null;
+  const confirmingAny = confirmingRemoval || confirmingApply || confirmingClean || confirmingAdopt;
+  const editingRow = rowEditor !== null;
   const busy =
     loading ||
     reloading ||
@@ -599,13 +692,15 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
     openingPicker ||
     removeBusy ||
     applyBusy ||
-    cleanBusy;
+    cleanBusy ||
+    rowSaving ||
+    adoptBusy;
 
   useEffect(() => {
     if (!open) return;
     const refreshOnFocus = () => {
       if (document.visibilityState !== "visible") return;
-      if (busy || confirmingAny) return;
+      if (busy || confirmingAny || editingRow) return;
       void loadLatest(true);
     };
     window.addEventListener("focus", refreshOnFocus);
@@ -614,12 +709,16 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [open, busy, confirmingAny, loadLatest]);
+  }, [open, busy, confirmingAny, editingRow, loadLatest]);
 
   useEffect(() => {
     if (!data) return;
     if (activeFile === REMOVED_TAB) {
       if (data.removedAccounts.length === 0) setActiveFile(data.files[0]?.name ?? "");
+      return;
+    }
+    if (activeFile === UNMANAGED_TAB) {
+      if (data.unmanagedAccounts.length === 0) setActiveFile(data.files[0]?.name ?? "");
       return;
     }
     if (!data.files.some((file) => file.name === activeFile)) {
@@ -650,10 +749,13 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
   }, [allRows]);
 
   const removedAccounts = data?.removedAccounts ?? [];
+  const unmanagedAccounts = data?.unmanagedAccounts ?? [];
   const renamedRows = useMemo(() => allRows.filter((row) => row.renamedFrom !== null), [allRows]);
   const canApplyChanges = importableRows.length > 0 || removedAccounts.length > 0;
   const isRemovedTab = activeFile === REMOVED_TAB && removedAccounts.length > 0;
-  const activeFileData = isRemovedTab
+  const isUnmanagedTab = activeFile === UNMANAGED_TAB && unmanagedAccounts.length > 0;
+  const isConfigListTab = isRemovedTab || isUnmanagedTab;
+  const activeFileData = isConfigListTab
     ? null
     : (data?.files.find((file) => file.name === activeFile) ?? data?.files[0] ?? null);
 
@@ -719,6 +821,22 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
         .includes(needle),
     );
   }, [removedAccounts, query]);
+  const filteredUnmanaged = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return unmanagedAccounts;
+    return unmanagedAccounts.filter((candidate) =>
+      [
+        candidate.label,
+        candidate.accountId,
+        candidate.provider,
+        accountStatusLabel(candidate),
+        String(candidate.domainCount),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [unmanagedAccounts, query]);
   const selectedRemovedCandidates = useMemo(
     () => removedAccounts.filter((candidate) => selectedRemoved.has(candidate.accountId)),
     [removedAccounts, selectedRemoved],
@@ -730,6 +848,202 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
     selectedRemoved.has(candidate.accountId),
   );
   const hasFilter = query.trim() !== "";
+
+  useEffect(() => {
+    if (!open) {
+      focusHandledRef.current = null;
+      return;
+    }
+    if (!data || !focusAccountId) return;
+    if (focusHandledRef.current === focusAccountId) return;
+    focusHandledRef.current = focusAccountId;
+    const file = data.files.find((item) =>
+      item.rows.some((row) => row.existingAccountId === focusAccountId),
+    );
+    if (file) {
+      const row = file.rows.find((item) => item.existingAccountId === focusAccountId);
+      setActiveFile(file.name);
+      if (row) {
+        setFocusRequest({
+          kind: "row",
+          key: `${file.name}#${row.row}`,
+          token: Date.now(),
+        });
+      }
+      return;
+    }
+    if (data.removedAccounts.some((candidate) => candidate.accountId === focusAccountId)) {
+      setActiveFile(REMOVED_TAB);
+      setFocusRequest({ kind: "account", key: focusAccountId, token: Date.now() });
+      return;
+    }
+    if (data.unmanagedAccounts.some((candidate) => candidate.accountId === focusAccountId)) {
+      setActiveFile(UNMANAGED_TAB);
+      setFocusRequest({ kind: "account", key: focusAccountId, token: Date.now() });
+    }
+  }, [open, data, focusAccountId]);
+
+  useEffect(() => {
+    if (!focusRequest || !data) return;
+    // 这些状态变化需要让焦点定位在最新渲染结果上重试。
+    void activeFile;
+    void rowEditor;
+    void confirmingAny;
+    const target =
+      focusRequest.kind === "row"
+        ? Array.from(document.querySelectorAll<HTMLElement>("[data-import-row]")).find(
+            (element) => element.getAttribute("data-import-row") === focusRequest.key,
+          )
+        : Array.from(document.querySelectorAll<HTMLElement>("[data-config-account]")).find(
+            (element) => element.getAttribute("data-config-account") === focusRequest.key,
+          );
+    if (!target) return;
+    target.scrollIntoView({ block: "nearest" });
+    const focusTarget =
+      focusRequest.kind === "row"
+        ? target.querySelector<HTMLElement>('[data-row-action="edit"]')
+        : target.querySelector<HTMLElement>("[data-account-action]");
+    focusTarget?.focus({ preventScroll: true });
+    setHighlightKey(focusRequest.key);
+    setFocusRequest(null);
+  }, [focusRequest, activeFile, data, rowEditor, confirmingAny]);
+
+  useEffect(() => {
+    if (!highlightKey) return;
+    const timer = window.setTimeout(() => setHighlightKey(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [highlightKey]);
+
+  function openEditRow(file: AccountImportFile, item: DisplayRow) {
+    if (file.error || busy) return;
+    const masked = new Set(file.preview.maskedColumns);
+    setRowEditor({
+      mode: "edit",
+      file,
+      rowNumber: item.rowNumber,
+      values: file.preview.columns.map((_, index) =>
+        masked.has(index) ? "" : (item.values[index] ?? ""),
+      ),
+    });
+    setRowError(null);
+  }
+
+  function openCreateRow(file: AccountImportFile) {
+    if (file.error || file.preview.columns.length === 0 || busy) return;
+    setRowEditor({
+      mode: "create",
+      file,
+      rowNumber: null,
+      values: file.preview.columns.map(() => ""),
+    });
+    setRowError(null);
+  }
+
+  function closeRowEditor() {
+    if (rowSaving) return;
+    setRowEditor(null);
+    setRowError(null);
+  }
+
+  function updateRowEditorValue(index: number, value: string) {
+    setRowEditor((current) =>
+      current
+        ? { ...current, values: current.values.map((item, i) => (i === index ? value : item)) }
+        : current,
+    );
+    if (rowError) setRowError(null);
+  }
+
+  async function saveRowEditor() {
+    if (!rowEditor || rowSaving) return;
+    const editor = rowEditor;
+    setRowSaving(true);
+    setRowError(null);
+    try {
+      const result =
+        editor.mode === "edit"
+          ? await updateAccountImportRow({
+              file: editor.file.name,
+              fileHash: editor.file.fileHash,
+              row: editor.rowNumber as number,
+              values: editor.values,
+            })
+          : await createAccountImportRow({
+              file: editor.file.name,
+              fileHash: editor.file.fileHash,
+              values: editor.values,
+            });
+      const savedFile = editor.file.name;
+      const savedRow =
+        editor.mode === "edit"
+          ? editor.rowNumber
+          : (result.files.find((file) => file.name === savedFile)?.rows.at(-1)?.row ?? null);
+      setRowEditor(null);
+      await loadLatest(true);
+      setActiveFile(savedFile);
+      if (savedRow !== null) {
+        setFocusRequest({ kind: "row", key: `${savedFile}#${savedRow}`, token: Date.now() });
+      }
+      onImported();
+      notify(
+        "ok",
+        "已写入 CSV",
+        "配置行已保存但尚未应用到本地账号；请点击“应用配置变更/导入”更新本地账号。",
+      );
+    } catch (caught) {
+      setRowError(errorMessage(caught));
+    } finally {
+      setRowSaving(false);
+    }
+  }
+
+  function openAdoptDialog(candidate: AccountRemovalCandidate) {
+    if (busy || confirmingAny) return;
+    setAdoptError(null);
+    setAdoptTarget(candidate);
+  }
+
+  function closeAdoptDialog() {
+    if (adoptBusy) return;
+    setAdoptTarget(null);
+    setAdoptError(null);
+  }
+
+  async function confirmAdopt() {
+    if (!adoptTarget || adoptBusy || adoptBlockedReason) return;
+    const target = adoptTarget;
+    setAdoptBusy(true);
+    setAdoptError(null);
+    try {
+      const result = await adoptAccountToConfig({ accountId: target.accountId });
+      const matchedFile = result.files.find((file) =>
+        file.rows.some((row) => row.existingAccountId === target.accountId),
+      );
+      const matchedRow = matchedFile?.rows.find(
+        (row) => row.existingAccountId === target.accountId,
+      );
+      setAdoptTarget(null);
+      await loadLatest(true);
+      if (matchedFile) setActiveFile(matchedFile.name);
+      if (matchedFile && matchedRow) {
+        setFocusRequest({
+          kind: "row",
+          key: `${matchedFile.name}#${matchedRow.row}`,
+          token: Date.now(),
+        });
+      }
+      onImported();
+      notify(
+        "ok",
+        "已写入 CSV 并纳入配置",
+        `已追加到 ${matchedFile?.name ?? "对应 CSV"} 并转为配置来源；账号与本地域名缓存保留。`,
+      );
+    } catch (caught) {
+      setAdoptError(errorMessage(caught));
+    } finally {
+      setAdoptBusy(false);
+    }
+  }
 
   function toggle(row: AccountImportRow) {
     if (!isImportable(row)) return;
@@ -776,12 +1090,12 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
   }
 
   function openRemoveDialog(targets: AccountRemovalCandidate[]) {
-    if (targets.length === 0 || removeBusy || applyBusy || cleanBusy) return;
+    if (targets.length === 0 || removeBusy || applyBusy || cleanBusy || adoptBusy) return;
     setRemoveDialogTargets(targets);
   }
 
   function openApplyDialog() {
-    if (applyBusy || cleanBusy || removeBusy) return;
+    if (applyBusy || cleanBusy || removeBusy || adoptBusy) return;
     if (importableRows.length === 0 && removedAccounts.length > 0) {
       openRemoveDialog(removedAccounts);
       return;
@@ -1275,6 +1589,18 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
   const applyRemovedDomainCount = applyPlan
     ? applyPlan.removed.reduce((sum, candidate) => sum + candidate.domainCount, 0)
     : 0;
+  const adoptCandidateFiles = adoptTarget
+    ? (data?.files.filter((file) => !file.error && file.provider === adoptTarget.provider) ?? [])
+    : [];
+  const adoptTargetFile =
+    adoptCandidateFiles.length === 1 ? (adoptCandidateFiles[0]?.name ?? null) : null;
+  const adoptBlockedReason = !adoptTarget
+    ? null
+    : adoptCandidateFiles.length === 0
+      ? `配置目录中没有 ${PROVIDER_LABELS[adoptTarget.provider]} 对应的可解析 CSV 文件。`
+      : adoptCandidateFiles.length > 1
+        ? `配置目录中存在多个 ${PROVIDER_LABELS[adoptTarget.provider]} CSV 文件，无法确定写入目标。`
+        : null;
 
   const dialogTitle = confirmingClean
     ? "确认全新导入"
@@ -1284,14 +1610,24 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
         ? removeTargets.length === 1
           ? "确认移除账号"
           : `确认移除 ${removeTargets.length} 个账号`
-        : "同步账号配置";
+        : confirmingAdopt
+          ? "写入 CSV 并纳入配置"
+          : rowEditor
+            ? rowEditor.mode === "edit"
+              ? "编辑配置行"
+              : "新增配置行"
+            : "同步账号配置";
   const dialogSubtitle = confirmingClean
     ? "仅清空并重建本地账号与域名缓存，不影响注册商后台的域名，也不会执行 NS 变更。"
     : confirmingApply
       ? "先导入新增/更新账号，再移除待移除账号的本地数据；不影响注册商后台，也不会执行 NS 变更。"
       : confirmingRemoval
         ? "仅删除本地数据，不影响注册商后台的域名，也不会执行 NS 变更。"
-        : "以配置目录 CSV 为账号真源：预览新增、更新、标签改名与待移除账号；导入只写入本地账号与凭据，不测试连接、不同步域名。新增“全新导入”模式可清空本地账号与域名缓存后按配置重建。";
+        : confirmingAdopt
+          ? "仅把账号凭据追加到配置目录 CSV 并转为配置来源，不影响注册商后台、域名缓存与名称服务器。"
+          : rowEditor
+            ? `${rowEditor.file.name}${rowEditor.rowNumber ? ` 第 ${rowEditor.rowNumber} 行` : "（新增行）"} · 按原始 CSV 列编辑；凭据列留空保持原值；保存只写 CSV，不测试连接、不同步域名。`
+            : "以配置目录 CSV 为账号真源：可编辑或新增配置行，预览新增、更新、标签改名、待移除与未纳入 CSV 的账号；保存只写 CSV，点击应用后才更新本地账号，不测试连接、不同步域名。";
 
   const applyConfirmLabel = applyBusy
     ? "正在应用配置变更…"
@@ -1302,7 +1638,7 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
       : `确认导入 ${applyPlan?.rows.length ?? 0} 个账号`;
 
   function handleDialogClose() {
-    if (removeBusy || applyBusy || cleanBusy) return;
+    if (removeBusy || applyBusy || cleanBusy || adoptBusy || rowSaving) return;
     if (confirmingApply) {
       setApplyPlan(null);
       setApplyError(null);
@@ -1315,6 +1651,14 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
     }
     if (confirmingRemoval) {
       setRemoveDialogTargets([]);
+      return;
+    }
+    if (confirmingAdopt) {
+      closeAdoptDialog();
+      return;
+    }
+    if (rowEditor) {
+      closeRowEditor();
       return;
     }
     onClose();
@@ -1411,6 +1755,55 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
               {accountRemoveConfirmLabel(removeTargets, removeBusy)}
             </button>
           </div>
+        ) : confirmingAdopt && adoptTarget ? (
+          <div className="import-footer">
+            <span className="field-help" style={{ marginRight: "auto" }}>
+              {adoptBusy
+                ? "正在写入 CSV…"
+                : (adoptBlockedReason ?? "确认后把账号凭据写入配置目录 CSV 并转为配置来源。")}
+            </span>
+            <button
+              className="btn btn-ghost"
+              type="button"
+              disabled={adoptBusy}
+              onClick={closeAdoptDialog}
+            >
+              返回
+            </button>
+            <button
+              className="btn btn-primary"
+              type="button"
+              disabled={adoptBusy || Boolean(adoptBlockedReason)}
+              title={adoptBlockedReason ?? "把账号凭据追加到对应 CSV 并转为配置来源"}
+              onClick={() => void confirmAdopt()}
+            >
+              {adoptBusy ? "正在写入…" : "写入 CSV"}
+            </button>
+          </div>
+        ) : rowEditor ? (
+          <div className="import-footer">
+            <span className="field-help" style={{ marginRight: "auto" }}>
+              {rowSaving
+                ? "正在写入 CSV…"
+                : "保存只写入 CSV 文件，不测试连接、不同步域名；保存后再应用配置变更。"}
+            </span>
+            <button
+              className="btn btn-ghost"
+              type="button"
+              disabled={rowSaving}
+              onClick={closeRowEditor}
+            >
+              取消
+            </button>
+            <button
+              className="btn btn-primary"
+              type="button"
+              disabled={rowSaving}
+              onClick={() => void saveRowEditor()}
+            >
+              {rowSaving ? "保存中…" : "保存到 CSV"}
+            </button>
+          </div>
         ) : cleanModeActive && resetPreview && localSummary ? (
           <div className="import-footer">
             <span className="import-selection">
@@ -1477,6 +1870,14 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
               移除全部（{removedAccounts.length}）
             </button>
           </div>
+        ) : isUnmanagedTab ? (
+          <div className="import-footer">
+            <span className="import-selection">未纳入 CSV {unmanagedAccounts.length} 个账号</span>
+            <span className="import-footer-spacer" />
+            <button className="btn btn-ghost" type="button" onClick={onClose} disabled={busy}>
+              关闭
+            </button>
+          </div>
         ) : (
           <div className="import-footer">
             <span className="import-selection">
@@ -1536,7 +1937,7 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
               <Icon name="alert" size={16} />
               <div>
                 <strong>将清空全部本地账号与域名缓存</strong>：
-                {`${cleanPlan.localSummary.accounts} 个本地账号（配置来源 ${cleanPlan.localSummary.configAccounts} / 手动添加 ${cleanPlan.localSummary.manualAccounts} / Mock ${cleanPlan.localSummary.mockAccounts}）与 ${cleanPlan.localSummary.domains.toLocaleString("zh-CN")} 个域名缓存会立即删除，然后按当前配置新建 ${cleanPlan.resetPreview.importableCount} 个账号。`}
+                {`${cleanPlan.localSummary.accounts} 个本地账号（配置来源 ${cleanPlan.localSummary.configAccounts} / 未纳入 CSV ${cleanPlan.localSummary.manualAccounts} / Mock ${cleanPlan.localSummary.mockAccounts}）与 ${cleanPlan.localSummary.domains.toLocaleString("zh-CN")} 个域名缓存会立即删除，然后按当前配置新建 ${cleanPlan.resetPreview.importableCount} 个账号。`}
               </div>
             </div>
             <ul className="remove-account-list">
@@ -1544,7 +1945,7 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                 <div className="remove-account-main">
                   <strong>清空本地账号</strong>
                   <span className="remove-account-meta">
-                    配置来源 {cleanPlan.localSummary.configAccounts} · 手动添加{" "}
+                    配置来源 {cleanPlan.localSummary.configAccounts} · 未纳入 CSV{" "}
                     {cleanPlan.localSummary.manualAccounts} · Mock{" "}
                     {cleanPlan.localSummary.mockAccounts}，含全部凭据密文
                   </span>
@@ -1634,9 +2035,6 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                           </span>
                         </span>
                       </div>
-                      <span className="remove-account-count">
-                        {accountImportModeLabel(row.mode)}
-                      </span>
                     </li>
                   ))}
                 </ul>
@@ -1679,6 +2077,103 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
       ) : confirmingRemoval ? (
         <div className="remove-confirm-view">
           <AccountRemoveSummary targets={removeTargets} />
+        </div>
+      ) : confirmingAdopt && adoptTarget ? (
+        <div className="remove-confirm-view">
+          <div className="remove-body">
+            <div className="alert alert-warning">
+              <Icon name="alert" size={16} />
+              <div>
+                <strong>将把凭据写入配置目录 CSV（明文）</strong>
+                ：会按对应注册商 CSV
+                表头在文件末尾追加一行，并把该账号转为配置来源；不会修改注册商后台、本地域名缓存或名称服务器。
+              </div>
+            </div>
+            <ul className="remove-account-list">
+              <li className="remove-account-item">
+                <div className="remove-account-main">
+                  <strong title={adoptTarget.label}>{adoptTarget.label}</strong>
+                  <span className="remove-account-meta">
+                    <ProviderBadge provider={adoptTarget.provider} />
+                    <span>{accountStatusLabel(adoptTarget)}</span>
+                    <span>{adoptTarget.accountId}</span>
+                  </span>
+                </div>
+                <span className="remove-account-count">
+                  {adoptTarget.domainCount.toLocaleString("zh-CN")} 个域名缓存
+                </span>
+              </li>
+            </ul>
+            <p className="field-help">
+              {adoptBlockedReason ??
+                `${adoptTargetFile ? `写入目标：${adoptTargetFile}。` : ""}写入后账号与域名缓存保留，仅把来源从“未纳入 CSV”转为配置来源；CSV 中的明文凭据由你自行保管。`}
+            </p>
+            {adoptError ? (
+              <div className="inline-error" role="alert">
+                <Icon name="alert" size={15} />
+                <span>{adoptError}</span>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : rowEditor ? (
+        <div className="import-body">
+          <div className="form-stack">
+            <div className="callout">
+              <Icon name="info" size={15} />
+              <div>
+                按 <code>{rowEditor.file.name}</code> 的原始 CSV 列编辑。
+                {rowEditor.mode === "edit"
+                  ? " 凭据列不回填原值，留空表示保留原值；非凭据列留空会清空该列。"
+                  : " 新增行会追加到文件末尾，凭据列需要填写。"}
+                保存只写入 CSV，不测试连接、不同步域名。
+              </div>
+            </div>
+            <div className="form-grid">
+              {rowEditor.file.preview.columns.map((raw, index) => {
+                const label = raw.trim() || `列 ${index + 1}`;
+                const masked = rowEditor.file.preview.maskedColumns.includes(index);
+                const fieldId = `import-row-field-${index}`;
+                const hint =
+                  masked && rowEditor.mode === "edit"
+                    ? "（留空保持原值）"
+                    : masked
+                      ? "（凭据）"
+                      : "";
+                return (
+                  <div className="field" key={fieldId}>
+                    <label htmlFor={fieldId}>
+                      {label}
+                      {hint}
+                    </label>
+                    <input
+                      id={fieldId}
+                      type={masked ? "password" : "text"}
+                      value={rowEditor.values[index] ?? ""}
+                      autoComplete="off"
+                      disabled={rowSaving}
+                      placeholder={
+                        masked ? (rowEditor.mode === "edit" ? "留空保持原值" : "请输入凭据") : ""
+                      }
+                      onChange={(event) => updateRowEditorValue(index, event.target.value)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            {rowEditor.file.provider ? (
+              <p className="field-help">
+                注册商：{PROVIDER_LABELS[rowEditor.file.provider]} · 原始列：
+                {rowEditor.file.preview.columns.join("、")}
+              </p>
+            ) : null}
+            {rowError ? (
+              <div className="inline-error" role="alert">
+                <Icon name="alert" size={15} />
+                <span>{rowError}</span>
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : (
         <div className="import-body">
@@ -1858,7 +2353,7 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                     <Icon name="alert" size={15} />
                     <div>
                       <strong>全新导入会清空全部本地账号与域名缓存</strong>
-                      ：包括配置来源、手动添加与 Mock
+                      ：包括配置来源、未纳入 CSV 与 Mock
                       账号及全部凭据；随后按当前配置重新创建账号。不会改动注册商后台、设置与已有名称服务器操作审计。
                     </div>
                   </div>
@@ -1867,7 +2362,7 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                       <div className="remove-account-main">
                         <strong>将清空本地数据</strong>
                         <span className="remove-account-meta">
-                          配置来源 {localSummary.configAccounts} · 手动添加{" "}
+                          配置来源 {localSummary.configAccounts} · 未纳入 CSV{" "}
                           {localSummary.manualAccounts} · Mock {localSummary.mockAccounts}
                         </span>
                       </div>
@@ -1906,7 +2401,7 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                     </div>
                   ) : null}
                   <p className="field-help">
-                    全新导入不使用逐行选择：确认后会清空全部本地账号（含手动添加与
+                    全新导入不使用逐行选择：确认后会清空全部本地账号（含未纳入 CSV 与
                     Mock）、凭据密文与域名缓存，再按当前配置目录创建 live
                     账号；不测试连接、不同步域名，也不会执行 NS
                     变更。适用于想彻底丢弃本地旧状态、按配置重新开始的场景；确认后无法在面板撤销。
@@ -1927,6 +2422,9 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                     {counts.missing > 0 ? <span>{counts.missing} 个缺少凭据</span> : null}
                     {removedAccounts.length > 0 ? (
                       <span>{removedAccounts.length} 个待移除</span>
+                    ) : null}
+                    {unmanagedAccounts.length > 0 ? (
+                      <span>{unmanagedAccounts.length} 个未纳入 CSV</span>
                     ) : null}
                     {!canApplyChanges ? <span>当前配置与本地账号已对齐</span> : null}
                   </div>
@@ -1981,6 +2479,20 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                         <span className="import-tab-count">{removedAccounts.length}</span>
                       </button>
                     ) : null}
+                    {unmanagedAccounts.length > 0 ? (
+                      <button
+                        key={UNMANAGED_TAB}
+                        className="import-tab"
+                        type="button"
+                        role="tab"
+                        aria-selected={isUnmanagedTab}
+                        onClick={() => setActiveFile(UNMANAGED_TAB)}
+                      >
+                        <Icon name="users" size={14} />
+                        <span className="import-tab-name">未纳入 CSV</span>
+                        <span className="import-tab-count">{unmanagedAccounts.length}</span>
+                      </button>
+                    ) : null}
                   </div>
 
                   <div className="import-toolbar">
@@ -1989,7 +2501,13 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                       <Icon name="search" size={15} />
                       <input
                         type="search"
-                        placeholder={isRemovedTab ? "搜索待移除账号" : "搜索 CSV 内容或账号标签"}
+                        placeholder={
+                          isRemovedTab
+                            ? "搜索待移除账号"
+                            : isUnmanagedTab
+                              ? "搜索未纳入 CSV 的账号"
+                              : "搜索 CSV 内容或账号标签"
+                        }
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                       />
@@ -2011,6 +2529,27 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                         onClick={clearFilters}
                       >
                         <Icon name="x" size={12} /> 清除筛选
+                      </button>
+                    ) : null}
+                    {!isConfigListTab && activeFileData ? (
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        type="button"
+                        disabled={
+                          busy ||
+                          Boolean(activeFileData.error) ||
+                          activeFileData.preview.columns.length === 0
+                        }
+                        title={
+                          activeFileData.error
+                            ? activeFileData.error
+                            : activeFileData.preview.columns.length === 0
+                              ? "该文件没有表头，无法新增配置行"
+                              : "按当前 CSV 表头在文件末尾新增一行（仅写 CSV）"
+                        }
+                        onClick={() => openCreateRow(activeFileData)}
+                      >
+                        <Icon name="plus" size={13} /> 新增配置行
                       </button>
                     ) : null}
                   </div>
@@ -2037,22 +2576,67 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                           ) : null}
                         </div>
                       ) : (
-                        <RemovedAccountsTable
+                        <ConfigAccountsTable
                           candidates={filteredRemoved}
                           selected={selectedRemoved}
                           errors={removalErrors}
                           busy={busy}
+                          selectable
                           allVisibleSelected={allVisibleRemovedSelected}
                           someVisibleSelected={someVisibleRemovedSelected}
+                          highlightKey={highlightKey}
                           onToggleVisible={toggleVisibleRemoved}
                           onToggleRow={toggleRemoved}
-                          onRemoveRow={(candidate) => openRemoveDialog([candidate])}
+                          onActionRow={(candidate) => openRemoveDialog([candidate])}
+                          actionLabel="移除"
+                          actionTitle={(candidate, error) =>
+                            error ?? `移除 ${candidate.label} 的本地账号与域名缓存（会先确认）`
+                          }
+                          ariaLabel="待移除账号列表，可横向滚动"
+                          caption="配置文件中已不存在的本地账号列表"
                         />
                       )}
                       <p className="field-help">
                         这里列出配置来源 live 账号中已不在当前 CSV
                         的本地账号；它们不会自动删除，移除前会显示确认页核对本地域名缓存数量。移除仅删除本地账号、凭据与域名缓存，不影响注册商后台，也不会回写
                         CSV。
+                      </p>
+                    </>
+                  ) : isUnmanagedTab ? (
+                    <>
+                      {filteredUnmanaged.length === 0 ? (
+                        <div className="import-empty">
+                          <p>{hasFilter ? "没有匹配的未纳入账号。" : "没有未纳入 CSV 的账号。"}</p>
+                          {hasFilter ? (
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              type="button"
+                              onClick={clearFilters}
+                            >
+                              清除筛选
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <ConfigAccountsTable
+                          candidates={filteredUnmanaged}
+                          busy={busy}
+                          selectable={false}
+                          highlightKey={highlightKey}
+                          onActionRow={openAdoptDialog}
+                          actionLabel="写入 CSV"
+                          actionTitle={(candidate, error) =>
+                            error ??
+                            `把 ${candidate.label} 的凭据写入对应注册商 CSV 并转为配置来源（会先确认）`
+                          }
+                          ariaLabel="未纳入 CSV 的本地账号列表，可横向滚动"
+                          caption="未纳入配置目录 CSV 的本地账号列表"
+                        />
+                      )}
+                      <p className="field-help">
+                        这里列出手动添加且未在 CSV 中匹配到的本地 live 账号；写入 CSV
+                        前会显示确认页，确认后按对应注册商表头追加一行并转为配置来源，账号
+                        ID、凭据密文、域名缓存与同步状态保留。
                       </p>
                     </>
                   ) : (
@@ -2093,14 +2677,16 @@ export function AccountImportDialog({ open, onClose, onImported }: Props) {
                           busy={busy}
                           allVisibleSelected={allVisibleSelected}
                           someVisibleSelected={someVisibleSelected}
+                          highlightKey={highlightKey}
                           onToggleVisible={toggleVisible}
                           onToggleRow={toggle}
                           onImportRow={(row) => void importRows([row])}
+                          onEditRow={(item) => openEditRow(activeFileData, item)}
                         />
                       ) : null}
                       <p className="field-help">
-                        表格直接渲染 CSV
-                        原始列，凭据列显示为掩码；导入仅保存或更新本地账号与凭据，不调用注册商接口。导入后的账号尚未测试或同步，可在账号页按需“测试连接”或“同步”。每次打开、切回窗口或点击“重新读取”都会读取磁盘上的最新
+                        表格直接渲染 CSV 原始列，凭据列显示为掩码；“编辑/新增配置行”只写回
+                        CSV（凭据列留空保持原值），不测试连接、不同步域名；点击“导入/应用配置变更”后才更新本地账号与凭据，导入后的账号尚未测试或同步。每次打开、切回窗口或点击“重新读取”都会读取磁盘上的最新
                         CSV。
                       </p>
                     </>

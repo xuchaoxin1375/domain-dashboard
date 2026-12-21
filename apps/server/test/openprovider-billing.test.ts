@@ -593,19 +593,16 @@ describe("OpenProvider billing routes", () => {
     openproviderAccountId = createImportedLiveAccount(database, routeConfig, {
       provider: "openprovider",
       label: "Billing OpenProvider",
-      mode: "read_write",
       credentials: { apiKey: "route-user@example.com", apiSecret: "route-pass" },
     }).id;
     spaceshipAccountId = createImportedLiveAccount(database, routeConfig, {
       provider: "spaceship",
       label: "Spaceship Live",
-      mode: "read_write",
       credentials: { apiKey: "space-key", apiSecret: "space-secret" },
     }).id;
     mockAccountId = createMockAccount(database, {
       provider: "openprovider",
       label: "Mock OpenProvider",
-      mode: "read_only",
       masterKey: routeConfig.masterKey,
       credentials: { apiKey: "mock-user", apiSecret: "mock-pass" },
     }).id;

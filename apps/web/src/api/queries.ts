@@ -1,9 +1,7 @@
 import type {
-  AccountCreate,
   AccountSummary,
   AccountSyncPausedBatchRequest,
   AccountTestRequest,
-  AccountUpdate,
   DomainListQuery,
   DomainMatchRequest,
   NameserverApplyRequest,
@@ -21,7 +19,6 @@ import {
   advanceNameserverBatch,
   applyNameservers,
   clearWhoisHistory,
-  createAccount,
   createNameserverBatch,
   createWhoisJob,
   type DomainExportFormat,
@@ -67,7 +64,6 @@ import {
   stopNameserverBatch,
   syncAccount,
   testAccount,
-  updateAccount,
   updateSettings,
 } from "./client.js";
 
@@ -231,30 +227,6 @@ export function useDomain(id: string | null) {
     queryKey: ["domain", id],
     queryFn: () => getDomain(id as string),
     enabled: Boolean(id),
-  });
-}
-
-export function useCreateAccount() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: AccountCreate) => createAccount(input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      void queryClient.invalidateQueries({ queryKey: ["domains"] });
-      void queryClient.invalidateQueries({ queryKey: ["stats"] });
-    },
-  });
-}
-
-export function useUpdateAccount() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: AccountUpdate }) => updateAccount(id, input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      void queryClient.invalidateQueries({ queryKey: ["domains"] });
-      void queryClient.invalidateQueries({ queryKey: ["stats"] });
-    },
   });
 }
 

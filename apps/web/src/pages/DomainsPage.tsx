@@ -422,13 +422,12 @@ export function DomainsPage() {
 
   function buildDomainContextMenu(domain: DomainSummary): RowContextMenuEntry[] {
     const selectedDomain = selected.has(domain.id);
-    const readOnly = domain.accountMode !== "read_write";
     return [
       {
         kind: "item",
         id: "edit",
-        label: readOnly ? "查看详情" : "编辑",
-        icon: readOnly ? "eye" : "pencil",
+        label: "编辑",
+        icon: "pencil",
         onSelect: () => openDrawer(domain.id),
       },
       {
@@ -594,9 +593,6 @@ export function DomainsPage() {
     : undefined;
   const visibleSelectedDomains = pageItems.filter((domain) => selected.has(domain.id));
   const hiddenSelectedCount = selected.size - visibleSelectedDomains.length;
-  const skipped = visibleSelectedDomains.filter(
-    (domain) => domain.accountMode !== "read_write",
-  ).length;
   const activeDomainId = params.get("domain");
   const bucketCounts = statsQuery.data?.buckets;
   const bucketCount = (value: DomainBucketFilter): number | undefined => {
@@ -750,12 +746,6 @@ export function DomainsPage() {
                 <ProviderBadge provider={scopedAccount.provider} />
                 <span className={`kind-badge ${scopedAccount.kind}`}>
                   {scopedAccount.kind === "live" ? "真实" : "Mock"}
-                </span>
-                <span
-                  className={`mode-badge ${scopedAccount.mode === "read_write" ? "write" : ""}`}
-                >
-                  <Icon name={scopedAccount.mode === "read_write" ? "key" : "lock"} size={12} />
-                  {scopedAccount.mode === "read_write" ? "可写" : "只读"}
                 </span>
                 <span
                   className={`connection ${
@@ -1225,9 +1215,6 @@ export function DomainsPage() {
             <span className="bulk-count">已选 {selected.size} 个域名</span>
             {hiddenSelectedCount > 0 ? (
               <span className="bulk-sub"> · 其中 {hiddenSelectedCount} 个不在当前结果</span>
-            ) : null}
-            {skipped > 0 ? (
-              <span className="bulk-sub"> · {skipped} 个只读账号域名不参与名称服务器变更</span>
             ) : null}
           </div>
           <div className="bulk-actions">

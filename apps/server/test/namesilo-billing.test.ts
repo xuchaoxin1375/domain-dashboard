@@ -416,19 +416,16 @@ describe("NameSilo billing routes", () => {
     namesiloAccountId = createImportedLiveAccount(database, routeConfig, {
       provider: "namesilo",
       label: "Billing NameSilo",
-      mode: "read_write",
       credentials: { apiKey: "route-secret-key", apiSecret: "" },
     }).id;
     spaceshipAccountId = createImportedLiveAccount(database, routeConfig, {
       provider: "spaceship",
       label: "Spaceship Live",
-      mode: "read_write",
       credentials: { apiKey: "space-key", apiSecret: "space-secret" },
     }).id;
     mockAccountId = createMockAccount(database, {
       provider: "namesilo",
       label: "Mock NameSilo",
-      mode: "read_only",
       masterKey: routeConfig.masterKey,
       credentials: { apiKey: "mock-key", apiSecret: "mock-secret" },
     }).id;

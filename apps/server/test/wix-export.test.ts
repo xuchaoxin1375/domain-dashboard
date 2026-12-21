@@ -11,7 +11,6 @@ function summary(overrides: Partial<DomainSummary> = {}): DomainSummary {
     accountId: "a-wix",
     accountLabel: "Wix Demo",
     accountKind: "live",
-    accountMode: "read_write",
     accountStatus: "connected",
     accountBlocked: false,
     stopped: false,

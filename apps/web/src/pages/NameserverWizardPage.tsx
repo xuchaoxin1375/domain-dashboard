@@ -194,9 +194,7 @@ export function NameserverWizardPage() {
   const selectedCount = selected.size;
   const overLimit = selectedCount > MAX_NAMESERVER_SELECTION;
   const hasLiveSelection = selectedDomains.some((domain) => domain.accountKind === "live");
-  const summaryEligible = selectedDomains.filter(
-    (domain) => domain.accountMode === "read_write",
-  ).length;
+  const summaryEligible = selectedDomains.length;
   const plannedBatches = batchCount(detailsLoading ? 0 : summaryEligible);
   const overBatch = !detailsLoading && summaryEligible > MAX_NAMESERVER_BATCH;
 
@@ -238,7 +236,6 @@ export function NameserverWizardPage() {
   }, [candidatePage, candidatesQuery.data, candidateTotalPages]);
 
   function toggleSelected(domain: DomainSummary) {
-    if (domain.accountMode !== "read_write") return;
     const adding = !selected.has(domain.id);
     setSelected((current) => {
       const next = new Set(current);
@@ -309,9 +306,7 @@ export function NameserverWizardPage() {
 
   function selectAllVisible() {
     const slots = Math.max(0, MAX_NAMESERVER_SELECTION - selectedCount);
-    const toAdd = candidates
-      .filter((domain) => domain.accountMode === "read_write" && !selected.has(domain.id))
-      .slice(0, slots);
+    const toAdd = candidates.filter((domain) => !selected.has(domain.id)).slice(0, slots);
     if (toAdd.length === 0) return;
     setSelected((current) => {
       const next = new Set(current);
@@ -421,7 +416,7 @@ export function NameserverWizardPage() {
               <div className="wizard-card-head">
                 <h2 className="wizard-card-title">选择要变更的域名</h2>
                 <p className="wizard-card-sub">
-                  只读账号的域名会被禁用；异常状态域名可以选，但会在预览中标记风险。可先按注册商、账号或状态筛选。
+                  异常状态域名可以选，但会在预览中标记风险。可先按注册商、账号或状态筛选。
                 </p>
               </div>
               <div className="wizard-card-body">
@@ -505,7 +500,6 @@ export function NameserverWizardPage() {
                     {filterAccounts.map((account) => (
                       <option key={account.id} value={account.id}>
                         {account.label}
-                        {account.mode === "read_only" ? "（只读）" : ""}
                       </option>
                     ))}
                   </select>
@@ -608,18 +602,16 @@ export function NameserverWizardPage() {
                   ) : compactPicker ? (
                     <div className="picker-compact">
                       {candidates.map((domain) => {
-                        const readOnly = domain.accountMode !== "read_write";
                         const selectedRow = selected.has(domain.id);
                         return (
                           <label
-                            className={`picker-compact-row ${readOnly ? "is-disabled" : ""} ${selectedRow ? "is-selected" : ""}`}
+                            className={`picker-compact-row ${selectedRow ? "is-selected" : ""}`}
                             key={domain.id}
                           >
                             <input
                               className="row-check"
                               type="checkbox"
                               checked={selectedRow}
-                              disabled={readOnly}
                               onChange={() => toggleSelected(domain)}
                             />
                             <span className="picker-compact-main">
@@ -642,22 +634,10 @@ export function NameserverWizardPage() {
                               </span>
                               <span className="picker-compact-meta">
                                 <ProviderBadge provider={domain.provider} />
-                                <span
-                                  className="picker-account-cell"
-                                  title={
-                                    readOnly
-                                      ? `${domain.accountLabel}（账号只读，不能选择）`
-                                      : domain.accountLabel
-                                  }
-                                >
+                                <span className="picker-account-cell" title={domain.accountLabel}>
                                   <span className="picker-account-label">
                                     {domain.accountLabel}
                                   </span>
-                                  {readOnly ? (
-                                    <span className="picker-reason" title="账号只读，不能选择">
-                                      只读
-                                    </span>
-                                  ) : null}
                                 </span>
                                 <span className="picker-ns-cell">
                                   {domain.nameservers.length} NS
@@ -723,14 +703,12 @@ export function NameserverWizardPage() {
                         </thead>
                         <tbody>
                           {candidates.map((domain) => {
-                            const readOnly = domain.accountMode !== "read_write";
                             const selectedRow = selected.has(domain.id);
                             return (
                               <tr
-                                className={`${readOnly ? "is-disabled" : "is-clickable"} ${selectedRow ? "is-selected" : ""}`.trim()}
+                                className={`is-clickable ${selectedRow ? "is-selected" : ""}`.trim()}
                                 key={domain.id}
                                 onClick={(event) => {
-                                  if (readOnly) return;
                                   if (
                                     (event.target as HTMLElement).closest(
                                       "input, button, a, label, select, textarea",
@@ -746,13 +724,8 @@ export function NameserverWizardPage() {
                                   <input
                                     className="row-check"
                                     type="checkbox"
-                                    aria-label={
-                                      readOnly
-                                        ? `${domain.name}（账号只读，不能选择）`
-                                        : `选择 ${domain.name}`
-                                    }
+                                    aria-label={`选择 ${domain.name}`}
                                     checked={selectedRow}
-                                    disabled={readOnly}
                                     onChange={() => toggleSelected(domain)}
                                   />
                                 </td>
@@ -775,22 +748,10 @@ export function NameserverWizardPage() {
                                   <ProviderBadge provider={domain.provider} />
                                 </td>
                                 <td>
-                                  <span
-                                    className="picker-account-cell"
-                                    title={
-                                      readOnly
-                                        ? `${domain.accountLabel}（账号只读，不能选择）`
-                                        : domain.accountLabel
-                                    }
-                                  >
+                                  <span className="picker-account-cell" title={domain.accountLabel}>
                                     <span className="picker-account-label">
                                       {domain.accountLabel}
                                     </span>
-                                    {readOnly ? (
-                                      <span className="picker-reason" title="账号只读，不能选择">
-                                        只读
-                                      </span>
-                                    ) : null}
                                   </span>
                                 </td>
                                 <td className="picker-ns-cell">{domain.nameservers.length} NS</td>
@@ -883,10 +844,7 @@ export function NameserverWizardPage() {
                         selectedDomains.map((domain) => (
                           <div className="selected-domain-row" key={domain.id}>
                             <code>{domain.name}</code>
-                            <span>
-                              {domain.accountLabel}
-                              {domain.accountMode !== "read_write" ? " · 只读" : ""}
-                            </span>
+                            <span>{domain.accountLabel}</span>
                             <button
                               className="icon-btn icon-btn-sm"
                               type="button"
@@ -1040,7 +998,7 @@ export function NameserverWizardPage() {
                 ) : null}
                 <div className="callout" style={{ marginTop: 14 }}>
                   <Icon name="info" size={14} /> 执行变更会按域名所属账号调用注册商：Mock
-                  账号只更新本地演示数据，真实账号会写入并回读。只读账号的域名不会进入本次操作。
+                  账号只更新本地演示数据，真实账号会写入并回读。
                 </div>
               </div>
               <div className="wizard-card-footer">
@@ -1084,7 +1042,7 @@ export function NameserverWizardPage() {
                     将修改 {plan.summary.eligible} 个域名，分 {plannedBatches} 批执行；
                     变更后由新的名称服务器回答 DNS。
                     {plan.summary.ineligible > 0
-                      ? ` 其中 ${plan.summary.ineligible} 个只读或不可变更，已跳过。`
+                      ? ` 其中 ${plan.summary.ineligible} 个不可变更，已跳过。`
                       : ""}
                   </div>
                 </div>
@@ -1256,10 +1214,6 @@ export function NameserverWizardPage() {
               <span>可变更</span>
               <strong>{detailsLoading ? "…" : summaryEligible}</strong>
             </div>
-            <div className={`summary-metric ${selectedCount - summaryEligible > 0 ? "warn" : ""}`}>
-              <span>只读阻断</span>
-              <strong>{detailsLoading ? "…" : selectedCount - summaryEligible}</strong>
-            </div>
             <div className="summary-metric">
               <span>目标 NS</span>
               <strong>{targets.filter(Boolean).length}</strong>
@@ -1275,7 +1229,7 @@ export function NameserverWizardPage() {
             ) : (
               <div className="summary-note">
                 {step === 1
-                  ? "选择域名后继续。只读账号的域名不会进入变更；已选域名跨页、跨筛选保留。"
+                  ? "选择域名后继续。已选域名跨页、跨筛选保留。"
                   : step === 2
                     ? "目标 NS 校验通过后生成执行计划。"
                     : "确认后创建批次并打开执行详情；批次进度保存在服务端，剩余批次可回到详情页继续。"}

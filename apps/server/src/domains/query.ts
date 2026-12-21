@@ -155,7 +155,6 @@ const selectDomain = {
   accountId: domains.accountId,
   accountLabel: providerAccounts.label,
   accountKind: providerAccounts.kind,
-  accountMode: providerAccounts.mode,
   accountStatus: providerAccounts.status,
   accountLastErrorCode: providerAccounts.lastErrorCode,
   provider: domains.providerId,
@@ -181,7 +180,6 @@ type DomainRow = {
   accountId: string;
   accountLabel: string;
   accountKind: string;
-  accountMode: string;
   accountStatus: string;
   accountLastErrorCode: string | null;
   provider: string;
@@ -214,7 +212,6 @@ function toSummary(row: DomainRow): DomainSummary {
     accountId: row.accountId,
     accountLabel: row.accountLabel,
     accountKind: row.accountKind as DomainSummary["accountKind"],
-    accountMode: row.accountMode as DomainSummary["accountMode"],
     accountStatus: row.accountStatus as DomainSummary["accountStatus"],
     accountBlocked: row.accountStatus === "error" && row.accountLastErrorCode === "PROVIDER_AUTH",
     stopped: row.statusNorm === "suspended",
@@ -413,7 +410,7 @@ export function getDomainDetail(database: AppDatabase, id: string): DomainDetail
     dnssec: {
       status: dnssecStatus,
       supported,
-      canDisable: supported && dnssecStatus === "enabled" && row.accountMode === "read_write",
+      canDisable: supported && dnssecStatus === "enabled",
     },
   };
 }

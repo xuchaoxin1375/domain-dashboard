@@ -1,5 +1,4 @@
 import {
-  type AccountMode,
   type AccountOrigin,
   type AccountStatus,
   type AccountSummary,
@@ -60,7 +59,6 @@ export function toAccountSummary(row: AccountRow, domainCount: number): AccountS
     kind: row.kind as AccountSummary["kind"],
     origin: row.origin as AccountOrigin,
     label: row.label,
-    mode: row.mode as AccountMode,
     status: row.status as AccountStatus,
     capabilities: parseCapabilities(row.capabilitiesJson),
     domainCount,

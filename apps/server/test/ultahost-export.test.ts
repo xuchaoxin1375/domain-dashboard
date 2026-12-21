@@ -11,7 +11,6 @@ function summary(overrides: Partial<DomainSummary> = {}): DomainSummary {
     accountId: "a-ultahost",
     accountLabel: "Ultahost Demo",
     accountKind: "live",
-    accountMode: "read_write",
     accountStatus: "connected",
     accountBlocked: false,
     stopped: false,

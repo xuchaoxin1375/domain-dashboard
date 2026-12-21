@@ -1,35 +1,25 @@
 import {
-  ACCOUNT_MODES,
   ACCOUNT_STATUSES,
-  type AccountMode,
   type AccountSummary,
-  type AccountTestResult,
   DOMAIN_ACCOUNT_STATUS_LABELS,
   LIST_PAGE_SIZE_OPTIONS,
   type ListPageSize,
-  PROVIDER_AVAILABILITY,
-  PROVIDER_CREDENTIAL_KIND,
-  PROVIDER_INTEGRATIONS,
   PROVIDER_LABELS,
   PROVIDERS,
-  parseDomainInventoryText,
   type SyncRunCreateRequest,
   type SyncRunSkipReason,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ApiError, testConnection } from "../api/client.js";
+import { ApiError } from "../api/client.js";
 import {
   useAccounts,
-  useCreateAccount,
-  useMeta,
   useRemoveAccount,
   useSetAccountsSyncPaused,
   useSettings,
   useStats,
   useTestAccount,
-  useUpdateAccount,
 } from "../api/queries.js";
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { AccountRemoveDialog } from "../components/AccountRemoveDialog.js";
@@ -59,8 +49,6 @@ import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import {
   ACCOUNT_KIND_FILTER_LABELS,
   ACCOUNT_KIND_FILTER_VALUES,
-  ACCOUNT_MODE_FILTER_LABELS,
-  ACCOUNT_MODE_FILTER_VALUES,
   ACCOUNT_STATUS_FILTER_VALUES,
   ACCOUNT_SYNC_FILTER_LABELS,
   ACCOUNT_SYNC_FILTER_VALUES,
@@ -89,45 +77,6 @@ import {
   type AccountColumnKey,
   useAccountTablePrefs,
 } from "../lib/table-prefs.js";
-
-interface AccountForm {
-  provider: AccountSummary["provider"];
-  kind: "live" | "mock";
-  label: string;
-  mode: AccountMode;
-  credentialType: "username-password" | "token";
-  apiKey: string;
-  apiSecret: string;
-  accountId: string;
-  domainsText: string;
-  testStatus: "idle" | "testing" | "ok" | "error";
-  test: AccountTestResult | null;
-}
-
-function emptyForm(): AccountForm {
-  return {
-    provider: "spaceship",
-    kind: "live",
-    label: "",
-    mode: "read_write",
-    credentialType: "username-password",
-    apiKey: "",
-    apiSecret: "",
-    accountId: "",
-    domainsText: "",
-    testStatus: "idle",
-    test: null,
-  };
-}
-
-function modeBadge(mode: AccountMode) {
-  return (
-    <span className={`mode-badge ${mode === "read_write" ? "write" : ""}`}>
-      <Icon name={mode === "read_write" ? "key" : "lock"} size={12} />
-      {mode === "read_write" ? "可写" : "只读"}
-    </span>
-  );
-}
 
 const ACCOUNT_ACTIONS_COLUMN_WIDTH = 280;
 const ACCOUNT_SELECT_COLUMN_WIDTH = 44;
@@ -183,8 +132,6 @@ function compareAccountField(a: AccountSummary, b: AccountSummary, sort: Account
       });
     case "provider":
       return a.provider.localeCompare(b.provider);
-    case "mode":
-      return ACCOUNT_MODES.indexOf(a.mode) - ACCOUNT_MODES.indexOf(b.mode);
     case "status":
       return ACCOUNT_STATUSES.indexOf(a.status) - ACCOUNT_STATUSES.indexOf(b.status);
     case "domainCount":
@@ -214,10 +161,7 @@ function sortAccounts(
 
 export function AccountsPage() {
   const accountsQuery = useAccounts();
-  const metaQuery = useMeta();
   const statsQuery = useStats({});
-  const createAccount = useCreateAccount();
-  const updateAccount = useUpdateAccount();
   const removeAccount = useRemoveAccount();
   const testAccount = useTestAccount();
   const setSyncPaused = useSetAccountsSyncPaused();
@@ -244,14 +188,11 @@ export function AccountsPage() {
   >([]);
   const [forceError, setForceError] = useState<string | null>(null);
   const forceCancelRef = useRef<HTMLButtonElement>(null);
-  const [editing, setEditing] = useState<AccountSummary | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [importFocusId, setImportFocusId] = useState<string | null>(null);
   const [billingAccount, setBillingAccount] = useState<AccountSummary | null>(null);
   const [removing, setRemoving] = useState<AccountSummary | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
-  const [form, setForm] = useState<AccountForm>(emptyForm);
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [params, setParams] = useSearchParams();
   const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
   const filters = useMemo(
@@ -312,13 +253,9 @@ export function AccountsPage() {
   const start = (page - 1) * filters.pageSize;
   const pageAccounts = sortedAccounts.slice(start, start + filters.pageSize);
   const hasFilters = hasAccountFilters(filters);
-  const activeFilterCount = [
-    filters.provider,
-    filters.kind,
-    filters.mode,
-    filters.status,
-    filters.sync,
-  ].filter(Boolean).length;
+  const activeFilterCount = [filters.provider, filters.kind, filters.status, filters.sync].filter(
+    Boolean,
+  ).length;
   const lastAccountColumnKey = prefs.visibleColumns[prefs.visibleColumns.length - 1]?.key;
   const selectedAccounts = useMemo(
     () => accounts.filter((account) => selectedIds.has(account.id)),
@@ -386,12 +323,7 @@ export function AccountsPage() {
     updateParams({ sort: undefined, order: undefined, page: "1" });
   }, [prefs.visibleColumns, filters.sort, updateParams]);
 
-  if (
-    accountsQuery.isPending ||
-    metaQuery.isPending ||
-    statsQuery.isPending ||
-    settingsQuery.isPending
-  ) {
+  if (accountsQuery.isPending || statsQuery.isPending || settingsQuery.isPending) {
     return <LoadingScreen label="正在加载账号…" />;
   }
   if (accountsQuery.isError || statsQuery.isError) {
@@ -424,75 +356,6 @@ export function AccountsPage() {
     else forceBreakdown.none += 1;
   }
   const buckets = statsQuery.data.buckets;
-  const mockEnabled = metaQuery.data?.mockMode === true;
-  const open = createOpen || editing !== null;
-  const editingMode = editing !== null;
-  const providerLive = PROVIDER_INTEGRATIONS[form.provider] === "live" && form.kind === "live";
-  const credentialKind =
-    form.kind === "live" ? PROVIDER_CREDENTIAL_KIND[form.provider] : "key-secret";
-  const accountIdTokenMode = credentialKind === "account-id-token";
-  const openProviderModes = credentialKind === "username-password-or-token";
-  const tokenMode = openProviderModes && form.credentialType === "token";
-  const tokenFieldLabel =
-    form.provider === "namesilo" || form.provider === "wix" || form.provider === "ultahost"
-      ? "API Key"
-      : "API Token";
-  const providerNeedsSecret = credentialKind === "key-secret" || (openProviderModes && !tokenMode);
-  const credentialHint = tokenMode
-    ? tokenFieldLabel
-    : accountIdTokenMode
-      ? "Account ID、API Key 和至少一个域名"
-      : credentialKind === "username-password-or-token"
-        ? "用户名和密码"
-        : credentialKind === "key-secret"
-          ? "API Key 和 API Secret"
-          : tokenFieldLabel;
-  const parsedInventory = parseDomainInventoryText(form.domainsText);
-  const wixInventoryDomains = parsedInventory.domains;
-  const wixInventoryError =
-    accountIdTokenMode && parsedInventory.invalid.length > 0
-      ? `域名清单包含无效域名：${parsedInventory.invalid.slice(0, 3).join("、")}。`
-      : accountIdTokenMode && wixInventoryDomains.length === 0
-        ? "请至少填写一个域名作为 Wix 同步清单。"
-        : "";
-  const showWixInventoryError =
-    Boolean(wixInventoryError) &&
-    (parsedInventory.invalid.length > 0 ||
-      form.domainsText.trim() !== "" ||
-      form.testStatus === "error");
-  const credentialsChanged =
-    form.apiKey.trim() !== "" ||
-    form.apiSecret.trim() !== "" ||
-    (accountIdTokenMode && form.accountId.trim() !== "");
-  const wixInventoryChanged =
-    Boolean(editing) &&
-    accountIdTokenMode &&
-    (wixInventoryDomains.join("\n") !== (editing?.domainInventory ?? []).join("\n") ||
-      parsedInventory.invalid.length > 0);
-  const credentialsReady =
-    !providerLive ||
-    (accountIdTokenMode
-      ? form.apiKey.trim() !== "" && form.accountId.trim() !== "" && !wixInventoryError
-      : form.apiKey.trim() !== "" && (!providerNeedsSecret || form.apiSecret.trim() !== ""));
-  const saveDisabled =
-    !form.label.trim() ||
-    (!editingMode && form.testStatus !== "ok") ||
-    (editingMode && (credentialsChanged || wixInventoryChanged) && form.testStatus !== "ok") ||
-    (!editingMode && providerLive && !credentialsReady) ||
-    (accountIdTokenMode && Boolean(wixInventoryError));
-  const saveReason = !form.label.trim()
-    ? "请填写账号标签。"
-    : accountIdTokenMode && wixInventoryError
-      ? wixInventoryError
-      : !editingMode && providerLive && !credentialsReady
-        ? `请填写 ${credentialHint}。`
-        : !editingMode && form.testStatus !== "ok"
-          ? "请先测试连接。"
-          : editingMode && credentialsChanged && form.testStatus !== "ok"
-            ? "凭据已修改，请重新测试连接。"
-            : editingMode && wixInventoryChanged && form.testStatus !== "ok"
-              ? "域名清单已修改，请重新测试连接。"
-              : "";
 
   function handleImported() {
     void queryClient.invalidateQueries({ queryKey: ["accounts"] });
@@ -504,7 +367,7 @@ export function AccountsPage() {
   async function toggleSyncPaused(account: AccountSummary, skip: boolean) {
     const wasAuthBlocked = account.lastErrorCode === "PROVIDER_AUTH";
     try {
-      await updateAccount.mutateAsync({ id: account.id, input: { syncPaused: skip } });
+      await setSyncPaused.mutateAsync({ accountIds: [account.id], paused: skip });
       if (skip) {
         notify(
           "ok",
@@ -528,7 +391,6 @@ export function AccountsPage() {
       q: undefined,
       provider: undefined,
       kind: undefined,
-      mode: undefined,
       status: undefined,
       sync: undefined,
       page: "1",
@@ -540,7 +402,6 @@ export function AccountsPage() {
       q: filters.q,
       provider: filters.provider,
       kind: filters.kind,
-      mode: filters.mode,
       status: filters.status,
       sync: filters.sync,
     });
@@ -560,7 +421,6 @@ export function AccountsPage() {
     updateParams({
       provider: filterDraft.provider || undefined,
       kind: filterDraft.kind || undefined,
-      mode: filterDraft.mode || undefined,
       status: filterDraft.status || undefined,
       sync: filterDraft.sync || undefined,
       page: "1",
@@ -683,30 +543,19 @@ export function AccountsPage() {
     updateParams({ sort: key, order: nextOrder, page: "1" });
   }
 
-  function openCreate() {
-    setForm(emptyForm());
-    setErrors({});
-    setEditing(null);
-    setCreateOpen(true);
+  function openImport() {
+    setImportFocusId(null);
+    setImportOpen(true);
   }
 
-  function openEdit(account: AccountSummary) {
-    setForm({
-      provider: account.provider,
-      kind: account.kind,
-      label: account.label,
-      mode: account.mode,
-      credentialType: "username-password",
-      apiKey: "",
-      apiSecret: "",
-      accountId: "",
-      domainsText: account.provider === "wix" ? (account.domainInventory ?? []).join("\n") : "",
-      testStatus: "idle",
-      test: null,
-    });
-    setErrors({});
-    setCreateOpen(false);
-    setEditing(account);
+  function openImportForAccount(accountId: string) {
+    setImportFocusId(accountId);
+    setImportOpen(true);
+  }
+
+  function closeImport() {
+    setImportOpen(false);
+    setImportFocusId(null);
   }
 
   function openRemove(account: AccountSummary) {
@@ -748,189 +597,6 @@ export function AccountsPage() {
     }
   }
 
-  function liveCredentials() {
-    return {
-      apiKey: form.apiKey,
-      apiSecret: providerNeedsSecret ? form.apiSecret : "",
-      ...(accountIdTokenMode ? { accountId: form.accountId.trim() } : {}),
-    };
-  }
-
-  function setCredentialType(credentialType: AccountForm["credentialType"]) {
-    setForm((current) => ({
-      ...current,
-      credentialType,
-      apiKey: "",
-      apiSecret: "",
-      accountId: "",
-      testStatus: "idle",
-      test: null,
-    }));
-  }
-
-  function closeModal() {
-    setCreateOpen(false);
-    setEditing(null);
-    setErrors({});
-  }
-
-  async function runTest() {
-    const onlyInventoryChanged = Boolean(editing) && !credentialsChanged;
-    const requiredMessage = accountIdTokenMode
-      ? wixInventoryError
-        ? wixInventoryError
-        : `请填写 ${credentialHint}。`
-      : `请填写 ${credentialHint}。`;
-    if (providerLive && !credentialsReady && !onlyInventoryChanged) {
-      setForm((current) => ({
-        ...current,
-        testStatus: "error",
-        test: {
-          ok: false,
-          status: "error",
-          latencyMs: 0,
-          checkedAt: new Date().toISOString(),
-          message: requiredMessage,
-        },
-      }));
-      return;
-    }
-    if (onlyInventoryChanged && accountIdTokenMode && wixInventoryError) {
-      setForm((current) => ({
-        ...current,
-        testStatus: "error",
-        test: {
-          ok: false,
-          status: "error",
-          latencyMs: 0,
-          checkedAt: new Date().toISOString(),
-          message: wixInventoryError,
-        },
-      }));
-      return;
-    }
-    setForm((current) => ({ ...current, testStatus: "testing", test: null }));
-    try {
-      const result =
-        editing && !credentialsChanged
-          ? await testAccount.mutateAsync({
-              id: editing.id,
-              input: accountIdTokenMode ? { domainInventory: wixInventoryDomains } : undefined,
-            })
-          : await testConnection({
-              provider: form.provider,
-              kind: form.kind,
-              credentials: providerLive
-                ? liveCredentials()
-                : form.apiKey.trim() || form.apiSecret.trim()
-                  ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
-                  : undefined,
-              ...(accountIdTokenMode ? { domainInventory: wixInventoryDomains } : {}),
-            });
-      setForm((current) => ({
-        ...current,
-        testStatus: result.ok ? "ok" : "error",
-        test: result,
-      }));
-    } catch (error) {
-      setForm((current) => ({
-        ...current,
-        testStatus: "error",
-        test: {
-          ok: false,
-          status: "error",
-          latencyMs: 0,
-          checkedAt: new Date().toISOString(),
-          message: error instanceof ApiError ? error.message : "连接测试失败。",
-        },
-      }));
-    }
-  }
-
-  async function save() {
-    const nextErrors: Record<string, string> = {};
-    if (!form.label.trim()) nextErrors.label = "请填写账号标签。";
-    if (!PROVIDER_AVAILABILITY[form.provider].available) nextErrors.form = "该注册商尚未接入。";
-    if (accountIdTokenMode && wixInventoryError) nextErrors.form = wixInventoryError;
-    if (!nextErrors.form && !editingMode && form.testStatus !== "ok") {
-      nextErrors.form = "请先测试连接。";
-    }
-    if (!nextErrors.form && !editingMode && providerLive && !credentialsReady) {
-      nextErrors.form = `请填写 ${credentialHint}。`;
-    }
-    if (!nextErrors.form && editingMode && credentialsChanged && form.testStatus !== "ok") {
-      nextErrors.form = "凭据已修改，请重新测试连接。";
-    }
-    if (
-      !nextErrors.form &&
-      editingMode &&
-      !credentialsChanged &&
-      wixInventoryChanged &&
-      form.testStatus !== "ok"
-    ) {
-      nextErrors.form = "域名清单已修改，请重新测试连接。";
-    }
-    if (Object.keys(nextErrors).length > 0) {
-      setErrors(nextErrors);
-      return;
-    }
-    const credentials = providerLive
-      ? liveCredentials()
-      : credentialsChanged
-        ? { apiKey: form.apiKey || "mock", apiSecret: form.apiSecret || "mock" }
-        : undefined;
-    const reloadChanged = credentialsChanged || wixInventoryChanged;
-    try {
-      if (editing) {
-        const updated = await updateAccount.mutateAsync({
-          id: editing.id,
-          input: {
-            label: form.label.trim(),
-            mode: form.mode,
-            ...(credentials && credentialsChanged ? { credentials } : {}),
-            ...(accountIdTokenMode && wixInventoryChanged
-              ? { domainInventory: wixInventoryDomains }
-              : {}),
-          },
-        });
-        if (updated.kind === "live" && reloadChanged) {
-          if (updated.status === "error") {
-            notify("bad", "账号已更新，但同步失败", "请到账号列表点“同步”重试。");
-          } else {
-            notify("ok", "账号已更新", "已用新配置重新同步域名。");
-          }
-        } else {
-          notify(
-            "ok",
-            "账号已更新",
-            form.mode === "read_write" ? "此账号现在可以执行 NS 变更。" : "此账号现在为只读。",
-          );
-        }
-      } else {
-        const created = await createAccount.mutateAsync({
-          provider: form.provider,
-          kind: form.kind,
-          label: form.label.trim(),
-          mode: form.mode,
-          ...(credentials ? { credentials } : {}),
-          ...(accountIdTokenMode ? { domainInventory: wixInventoryDomains } : {}),
-        });
-        if (created.kind === "live") {
-          if (created.status === "error") {
-            notify("bad", "账号已添加，但同步失败", "请到账号列表点“同步”重试。");
-          } else {
-            notify("ok", "账号已添加", `已同步 ${created.domainCount} 个真实域名。`);
-          }
-        } else {
-          notify("ok", "账号已添加", "已导入 60 个 Mock 域名。");
-        }
-      }
-      closeModal();
-    } catch (error) {
-      setErrors({ form: error instanceof ApiError ? error.message : "保存失败。" });
-    }
-  }
-
   return (
     <div className={`page ${selectedAccounts.length > 0 ? "page-with-bulk" : ""}`}>
       <PageHeader
@@ -940,11 +606,8 @@ export function AccountsPage() {
           <>
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
             <SyncActions hasLiveAccounts={hasLiveAccounts} buttonClassName="btn-secondary" />
-            <button className="btn btn-secondary" type="button" onClick={() => setImportOpen(true)}>
+            <button className="btn btn-primary" type="button" onClick={openImport}>
               <Icon name="importFile" size={15} /> 同步账号配置
-            </button>
-            <button className="btn btn-primary" type="button" onClick={openCreate}>
-              <Icon name="plus" size={15} /> 添加账号
             </button>
           </>
         }
@@ -1108,18 +771,6 @@ export function AccountsPage() {
                 </button>
               </span>
             ) : null}
-            {filters.mode ? (
-              <span className="chip">
-                权限：{ACCOUNT_MODE_FILTER_LABELS[filters.mode]}
-                <button
-                  type="button"
-                  aria-label="移除权限模式筛选"
-                  onClick={() => updateParams({ mode: undefined, page: "1" })}
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              </span>
-            ) : null}
             {filters.status ? (
               <span className="chip">
                 状态：{ACCOUNT_STATUS_LABELS[filters.status]}
@@ -1192,26 +843,6 @@ export function AccountsPage() {
                 {ACCOUNT_KIND_FILTER_VALUES.map((value) => (
                   <option key={value} value={value}>
                     {ACCOUNT_KIND_FILTER_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="filter-account-mode">权限模式</label>
-              <select
-                id="filter-account-mode"
-                value={filterDraft.mode}
-                onChange={(event) =>
-                  setFilterDraft({
-                    ...filterDraft,
-                    mode: event.target.value as AccountFilterState["mode"],
-                  })
-                }
-              >
-                <option value="">全部模式</option>
-                {ACCOUNT_MODE_FILTER_VALUES.map((value) => (
-                  <option key={value} value={value}>
-                    {ACCOUNT_MODE_FILTER_LABELS[value]}
                   </option>
                 ))}
               </select>
@@ -1296,13 +927,9 @@ export function AccountsPage() {
             <Icon name="users" size={22} />
           </span>
           <h3>还没有账号</h3>
-          <p>
-            {mockEnabled
-              ? "添加一个 Spaceship、Hostinger、OpenProvider、NameSilo、Wix 或 Ultahost 账号后会同步真实域名；Mock 模式已开启，也可创建演示账号。"
-              : "添加一个 Spaceship、Hostinger、OpenProvider、NameSilo、Wix 或 Ultahost 账号后会同步真实域名。"}
-          </p>
-          <button className="btn btn-primary" type="button" onClick={openCreate}>
-            <Icon name="plus" size={15} /> 添加账号
+          <p>在配置目录 CSV 中准备账号配置，然后在“同步账号配置”中导入或编辑。</p>
+          <button className="btn btn-primary" type="button" onClick={openImport}>
+            <Icon name="importFile" size={15} /> 同步账号配置
           </button>
         </div>
       ) : pageAccounts.length === 0 ? (
@@ -1418,7 +1045,8 @@ export function AccountsPage() {
                   const authBlocked = account.lastErrorCode === "PROVIDER_AUTH";
                   const skipChecked = account.syncPaused || authBlocked;
                   const togglingSkip =
-                    updateAccount.isPending && updateAccount.variables?.id === account.id;
+                    setSyncPaused.isPending &&
+                    (setSyncPaused.variables?.accountIds.includes(account.id) ?? false);
                   const skipTitle = authBlocked
                     ? "上次同步认证失败（401/403），已自动跳过全量刷新。取消勾选可清除阻断并在下次全量刷新重试。"
                     : account.syncPaused
@@ -1468,8 +1096,6 @@ export function AccountsPage() {
                                 </span>
                               </td>
                             );
-                          case "mode":
-                            return <td key={column.key}>{modeBadge(account.mode)}</td>;
                           case "status":
                             return (
                               <td key={column.key}>
@@ -1620,8 +1246,8 @@ export function AccountsPage() {
                             className="icon-btn icon-btn-sm"
                             type="button"
                             aria-label={`编辑 ${account.label}`}
-                            title="编辑账号"
-                            onClick={() => openEdit(account)}
+                            title="在同步账号配置中编辑"
+                            onClick={() => openImportForAccount(account.id)}
                           >
                             <Icon name="pencil" size={15} />
                           </button>
@@ -1708,7 +1334,8 @@ export function AccountsPage() {
 
       <p className="meta-line" style={{ marginTop: 12 }}>
         <Icon name="shield" size={14} />{" "}
-        凭据不会出现在前端响应、日志或导出文件中。新建账号默认可写；需要只读时可在编辑弹窗中切回只读。
+        凭据不会出现在前端响应、日志或导出文件中；账号配置由配置目录 CSV
+        管理，在“同步账号配置”中编辑。
       </p>
 
       {selectedAccounts.length > 0 ? (
@@ -1866,341 +1493,10 @@ export function AccountsPage() {
         onConfirm={(options) => void confirmRemove(options)}
       />
 
-      <Dialog
-        open={open}
-        onClose={closeModal}
-        title={editingMode ? "编辑账号" : "添加账号"}
-        subtitle={
-          providerLive
-            ? `${PROVIDER_LABELS[form.provider]} 凭据只存本地密文；保存后会同步真实域名。`
-            : "Mock 注册商不访问外部 API；保存后会导入演示域名。"
-        }
-        footer={
-          <>
-            <span className="field-help" style={{ marginRight: "auto" }}>
-              {saveDisabled ? saveReason : ""}
-            </span>
-            <button className="btn btn-ghost" type="button" onClick={closeModal}>
-              取消
-            </button>
-            <button
-              className="btn btn-primary"
-              type="button"
-              disabled={saveDisabled || createAccount.isPending || updateAccount.isPending}
-              onClick={() => void save()}
-            >
-              {createAccount.isPending || updateAccount.isPending
-                ? "保存中…"
-                : editingMode
-                  ? "保存修改"
-                  : "保存账号"}
-            </button>
-          </>
-        }
-      >
-        <div className="form-stack">
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="account-provider">注册商</label>
-              <select
-                id="account-provider"
-                value={form.provider}
-                disabled={editingMode}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    provider: event.target.value as AccountForm["provider"],
-                    credentialType: "username-password",
-                    accountId: "",
-                    domainsText: "",
-                    testStatus: "idle",
-                    test: null,
-                  })
-                }
-              >
-                {PROVIDERS.map((provider) => (
-                  <option
-                    key={provider}
-                    value={provider}
-                    disabled={!PROVIDER_AVAILABILITY[provider].available}
-                  >
-                    {PROVIDER_LABELS[provider]}
-                    {PROVIDER_INTEGRATIONS[provider] === "live"
-                      ? "（真实 API）"
-                      : PROVIDER_INTEGRATIONS[provider] === "mock"
-                        ? "（Mock）"
-                        : "（待接入）"}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="account-label">账号标签</label>
-              <input
-                id="account-label"
-                value={form.label}
-                placeholder="例如：个人主账号"
-                onChange={(event) => setForm({ ...form, label: event.target.value })}
-                aria-invalid={Boolean(errors.label)}
-              />
-              {errors.label ? <span className="field-error">{errors.label}</span> : null}
-            </div>
-          </div>
-          {!editingMode && mockEnabled ? (
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={form.kind === "mock"}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    kind: event.target.checked ? "mock" : "live",
-                    credentialType: "username-password",
-                    apiKey: "",
-                    apiSecret: "",
-                    accountId: "",
-                    domainsText: "",
-                    testStatus: "idle",
-                    test: null,
-                  })
-                }
-              />
-              <span>
-                <strong>创建 Mock 演示账号</strong>
-                <br />
-                <span className="subtle">不访问真实注册商，导入 60 个演示域名。</span>
-              </span>
-            </label>
-          ) : null}
-          <div className="field">
-            <span className="field-label">写权限</span>
-            <fieldset className="segmented">
-              <legend className="sr-only">写权限</legend>
-              {ACCOUNT_MODES.map((mode) => (
-                <label key={mode}>
-                  <input
-                    type="radio"
-                    name="account-mode"
-                    value={mode}
-                    checked={form.mode === mode}
-                    onChange={() => setForm({ ...form, mode })}
-                  />
-                  {mode === "read_only" ? "只读" : "可写"}
-                </label>
-              ))}
-            </fieldset>
-            <span className="field-help">可写账号允许执行 NS 变更；需要保护时切回只读。</span>
-          </div>
-          <div className="form-divider" />
-          {openProviderModes ? (
-            <div className="field">
-              <span className="field-label">凭据方式</span>
-              <fieldset className="segmented">
-                <legend className="sr-only">凭据方式</legend>
-                <label>
-                  <input
-                    type="radio"
-                    name="credential-type"
-                    value="username-password"
-                    checked={form.credentialType === "username-password"}
-                    onChange={() => setCredentialType("username-password")}
-                  />
-                  用户名/密码
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name="credential-type"
-                    value="token"
-                    checked={form.credentialType === "token"}
-                    onChange={() => setCredentialType("token")}
-                  />
-                  API Token
-                </label>
-              </fieldset>
-              <span className="field-help">
-                {form.credentialType === "token"
-                  ? "API Token 48 小时后失效，需要手动更新。"
-                  : "服务端自动登录并缓存 token；推荐长期使用。"}
-              </span>
-            </div>
-          ) : null}
-          <div className="form-grid">
-            {accountIdTokenMode ? (
-              <div className="field">
-                <label htmlFor="account-tenant-id">Account ID</label>
-                <input
-                  id="account-tenant-id"
-                  value={form.accountId}
-                  placeholder={editingMode ? "留空表示不修改" : "Wix Account ID（GUID）"}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      accountId: event.target.value,
-                      testStatus: "idle",
-                      test: null,
-                    })
-                  }
-                  autoComplete="off"
-                />
-              </div>
-            ) : null}
-            <div className="field">
-              <label htmlFor="account-key">
-                {tokenMode
-                  ? tokenFieldLabel
-                  : providerNeedsSecret
-                    ? openProviderModes
-                      ? "用户名"
-                      : "API Key"
-                    : tokenFieldLabel}
-              </label>
-              <input
-                id="account-key"
-                type="password"
-                value={form.apiKey}
-                placeholder={
-                  editingMode
-                    ? "留空表示不修改"
-                    : providerLive
-                      ? tokenMode
-                        ? `粘贴 ${PROVIDER_LABELS[form.provider]} ${tokenFieldLabel}`
-                        : openProviderModes
-                          ? "OpenProvider 用户名"
-                          : providerNeedsSecret
-                            ? "Spaceship API Key"
-                            : `${PROVIDER_LABELS[form.provider]} ${tokenFieldLabel}`
-                      : "Mock 环境可填任意非空值"
-                }
-                onChange={(event) =>
-                  setForm({ ...form, apiKey: event.target.value, testStatus: "idle", test: null })
-                }
-                autoComplete="off"
-              />
-            </div>
-            {providerNeedsSecret ? (
-              <div className="field">
-                <label htmlFor="account-secret">{openProviderModes ? "密码" : "API Secret"}</label>
-                <input
-                  id="account-secret"
-                  type="password"
-                  value={form.apiSecret}
-                  placeholder={
-                    editingMode
-                      ? "留空表示不修改"
-                      : providerLive
-                        ? openProviderModes
-                          ? "OpenProvider 密码"
-                          : "Spaceship API Secret"
-                        : "Mock 环境可填任意非空值"
-                  }
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      apiSecret: event.target.value,
-                      testStatus: "idle",
-                      test: null,
-                    })
-                  }
-                  autoComplete="off"
-                />
-              </div>
-            ) : null}
-          </div>
-          {accountIdTokenMode ? (
-            <div className="field">
-              <label htmlFor="account-wix-domains">域名清单</label>
-              <textarea
-                id="account-wix-domains"
-                rows={4}
-                value={form.domainsText}
-                placeholder={"example.com\nshop.example.com"}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    domainsText: event.target.value,
-                    testStatus: "idle",
-                    test: null,
-                  })
-                }
-                aria-invalid={showWixInventoryError}
-                aria-describedby="account-wix-domains-help"
-              />
-              <span className="field-help" id="account-wix-domains-help">
-                Wix 公开 API
-                不提供全量域名列表，也不返回到期时间、自动续费、转移锁或生命周期状态。每行一个域名（或用逗号/分号分隔），API
-                Key 需具备 Manage Domains 权限。当前识别 {wixInventoryDomains.length} 个域名
-                {parsedInventory.invalid.length > 0
-                  ? `，${parsedInventory.invalid.length} 个无效：${parsedInventory.invalid.slice(0, 3).join("、")}`
-                  : ""}
-                。
-              </span>
-              {showWixInventoryError ? (
-                <span className="field-error">{wixInventoryError}</span>
-              ) : null}
-            </div>
-          ) : null}
-          {form.provider === "ultahost" && form.kind === "live" ? (
-            <div className="callout" id="account-ultahost-help" style={{ marginTop: 2 }}>
-              <strong>Ultahost 接入说明</strong>
-              <br />
-              使用单个 API Key（<code>x-api-key</code>），无需 API Secret。官方 API
-              不返回当前名称服务器与转移锁；NS 变更支持 2–5
-              个，提交后无法回读确认，结果会标记为“未确认”。直连被 Cloudflare 挑战时，请在仓库根{" "}
-              <code>.env</code> 配置 <code>ULTAHOST_PROXY</code>（例如{" "}
-              <code>http://127.0.0.1:7897</code>）。
-            </div>
-          ) : null}
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <button
-              className="btn btn-secondary"
-              type="button"
-              disabled={form.testStatus === "testing"}
-              onClick={() => void runTest()}
-            >
-              {form.testStatus === "testing" ? (
-                <>
-                  <Icon name="loader" size={14} className="spin" /> 测试中…
-                </>
-              ) : (
-                "测试连接"
-              )}
-            </button>
-            <span className="field-help">
-              {editingMode
-                ? "修改凭据或域名清单后需要重新测试才能保存。"
-                : providerLive
-                  ? `将调用 ${PROVIDER_LABELS[form.provider]} API 校验凭据；新增账号必须测试成功后才能保存。`
-                  : "新增账号必须测试成功后才能保存。"}
-            </span>
-          </div>
-          {form.test ? (
-            <div className={`test-result ${form.test.ok ? "ok" : "bad"}`}>
-              <Icon name={form.test.ok ? "checkCircle" : "xCircle"} size={15} />
-              <span>
-                <strong>{form.test.ok ? "连接正常" : "连接失败"}</strong>
-                {form.test.ok
-                  ? ` · ${form.test.latencyMs}ms`
-                  : ` · ${form.test.message ?? "请检查凭据。"}`}
-              </span>
-            </div>
-          ) : (
-            <div className="test-result">
-              <Icon name="info" size={15} />
-              <span>尚未测试连接。</span>
-            </div>
-          )}
-          {errors.form ? (
-            <div className="inline-error">
-              <Icon name="alert" size={15} />
-              <span>{errors.form}</span>
-            </div>
-          ) : null}
-        </div>
-      </Dialog>
       <AccountImportDialog
         open={importOpen}
-        onClose={() => setImportOpen(false)}
+        focusAccountId={importFocusId}
+        onClose={closeImport}
         onImported={handleImported}
       />
     </div>

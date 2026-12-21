@@ -170,7 +170,6 @@ function context(overrides: Partial<ProviderContext> = {}): ProviderContext {
   return {
     accountId: "account-1",
     provider: "wix",
-    mode: "read_write",
     credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account-guid" },
     domainInventory: ["Example.COM", "second.com"],
     now: new Date("2026-12-18T00:00:00.000Z"),

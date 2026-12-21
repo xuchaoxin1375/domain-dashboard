@@ -127,7 +127,6 @@ async function insertAccount(input: {
   providerId: string;
   kind: "live" | "mock";
   label: string;
-  mode: "read_write" | "read_only";
   capabilities: unknown;
 }) {
   const now = new Date("2026-12-21T00:00:00.000Z");
@@ -139,7 +138,7 @@ async function insertAccount(input: {
       kind: input.kind,
       origin: "manual",
       label: input.label,
-      mode: input.mode,
+      mode: "read_write",
       credentialsCiphertext: encryptCredentials(
         { apiKey: "reseller@example.com", apiSecret: "password" },
         config.masterKey,
@@ -444,7 +443,6 @@ beforeAll(async () => {
     providerId: "openprovider",
     kind: "live",
     label: "OpenProvider Write",
-    mode: "read_write",
     capabilities: OPENPROVIDER_CAPABILITIES,
   });
   await insertAccount({
@@ -452,7 +450,6 @@ beforeAll(async () => {
     providerId: "openprovider",
     kind: "live",
     label: "OpenProvider ReadOnly",
-    mode: "read_only",
     capabilities: OPENPROVIDER_CAPABILITIES,
   });
   await insertAccount({
@@ -460,7 +457,6 @@ beforeAll(async () => {
     providerId: "openprovider",
     kind: "mock",
     label: "OpenProvider Mock",
-    mode: "read_write",
     capabilities: MOCK_CAPABILITIES,
   });
   await insertAccount({
@@ -468,7 +464,6 @@ beforeAll(async () => {
     providerId: "spaceship",
     kind: "live",
     label: "Spaceship Write",
-    mode: "read_write",
     capabilities: SPACESHIP_CAPABILITIES,
   });
   await insertAccount({
@@ -476,7 +471,6 @@ beforeAll(async () => {
     providerId: "spaceship",
     kind: "mock",
     label: "Mock",
-    mode: "read_write",
     capabilities: MOCK_CAPABILITIES,
   });
   for (const fixture of domainFixtures) {
@@ -498,11 +492,11 @@ afterAll(async () => {
 });
 
 describe("domain DNSSEC detail", () => {
-  it("exposes normalized DNSSEC status for live, read-only, other providers and mock", async () => {
+  it("exposes normalized DNSSEC status for live, other providers and mock", async () => {
     const cases: Array<[string, Record<string, unknown>]> = [
       ["dom-op-enabled", { status: "enabled", supported: true, canDisable: true }],
       ["dom-op-off", { status: "disabled", supported: true, canDisable: false }],
-      ["dom-op-readonly", { status: "enabled", supported: true, canDisable: false }],
+      ["dom-op-readonly", { status: "enabled", supported: true, canDisable: true }],
       ["dom-op-mock", { status: "unknown", supported: false, canDisable: false }],
       ["dom-spaceship", { status: "unknown", supported: false, canDisable: false }],
     ];
@@ -708,15 +702,6 @@ describe("OpenProvider DNSSEC disable", () => {
     });
     expect(missingDomain.statusCode).toBe(404);
     expect(missingDomain.json().error.code).toBe("NOT_FOUND");
-
-    const readOnly = await app.inject({
-      method: "POST",
-      url: "/api/v1/domains/dom-op-readonly/dnssec/disable",
-      headers: authHeaders({ "idempotency-key": "dnssec-ineligible-readonly" }),
-      payload: { confirmed: true },
-    });
-    expect(readOnly.statusCode).toBe(409);
-    expect(readOnly.json().error.code).toBe("INELIGIBLE_DOMAIN");
 
     const unsupported = await app.inject({
       method: "POST",

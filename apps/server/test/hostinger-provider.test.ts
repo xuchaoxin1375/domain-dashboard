@@ -104,7 +104,6 @@ function context(): ProviderContext {
   return {
     accountId: "test",
     provider: "hostinger",
-    mode: "read_write",
     credentials: { apiKey: "token", apiSecret: "" },
     now: new Date("2026-12-14T00:00:00.000Z"),
   };

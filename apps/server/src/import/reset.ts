@@ -102,7 +102,6 @@ export function resetAccountsFromConfig(
       createImportedLiveAccount(database, config, {
         provider: row.provider,
         label: row.label,
-        mode: row.mode,
         credentials: row.credentials,
         domainInventory: row.domainInventory,
       });

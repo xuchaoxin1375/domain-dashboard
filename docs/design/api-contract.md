@@ -42,7 +42,7 @@
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | 请求体、查询参数或字段校验失败（请求的 provider 不可用时也可能为 422） |
 | 400 | `INVALID_NAMESERVER` | 目标 NS 不是合法 FQDN、数量不在 2–6 或重复 |
-| 400 | `CREDENTIALS_REQUIRED` | 缺少创建或更新账号必需的凭据或域名清单 |
+| 400 | `CREDENTIALS_REQUIRED` | 保留错误码（旧手动创建/更新入口已移除；导入缺凭据以行 `missing` 表示） |
 | 400 | `SYNC_NOT_SUPPORTED` | Mock 账号不支持手动同步或显式触发同步 |
 | 400 / 422 | `INVALID_ACCOUNT` | 账号类型不符合当前操作（非 live 账号、非配置来源账号等） |
 | 401 | `AUTH_REQUIRED` | 未登录或会话过期 |
@@ -61,7 +61,7 @@
 | 409 | `SETUP_ALREADY_COMPLETED` | 已完成首次设置 |
 | 409 | `PREVIEW_EXPIRED` | NS 预览已过期，需要重新预览 |
 | 409 | `PREVIEW_CONSUMED` | 预览已被使用 |
-| 409 | `INELIGIBLE_DOMAIN` | 预览中有域名不再满足写入条件，或只读账号尝试关闭 DNSSEC |
+| 409 | `INELIGIBLE_DOMAIN` | 预览中有域名不再满足写入条件 |
 | 409 | `DNSSEC_ACK_REQUIRED` | NS apply 或批次创建缺少必需的风险确认码，`details.riskCodes` 列出缺少的码 |
 | 409 | `BATCH_TOO_LARGE` | 超过单次选择或单批上限 |
 | 409 | `BATCH_RUN_ACTIVE` | 已有 `pending` / `running` 批次 |
@@ -83,7 +83,7 @@
 | 409 | `CONFIG_CHANGED` | 配置文件在读取后发生变化 |
 | 409 | `CONFIG_UNVERIFIED` | 配置目录无法解析或没有 CSV，无法确认账号已移除 |
 | 422 | `CONFIG_INVALID` | CSV 文件无法解析或配置内容无效 |
-| 422 | `IMPORT_ROW_NOT_FOUND` | 配置文件中找不到指定行 |
+| 404 | `IMPORT_ROW_NOT_FOUND` | 配置文件中找不到指定行 |
 | 422 | `IMPORT_ROW_NOT_IMPORTABLE` | 该行不可导入（未变化、冲突或缺少凭据） |
 | 422 | `IMPORT_EMPTY` | 配置中没有可导入的有效行 |
 | 422 | `CREDENTIALS_INVALID` | 保存的凭据无法解密，需要重新填写 |
@@ -95,7 +95,7 @@
 | 422 | `PROVIDER_REJECTED` | 注册商业务拒绝（如订单不存在或参数被拒） |
 | 429 | `RATE_LIMITED` | 登录或接口限流 |
 | 500 | `INTERNAL` | 未预期错误或服务端响应不符合契约 |
-| 500 | `CONFIG_WRITE_FAILED` | 写回账号配置文件失败（移除账号为 500） |
+| 500 | `CONFIG_WRITE_FAILED` | 写回账号配置文件失败（保存配置行、写入未纳入账号或移除账号为 500） |
 | 502 | `PROVIDER_ERROR` | 注册商返回不可分类错误或畸形响应 |
 | 502 | `PROVIDER_UNAVAILABLE` | 注册商网络或超时不可用 |
 | 502 | `SYNC_FAILED` | 账号同步失败，账号状态置为 `error` |
@@ -110,8 +110,6 @@ export const PROVIDERS = [
 ] as const;
 
 type ProviderId = "spaceship" | "hostinger" | "openprovider" | "namesilo" | "wix" | "ultahost" | "westcn" | "truehost";
-
-type AccountMode = "read_only" | "read_write";
 
 type AccountStatus = "connected" | "error" | "unknown";
 
@@ -200,7 +198,6 @@ interface Account {
   kind: "live" | "mock";
   origin: "config" | "manual";
   label: string;
-  mode: AccountMode;
   status: AccountStatus;
   capabilities: ProviderCapabilities;
   domainCount: number;
@@ -220,7 +217,7 @@ interface Account {
 
 - `domainInventory`：外部提供的域名清单（规范化、去重后）；当前仅 Wix 使用，其他注册商与 Mock 账号为空数组。Wix 无全量域名列表端点，同步按该清单逐域名读取。
 - `syncPaused`：用户勾选的“跳过全量刷新”；不影响单账号同步。
-- `origin`：账号来源；`config` 表示配置文件导入的 live 账号，`manual` 表示手动添加或 Mock 账号。配置同步只推断 `config` 来源账号的待移除状态；既有 live 账号由迁移 `0005_account_origin.sql` 回填为 `config`。
+- `origin`：账号来源；`config` 表示配置文件导入的 live 账号，`manual` 表示历史上的手动账号或 Mock 账号。配置同步只推断 `config` 来源账号的待移除状态；未匹配到 CSV 的手动 live 账号在 `unmanagedAccounts` 中列出并可“写入 CSV”转为 `config`；既有 live 账号由迁移 `0005_account_origin.sql` 回填为 `config`。账号只读/可写模式已移除，所有账号统一按可写处理。
 - `lastErrorCode` / `lastErrorMessage` / `lastErrorAt`：最近一次同步失败信息；`PROVIDER_AUTH`（401/403）会让账号在下一次全量刷新时自动标记为 `auth_blocked` 跳过。更新凭据、连接测试成功、取消跳过或成功同步后清空。
 
 ### Nameserver
@@ -240,7 +237,6 @@ interface DomainSummary {
   accountId: string;
   accountLabel: string;
   accountKind: "mock" | "live";
-  accountMode: AccountMode;
   accountStatus: AccountStatus;
   accountBlocked: boolean;
   stopped: boolean;
@@ -278,7 +274,7 @@ interface DomainDetail extends DomainSummary {
   dnssec: {
     status: "enabled" | "disabled" | "unknown";
     supported: boolean;   // provider 支持 DNSSEC 读取且账号为 live
-    canDisable: boolean;  // supported && status === "enabled" && accountMode === "read_write"
+    canDisable: boolean;  // supported && status === "enabled"
   };
 }
 ```
@@ -486,7 +482,6 @@ interface StatsSummary {
       "kind": "live",
       "origin": "config",
       "label": "个人主账号",
-      "mode": "read_write",
       "status": "connected",
       "capabilities": { "listDomains": true, "getDomain": true, "readNameservers": true, "updateNameservers": true, "dnsRecords": false, "renew": false },
       "domainCount": 420,
@@ -504,75 +499,9 @@ interface StatsSummary {
 }
 ```
 
-### `POST /accounts`
+### 已移除的手动新建/编辑账号接口
 
-请求：
-
-```json
-{
-  "provider": "spaceship",
-  "kind": "live",
-  "label": "个人主账号",
-  "mode": "read_write",
-  "credentials": {
-    "apiKey": "…",
-    "apiSecret": "…"
-  }
-}
-```
-
-约束：
-
-- `provider` 必须是当前可用 provider；未接入的 provider 返回 `422 VALIDATION_ERROR`。
-- `kind` 可选，`live` 或 `mock`；不传时按 provider 的接入状态推断。显式传 `mock` 会创建演示账号（60 个域名，不访问网络）；显式传 `live` 但 provider 没有真实适配器时返回 `422`。
-- `label` 1–80 字符。
-- 手动通过本接口创建的账号 `origin=manual`；通过账号配置导入创建的账号 `origin=config`。
-- 新增账号默认 `read_write`；需要只读保护时显式传 `read_only`。`mode` 只影响应用层写保护，不代表注册商凭据权限。
-- 凭据用 AES-256-GCM 加密后存储；响应不回传。`credentials` 可选 `accountId`（Wix Account ID），`apiKey` 上限 4096 字符。
-- 顶层可选 `domainInventory: string[]`（最多 1000 个合法主机名）；当前仅 Wix live 账号要求至少一个域名，保存前会规范化（小写、去尾点、去重），其他 provider 忽略。
-- `kind=live` 的 Spaceship 账号必须提供 `apiKey` 和 `apiSecret`；服务端再次调用 `GET /v1/domains` 校验凭据后才创建账号。
-- `kind=live` 的 Hostinger 账号只提供 `apiKey`（API Token），`apiSecret` 传空字符串；服务端调用 `GET /api/domains/v1/portfolio` 校验。
-- `kind=live` 的 OpenProvider 账号支持两种凭据：用户名 + 密码（`apiKey` / `apiSecret` 都非空），或直接 API Token（`apiKey` 为 token，`apiSecret` 为空）。服务端调用 `GET /v1/domains?limit=1` 校验；用户名/密码模式会先登录换 token。
-- `kind=live` 的 NameSilo 账号只提供单个 API Key（`apiKey`），`apiSecret` 传空字符串；服务端调用 `GET /apibatch/listDomains?pageSize=1&page=1` 校验。自动化请求统一走 `https://www.namesilo.com/apibatch`，以查询参数 `version=1&type=json&key=<API_KEY>` 传递凭据，错误消息与日志不回显 key。
-- `kind=live` 的 Wix 账号必须提供 `apiKey`（API Key）、`accountId`（Wix Account ID）与至少一个 `domainInventory` 域名；服务端以 `Authorization: <apiKey>` + `wix-account-id: <accountId>` 调用 `GET /domains/v1/registered-domains/{首个域名}` 校验（需要 Manage Domains 权限），错误不包含 API Key、Account ID 或联系人数据。
-- `kind=live` 的 Ultahost 账号只提供单个 API Key（`apiKey`），`apiSecret` 传空字符串；服务端以 `x-api-key` 调用 `GET /client-api/v1?action=get_domains&limit=1&offset=0` 校验，错误不包含 API Key 或代理凭据。如直连被 Cloudflare 挑战，返回提示配置 `ULTAHOST_PROXY` 的失败结果。
-- Spaceship 首次同步在创建请求内执行：拉取全部域名并写入本地 SQLite；同步失败时账号保留为 `error`，可调用 `POST /accounts/:id/sync` 重试。
-- Hostinger 首次同步同样在创建请求内执行：先拉列表，再补全活跃域名详情；详情请求按 90 次/分钟限流节流。
-- OpenProvider 首次同步只拉列表分页，不逐域名请求详情；授权码字段在入库前剔除。
-- NameSilo 首次同步先分页拉取 `listDomains`（`pageSize=1000`），再按默认 1000ms 间隔逐域名调用 `getDomainInfo` 补全状态、到期、NS、锁定、隐私与自动续费；详情失败保留列表字段并标记 `flags.detailMissing` 与 `syncError`，认证/限流/服务错误终止同步。
-- Wix 首次同步按 `domainInventory` 顺序逐域名调用 `GET /domains/v1/registered-domains/{domain}`（默认 1000ms 间隔，`WIX_DETAIL_DELAY_MS` 可覆盖），不请求不存在的集合端点；`icannVerification.status` 映射生命周期提示，NS、隐私/DNSSEC/保险与创建/更新时间入库；联系人、TLD 数据、待验证邮箱与 `subscriptionId` 在入库前剔除。到期日、自动续费、转移锁与生命周期状态不返回，`autoRenew`/`locked` 按未知展示与导出留空；域名级 404/拒绝保留占位记录并标记 `flags.detailMissing` 与 `syncError`，认证/限流/服务错误终止同步。
-- Ultahost 首次同步先分页读取 `get_domains`（`limit=100`，按 `meta.has_more`/`next_offset` 推进），再按默认 1000ms 间隔逐域名调用 `get_domain`（`ULTAHOST_DETAIL_DELAY_MS` 可覆盖）；同步 `status/registrationdate/expirydate/nextduedate/donotrenew/idprotection/is_premium` 等字段，`donotrenew=0` 映射自动续费开启、`idprotection=1` 映射隐私开启；官方 API 不返回当前名称服务器与转移锁，`nameservers=[]`、`locked=false` 且按未知展示；`userid/orderid/subscriptionid/additionalnotes/reminders` 与金额/支付方式在入库前剔除；详情级 404/拒绝保留列表占位并标记 `flags.detailMissing` 与 `syncError`，认证/限流/Cloudflare 挑战（`PROVIDER_EGRESS_BLOCKED`）/服务/网络错误终止同步。
-- `kind=mock` 的账号仍接受任意非空凭据，不访问真实网络，并立即生成演示域名。
-
-响应 `201`：`Account`。`domainCount` 为首次同步后的本地域名数。
-
-### `PATCH /accounts/:id`
-
-请求（至少一个字段）：
-
-```json
-{
-  "label": "新标签",
-  "mode": "read_write",
-  "syncPaused": true,
-  "credentials": { "apiKey": "…", "apiSecret": "…", "accountId": "…" },
-  "domainInventory": ["example.com"]
-}
-```
-
-约束：
-
-- `mode` 可以随时切换；切为 `read_only` 后该账号的域名不能发起 NS 变更。前端不再要求风险勾选，但会在账号表单中说明可写含义。
-- `syncPaused` 控制该账号是否参与全量刷新：`true` 跳过，`false` 恢复并清除最近一次认证失败阻断。单账号 `POST /accounts/:id/sync` 始终强制执行。
-- 凭据字段不传表示保持原值；传空对象视为无效。
-- `kind=live` 且修改凭据时，服务端先校验新凭据，再重新同步域名；同步失败时账号状态置为 `error`，但凭据和配置保留。
-- Hostinger 凭据更新时只需传 `apiKey`，`apiSecret` 传空字符串。
-- OpenProvider 更新凭据时沿用创建时的两种模式：用户名/密码两个字段都非空，或 API Token 只传 `apiKey`、`apiSecret` 为空。
-- NameSilo 更新凭据时只传 `apiKey`，`apiSecret` 传空字符串。
-- Ultahost 更新凭据时只传 `apiKey`，`apiSecret` 传空字符串；写入或同步遇到 Cloudflare 挑战时返回 `PROVIDER_EGRESS_BLOCKED` 并提示配置 `ULTAHOST_PROXY`，不视为认证失败。
-- Wix 更新凭据时必须同时提供 `apiKey` 与 `accountId`；只修改 `domainInventory` 时可不传 `credentials`，服务端使用已保存凭据与新清单重新测试连接后保存并触发同步。凭据或清单校验失败返回 `422 PROVIDER_AUTH`；清单为空返回 `400 CREDENTIALS_REQUIRED`，非法域名返回 `400 VALIDATION_ERROR`。
-- 返回更新后的 `Account`，不返回凭据。
-- 账号不存在返回 `404 NOT_FOUND`。
+`POST /accounts`、`PATCH /accounts/:id` 与 `POST /accounts/test-connection` 已移除；不再支持从面板手动新建、编辑账号或预保存测试凭据。账号凭据与域名清单统一在配置目录 CSV 中维护，通过“同步账号配置”弹窗写回 CSV 并应用（见[账号目录导入](#账号目录导入)），连接测试保留为 `POST /accounts/:id/test`。
 
 ### `POST /accounts/sync-paused`
 
@@ -593,22 +522,6 @@ interface StatsSummary {
 - `paused=true` 设置 `syncPaused=true` 与 `updatedAt`，不清除既有错误字段；`paused=false` 设置 `syncPaused=false` 并清空 `lastErrorCode`、`lastErrorMessage`、`lastErrorAt`、更新 `updatedAt`，不改变 `status`、`lastCheckedAt`、凭据、域名或配置 CSV。
 - 响应 `200` 的 `updated` 为按去重后请求顺序返回的完整 `AccountSummary` 列表，不含凭据；接口幂等。认证、会话与 CSRF 要求与现有写接口一致；日志只记录账号数量与 `paused`。
 - 批量刷新仍使用 `POST /sync-runs`：账号页“刷新所选”遵守跳过规则(`force=false`)，“强制刷新所选…”确认后以冻结目标快照的 `accountIds` 与 `force=true` 发送。
-
-### `POST /accounts/test-connection`
-
-测试尚未保存的账号连接。Spaceship、Hostinger、OpenProvider、NameSilo、Wix 和 Ultahost 会调用真实 API；`kind=mock` 不访问网络，用于表单内“测试连接”按钮。Hostinger 只需要 `apiKey`（Token），`apiSecret` 可传空字符串；OpenProvider 支持用户名/密码或 Token 两种模式；NameSilo 只需 `apiKey`（API Key），`apiSecret` 传空字符串；Wix 需要 `apiKey`、`accountId` 与 `domainInventory`（至少一个域名用于探测），可选 `domainInventory` 见 `AccountCreate`；Ultahost 只需 `apiKey`（API Key，`x-api-key`），`apiSecret` 传空字符串。
-
-请求：
-
-```json
-{
-  "provider": "spaceship",
-  "kind": "live",
-  "credentials": { "apiKey": "…", "apiSecret": "…" }
-}
-```
-
-响应与 `POST /accounts/:id/test` 相同；该端点不创建或修改账号。
 
 ### `POST /accounts/:id/test`
 
@@ -1040,15 +953,15 @@ interface OpenproviderBillingList<T> {
 
 ## 账号目录导入
 
-账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix；列映射见[账号目录导入与批量同步](account-directory-import.md)与[账号配置同步与移除账号设计](account-config-sync.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名。
+账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；列映射见[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)与[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名；CSV 行编辑/新增与未纳入账号写入也只写 CSV，随后由用户确认应用。
 
 ### `GET /import/accounts`
 
 响应包含文件名、注册商、解析动作、原始 CSV 预览、冲突信息、配置指纹、全新导入预览、本地账号统计，以及配置中已消失的待移除账号；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
 
-解析动作 `action` 取值：`create`（新建）、`update`（更新凭据、mode 或标签改名）、`unchanged`（凭据、标签与生效 mode 均与既有 live 账号一致）、`conflict`（同注册商同名 Mock 或同注册商重复标签）、`missing`（缺少凭据或 endpoint 非法）。不同注册商允许同名标签（账号身份按注册商 + 标签区分）；缺少 `label` 列时导入以 `account`/`username`/`email` 隐式生成标签。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为原 `origin=config` live 账号的更新，其余情况按新增 + 待移除处理。
+解析动作 `action` 取值：`create`（新建）、`update`（更新凭据或标签改名）、`unchanged`（凭据与标签均与既有 live 账号一致）、`conflict`（同注册商同名 Mock 或同注册商重复标签）、`missing`（缺少凭据或 endpoint 非法）；CSV 中的 `mode` 列被忽略，所有账号统一按可写处理。不同注册商允许同名标签（账号身份按注册商 + 标签区分）；缺少 `label` 列时导入以 `account`/`username`/`email` 隐式生成标签。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为原 `origin=config` live 账号的更新，其余情况按新增 + 待移除处理。
 
-`removedAccounts` 仅包含本地 `kind=live`、`origin=config` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号；手动账号与 Mock 账号不列入。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。`fingerprint` 由配置目录解析结果生成，文件增删或内容变化都会变化；`resetPreview` 返回按当前配置全部重建时的可导入/跳过行数与阻断原因；`localSummary` 返回本地账号总数、`configAccounts`、`manualAccounts`、`mockAccounts` 与本地域名缓存总数。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
+`removedAccounts` 仅包含本地 `kind=live`、`origin=config` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号；`unmanagedAccounts` 列出本地 `kind=live`、`origin=manual` 且未被任何 CSV 行匹配到的账号（含展示字段，不含凭据）。每个文件项返回 `fileHash`（原 `contentHash`）。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。`fingerprint` 由配置目录解析结果生成，文件增删或内容变化都会变化；`resetPreview` 返回按当前配置全部重建时的可导入/跳过行数与阻断原因；`localSummary` 返回本地账号总数、`configAccounts`、`manualAccounts`、`mockAccounts` 与本地域名缓存总数。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
 
 ```json
 {
@@ -1056,6 +969,7 @@ interface OpenproviderBillingList<T> {
   "files": [
     {
       "name": "openprovider.csv",
+      "fileHash": "a1b2c3d4e5f60718",
       "provider": "openprovider",
       "error": null,
       "preview": {
@@ -1070,7 +984,6 @@ interface OpenproviderBillingList<T> {
           "row": 1,
           "provider": "openprovider",
           "label": "OpenProvider",
-          "mode": "read_write",
           "action": "update",
           "existingAccountId": "…",
           "renamedFrom": null,
@@ -1086,10 +999,20 @@ interface OpenproviderBillingList<T> {
       "accountId": "…",
       "provider": "spaceship",
       "label": "CSNLIN",
-      "mode": "read_write",
       "status": "error",
       "accountBlocked": true,
       "domainCount": 406,
+      "lastListSyncAt": "2026-12-14T00:00:00.000Z"
+    }
+  ],
+  "unmanagedAccounts": [
+    {
+      "accountId": "…",
+      "provider": "namesilo",
+      "label": "Manual Account",
+      "status": "connected",
+      "accountBlocked": false,
+      "domainCount": 12,
       "lastListSyncAt": "2026-12-14T00:00:00.000Z"
     }
   ],
@@ -1122,6 +1045,42 @@ interface OpenproviderBillingList<T> {
 
 成功返回与 `GET /import/accounts` 相同的最新目录、文件与待移除账号；目录不存在、不是目录或无法读取返回 `404 CONFIG_NOT_FOUND`，且不覆盖已保存目录。保存前校验与 `POST /settings/accounts-directory/validate` 共用同一检查规则。
 
+### `POST /import/accounts/rows` 与 `PATCH /import/accounts/rows`
+
+编辑或新增配置目录 CSV 行：`POST /import/accounts/rows` 追加新行，`PATCH /import/accounts/rows` 替换指定数据行；成功返回最新 `AccountImportList`（200）。两接口只写 CSV，不调用注册商 API、不测试连接、不同步域名、不修改本地账号。
+
+请求：
+
+```json
+{ "file": "namesilo.csv", "fileHash": "a1b2c3d4e5f60718", "values": ["Alpha", "", "key-new"] }
+```
+
+```json
+{ "file": "namesilo.csv", "fileHash": "a1b2c3d4e5f60718", "row": 1, "values": ["Alpha", "", "key-new"] }
+```
+
+- `file` 仅允许目录内 basename；文件不存在返回 `404 IMPORT_FILE_NOT_FOUND`，目录不可用返回 `404 CONFIG_NOT_FOUND`。
+- `fileHash` 与当前磁盘文件不一致返回 `409 CONFIG_CHANGED`，不写文件；配置目录不存在或文件不可读同理不写文件。
+- `values` 长度必须等于表头列数；全空行、无法识别注册商、缺少/非法凭据、非法 endpoint 或非法 Wix 清单返回 `422 VALIDATION_ERROR`；编辑时 `row` 不存在返回 `404 IMPORT_ROW_NOT_FOUND`。校验失败不改文件。
+- 编辑时敏感列（`api_key`、`api_secret`、`password`、`token`、`credential` 等掩码列）传入空字符串表示保留原字段值；非敏感列空字符串清空该字段。新增行直接使用传入值。
+- 写回保留 BOM、表头、未涉及行、原有换行风格与引号；写入使用临时文件 + 原文复核后的原子替换，失败返回 `500 CONFIG_WRITE_FAILED`，原文件不变。
+- 响应与日志不返回凭据明文；日志只记录文件、行号、动作，不记录行值。
+
+### `POST /import/accounts/adopt`
+
+把未纳入 CSV 的手动 live 账号按对应注册商 CSV 表头追加一行并转为配置来源。
+
+请求：
+
+```json
+{ "accountId": "a1b2…" }
+```
+
+- 仅允许 `kind=live` 且 `origin=manual` 的账号；Mock 或配置来源账号返回 `422 INVALID_ACCOUNT`。
+- 按注册商选择配置目录中唯一可解析的 CSV 文件并按表头映射凭据/标签；无候选文件、存在多个候选文件、缺少必要列、无法表达凭据或无法保持本地账号标签时返回 `422 CONFIG_INVALID`（或文件解析错误相应状态），不修改文件与数据库。
+- 成功后仅把本地账号 `origin` 更新为 `config`，保留账号 ID、凭据密文、域名缓存、状态与同步时间；返回最新 `AccountImportList`（200），原账号对应行通常显示 `unchanged`。
+- 日志只记录账号 ID、注册商、文件名与行号，不记录凭据。
+
 ### `POST /import/accounts/apply`
 
 请求：
@@ -1130,7 +1089,7 @@ interface OpenproviderBillingList<T> {
 { "file": "openprovider.csv", "fileHash": "a1b2c3d4e5f60718", "row": 1 }
 ```
 
-服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文/mode；标签改名行同时把标签更新为新标签并保留原账号 ID、已有域名、`lastListSyncAt` 与既有 `origin`，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，返回 `action=updated`；没有同名账号时创建 live 可写账号（`origin=config`），状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。未显式指定 mode 时沿用既有账号 mode，没有既有账号时默认 `read_write`；`unchanged` 行不可导入，提交返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
+服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文与域名清单（标签改名行同时把标签更新为新标签）；标签改名行同时保留原账号 ID、已有域名、`lastListSyncAt` 与既有 `origin`，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，返回 `action=updated`；没有同名账号时创建 live 账号（`origin=config`），状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。`unchanged` 行不可导入，提交返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
 
 ```json
 {
@@ -1244,7 +1203,7 @@ interface OpenproviderBillingList<T> {
 
 ### `POST /domains/:id/dnssec/disable`
 
-仅支持 OpenProvider 可写 live 账号单域名关闭 DNSSEC，响应 `Cache-Control: no-store`。
+仅支持 OpenProvider live 账号单域名关闭 DNSSEC，响应 `Cache-Control: no-store`。
 
 请求头：`X-CSRF-Token`、`Idempotency-Key`（8–120 字符）。请求体：
 
@@ -1259,7 +1218,7 @@ interface OpenproviderBillingList<T> {
 - 回读失败返回 `status = "unknown"`、`errorCode = "READBACK_UNVERIFIED"`；回读仍开启/未知返回 `unknown` + `READBACK_MISMATCH`；PUT 被拒返回 `failed`；PUT 网络超时/不可用返回 `unknown` + `PROVIDER_UNAVAILABLE`。`failed`/`unknown` 不更新本地为关闭、不自动重试。
 - `beforeStatus`/`readbackStatus` 使用 `enabled | disabled | unknown`；`readbackStatus` 可为 `null`。响应 schema：`DnssecDisableResult`。
 - 同一 `Idempotency-Key` 同域名重复请求返回首次记录结果且不重复调用上游；同一键用于其他域名或操作返回 `409 IDEMPOTENCY_CONFLICT`。
-- 只读账号返回 `409 INELIGIBLE_DOMAIN`；非 OpenProvider/Mock 返回 `422 DNSSEC_UNSUPPORTED`；域名不存在 `404 NOT_FOUND`；缺少/非法幂等头或 `confirmed !== true` 返回 `400 VALIDATION_ERROR`；这些前置错误不创建 operation、不调用注册商写接口。
+- 账号只读/可写模式已移除，不再有只读阻断；非 OpenProvider/Mock 返回 `422 DNSSEC_UNSUPPORTED`；域名不存在 `404 NOT_FOUND`；缺少/非法幂等头或 `confirmed !== true` 返回 `400 VALIDATION_ERROR`；这些前置错误不创建 operation、不调用注册商写接口。
 - `GET /operations/:id` 仅返回 `nameservers.update` 操作；`dnssec.disable` 的详情在域名 `recentOperations` 中体现，结果由本端点同步返回。
 
 ### `POST /domains/match`
@@ -1284,15 +1243,14 @@ interface OpenproviderBillingList<T> {
   "items": [
     {
       "id": "d1b2…",
-      "name": "example.com",
-      "accountMode": "read_write"
+      "name": "example.com"
     }
   ],
   "missing": ["missing.example"]
 }
 ```
 
-- `items` 为完整 `DomainSummary`（含 `accountStatus`、`accountBlocked`、`statusNorm` 等字段），只读账号命中的域名也会返回，由客户端决定是否勾选。
+- `items` 为完整 `DomainSummary`（含 `accountStatus`、`accountBlocked`、`statusNorm` 等字段）；不再包含账号只读/可写字段，所有命中的账号域名都可参与后续操作。
 - `missing` 按规范化后的输入顺序返回未命中项。
 - 超过 500 个名称返回 `400 VALIDATION_ERROR`。
 
@@ -1403,7 +1361,6 @@ interface OpenproviderBillingList<T> {
       "accountId": "a1b2…",
       "accountLabel": "个人主账号",
       "provider": "spaceship",
-      "accountMode": "read_write",
       "accountStatus": "connected",
       "accountBlocked": false,
       "statusNorm": "active",
@@ -1414,13 +1371,7 @@ interface OpenproviderBillingList<T> {
       "riskCodes": []
     }
   ],
-  "risks": [
-    {
-      "code": "READ_ONLY_ACCOUNT",
-      "message": "2 个域名属于只读账号，不能执行变更。",
-      "domainIds": ["d3c4…", "d5e6…"]
-    }
-  ]
+  "risks": []
 }
 ```
 
@@ -1428,7 +1379,6 @@ interface OpenproviderBillingList<T> {
 
 | code | 含义 |
 |---|---|
-| `READ_ONLY_ACCOUNT` | 账号只读，域名不可写入 |
 | `ABNORMAL_STATUS` | 域名处于被停止解析、待验证、宽限或赎回等异常状态 |
 | `ALREADY_MATCHING` | 当前 NS 与目标一致 |
 | `NS_GROUP_RESET` | OpenProvider 域名使用 NS 分组，切换会解除分组；该路径尚未真实验证 |
@@ -1586,7 +1536,7 @@ interface OperationSummary {
 
 约束：
 
-- `domainIds` 1–500；服务端重新计算可执行域名，排除只读或不可变更项后写入批次清单。
+- `domainIds` 1–500；服务端重新计算可执行域名，排除不可变更项后写入批次清单。
 - 若重新计算的计划中 eligible 项包含 DNSSEC 风险码，`acknowledgedRiskCodes` 必须覆盖全部必需码，否则返回 `409 DNSSEC_ACK_REQUIRED`，`details.riskCodes` 列出缺少的码，不创建批次；无 DNSSEC 风险时可省略该字段。批次后续批内部预览与 apply 沿用创建时授权，不要求前端再次提供确认码。
 - 没有可执行域名返回 `409 NO_ELIGIBLE_DOMAINS`；已有 `pending` / `running` 批次返回 `409 BATCH_RUN_ACTIVE`。
 - 同一 `Idempotency-Key` 重复提交返回同一批次，不重复创建。

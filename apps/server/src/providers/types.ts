@@ -1,5 +1,4 @@
 import type {
-  AccountMode,
   DomainDnssecStatus,
   ProviderCapabilities,
   ProviderId,
@@ -21,7 +20,6 @@ export interface ProviderSyncEvent {
 export interface ProviderContext {
   accountId: string;
   provider: ProviderId;
-  mode: AccountMode;
   credentials: Credentials;
   /** 外部提供的域名清单；Wix 等没有全量列表接口的注册商使用，其他适配器忽略。 */
   domainInventory?: string[];

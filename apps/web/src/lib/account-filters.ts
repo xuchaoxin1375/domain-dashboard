@@ -1,5 +1,4 @@
 import {
-  type AccountMode,
   type AccountSummary,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
   type DomainAccountDisplayStatus,
@@ -12,7 +11,6 @@ import { accountDisplayStatus, accountSkipPreview } from "./sync-scope.js";
 export const ACCOUNT_STATUS_FILTER_VALUES = DOMAIN_ACCOUNT_DISPLAY_STATUSES;
 export const ACCOUNT_KIND_FILTER_VALUES = ["live", "mock"] as const;
 export type AccountKindFilter = (typeof ACCOUNT_KIND_FILTER_VALUES)[number];
-export const ACCOUNT_MODE_FILTER_VALUES: readonly AccountMode[] = ["read_write", "read_only"];
 export const ACCOUNT_SYNC_FILTER_VALUES = [
   "participating",
   "paused",
@@ -26,11 +24,6 @@ export const ACCOUNT_KIND_FILTER_LABELS: Record<AccountKindFilter, string> = {
   mock: "Mock",
 };
 
-export const ACCOUNT_MODE_FILTER_LABELS: Record<AccountMode, string> = {
-  read_write: "可写",
-  read_only: "只读",
-};
-
 export const ACCOUNT_SYNC_FILTER_LABELS: Record<AccountSyncFilter, string> = {
   participating: "将参与",
   paused: "手动跳过",
@@ -42,7 +35,6 @@ export interface AccountFilterState {
   q: string;
   provider: "" | ProviderId;
   kind: "" | AccountKindFilter;
-  mode: "" | AccountMode;
   status: "" | DomainAccountDisplayStatus;
   sync: "" | AccountSyncFilter;
 }
@@ -51,7 +43,6 @@ export const EMPTY_ACCOUNT_FILTERS: AccountFilterState = {
   q: "",
   provider: "",
   kind: "",
-  mode: "",
   status: "",
   sync: "",
 };
@@ -59,7 +50,6 @@ export const EMPTY_ACCOUNT_FILTERS: AccountFilterState = {
 export function parseAccountFilters(params: URLSearchParams): AccountFilterState {
   const provider = params.get("provider") ?? "";
   const kind = params.get("kind") ?? "";
-  const mode = params.get("mode") ?? "";
   const status = params.get("status") ?? "";
   const sync = params.get("sync") ?? "";
   return {
@@ -68,7 +58,6 @@ export function parseAccountFilters(params: URLSearchParams): AccountFilterState
     kind: ACCOUNT_KIND_FILTER_VALUES.includes(kind as AccountKindFilter)
       ? (kind as AccountKindFilter)
       : "",
-    mode: ACCOUNT_MODE_FILTER_VALUES.includes(mode as AccountMode) ? (mode as AccountMode) : "",
     status: ACCOUNT_STATUS_FILTER_VALUES.includes(status as DomainAccountDisplayStatus)
       ? (status as DomainAccountDisplayStatus)
       : "",
@@ -80,12 +69,7 @@ export function parseAccountFilters(params: URLSearchParams): AccountFilterState
 
 export function hasAccountFilters(filters: AccountFilterState): boolean {
   return Boolean(
-    filters.q.trim() ||
-      filters.provider ||
-      filters.kind ||
-      filters.mode ||
-      filters.status ||
-      filters.sync,
+    filters.q.trim() || filters.provider || filters.kind || filters.status || filters.sync,
   );
 }
 
@@ -99,7 +83,6 @@ export function filterAccounts(
   return accounts.filter((account) => {
     if (filters.provider && account.provider !== filters.provider) return false;
     if (filters.kind && account.kind !== filters.kind) return false;
-    if (filters.mode && account.mode !== filters.mode) return false;
     if (filters.status && accountDisplayStatus(account) !== filters.status) return false;
     if (filters.sync) {
       const reason = accountSkipPreview(account, skipFreshMinutes, nowMs);

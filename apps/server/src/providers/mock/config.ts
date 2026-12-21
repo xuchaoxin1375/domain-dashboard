@@ -1,10 +1,9 @@
-import type { AccountMode, ProviderId } from "@domain-dashboard/shared";
+import type { ProviderId } from "@domain-dashboard/shared";
 
 export interface MockSeedAccount {
   key: string;
   provider: ProviderId;
   label: string;
-  mode: AccountMode;
   domainCount: number;
 }
 
@@ -13,21 +12,18 @@ export const MOCK_SEED_ACCOUNTS: MockSeedAccount[] = [
     key: "mock-spaceship",
     provider: "spaceship",
     label: "个人主账号",
-    mode: "read_write",
     domainCount: 420,
   },
   {
     key: "mock-hostinger",
     provider: "hostinger",
     label: "建站项目",
-    mode: "read_only",
     domainCount: 330,
   },
   {
     key: "mock-openprovider",
     provider: "openprovider",
     label: "投资组合",
-    mode: "read_write",
     domainCount: 250,
   },
 ];

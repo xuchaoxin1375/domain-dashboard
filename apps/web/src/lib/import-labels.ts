@@ -13,7 +13,3 @@ export function accountImportCredentialLabel(kind: AccountImportCredentialKind):
   if (kind === "token") return "API Token";
   return "Key/Secret";
 }
-
-export function accountImportModeLabel(mode: AccountImportRow["mode"]): string {
-  return mode === "read_write" ? "可写" : "只读";
-}

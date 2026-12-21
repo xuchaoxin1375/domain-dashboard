@@ -1,7 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { accountCreateSchema } from "@domain-dashboard/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AccountImportError,
@@ -17,6 +16,12 @@ import {
   readImportRow,
   removeAccountConfigRow,
 } from "../src/import/account-directory.js";
+import {
+  appendCsvDataRow,
+  parseCsv,
+  replaceCsvDataRow,
+  serializeCsvRecord,
+} from "../src/import/csv.js";
 
 let directory: string;
 
@@ -43,7 +48,6 @@ function existing(overrides: Partial<ExistingImportAccount> = {}): ExistingImpor
     kind: "live",
     origin: "config",
     label: "OpenProvider",
-    mode: "read_only",
     ...overrides,
   };
 }
@@ -162,9 +166,9 @@ describe("account directory import", () => {
   it("creates multiple accounts when explicit labels are provided and no account exists", () => {
     write("openprovider.csv", "label,account,password\nNew One,user1,pass1\nNew Two,user2,pass2\n");
     const files = readImportDirectory(directory, []);
-    expect(fileAt(files).rows.map((row) => [row.label, row.action, row.mode])).toEqual([
-      ["New One", "create", "read_write"],
-      ["New Two", "create", "read_write"],
+    expect(fileAt(files).rows.map((row) => [row.label, row.action])).toEqual([
+      ["New One", "create"],
+      ["New Two", "create"],
     ]);
   });
 
@@ -219,18 +223,16 @@ describe("account directory import", () => {
       apiSecret: "",
       endpoint: "https://api.openprovider.eu/v1",
     });
-    expect(row.mode).toBe("read_write");
     expect(row.message).toBeNull();
   });
 
-  it("marks matching credentials, label and mode as unchanged instead of update", () => {
+  it("marks matching credentials and label as unchanged instead of update", () => {
     write("spaceship.csv", "label,account,api_key,api_secret\nAlpha,a,key-a,secret-a\n");
     const alpha = existing({
       id: "s1",
       providerId: "spaceship",
       origin: "config",
       label: "Alpha",
-      mode: "read_write",
       credentials: { apiKey: "key-a", apiSecret: "secret-a" },
     });
     const unchanged = rowAt(fileAt(readImportDirectory(directory, [alpha])));
@@ -242,17 +244,14 @@ describe("account directory import", () => {
       "spaceship.csv",
       "label,account,api_key,api_secret,mode\nAlpha,a,key-a,secret-a,read_only\n",
     );
-    const modeChanged = rowAt(
-      fileAt(readImportDirectory(directory, [{ ...alpha, mode: "read_write" }])),
-    );
-    expect(modeChanged.action).toBe("update");
+    const modeIgnored = rowAt(fileAt(readImportDirectory(directory, [alpha])));
+    expect(modeIgnored.action).toBe("unchanged");
 
     const credentialChanged = rowAt(
       fileAt(
         readImportDirectory(directory, [
           {
             ...alpha,
-            mode: "read_only",
             credentials: { apiKey: "key-a", apiSecret: "secret-old" },
           },
         ]),
@@ -270,7 +269,6 @@ describe("account directory import", () => {
           providerId: "spaceship",
           origin: "config",
           label: "Alpha",
-          mode: "read_only",
           credentials: { apiKey: "key-a", apiSecret: "secret-a" },
         }),
       ]),
@@ -280,7 +278,6 @@ describe("account directory import", () => {
     expect(row.existingAccountId).toBe("s1");
     expect(row.renamedFrom).toBe("Alpha");
     expect(row.label).toBe("Alpine");
-    expect(row.mode).toBe("read_only");
     expect(row.message).toContain("标签");
     expect(publicImportFile(file).rows[0]?.renamedFrom).toBe("Alpha");
   });
@@ -358,15 +355,18 @@ describe("account directory import", () => {
     expect(broken.blockedReason).toContain("unknown.csv");
   });
 
-  it("keeps an existing account mode when the CSV does not specify one", () => {
-    write("spaceship.csv", "account,api_key,api_secret\nExisting,key,secret\n");
+  it("ignores CSV mode columns and treats rows as writable", () => {
+    write("spaceship.csv", "account,api_key,api_secret,mode\nExisting,key,secret,read_only\n");
     const row = firstRow(
       readImportDirectory(directory, [
-        existing({ providerId: "spaceship", label: "Existing", mode: "read_only" }),
+        existing({
+          providerId: "spaceship",
+          label: "Existing",
+          credentials: { apiKey: "key", apiSecret: "secret" },
+        }),
       ]),
     );
-    expect(row.action).toBe("update");
-    expect(row.mode).toBe("read_only");
+    expect(row.action).toBe("unchanged");
   });
 
   it("reports unknown provider files and rejects path traversal", () => {
@@ -405,15 +405,22 @@ describe("account directory import", () => {
     expect(rowAt(afterFile, 0).fileHash).not.toBe(before.fileHash);
   });
 
-  it("defaults new accounts to read_write", () => {
-    const parsed = accountCreateSchema.parse({ provider: "spaceship", label: "Default" });
-    expect(parsed.mode).toBe("read_write");
-    expect(accountCreateSchema.parse({ provider: "spaceship", label: "Read only" }).mode).toBe(
-      "read_write",
+  it("serializes, replaces and appends CSV rows while preserving surrounding format", () => {
+    expect(serializeCsvRecord(["a", "b,c", 'say "hi"', "line\nbreak"])).toBe(
+      'a,"b,c","say ""hi""","line\nbreak"',
     );
-    expect(
-      accountCreateSchema.parse({ provider: "spaceship", label: "Locked", mode: "read_only" }).mode,
-    ).toBe("read_only");
+    const original = "\uFEFFaccount,password,api_key\r\nold,pass,key\r\nkeep,pass2,key2\r\n";
+    const replaced = replaceCsvDataRow(original, 1, ["new", "p,2", "key-new"]);
+    expect(replaced).toBe(
+      '\uFEFFaccount,password,api_key\r\nnew,"p,2",key-new\r\nkeep,pass2,key2\r\n',
+    );
+    const appended = appendCsvDataRow(original, ["extra", "", "key3"]);
+    expect(appended.endsWith("\r\nextra,,key3\r\n")).toBe(true);
+    expect(parseCsv(appended)).toHaveLength(4);
+    const noTrailing = "account,api_key\nold,key";
+    expect(appendCsvDataRow(noTrailing, ["next", "key2"])).toBe(
+      "account,api_key\nold,key\nnext,key2",
+    );
   });
 
   it("treats a recognizable header-only CSV as a zero-account file", () => {
@@ -432,7 +439,6 @@ describe("account directory import", () => {
         kind: "live",
         origin: "config",
         label: "Gone",
-        mode: "read_write",
         status: "unknown",
         accountBlocked: false,
         lastListSyncAt: null,
@@ -444,7 +450,6 @@ describe("account directory import", () => {
         kind: "live",
         origin: "manual",
         label: "Manual",
-        mode: "read_write",
         status: "connected",
         accountBlocked: false,
         lastListSyncAt: null,
@@ -456,7 +461,6 @@ describe("account directory import", () => {
         kind: "mock",
         origin: "manual",
         label: "Mock",
-        mode: "read_write",
         status: "connected",
         accountBlocked: false,
         lastListSyncAt: null,
@@ -470,7 +474,6 @@ describe("account directory import", () => {
         accountId: "gone",
         provider: "spaceship",
         label: "Gone",
-        mode: "read_write",
         status: "unknown",
         accountBlocked: false,
         domainCount: 3,
@@ -487,7 +490,6 @@ describe("account directory import", () => {
         kind: "live",
         origin: "config",
         label: "A",
-        mode: "read_write",
         status: "connected",
         accountBlocked: false,
         lastListSyncAt: null,
@@ -524,7 +526,6 @@ describe("account directory import", () => {
         kind: "live",
         origin: "config",
         label: "Mixed",
-        mode: "read_write",
         status: "connected",
         accountBlocked: false,
         lastListSyncAt: null,
@@ -584,7 +585,6 @@ describe("account directory import", () => {
         id: "hostinger-1",
         providerId: "hostinger",
         label: "Chenzhan1111",
-        mode: "read_write",
       }),
     ];
     const result = removeAccountConfigRow(directory, existingAccounts, "hostinger-1", "hostinger");

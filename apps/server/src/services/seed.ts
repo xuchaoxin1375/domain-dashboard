@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type AccountMode, MOCK_CAPABILITIES, type ProviderId } from "@domain-dashboard/shared";
+import { MOCK_CAPABILITIES, type ProviderId } from "@domain-dashboard/shared";
 import type { AppDatabase } from "../db/client.js";
 import { domains, providerAccounts, settings } from "../db/schema.js";
 import { MOCK_NEW_ACCOUNT_DOMAIN_COUNT, MOCK_SEED_ACCOUNTS } from "../providers/mock/config.js";
@@ -78,7 +78,6 @@ export function createMockAccount(
   input: {
     provider: ProviderId;
     label: string;
-    mode: AccountMode;
     masterKey: Buffer;
     credentials: { apiKey: string; apiSecret: string };
   },
@@ -93,7 +92,7 @@ export function createMockAccount(
       kind: "mock",
       origin: "manual",
       label: input.label,
-      mode: input.mode,
+      mode: "read_write",
       credentialsCiphertext: encryptCredentials(input.credentials, input.masterKey),
       capabilitiesJson: JSON.stringify(MOCK_CAPABILITIES),
       status: "connected",
@@ -132,7 +131,7 @@ export function seedMockData(database: AppDatabase, masterKey: Buffer): void {
           kind: "mock",
           origin: "manual",
           label: account.label,
-          mode: account.mode,
+          mode: "read_write",
           credentialsCiphertext: encryptCredentials(
             { apiKey: `mock-${account.key}-key`, apiSecret: `mock-${account.key}-secret` },
             masterKey,

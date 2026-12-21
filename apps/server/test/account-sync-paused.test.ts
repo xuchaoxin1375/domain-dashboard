@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.js";
+import { createMockAccount } from "../src/services/seed.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-sync-paused-"));
 const config: AppConfig = {
@@ -35,14 +36,12 @@ let mockId = "";
 const fixedCheckedAt = new Date("2026-12-18T08:00:00.000Z");
 
 async function createAccount(label: string): Promise<string> {
-  const response = await app.inject({
-    method: "POST",
-    url: "/api/v1/accounts",
-    headers,
-    payload: { provider: "spaceship", kind: "mock", label, mode: "read_write" },
-  });
-  expect(response.statusCode).toBe(201);
-  return response.json().id as string;
+  return createMockAccount(database, {
+    provider: "spaceship",
+    label,
+    masterKey: config.masterKey,
+    credentials: { apiKey: `mock-${label}-key`, apiSecret: `mock-${label}-secret` },
+  }).id;
 }
 
 function markLive(accountId: string, options: { authError?: boolean } = {}): void {

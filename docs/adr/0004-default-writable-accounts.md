@@ -1,8 +1,8 @@
 # ADR-0004：账号默认可写，保留账号级只读安全阀
 
-- 状态：Accepted
+- 状态：Superseded by [ADR-0005](0005-account-csv-source-and-no-mode.md)（2026-12-21 彻底移除账号只读/可写模式）
 - 日期：2026-12-14
-- 关联：[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](../design/api-contract.md)、[OpenProvider 真实接入](../design/openprovider-live.md)
+- 关联：[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](../design/api-contract.md)、[OpenProvider 真实接入](../design/openprovider-live.md)、[ADR-0005](0005-account-csv-source-and-no-mode.md)
 
 ## 背景
 

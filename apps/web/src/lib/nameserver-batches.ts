@@ -220,7 +220,6 @@ const ITEM_ERROR_MESSAGES: Record<string, string> = {
   READBACK_MISMATCH: "注册商回读与目标不一致，请人工核对。",
   INTERRUPTED: "操作被服务重启中断，请先检查注册商中的实际状态。",
   NOT_FOUND: "域名已不存在。",
-  READ_ONLY_ACCOUNT: "账号为只读，未执行变更。",
 };
 
 /** Prefer a readable Chinese explanation; keep provider-specific Chinese details. */

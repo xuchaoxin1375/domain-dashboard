@@ -29,7 +29,6 @@ function existing(overrides: Partial<ExistingImportAccount> = {}): ExistingImpor
     kind: "live",
     origin: "config",
     label: "demo",
-    mode: "read_write",
     credentials: { apiKey: "sk_live_test_key", apiSecret: "" },
     ...overrides,
   };

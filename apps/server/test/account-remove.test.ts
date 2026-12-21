@@ -9,6 +9,7 @@ import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.js";
 import { HttpError } from "../src/http/errors.js";
+import { createMockAccount } from "../src/services/seed.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-account-remove-"));
 const accountsDir = path.join(dir, "domain_accounts");
@@ -178,7 +179,6 @@ describe("account config sync and removal", () => {
         accountId: gammaId,
         provider: "spaceship",
         label: "Gamma",
-        mode: "read_write",
         status: "unknown",
         accountBlocked: false,
         domainCount: 1,
@@ -257,15 +257,20 @@ describe("account config sync and removal", () => {
   });
 
   it("rejects config-row writeback for manual accounts and removes them locally", async () => {
-    const created = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts",
-      headers,
-      payload: { provider: "spaceship", kind: "mock", label: "Manual Mock", mode: "read_write" },
+    const createdMock = createMockAccount(database, {
+      provider: "spaceship",
+      label: "Manual Mock",
+      masterKey: config.masterKey,
+      credentials: { apiKey: "mock-key", apiSecret: "mock-secret" },
     });
-    expect(created.statusCode).toBe(201);
-    const mock = created.json();
-    expect(mock).toMatchObject({ kind: "mock", origin: "manual", domainCount: 60 });
+    const mock = { id: createdMock.id, domainCount: createdMock.domainCount };
+    expect(mock.domainCount).toBe(60);
+    const listed = await app.inject({ method: "GET", url: "/api/v1/accounts", headers });
+    expect(listed.json().items.find((item: { id: string }) => item.id === mock.id)).toMatchObject({
+      kind: "mock",
+      origin: "manual",
+      domainCount: 60,
+    });
 
     const rejected = await removeAccountRequest(mock.id, { removeConfigRow: true });
     expect(rejected.statusCode).toBe(422);

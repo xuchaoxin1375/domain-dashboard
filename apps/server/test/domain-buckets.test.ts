@@ -28,7 +28,7 @@ function insertAccount(input: {
       providerId: "spaceship",
       kind: "live",
       label: input.label,
-      mode: "read_only",
+      mode: "read_write",
       credentialsCiphertext: "test",
       capabilitiesJson: "{}",
       status: input.status,

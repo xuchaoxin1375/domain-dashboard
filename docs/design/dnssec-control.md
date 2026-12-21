@@ -168,7 +168,7 @@ export const DNSSEC_DS_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 interface DomainDnssecInfo {
   status: "enabled" | "disabled" | "unknown";
   supported: boolean;   // PROVIDER_DNSSEC_SUPPORTED[provider] && accountKind === "live"
-  canDisable: boolean;  // supported && status === "enabled" && accountMode === "read_write"
+  canDisable: boolean;  // supported && status === "enabled"
 }
 ```
 
@@ -190,7 +190,7 @@ interface DnssecDisableResult {
 }
 ```
 
-  - 请求前置错误：域不存在 `404 NOT_FOUND`；非 OpenProvider 或 Mock `422 DNSSEC_UNSUPPORTED`；只读账号 `409 INELIGIBLE_DOMAIN`；缺少/非法幂等头或非法 body `400 VALIDATION_ERROR`；同一幂等键用于其他域名或其他 action `409 IDEMPOTENCY_CONFLICT`。这些情况不创建 operation，不调用 OpenProvider 写接口。
+  - 请求前置错误：域不存在 `404 NOT_FOUND`；非 OpenProvider 或 Mock `422 DNSSEC_UNSUPPORTED`；缺少/非法幂等头或非法 body `400 VALIDATION_ERROR`；同一幂等键用于其他域名或其他 action `409 IDEMPOTENCY_CONFLICT`。这些情况不创建 operation，不调用 OpenProvider 写接口。账号只读/可写模式已移除，不再有只读阻断。
   - 同一幂等键重复请求（相同域名）返回已记录结果，不重复调用注册商。
   - 幂等键、domainId、before/after/readback 与逐项状态写入现有 `operations` / `operation_items`（`action = "dnssec.disable"`，`beforeJson`/`afterJson`/`readbackJson` 记录 `dnssec` 状态）；不新增表或迁移。
   - `GET /operations/:id` 保持仅用于 `nameservers.update` 操作；`dnssec.disable` 的结果由本端点同步返回。
@@ -231,7 +231,7 @@ interface DnssecDisableResult {
   - `canDisable=true` 时显示次按钮“关闭 DNSSEC…”，点击后在区块内展开确认面板（不叠加弹窗）：
     - 警告列表：将向 OpenProvider 提交关闭 DNSSEC 并移除域名 DNSKEY/注册局 DS；不会修改名称服务器；准备切 Cloudflare 应等待 DS 缓存过期（常见 24–48 小时，可用 `dig DS` 或注册局查询确认）；写入后会回读注册商状态，未确认时会提示核对。
     - 按钮：次按钮“确认关闭 DNSSEC”与“取消”，默认焦点在取消；`disabled` 提交中防重入。
-  - `enabled` 但只读账号：保留状态与风险说明，显示可见原因“只读账号不能关闭 DNSSEC”，不渲染可点击按钮。
+  - `enabled` 但 `canDisable=false`（非支持场景或状态不满足）：保留状态与风险说明，显示可见原因，不渲染可点击按钮。
   - Mock 账号：显示“Mock 账号不支持 DNSSEC 状态读取或关闭”，不渲染可点击按钮。
   - `disabled`：显示已关闭；不提供重新开启入口，说明可在注册商/DNS 服务商控制台开启。
   - `unknown`：显示未知并提示重新同步或到 OpenProvider 控制台核对，不提供写入按钮。
@@ -283,7 +283,7 @@ interface DnssecDisableResult {
 - shared 单测：状态解析（enabled/disabled/unknown/冲突/非支持 provider）、风险码常量、schema 与错误码。
 - server 单测/fixture：
   - OpenProvider 适配器读取/关闭请求体、`Idempotency-Key`、回读成功、回读失败、回读仍开启、PUT 拒绝、PUT 超时与域名 ID 回退查找。
-  - DNSSEC 服务与路由：权限/能力/只读/404/422/400/409 校验、幂等重放与冲突、成功更新本地 flags/raw、unknown 不更新本地、`recentOperations` 记录与启动恢复、敏感信息不入日志/响应。
+  - DNSSEC 服务与路由：能力/404/422/400/409 校验、幂等重放与冲突、成功更新本地 flags/raw、unknown 不更新本地、`recentOperations` 记录与启动恢复、敏感信息不入日志/响应。
   - NS 预览风险：OpenProvider 三态、其他注册商未知、24 小时最近关闭窗口与过期边界、服务端 `acknowledgedRiskCodes` 校验（apply 与批次创建）、批次内部后续批沿用授权。
 - web 组件测试：DomainDrawer 状态与操作、确认/取消/成功/失败/未确认/幂等键；NS 额外确认复选框显隐与提交；向导额外确认与 `DNSSEC_ACK_REQUIRED` 文案。
 - 契约与构建：更新 `docs/design/api-contract.md`、OpenAPI 快照并运行 `pnpm openapi:generate`；`pnpm check`、`pnpm build` 通过。

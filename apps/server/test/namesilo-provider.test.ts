@@ -158,7 +158,6 @@ function context(): ProviderContext {
   return {
     accountId: "test",
     provider: "namesilo",
-    mode: "read_write",
     credentials: { apiKey: "test-key", apiSecret: "" },
     now: new Date("2026-12-17T00:00:00.000Z"),
   };

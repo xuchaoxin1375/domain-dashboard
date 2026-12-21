@@ -110,7 +110,6 @@ function context(overrides: Partial<ProviderContext> = {}): ProviderContext {
   return {
     accountId: "account-1",
     provider: "ultahost",
-    mode: "read_write",
     credentials: { apiKey: "sk_live_secret_key", apiSecret: "" },
     now: new Date("2026-12-18T00:00:00.000Z"),
     ...overrides,

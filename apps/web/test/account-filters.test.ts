@@ -22,7 +22,6 @@ function account(
     label,
     kind: "live",
     origin: "config",
-    mode: "read_write",
     status: "connected",
     capabilities: {
       listDomains: true,
@@ -49,13 +48,12 @@ function account(
 describe("account filter helpers", () => {
   it("parses valid URL params and ignores invalid values", () => {
     const params = new URLSearchParams(
-      "q=alpha&provider=hostinger&kind=mock&mode=read_only&status=auth_failed&sync=fresh",
+      "q=alpha&provider=hostinger&kind=mock&status=auth_failed&sync=fresh&mode=read_only",
     );
     expect(parseAccountFilters(params)).toEqual({
       q: "alpha",
       provider: "hostinger",
       kind: "mock",
-      mode: "read_only",
       status: "auth_failed",
       sync: "fresh",
     });
@@ -69,7 +67,7 @@ describe("account filter helpers", () => {
     expect(hasAccountFilters({ ...EMPTY_ACCOUNT_FILTERS, status: "normal" })).toBe(true);
   });
 
-  it("filters by display status, provider, kind, mode, search and sync rules with AND", () => {
+  it("filters by display status, provider, kind, search and sync rules with AND", () => {
     const rows: AccountSummary[] = [
       account({ id: "s-normal", provider: "spaceship", label: "Space Normal" }),
       account({
@@ -85,7 +83,6 @@ describe("account filter helpers", () => {
         label: "Open Error",
         status: "error",
         lastErrorCode: "PROVIDER_DOWN",
-        mode: "read_only",
         syncPaused: true,
       }),
       account({
@@ -105,7 +102,6 @@ describe("account filter helpers", () => {
         provider: "spaceship",
         label: "Mock Space",
         kind: "mock",
-        mode: "read_only",
         domainInventory: [],
       }),
     ];
@@ -120,7 +116,6 @@ describe("account filter helpers", () => {
     expect(ids({ q: "o-error" })).toEqual(["o-error"]);
     expect(ids({ provider: "openprovider" })).toEqual(["o-error"]);
     expect(ids({ kind: "mock" })).toEqual(["m-mock"]);
-    expect(ids({ mode: "read_only" })).toEqual(["o-error", "m-mock"]);
     expect(ids({ status: "normal" })).toEqual(["s-normal", "n-fresh", "m-mock"]);
     expect(ids({ status: "auth_failed" })).toEqual(["h-auth"]);
     expect(ids({ status: "error" })).toEqual(["o-error"]);
@@ -133,6 +128,6 @@ describe("account filter helpers", () => {
     expect(ids({ provider: "hostinger", status: "auth_failed", sync: "auth_blocked" })).toEqual([
       "h-auth",
     ]);
-    expect(ids({ kind: "live", mode: "read_write", provider: "namesilo" })).toEqual(["n-fresh"]);
+    expect(ids({ kind: "live", provider: "namesilo" })).toEqual(["n-fresh"]);
   });
 });

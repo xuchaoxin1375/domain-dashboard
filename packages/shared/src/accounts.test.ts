@@ -15,7 +15,6 @@ function accountSummary(overrides: Record<string, unknown> = {}) {
     kind: "live",
     origin: "config",
     label: "Alpha",
-    mode: "read_write",
     status: "connected",
     capabilities: SPACESHIP_CAPABILITIES,
     domainCount: 3,

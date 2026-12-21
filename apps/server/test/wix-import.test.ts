@@ -30,7 +30,6 @@ function existing(overrides: Partial<ExistingImportAccount> = {}): ExistingImpor
     kind: "live",
     origin: "config",
     label: "demo",
-    mode: "read_write",
     credentials: { apiKey: "wix-key", apiSecret: "", accountId: ACCOUNT_ID },
     domainInventory: ["example.com", "shop.example.net"],
     ...overrides,

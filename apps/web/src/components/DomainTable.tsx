@@ -443,18 +443,11 @@ export function DomainTable({
                     <button
                       className="icon-btn icon-btn-sm"
                       type="button"
-                      aria-label={
-                        domain.accountMode === "read_write"
-                          ? `编辑 ${domain.name}`
-                          : `查看 ${domain.name} 详情`
-                      }
-                      title={domain.accountMode === "read_write" ? "编辑名称服务器" : "查看详情"}
+                      aria-label={`编辑 ${domain.name}`}
+                      title="编辑名称服务器"
                       onClick={() => onOpen(domain.id)}
                     >
-                      <Icon
-                        name={domain.accountMode === "read_write" ? "pencil" : "eye"}
-                        size={15}
-                      />
+                      <Icon name="pencil" size={15} />
                     </button>
                   </div>
                 </div>
@@ -619,18 +612,11 @@ export function DomainTable({
                     <button
                       className="icon-btn icon-btn-sm"
                       type="button"
-                      aria-label={
-                        domain.accountMode === "read_write"
-                          ? `编辑 ${domain.name}`
-                          : `查看 ${domain.name} 详情`
-                      }
-                      title={domain.accountMode === "read_write" ? "编辑名称服务器" : "查看详情"}
+                      aria-label={`编辑 ${domain.name}`}
+                      title="编辑名称服务器"
                       onClick={() => onOpen(domain.id)}
                     >
-                      <Icon
-                        name={domain.accountMode === "read_write" ? "pencil" : "eye"}
-                        size={15}
-                      />
+                      <Icon name="pencil" size={15} />
                     </button>
                   </span>
                 </td>

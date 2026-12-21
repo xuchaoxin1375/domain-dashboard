@@ -8,6 +8,7 @@ import type { AppConfig } from "../src/config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.js";
 import { HttpError } from "../src/http/errors.js";
 import { resetAccountsFromConfig } from "../src/import/reset.js";
+import { createMockAccount } from "../src/services/seed.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-account-reset-"));
 const accountsDir = path.join(dir, "domain_accounts");
@@ -124,14 +125,12 @@ describe("clean import (reset accounts from config)", () => {
   it("previews local totals and the fresh import plan alongside the normal diff", async () => {
     alphaId = await importLabel("Alpha");
     betaId = await importLabel("Beta");
-    const mock = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts",
-      headers,
-      payload: { provider: "spaceship", kind: "mock", label: "Local Mock", mode: "read_write" },
-    });
-    expect(mock.statusCode).toBe(201);
-    mockId = mock.json().id as string;
+    mockId = createMockAccount(database, {
+      provider: "spaceship",
+      label: "Local Mock",
+      masterKey: config.masterKey,
+      credentials: { apiKey: "mock-key", apiSecret: "mock-secret" },
+    }).id;
 
     insertDomain(alphaId, "domain-reset-alpha-1", "reset.example");
     const now = Date.now();

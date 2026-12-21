@@ -132,8 +132,6 @@ export function DashboardPage() {
   const attentionAccounts = accounts.filter((account) => account.status !== "connected");
   const healthyCount = accounts.filter((account) => account.status === "connected").length;
   const uncheckedCount = accounts.filter((account) => account.status === "unknown").length;
-  const readWriteCount = accounts.filter((account) => account.mode === "read_write").length;
-  const readOnlyCount = accounts.length - readWriteCount;
   const accountPreview = [...accounts]
     .sort(
       (a, b) =>
@@ -336,7 +334,6 @@ export function DashboardPage() {
                     <strong>{account.label}</strong>
                     <span>
                       <ProviderBadge provider={account.provider} /> ·{" "}
-                      {account.mode === "read_write" ? "可写" : "只读"} ·{" "}
                       {relativeTime(account.lastCheckedAt)}
                     </span>
                   </span>
@@ -368,8 +365,7 @@ export function DashboardPage() {
               <span>
                 {accountPreview.length === accounts.length
                   ? `共 ${accounts.length} 个账号`
-                  : `显示 ${accountPreview.length} / ${accounts.length} 个账号`}{" "}
-                · 只读 {readOnlyCount} / 可写 {readWriteCount}
+                  : `显示 ${accountPreview.length} / ${accounts.length} 个账号`}
               </span>
               <span className="health-footer-links">
                 {attentionAccounts.length > 0 ? (

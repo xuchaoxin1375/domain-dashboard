@@ -109,7 +109,7 @@ describe("domains and stats", () => {
       true,
     );
     expect(body.total).toBeLessThanOrEqual(1000);
-    expect(body.items[0].accountMode).toBeDefined();
+    expect(body.items[0]).not.toHaveProperty("accountMode");
     expect(body.items[0].accountKind).toBe("mock");
     expect(body.items[0].accountStatus).toBe("connected");
 
@@ -394,7 +394,7 @@ describe("domain name matching", () => {
     expect(body.items).toHaveLength(3);
     expect(body.items.map((item: { name: string }) => item.name)).toEqual(names);
     expect(body.missing).toEqual(["missing.example"]);
-    expect(body.items[0].accountMode).toBeDefined();
+    expect(body.items[0]).not.toHaveProperty("accountMode");
   });
 
   it("matches raw names when normalization is disabled", async () => {
@@ -423,14 +423,14 @@ describe("domain name matching", () => {
     expect(body.missing).toEqual([first.toUpperCase(), `https://${second}`]);
   });
 
-  it("returns read-only matches for the client to filter", async () => {
+  it("matches former read-only accounts without exposing a mode field", async () => {
     const list = await app.inject({
       method: "GET",
       url: "/api/v1/domains?provider=hostinger&pageSize=1",
       headers: await loginHeader(),
     });
     const domain = (list.json().items as Array<{ name: string }>)[0];
-    if (!domain) throw new Error("Seed read-only domain is missing.");
+    if (!domain) throw new Error("Seed Hostinger domain is missing.");
 
     const response = await app.inject({
       method: "POST",
@@ -440,7 +440,7 @@ describe("domain name matching", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json().items[0].accountMode).toBe("read_only");
+    expect(response.json().items[0]).not.toHaveProperty("accountMode");
   });
 
   it("rejects more than 500 names", async () => {
@@ -459,51 +459,40 @@ describe("domain name matching", () => {
 });
 
 describe("accounts", () => {
-  it("tests and creates a Mock account", async () => {
-    const test = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts/test-connection",
-      headers: authHeaders(),
-      payload: { provider: "openprovider", kind: "mock" },
-    });
-    expect(test.statusCode).toBe(200);
-    expect(test.json().ok).toBe(true);
-
-    const missing = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts/test-connection",
-      headers: authHeaders(),
-      payload: { provider: "spaceship" },
-    });
-    expect(missing.statusCode).toBe(200);
-    expect(missing.json().ok).toBe(false);
-    expect(missing.json().message).toContain("API Key");
-
-    const hostingerMissing = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts/test-connection",
-      headers: authHeaders(),
-      payload: { provider: "hostinger" },
-    });
-    expect(hostingerMissing.statusCode).toBe(200);
-    expect(hostingerMissing.json().ok).toBe(false);
-    expect(hostingerMissing.json().message).toContain("API Token");
-
-    const created = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts",
-      headers: authHeaders(),
-      payload: { provider: "openprovider", kind: "mock", label: "测试账号", mode: "read_only" },
-    });
-    expect(created.statusCode).toBe(201);
-    expect(created.json().domainCount).toBe(60);
-    expect(created.json().kind).toBe("mock");
+  it("lists seeded mock accounts without exposing mode and supports connection tests", async () => {
     const accounts = await app.inject({
       method: "GET",
       url: "/api/v1/accounts",
       headers: await loginHeader(),
     });
-    expect(accounts.json().items).toHaveLength(4);
+    expect(accounts.statusCode).toBe(200);
+    const items = accounts.json().items as Array<{ id: string; kind: string }>;
+    expect(items).toHaveLength(3);
+    expect(items.every((item) => item.kind === "mock")).toBe(true);
+    expect(items[0]).not.toHaveProperty("mode");
+
+    const test = await app.inject({
+      method: "POST",
+      url: `/api/v1/accounts/${items[0]?.id}/test`,
+      headers: authHeaders(),
+      payload: {},
+    });
+    expect(test.statusCode).toBe(200);
+    expect(test.json().ok).toBe(true);
+
+    for (const [method, url, payload] of [
+      ["POST", "/api/v1/accounts", { provider: "openprovider", label: "Manual" }],
+      ["POST", "/api/v1/accounts/test-connection", { provider: "openprovider", kind: "mock" }],
+      ["PATCH", `/api/v1/accounts/${items[0]?.id}`, { syncPaused: true }],
+    ] as const) {
+      const removed = await app.inject({
+        method,
+        url,
+        headers: authHeaders(),
+        payload,
+      });
+      expect(removed.statusCode).toBe(404);
+    }
   });
 
   it("rejects sync for a Mock account", async () => {
@@ -596,23 +585,38 @@ describe("offline auth mode", () => {
     expect(response.json().total).toBe(1000);
   });
 
+  async function offlineMockAccountId(): Promise<string> {
+    const accounts = await offlineApp.inject({
+      method: "GET",
+      url: "/api/v1/accounts",
+      headers: { cookie: offlineCookie },
+    });
+    const account = (accounts.json().items as Array<{ id: string; kind: string }>).find(
+      (item) => item.kind === "mock",
+    );
+    if (!account) throw new Error("Seed mock account missing.");
+    return account.id;
+  }
+
   it("keeps CSRF enforcement for writes", async () => {
+    const accountId = await offlineMockAccountId();
     const response = await offlineApp.inject({
       method: "POST",
-      url: "/api/v1/accounts/test-connection",
+      url: `/api/v1/accounts/${accountId}/test`,
       headers: { cookie: offlineCookie },
-      payload: { provider: "openprovider", kind: "mock" },
+      payload: {},
     });
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe("CSRF_INVALID");
   });
 
   it("accepts writes with the offline session token", async () => {
+    const accountId = await offlineMockAccountId();
     const response = await offlineApp.inject({
       method: "POST",
-      url: "/api/v1/accounts/test-connection",
+      url: `/api/v1/accounts/${accountId}/test`,
       headers: { cookie: offlineCookie, "x-csrf-token": offlineCsrf },
-      payload: { provider: "openprovider", kind: "mock" },
+      payload: {},
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().ok).toBe(true);
@@ -630,35 +634,16 @@ describe("offline auth mode", () => {
 });
 
 describe("nameserver preview and apply", () => {
-  async function findDomain(mode: "read_write" | "read_only", status = "active") {
-    const response = await app.inject({
-      method: "GET",
-      url: `/api/v1/domains?pageSize=200&status=${status}`,
-      headers: await loginHeader(),
-    });
-    const item = response
-      .json()
-      .items.find(
-        (domain: { accountMode: string; statusNorm: string }) =>
-          domain.accountMode === mode && domain.statusNorm === status,
-      );
-    expect(item).toBeTruthy();
-    return item as { id: string; name: string; accountMode: string };
-  }
-
   it("previews and applies an eligible batch", async () => {
     const list = await app.inject({
       method: "GET",
       url: "/api/v1/domains?pageSize=50&status=active",
       headers: await loginHeader(),
     });
-    const eligible = list
-      .json()
-      .items.filter((domain: { accountMode: string }) => domain.accountMode === "read_write")
-      .slice(0, 2);
+    const eligible = list.json().items.slice(0, 2);
     expect(eligible).toHaveLength(2);
-    const first = eligible[0] as { id: string; name: string; accountMode: string };
-    const second = eligible[1] as { id: string; name: string; accountMode: string };
+    const first = eligible[0] as { id: string; name: string };
+    const second = eligible[1] as { id: string; name: string };
     const previewResponse = await app.inject({
       method: "POST",
       url: "/api/v1/nameservers/preview",
@@ -709,28 +694,6 @@ describe("nameserver preview and apply", () => {
     expect(replay.statusCode).toBe(202);
     expect(replay.json().operationId).toBe(operationId);
   });
-
-  it("rejects a read-only preview at apply time", async () => {
-    const domain = await findDomain("read_only");
-    const preview = await app.inject({
-      method: "POST",
-      url: "/api/v1/nameservers/preview",
-      headers: authHeaders(),
-      payload: {
-        domainIds: [domain.id],
-        targetNameservers: ["ns1.edgehost.net", "ns2.edgehost.net"],
-      },
-    });
-    expect(preview.statusCode).toBe(201);
-    const apply = await app.inject({
-      method: "POST",
-      url: "/api/v1/nameservers/apply",
-      headers: { ...authHeaders(), "idempotency-key": "test-idempotency-002" },
-      payload: { previewId: preview.json().id, confirmed: true },
-    });
-    expect(apply.statusCode).toBe(409);
-    expect(apply.json().error.code).toBe("INELIGIBLE_DOMAIN");
-  });
 });
 
 describe("nameserver batch history", () => {
@@ -745,15 +708,10 @@ describe("nameserver batch history", () => {
       });
       const items = response.json().items as Array<{
         id: string;
-        accountMode: string;
         accountKind: string;
       }>;
       for (const item of items) {
-        if (
-          item.accountMode === "read_write" &&
-          item.accountKind === "mock" &&
-          !seen.has(item.id)
-        ) {
+        if (item.accountKind === "mock" && !seen.has(item.id)) {
           seen.add(item.id);
           ids.push(item.id);
         }

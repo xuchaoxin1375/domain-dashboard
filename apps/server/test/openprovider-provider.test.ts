@@ -53,7 +53,6 @@ function context(accountId = "test-account", apiSecret = "password"): ProviderCo
   return {
     accountId,
     provider: "openprovider",
-    mode: "read_only",
     credentials: { apiKey: "reseller@example.com", apiSecret },
     now: new Date("2026-12-14T00:00:00.000Z"),
   };

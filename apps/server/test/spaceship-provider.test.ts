@@ -85,7 +85,6 @@ function context(): ProviderContext {
   return {
     accountId: "test",
     provider: "spaceship",
-    mode: "read_write",
     credentials: { apiKey: "key", apiSecret: "secret" },
     now: new Date("2026-12-14T00:00:00.000Z"),
   };

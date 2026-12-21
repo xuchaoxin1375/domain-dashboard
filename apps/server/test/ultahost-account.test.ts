@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createImportedLiveAccount } from "../src/accounts/live.js";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
+import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-ultahost-api-"));
 const config: AppConfig = {
@@ -27,6 +29,7 @@ const config: AppConfig = {
 };
 
 let app: FastifyInstance;
+let database: AppDatabase;
 let server: Server;
 let cookie = "";
 let csrf = "";
@@ -223,7 +226,8 @@ beforeAll(async () => {
   delete process.env.HTTPS_PROXY;
   delete process.env.HTTP_PROXY;
 
-  app = await buildApp({ config, seed: false, staticRoot: null });
+  database = openDatabase(config.dbPath);
+  app = await buildApp({ config, seed: false, staticRoot: null, database });
   const setup = await app.inject({
     method: "POST",
     url: "/api/v1/auth/setup",
@@ -239,6 +243,7 @@ afterAll(async () => {
   delete process.env.ULTAHOST_API_BASE;
   delete process.env.ULTAHOST_DETAIL_DELAY_MS;
   await app.close();
+  closeDatabase(database);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   rmSync(dir, { recursive: true, force: true });
 });
@@ -269,25 +274,17 @@ async function waitForOperation(id: string): Promise<{
 }
 
 describe("Ultahost account integration", () => {
-  it("requires an API Key and reports challenge/proxy failures on connection test", async () => {
-    const missing = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts/test-connection",
-      headers: authHeaders(),
-      payload: { provider: "ultahost" },
+  it("reports challenge/proxy failures on connection test without leaking the key", async () => {
+    const account = createImportedLiveAccount(database, config, {
+      provider: "ultahost",
+      label: "Ultahost Connection",
+      credentials: { apiKey: "sk_live_secret", apiSecret: "" },
     });
-    expect(missing.statusCode).toBe(200);
-    expect(missing.json().ok).toBe(false);
-    expect(missing.json().message).toContain("API Key");
-
     const ok = await app.inject({
       method: "POST",
-      url: "/api/v1/accounts/test-connection",
+      url: `/api/v1/accounts/${account.id}/test`,
       headers: authHeaders(),
-      payload: {
-        provider: "ultahost",
-        credentials: { apiKey: "sk_live_secret", apiSecret: "" },
-      },
+      payload: {},
     });
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toMatchObject({ ok: true });
@@ -298,12 +295,9 @@ describe("Ultahost account integration", () => {
     challenge = true;
     const blocked = await app.inject({
       method: "POST",
-      url: "/api/v1/accounts/test-connection",
+      url: `/api/v1/accounts/${account.id}/test`,
       headers: authHeaders(),
-      payload: {
-        provider: "ultahost",
-        credentials: { apiKey: "sk_live_secret", apiSecret: "" },
-      },
+      payload: {},
     });
     challenge = false;
     expect(blocked.statusCode).toBe(200);
@@ -313,29 +307,27 @@ describe("Ultahost account integration", () => {
     expect(JSON.stringify(blocked.json())).not.toContain("sk_live_secret");
   });
 
-  it("creates an account, syncs domains, maps fields and strips private data", async () => {
-    const created = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts",
-      headers: authHeaders(),
-      payload: {
-        provider: "ultahost",
-        label: "Ultahost Demo",
-        mode: "read_write",
-        credentials: { apiKey: "sk_live_secret", apiSecret: "" },
-      },
+  it("syncs an imported account, maps fields and strips private data", async () => {
+    const account = createImportedLiveAccount(database, config, {
+      provider: "ultahost",
+      label: "Ultahost Demo",
+      credentials: { apiKey: "sk_live_secret", apiSecret: "" },
     });
-    expect(created.statusCode).toBe(201);
-    const account = created.json();
     accountId = account.id;
-    expect(account).toMatchObject({
+    const synced = await app.inject({
+      method: "POST",
+      url: `/api/v1/accounts/${accountId}/sync`,
+      headers: authHeaders(),
+    });
+    expect(synced.statusCode).toBe(200);
+    expect(synced.json()).toMatchObject({
       provider: "ultahost",
       kind: "live",
+      origin: "config",
       domainCount: 2,
       status: "connected",
-      mode: "read_write",
     });
-    expect(JSON.stringify(account)).not.toContain("sk_live_secret");
+    expect(JSON.stringify(synced.json())).not.toContain("sk_live_secret");
 
     const list = await app.inject({
       method: "GET",
@@ -566,42 +558,5 @@ describe("Ultahost account integration", () => {
     });
     expect(recovered.statusCode).toBe(200);
     expect(recovered.json()).toMatchObject({ status: "connected", domainCount: 2 });
-  });
-
-  it("blocks read-only accounts from nameserver changes", async () => {
-    const patched = await app.inject({
-      method: "PATCH",
-      url: `/api/v1/accounts/${accountId}`,
-      headers: authHeaders(),
-      payload: { mode: "read_only" },
-    });
-    expect(patched.statusCode).toBe(200);
-    const domains = await app.inject({
-      method: "GET",
-      url: `/api/v1/domains?accountId=${accountId}&bucket=all&sort=name&order=asc`,
-      headers: { cookie },
-    });
-    const domainId = domains.json().items[0].id as string;
-    const preview = await app.inject({
-      method: "POST",
-      url: "/api/v1/nameservers/preview",
-      headers: authHeaders(),
-      payload: {
-        domainIds: [domainId],
-        targetNameservers: ["ns1.example.net", "ns2.example.net"],
-      },
-    });
-    expect(preview.statusCode).toBe(201);
-    expect(preview.json().items[0]).toMatchObject({
-      eligible: false,
-      riskCodes: expect.arrayContaining(["READ_ONLY_ACCOUNT"]),
-    });
-    const apply = await app.inject({
-      method: "POST",
-      url: "/api/v1/nameservers/apply",
-      headers: { ...authHeaders(), "idempotency-key": "ultahost-readonly-1" },
-      payload: { previewId: preview.json().id, confirmed: true },
-    });
-    expect(apply.statusCode).toBe(409);
   });
 });

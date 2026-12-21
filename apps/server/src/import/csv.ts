@@ -76,3 +76,32 @@ export function removeCsvDataRow(text: string, rowNumber: number): string {
   if (!record) throw new RangeError(`CSV data row not found: ${rowNumber}`);
   return text.slice(0, record.start) + text.slice(record.end);
 }
+
+/** 序列化单行 CSV；包含逗号、引号、换行时使用双引号并转义引号。 */
+export function serializeCsvRecord(values: string[]): string {
+  return values
+    .map((value) => (/[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value))
+    .join(",");
+}
+
+/** 替换 1-based 数据行（不含表头），保留原行尾与文件其余内容。 */
+export function replaceCsvDataRow(text: string, rowNumber: number, values: string[]): string {
+  if (!Number.isInteger(rowNumber) || rowNumber < 1) {
+    throw new RangeError(`Invalid CSV data row: ${rowNumber}`);
+  }
+  const records = parseCsvRecords(text);
+  const record = records[rowNumber];
+  if (!record) throw new RangeError(`CSV data row not found: ${rowNumber}`);
+  const raw = text.slice(record.start, record.end);
+  const ending = /\r?\n$/.exec(raw)?.[0] ?? "";
+  return text.slice(0, record.start) + serializeCsvRecord(values) + ending + text.slice(record.end);
+}
+
+/** 在文件末尾追加一条记录，沿用文件原有换行风格与末尾换行习惯。 */
+export function appendCsvDataRow(text: string, values: string[]): string {
+  const serialized = serializeCsvRecord(values);
+  if (text.length === 0) return `${serialized}\n`;
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  if (text.endsWith("\n")) return `${text}${serialized}${newline}`;
+  return `${text}${newline}${serialized}`;
+}

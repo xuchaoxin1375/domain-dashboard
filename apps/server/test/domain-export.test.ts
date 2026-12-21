@@ -55,7 +55,6 @@ function summary(overrides: Partial<DomainSummary> = {}): DomainSummary {
     accountId: "a1",
     accountLabel: "Main",
     accountKind: "live",
-    accountMode: "read_write",
     accountStatus: "connected",
     accountBlocked: false,
     stopped: false,

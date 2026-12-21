@@ -7,7 +7,7 @@
 
 ### 背景与问题
 
-- 账号页当前只有搜索与状态下拉，且“需要处理”筛选包含未检查账号，没有“认证失败”筛选项；无法按注册商、真实/Mock、只读/可写、全量刷新跳过原因缩小账号范围。
+- 账号页当前只有搜索与状态下拉，且“需要处理”筛选包含未检查账号，没有“认证失败”筛选项；无法按注册商、真实/Mock、全量刷新跳过原因缩小账号范围（原“只读/可写”筛选已随模式移除而删除）。
 - 账号表没有选择列与底部批量条。同步任务、跳过/恢复全量刷新、测试连接、移除都只能逐行操作；账号较多时无法一次选择一批账号参与同步或调整全量刷新设置。
 - 同步范围弹层把“手动跳过、认证失败阻断、近期已同步”合并为“预计跳过”；强制开启后只显示“将强制”，看不到原跳过原因，也缺少排序、仅看已选与筛选外已选计数。
 - 同步结果面板的“全部账号与执行明细”只能展开全部账号，没有状态或关键词筛选，账号多时核对失败/跳过项成本高。
@@ -23,7 +23,7 @@
 
 ### 非目标
 
-- 不实现批量测试连接、批量移除账号、批量切换只读/可写、批量编辑标签或凭据；这些动作涉及外部调用频控、CSV 行写回或写权限风险，另立规格。
+- 不实现批量测试连接、批量移除账号、批量编辑标签或凭据；这些动作涉及外部调用频控与 CSV 行写回，另立规格。只读/可写模式已移除，不提供批量切换权限。
 - 不改变单账号行内“同步”始终强制、`跳过全量` 单行勾选、`POST /accounts/:id/sync`、`POST /sync-runs` 既有语义与字段。
 - 不改变同步任务 lane、并发、节流、429 不自动重试、任务仅存内存与单飞约束。
 - 不新增数据库迁移；不改变账号域名字段、域名列表、统计、导出、WHOIS、NS 变更与账号导入行为。
@@ -33,7 +33,7 @@
 
 ### 用户路径
 
-- **按条件筛选并批量调整全量刷新**：用户在账号页打开“筛选”，选择注册商/类型/权限模式/账号状态/全量刷新规则中的一项或多项并应用，列表计数与 chips 更新；勾选若干账号或点击“全选当前筛选”；点击“跳过全量刷新（N）”或“恢复全量刷新（N）”，成功后列表状态与跳过预览筛选结果更新，选择保留。
+- **按条件筛选并批量调整全量刷新**：用户在账号页打开“筛选”，选择注册商/类型/账号状态/全量刷新规则中的一项或多项并应用，列表计数与 chips 更新；勾选若干账号或点击“全选当前筛选”；点击“跳过全量刷新（N）”或“恢复全量刷新（N）”，成功后列表状态与跳过预览筛选结果更新，选择保留。
 - **批量刷新所选**：用户勾选一批真实账号后点击“刷新所选（N）”，按当前跳过规则启动一个 `SyncRun`；成功后清空选择并显示同步面板与顶栏进度；失败时保留选择、筛选和批量条并给出可行动错误。
 - **强制刷新所选**：用户点击批量条“刷新所选（N）”旁贴合的警示图标次按钮“强制刷新所选…”，确认弹窗列出所选真实账号数与按跳过原因的分类计数；取消不发送请求；确认后仅以冻结的所选真实账号 ID 与 `force: true` 启动同步。
 - **在同步范围弹层精确选择**：用户打开范围弹层，按跳过原因(不会跳过/手动跳过/认证失败阻断/近期已同步)与账号状态等筛选，必要时开启“仅看已选”复核选择；点击表头排序；查看强制风险计数后提交。
@@ -50,11 +50,10 @@
 | --- | --- | --- |
 | 注册商 | `provider` | 全部 / 各 `ProviderId`；按 `account.provider` 精确匹配 |
 | 账号类型 | `kind` | 全部 / 真实(`live`) / Mock(`mock`)；按 `account.kind` 精确匹配 |
-| 权限模式 | `mode` | 全部 / 可写(`read_write`) / 只读(`read_only`)；按 `account.mode` 精确匹配 |
 | 账号状态 | `status` | 全部 / 正常(`normal`) / 认证失败(`auth_failed`) / 需要处理(`error`) / 未检查(`unknown`)；使用 `resolveDomainAccountDisplayStatus(account.status, account.lastErrorCode === "PROVIDER_AUTH")` 口径，标签取 `DOMAIN_ACCOUNT_STATUS_LABELS` |
 | 全量刷新 | `sync` | 全部 / 将参与(`participating`) / 手动跳过(`paused`) / 认证失败阻断(`auth_blocked`) / 近期已同步(`fresh`)；使用 `accountSkipPreview(account, skipFreshMinutes)` 判定：返回 `null` 匹配 `participating`，否则按原因匹配；`fresh` 仅在设置阈值 `> 0` 时可匹配 |
 
-- 头部“新增/编辑/移除”等变更后账号列表重新拉取，筛选与 chips 以 URL 为准；`status` 旧值(`attention` 等)或未知参数按无效值忽略并回退全部状态，实现时同步更新相关测试。
+- 同步账号配置应用/移除等变更后账号列表重新拉取，筛选与 chips 以 URL 为准；`status` 旧值(`attention` 等)或未知参数按无效值忽略并回退全部状态，实现时同步更新相关测试。
 - 所有筛选条件按 AND 组合；生效条件在表格上方 `.chips-row` 用 `.chip` 显示，支持单项移除与“清除全部”；空筛选结果显示“没有匹配的账号”与清除筛选入口。
 - 全量刷新过滤需要读取设置阈值：账号页复用 `useSettings()`；设置尚未返回或读取失败时阈值按 `0` 处理，`近期已同步` 选项禁用并显示原因文案，不阻塞账号页加载。
 - 状态列在非测试/同步中状态下复用 `AccountStatusBadge`(传 `account.status` 与 `accountBlocked`)，测试中与同步排队/进行中的临时文案保持不变，使列显示与筛选口径一致；列宽按最小宽度量测确认徽标不截断。
@@ -85,7 +84,7 @@
 #### 批量跳过/恢复全量刷新
 
 - 新增批量接口 `POST /api/v1/accounts/sync-paused`，请求 `{ accountIds: string[], paused: boolean }`；`accountIds` 为当前所选真实账号 ID(去重、1–200)，`paused=true` 表示设置 `syncPaused=true`，`paused=false` 表示恢复参与并清除认证失败阻断字段。
-- 服务端在一个事务内先校验全部 ID，再统一更新；任何 ID 不存在返回 `404 NOT_FOUND`，任何账号不是 `live` 返回 `422 INVALID_ACCOUNT`，均不产生部分更新；响应 `{ updated: AccountSummary[] }`，字段语义与单账号 `PATCH /accounts/:id` 一致(暂停仅设置 `syncPaused`，恢复清空 `syncPaused`、`lastErrorCode`、`lastErrorMessage`、`lastErrorAt`，不改变 `status`、域名或凭据)。
+- 服务端在一个事务内先校验全部 ID，再统一更新；任何 ID 不存在返回 `404 NOT_FOUND`，任何账号不是 `live` 返回 `422 INVALID_ACCOUNT`，均不产生部分更新；响应 `{ updated: AccountSummary[] }`，字段语义与既有单账号暂停切换一致(暂停仅设置 `syncPaused`，恢复清空 `syncPaused`、`lastErrorCode`、`lastErrorMessage`、`lastErrorAt`，不改变 `status`、域名或凭据)；单账号行内跳过切换也复用同一接口。
 - 前端 mutation 成功后用 `updated` 精确合并 `["accounts"]` 缓存(缓存不存在时失效重取)，不整表重拉域名与统计；保留筛选与选择；成功 toast 分别提示“已跳过 N 个账号的全量刷新”“已恢复 N 个账号参与全量刷新”，并说明正在运行的同步任务不受影响；失败保留原状态、选择与筛选并显示错误。
 - 跳过/恢复是本地可逆设置，不做二次确认；请求进行中禁用两个按钮防重入。同步任务运行中或启动中时与单行 `跳过全量` 一致禁用并显示原因。
 - 若账号在选中后被移除或切换为 Mock，服务端校验失败时前端刷新账号列表并提示重试，不静默忽略。
@@ -142,7 +141,7 @@
 - `accountIds`：必填，1–200 个非空账号 ID；重复 ID 按首次出现去重；空数组、超过 200、非字符串或空字符串返回 `400 VALIDATION_ERROR`。
 - `paused`：必填布尔值；缺失或非布尔返回 `400 VALIDATION_ERROR`；不提供默认值。
 - 任一 ID 不存在返回 `404 NOT_FOUND`，任一账号不是 `live` 返回 `422 INVALID_ACCOUNT`，错误消息明确说明未修改任何账号。
-- 全部校验通过后在事务内更新；`paused=true` 设置 `syncPaused=true` 与 `updatedAt`，不清除既有错误字段；`paused=false` 设置 `syncPaused=false` 并按单账号 `PATCH` 语义清空 `lastErrorCode`/`lastErrorMessage`/`lastErrorAt`、更新 `updatedAt`；不修改 `status`、`lastCheckedAt`、凭据、域名或配置 CSV。
+- 全部校验通过后在事务内更新；`paused=true` 设置 `syncPaused=true` 与 `updatedAt`，不清除既有错误字段；`paused=false` 设置 `syncPaused=false` 并清空 `lastErrorCode`/`lastErrorMessage`/`lastErrorAt`、更新 `updatedAt`；不修改 `status`、`lastCheckedAt`、凭据、域名或配置 CSV。
 - 响应 `updated` 为更新后的完整 `AccountSummary`，顺序与去重后的请求顺序一致，不含凭据；接口幂等。
 - 认证、会话、CSRF 与现有写接口一致；日志只记录账号数量与 `paused`，不记录凭据。
 
@@ -152,7 +151,7 @@
 | --- | --- | --- |
 | 账号主表、列宽、列顺序与单元格模板 | [AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx)、[table-prefs.ts](../../apps/web/src/lib/table-prefs.ts)、[table/README.md](../../apps/web/src/components/table/README.md) | 继续使用 `ACCOUNT_TABLE_COLUMNS`、`useAccountTablePrefs`、`ResizableColgroup`、`ColumnResizer`、`useColumnOrderDrag`、`FillerHeaderCell`/`FillerBodyCell`、`tableMinWidth`、`.account-name-copy`、`.expiry-cell`、`ProviderBadge`；新增 44px 前导选择列时传 `leadingWidth` 并把 `tableMinWidth` 固定宽改为 `44 + 280`；状态列复用 `AccountStatusBadge` |
 | 选择列与跨筛选选择 | [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx)、[AccountImportDialog.tsx](../../apps/web/src/components/AccountImportDialog.tsx) 的 `RemovedAccountsTable` | 复用 `.col-check` 粘性 44px 选择列、表头三态 checkbox、`.row-check` 与 `.is-selected` 行态；账号表增加跨页选择的工具栏“全选当前筛选”按钮与底部批量条 |
-| 筛选面板与生效 chips | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[FilterPanel.tsx](../../apps/web/src/components/FilterPanel.tsx)、[AnchoredPopover.tsx](../../apps/web/src/components/AnchoredPopover.tsx) | 复用 `.filter-panel`、`.filter-grid`、`.popover-body`、`.panel-actions`、`.chips-row`/`.chip` 与共享锚定气泡外壳（含推开式抽屉边界夹取、点击外部/Esc 关闭）；账号页为 5 个字段的面板，草稿/应用分离，URL 查询参数与账号页现有分页/排序共存；取消/应用/Esc 回焦筛选触发按钮，点外关闭不抢焦点 |
+| 筛选面板与生效 chips | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[FilterPanel.tsx](../../apps/web/src/components/FilterPanel.tsx)、[AnchoredPopover.tsx](../../apps/web/src/components/AnchoredPopover.tsx) | 复用 `.filter-panel`、`.filter-grid`、`.popover-body`、`.panel-actions`、`.chips-row`/`.chip` 与共享锚定气泡外壳（含推开式抽屉边界夹取、点击外部/Esc 关闭）；账号页为 4 个字段的面板，草稿/应用分离，URL 查询参数与账号页现有分页/排序共存；取消/应用/Esc 回焦筛选触发按钮，点外关闭不抢焦点 |
 | 底部批量条与紧凑主次按钮 | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx) | 复用 `.bulk-bar`、`.bulk-count`、`.bulk-sub`、`.bulk-actions`、`.page-with-bulk`、`.split-btn` 贴合布局与共享 `.btn`；主按钮“刷新所选（N）”+ 警示图标次按钮“强制刷新所选…”（无菜单，直接打开确认弹窗），新增强制确认 `Dialog` 与禁用原因副文本 |
 | 同步范围弹层表格 | [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx)、`SYNC_SCOPE_COLUMNS` | 复用现有表格与列宽协议；表头增加 `.th-head`/`.th-sort`/`.sort-icon` 排序按钮、摘要增加仅看已选按钮、跳过预览列改为原因文案；不新增表格或一次性样式 |
 | 同步结果面板 | [SyncRunPanel.tsx](../../apps/web/src/components/SyncRunPanel.tsx) | 保留现有 `<details>`/明细结构与聚合按钮；只增加 `.toolbar` 筛选工具条，不改为表格或工作台 |

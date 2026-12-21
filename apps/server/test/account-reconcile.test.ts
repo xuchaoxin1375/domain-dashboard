@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.js";
+import { createMockAccount } from "../src/services/seed.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-account-reconcile-"));
 const accountsDir = path.join(dir, "domain_accounts");
@@ -156,7 +157,6 @@ describe("account config reconcile, rename and removal guard", () => {
       action: "update",
       existingAccountId: alphaId,
       renamedFrom: "Alpha",
-      mode: "read_only",
     });
     expect(renamed?.message).toContain("标签");
     expect(listed.removedAccounts).toEqual([]);
@@ -169,7 +169,6 @@ describe("account config reconcile, rename and removal guard", () => {
       account: {
         id: alphaId,
         label: "Alpine",
-        mode: "read_only",
         domainCount: 1,
         lastListSyncAt: lastSync.toISOString(),
       },
@@ -189,14 +188,12 @@ describe("account config reconcile, rename and removal guard", () => {
   });
 
   it("rejects removals when verified config no longer proves the account is absent", async () => {
-    const mock = await app.inject({
-      method: "POST",
-      url: "/api/v1/accounts",
-      headers,
-      payload: { provider: "spaceship", kind: "mock", label: "Manual Mock", mode: "read_write" },
-    });
-    expect(mock.statusCode).toBe(201);
-    mockId = mock.json().id as string;
+    mockId = createMockAccount(database, {
+      provider: "spaceship",
+      label: "Manual Mock",
+      masterKey: config.masterKey,
+      credentials: { apiKey: "mock-key", apiSecret: "mock-secret" },
+    }).id;
 
     const mockGuard = await removeAccountRequest(mockId, { verifyConfigAbsent: true });
     expect(mockGuard.statusCode).toBe(422);

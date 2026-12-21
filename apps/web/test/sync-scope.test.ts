@@ -30,7 +30,6 @@ function account(
     label,
     kind: "live",
     origin: "config",
-    mode: "read_write",
     status: "connected",
     capabilities: {
       listDomains: true,

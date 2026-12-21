@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountImportAdoptRequestSchema,
   accountImportListSchema,
   accountImportResetRequestSchema,
   accountImportResetResultSchema,
+  accountImportRowCreateRequestSchema,
+  accountImportRowUpdateRequestSchema,
   accountRemovalCandidateSchema,
   accountRemoveRequestSchema,
   accountRemoveResultSchema,
@@ -41,33 +44,43 @@ describe("account config sync contracts", () => {
       }),
     ).toMatchObject({ origin: "config", configRow: { removed: true, row: 2 } });
 
+    const candidate = {
+      accountId: "account-2",
+      provider: "hostinger",
+      label: "Beta",
+      status: "error",
+      accountBlocked: true,
+      domainCount: 12,
+      lastListSyncAt: null,
+    } as const;
     const list = accountImportListSchema.parse({
       directory: "/data/accounts",
-      files: [],
-      removedAccounts: [
+      files: [
         {
-          accountId: "account-2",
+          name: "hostiginer.csv",
+          fileHash: "hash-1",
           provider: "hostinger",
-          label: "Beta",
-          mode: "read_only",
-          status: "error",
-          accountBlocked: true,
-          domainCount: 12,
-          lastListSyncAt: null,
+          rows: [],
+          preview: { columns: ["account", "api_token"], rows: [], maskedColumns: [1] },
+          error: null,
         },
       ],
+      removedAccounts: [candidate],
+      unmanagedAccounts: [{ ...candidate, accountId: "account-3", label: "Manual" }],
       removalBlockedReason: null,
       fingerprint: "abc123",
       resetPreview: { importableCount: 0, skippedCount: 0, blockedReason: null },
       localSummary: {
         accounts: 1,
         configAccounts: 1,
-        manualAccounts: 0,
+        manualAccounts: 1,
         mockAccounts: 0,
         domains: 12,
       },
     });
     expect(list.removedAccounts).toHaveLength(1);
+    expect(list.unmanagedAccounts[0]?.label).toBe("Manual");
+    expect(list.files[0]?.fileHash).toBe("hash-1");
     expect(list.removalBlockedReason).toBeNull();
     expect(list.fingerprint).toBe("abc123");
     expect(accountImportResetRequestSchema.safeParse({ fingerprint: "abc123" }).success).toBe(true);
@@ -85,12 +98,41 @@ describe("account config sync contracts", () => {
         accountId: "account-2",
         provider: "hostinger",
         label: "Beta",
-        mode: "read_only",
         status: "error",
         accountBlocked: false,
         domainCount: -1,
         lastListSyncAt: null,
       }).success,
     ).toBe(false);
+  });
+
+  it("validates CSV row editing and unmanaged account adoption requests", () => {
+    expect(
+      accountImportRowCreateRequestSchema.safeParse({
+        file: "namesilo.csv",
+        fileHash: "hash-a",
+        values: ["account", "", "key"],
+      }).success,
+    ).toBe(true);
+    expect(
+      accountImportRowUpdateRequestSchema.safeParse({
+        file: "namesilo.csv",
+        fileHash: "hash-a",
+        row: 0,
+        values: ["account", "", "key"],
+      }).success,
+    ).toBe(false);
+    expect(
+      accountImportRowUpdateRequestSchema.safeParse({
+        file: "namesilo.csv",
+        fileHash: "hash-a",
+        row: 1,
+        values: [],
+      }).success,
+    ).toBe(false);
+    expect(accountImportAdoptRequestSchema.safeParse({ accountId: "account-1" }).success).toBe(
+      true,
+    );
+    expect(accountImportAdoptRequestSchema.safeParse({ accountId: "" }).success).toBe(false);
   });
 });

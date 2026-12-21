@@ -236,7 +236,6 @@ export function DomainDrawer({
   const { notify } = useToast();
   const queryClient = useQueryClient();
   const domain = detail.data;
-  const writable = domain?.accountMode === "read_write";
   const maxNameservers =
     domain?.provider === "hostinger"
       ? 4
@@ -358,7 +357,7 @@ export function DomainDrawer({
   }, [dnssecMode]);
 
   useEffect(() => {
-    if (!domain || !writable) return;
+    if (!domain) return;
     const key = domain.id;
     if (autoEditRef.current === key) return;
     autoEditRef.current = key;
@@ -369,7 +368,7 @@ export function DomainDrawer({
     setOperationId(null);
     completedOperationRef.current = null;
     setNsMode("edit");
-  }, [domain, writable, maxNameservers]);
+  }, [domain, maxNameservers]);
 
   const operationStatus = operation.data?.status;
   useEffect(() => {
@@ -477,7 +476,7 @@ export function DomainDrawer({
         return;
       }
       if (!item.eligible) {
-        setNsGeneralError("该域名当前不可变更，请检查账号模式或域名状态。");
+        setNsGeneralError("该域名当前不可变更，请检查域名状态。");
         return;
       }
       setPreview(result);
@@ -619,7 +618,6 @@ export function DomainDrawer({
                 <ProviderBadge provider={domain.provider} />
                 <span>·</span>
                 {domain.accountLabel}
-                <span>{domain.accountMode === "read_write" ? "可写" : "只读"}</span>
               </div>
             ) : null}
           </div>
@@ -644,16 +642,6 @@ export function DomainDrawer({
                     <strong>同步提示</strong>
                     <br />
                     {domain.syncError}
-                  </div>
-                </div>
-              ) : null}
-              {!writable ? (
-                <div className="alert alert-info" style={{ marginBottom: 16 }}>
-                  <Icon name="lock" size={16} />
-                  <div>
-                    <strong>此账号为只读</strong>
-                    <br />
-                    可以查看域名，但不能通过面板变更名称服务器。
                   </div>
                 </div>
               ) : null}
@@ -744,9 +732,7 @@ export function DomainDrawer({
                     )}
                     {domain.dnssec.status === "enabled" && !domain.dnssec.canDisable ? (
                       <p className="field-help" style={{ marginTop: 8 }}>
-                        {domain.accountMode === "read_write"
-                          ? "当前域名状态不支持关闭 DNSSEC。"
-                          : "只读账号不能关闭 DNSSEC。"}
+                        当前域名状态不支持关闭 DNSSEC。
                       </p>
                     ) : null}
                     {domain.dnssec.canDisable && dnssecMode === "view" ? (
@@ -1152,9 +1138,7 @@ export function DomainDrawer({
                   <ProviderBadge provider={domain.provider} />
                   <div className="account-line-copy">
                     <strong>{domain.accountLabel}</strong>
-                    <span>
-                      {domain.accountMode === "read_write" ? "可写" : "只读"} · {domain.accountId}
-                    </span>
+                    <span>{domain.accountId}</span>
                   </div>
                   <AccountStatusBadge
                     status={domain.accountStatus}

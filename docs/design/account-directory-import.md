@@ -1,7 +1,7 @@
 # 账号目录导入与批量同步
 
-- 状态：Accepted，2026-12-14 已实现并在实际入口验证
-- 关联：[OpenProvider 真实接入](openprovider-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)、[账号配置同步与移除账号设计](account-config-sync.md)
+- 状态：Accepted，2026-12-14 已实现并在实际入口验证；2026-12-21 更新：同步弹窗开放 CSV 行编辑/新增与未纳入账号写入，移除添加/编辑弹窗与只读/可写模式
+- 关联：[OpenProvider 真实接入](openprovider-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)
 
 ## 目标
 
@@ -18,9 +18,9 @@
 
 - 不监听目录变化、不自动导入；必须手动打开导入弹窗。
 - 不按单文件导入；只读取用户指定配置目录下的 `*.csv` 文件（路径由已认证用户在设置页“账号配置”或导入弹窗中指定并校验为目录）。
-- 不导出、不回传明文凭据；CSV 预览只返回原始列结构，凭据列统一掩码；面板编辑只允许将“移除账号”写回为删除 CSV 行，不写回标签、模式或凭据。
+- 不导出、不回传明文凭据；CSV 预览只返回原始列结构，凭据列统一掩码。面板可写回删除 CSV 行、编辑/新增配置行与写入未纳入 CSV 的手动账号；编辑时敏感列不回填原值、留空保持原值，响应与日志不返回明文，详见[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)。
 - 导入不调用注册商 API，不测试连接也不同步域名；测试与同步由用户在账号页手动触发。
-- 不自动执行 NS 变更；导入后的账号默认 `read_write`，需要只读时在 CSV 的 `mode` 列写 `read_only`。
+- 不自动执行 NS 变更；账号只读/可写模式已移除，所有账号统一按可写处理，CSV 的 `mode` 列被忽略。
 - 不把 CSV 文件提交到仓库。
 
 ## 目录与文件识别
@@ -53,7 +53,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 | Ultahost | `account` 或 `label`、`api_key` | `api_key` 为 API Key（`x-api-key`）；`password` 是登录密码，不进入凭据；`account` 作为标签来源；缺少 `api_key` 时标记为 `missing` |
 
 - OpenProvider 也接受 `api_token`/`token` 列；如果同时有 `password`，优先用户名/密码。
-- `mode` 接受 `read_only` / `read_write`；OpenProvider 同样支持两种模式，未显式指定时新账号默认 `read_write`。
+- `mode` 列已废弃并被忽略；所有账号统一按可写处理。
 - 现有文件无需改表头：
   - `hostiginer.csv` 的 `account,password,api_token` 映射为 Hostinger 账号 + API Token。
   - `openprovider.csv` 的 `account,password,endpoint` 映射为 OpenProvider 用户名/密码，`endpoint` 归一为 `https://<host>/v1`。
@@ -67,7 +67,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 - 设置页“账号配置”和导入弹窗按文件标签打开不同 CSV 的原始内容预览；弹窗表格复用项目 `data-table`、`ResizableColgroup`、`ColumnResizer`、填充列与列宽持久化协议。
 - 动态列宽按实际渲染表头文案（含“（掩码）”后缀）加内边距与把手安全区计算默认值和最小值，旧持久化宽度读取时按下限夹取；表头文字在内容盒内单行省略并保留完整 `title`，不得与列宽把手线重叠。
 - 服务端返回 `preview.columns`、`preview.rows`、`preview.maskedColumns`；`api_key`、`api_secret`、`password`、`pass`、`token`、`credential` 及中文“密码/密钥/令牌”列替换为 `••••••`，空值保持为空。
-- 导入弹窗表头展示 CSV 原始列（凭据列标注“掩码”），另加选择列与操作列（仅“导入”）；不展示解析后的动作/模式/凭据方式列，也不提供测试入口或测试状态列。
+- 导入弹窗表头展示 CSV 原始列（凭据列标注“掩码”），另加选择列与操作列（“编辑”图标与“导入/状态”）；工具栏提供“新增配置行”，选中行可在同一弹窗内按原始列编辑并保存到 CSV；不展示解析后的动作/凭据方式列，也不提供测试入口或测试状态列。
 
 ## 标签与同名账号
 
@@ -86,7 +86,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 | 同 provider、同标签 live 账号 | `update`：仅本地更新密文/mode，标记未测试并保留已有域名和上次同步时间 |
 | 不同 provider、同标签 live 账号 | 不冲突：按“注册商 + 标签”独立判定，可 `create` 或更新各自 provider 的账号 |
 | 同 provider、同标签 Mock 账号 | `conflict`：不覆盖 |
-| 无同 provider 同标签账号 | `create`：仅本地创建 live 可写账号，状态为未检查/未同步 |
+| 无同 provider 同标签账号 | `create`：仅本地创建 live 账号，状态为未检查/未同步 |
 | 缺少凭据或 endpoint 非法 | `missing`：不可导入 |
 | 同一批导入中同 provider 标签重复 | 后出现的行为 `conflict` |
 
@@ -120,7 +120,7 @@ sequenceDiagram
 
 ## 账号移除与配置同步
 
-- CSV 导入创建的 live 账号记录为 `origin=config`；手动添加与 Mock 账号记录为 `origin=manual`。既有 live 账号通过迁移回填为 `config`。
+- CSV 导入创建的 live 账号记录为 `origin=config`；历史手动账号与 Mock 账号记录为 `origin=manual`。既有 live 账号通过迁移回填为 `config`；未匹配到 CSV 的手动 live 账号列在“未纳入 CSV”标签页，可确认“写入 CSV”转为 `config`。
 - `GET /import/accounts` 额外返回 `removedAccounts` 与 `removalBlockedReason`：列出所有已解析 CSV 中都不存在的 `config` 来源 live 账号；任一文件解析出错或目录中没有 CSV 文件时不推断待移除账号。
 - 同步弹窗的待移除账号列表展示本地域名缓存数，移除前在同一弹窗内切换到确认视图；确认后调用 `POST /accounts/:id/remove` 删除本地账号、凭据密文与级联域名缓存，保留名称服务器操作审计，不影响注册商后台。
 - 账号列表可移除任意账号；配置来源 live 账号默认勾选同时删除对应 CSV 行。写回只删除匹配记录并保留表头、其他行、BOM 与换行格式；文件变化、目录不可用或写入失败时不删除本地账号。
@@ -156,7 +156,7 @@ sequenceDiagram
 - 不监听文件变化，也不会自动导入或自动删除；编辑 CSV 后切回“同步账号配置”弹窗或点击“重新读取”即可刷新导入行、未变化行与待移除账号，移除仍需用户确认。
 - 账号标签是配置行的身份标识；仅修改标签且凭据一致时会识别为改名并保留原账号 ID 与域名缓存，但凭据同时变化或存在多个同凭据候选时仍按新增 + 待移除处理。
 - “全新导入”模式会清空全部本地账号（含手动添加与 Mock）与域名缓存；不影响注册商后台、设置与已有名称服务器操作审计，不调用注册商、不测试、不同步。
-- OpenProvider 支持可写与只读模式；导入不会自动执行 NS 变更。
-- 手动编辑账号表单不会提交 OpenProvider `endpoint`；生产环境会回退默认 `https://api.openprovider.eu/v1`。沙箱账号要改凭据时，建议重新导入 CSV，后续再考虑把 endpoint 暴露到表单。
+- 所有账号统一按可写处理；导入不会自动执行 NS 变更。
+- OpenProvider 的 `endpoint` 在 CSV 中维护；在同步弹窗编辑 `openprovider.csv` 行时可直接修改 `endpoint`，保存校验只接受官方生产/沙箱主机。
 - CSV 里的明文凭据由用户自行保管；应用只负责读取和加密入库。
 - 同步任务只保存在服务端内存，服务重启后丢弃未完成任务；不提供独立同步任务中心、历史任务页或定时同步。

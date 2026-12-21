@@ -69,8 +69,7 @@ export function DomainListPasteDialog({
   const canMatch = parsed.names.length > 0 && !overLimit && !matchMutation.isPending;
 
   const matched = result?.items ?? [];
-  const selectable = matched.filter((domain) => domain.accountMode === "read_write");
-  const readOnly = matched.filter((domain) => domain.accountMode !== "read_write");
+  const selectable = matched;
   const alreadySelected = selectable.filter((domain) => selectedIds.has(domain.id)).length;
   const newCount = selectable.length - alreadySelected;
   const projected = replaceExisting ? selectable.length : selectedIds.size + newCount;
@@ -132,7 +131,6 @@ export function DomainListPasteDialog({
     onApply(selectable, { replaceExisting });
     const detail = [
       result.missing.length > 0 ? `未找到 ${result.missing.length} 个` : "",
-      readOnly.length > 0 ? `只读账号跳过 ${readOnly.length} 个` : "",
       projectedBatches > 1 ? `分 ${projectedBatches} 批执行` : "",
     ]
       .filter(Boolean)
@@ -216,7 +214,6 @@ export function DomainListPasteDialog({
               <div className="meta-line" style={{ marginTop: 6 }}>
                 输入{cleanupEnabled ? "清理" : "原始"}去重后 {parsed.names.length} 个；命中{" "}
                 {matched.length} 个域名记录；可勾选 {selectable.length} 个
-                {readOnly.length > 0 ? `；只读跳过 ${readOnly.length} 个` : ""}
                 {result.missing.length > 0 ? `；未找到 ${result.missing.length} 个` : ""}。
               </div>
             </div>
@@ -261,19 +258,6 @@ export function DomainListPasteDialog({
                   <div className="selected-domain-row" key={domain.id}>
                     <code>{domain.name}</code>
                     <span>{domain.accountLabel}</span>
-                  </div>
-                ))}
-              </div>
-            </details>
-          ) : null}
-          {readOnly.length > 0 ? (
-            <details className="paste-result">
-              <summary>查看只读账号的 {readOnly.length} 个域名</summary>
-              <div className="selected-domain-list">
-                {readOnly.map((domain) => (
-                  <div className="selected-domain-row" key={domain.id}>
-                    <code>{domain.name}</code>
-                    <span>{domain.accountLabel} · 只读</span>
                   </div>
                 ))}
               </div>

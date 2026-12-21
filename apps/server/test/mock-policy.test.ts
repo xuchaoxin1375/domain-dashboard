@@ -5,6 +5,8 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
+import { closeDatabase, openDatabase } from "../src/db/client.js";
+import { createMockAccount } from "../src/services/seed.js";
 
 const cleanupDirs: string[] = [];
 
@@ -79,47 +81,22 @@ describe("mock data policy", () => {
     );
   });
 
-  it("rejects mock account creation and connection tests when disabled", async () => {
-    const config = makeConfig(false);
-    const app = await buildApp({ config, staticRoot: null });
-    try {
-      const headers = await authHeaders(app);
-      const created = await app.inject({
-        method: "POST",
-        url: "/api/v1/accounts",
-        headers,
-        payload: { provider: "openprovider", kind: "mock", label: "演示账号" },
-      });
-      expect(created.statusCode).toBe(403);
-      expect(created.json().error.code).toBe("MOCK_DISABLED");
-
-      const tested = await app.inject({
-        method: "POST",
-        url: "/api/v1/accounts/test-connection",
-        headers,
-        payload: { provider: "openprovider", kind: "mock" },
-      });
-      expect(tested.statusCode).toBe(403);
-      expect(tested.json().error.code).toBe("MOCK_DISABLED");
-    } finally {
-      await app.close();
-    }
-  });
-
   it("keeps existing mock accounts readable and removable when mock mode is disabled", async () => {
     const config = makeConfig(true);
     let mockId = "";
     const enabledApp = await buildApp({ config, staticRoot: null });
     try {
-      const headers = await authHeaders(enabledApp);
-      const created = await enabledApp.inject({
-        method: "POST",
-        url: "/api/v1/accounts",
-        headers,
-        payload: { provider: "openprovider", kind: "mock", label: "历史演示账号" },
-      });
-      expect(created.statusCode).toBe(201);
-      mockId = created.json().id;
+      const database = openDatabase(config.dbPath);
+      try {
+        mockId = createMockAccount(database, {
+          provider: "openprovider",
+          label: "历史演示账号",
+          masterKey: config.masterKey,
+          credentials: { apiKey: "mock-key", apiSecret: "mock-secret" },
+        }).id;
+      } finally {
+        closeDatabase(database);
+      }
     } finally {
       await enabledApp.close();
     }
@@ -154,7 +131,7 @@ describe("mock data policy", () => {
     }
   });
 
-  it("allows explicit mock creation and reports mockMode when enabled", async () => {
+  it("reports mockMode and keeps existing mock account tests working when enabled", async () => {
     const config = makeConfig(true);
     const app = await buildApp({ config, staticRoot: null });
     try {
@@ -162,24 +139,26 @@ describe("mock data policy", () => {
       const meta = await app.inject({ method: "GET", url: "/api/v1/meta", headers });
       expect(meta.json().mockMode).toBe(true);
 
+      const database = openDatabase(config.dbPath);
+      let mockId = "";
+      try {
+        mockId = createMockAccount(database, {
+          provider: "openprovider",
+          label: "演示账号",
+          masterKey: config.masterKey,
+          credentials: { apiKey: "mock-key", apiSecret: "mock-secret" },
+        }).id;
+      } finally {
+        closeDatabase(database);
+      }
       const tested = await app.inject({
         method: "POST",
-        url: "/api/v1/accounts/test-connection",
+        url: `/api/v1/accounts/${mockId}/test`,
         headers,
-        payload: { provider: "openprovider", kind: "mock" },
+        payload: {},
       });
       expect(tested.statusCode).toBe(200);
       expect(tested.json().ok).toBe(true);
-
-      const created = await app.inject({
-        method: "POST",
-        url: "/api/v1/accounts",
-        headers,
-        payload: { provider: "openprovider", kind: "mock", label: "演示账号" },
-      });
-      expect(created.statusCode).toBe(201);
-      expect(created.json().kind).toBe("mock");
-      expect(created.json().domainCount).toBe(60);
     } finally {
       await app.close();
     }

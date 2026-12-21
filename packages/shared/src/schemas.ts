@@ -2,7 +2,6 @@ import { z } from "zod";
 import { DOMAIN_DNSSEC_STATUSES } from "./dnssec.js";
 import { MAX_DOMAIN_MATCH } from "./domains.js";
 import {
-  ACCOUNT_MODES,
   ACCOUNT_ORIGINS,
   ACCOUNT_STATUSES,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
@@ -47,7 +46,6 @@ export const accountSummarySchema = z.object({
   kind: z.enum(["mock", "live"]),
   origin: z.enum(ACCOUNT_ORIGINS),
   label: z.string().min(1).max(80),
-  mode: z.enum(ACCOUNT_MODES),
   status: z.enum(ACCOUNT_STATUSES),
   capabilities: providerCapabilitiesSchema,
   domainCount: z.number().int().nonnegative(),
@@ -73,7 +71,6 @@ export const domainSummarySchema = z.object({
   accountId: id,
   accountLabel: z.string(),
   accountKind: z.enum(["mock", "live"]),
-  accountMode: z.enum(ACCOUNT_MODES),
   accountStatus: z.enum(ACCOUNT_STATUSES),
   accountBlocked: z.boolean(),
   stopped: z.boolean(),
@@ -259,7 +256,6 @@ export const nameserverPreviewItemSchema = z.object({
   accountId: id,
   accountLabel: z.string(),
   provider: z.enum(PROVIDERS),
-  accountMode: z.enum(ACCOUNT_MODES),
   accountStatus: z.enum(ACCOUNT_STATUSES),
   accountBlocked: z.boolean(),
   statusNorm: z.enum(NORMALIZED_STATUSES),
@@ -519,40 +515,6 @@ export const metaSchema = z.object({
 });
 export type Meta = z.infer<typeof metaSchema>;
 
-const accountCredentialsInputSchema = z.object({
-  // Wix API Key 可超过 500 字符（实测 721 字符），统一放宽上限。
-  apiKey: z.string().min(1).max(4096),
-  apiSecret: z.string().max(4096),
-  accountId: z.string().trim().min(1).max(80).optional(),
-});
-
-const domainInventoryInputSchema = z.array(z.string().min(1).max(253)).max(1000);
-
-export const accountCreateSchema = z.object({
-  provider: z.enum(PROVIDERS),
-  label: z.string().trim().min(1).max(80),
-  // 默认开放写权限；需要保护某个账号时在账号编辑中切回 read_only。
-  mode: z.enum(ACCOUNT_MODES).default("read_write"),
-  // 不传时沿用旧行为：支持真实 API 的注册商创建 live，其余创建 mock。
-  kind: z.enum(["live", "mock"]).optional(),
-  credentials: accountCredentialsInputSchema.optional(),
-  domainInventory: domainInventoryInputSchema.optional(),
-});
-export type AccountCreate = z.infer<typeof accountCreateSchema>;
-
-export const accountUpdateSchema = z
-  .object({
-    label: z.string().trim().min(1).max(80).optional(),
-    mode: z.enum(ACCOUNT_MODES).optional(),
-    syncPaused: z.boolean().optional(),
-    credentials: accountCredentialsInputSchema.optional(),
-    domainInventory: domainInventoryInputSchema.optional(),
-  })
-  .refine((value) => Object.keys(value).length > 0, {
-    message: "At least one field is required.",
-  });
-export type AccountUpdate = z.infer<typeof accountUpdateSchema>;
-
 export const accountSyncPausedBatchRequestSchema = z.object({
   accountIds: z.array(id).min(1).max(200),
   paused: z.boolean(),
@@ -591,13 +553,7 @@ export const accountRemoveResultSchema = z.object({
 });
 export type AccountRemoveResult = z.infer<typeof accountRemoveResultSchema>;
 
-export const accountConnectionTestSchema = z.object({
-  provider: z.enum(PROVIDERS),
-  kind: z.enum(["live", "mock"]).optional(),
-  credentials: accountCredentialsInputSchema.optional(),
-  domainInventory: domainInventoryInputSchema.optional(),
-});
-export type AccountConnectionTest = z.infer<typeof accountConnectionTestSchema>;
+const domainInventoryInputSchema = z.array(z.string().min(1).max(253)).max(1000);
 
 export const accountTestRequestSchema = z.object({
   domainInventory: domainInventoryInputSchema.optional(),
@@ -636,7 +592,6 @@ export const accountImportRowSchema = z.object({
   row: z.number().int().positive(),
   provider: z.enum(PROVIDERS),
   label: z.string().min(1).max(200),
-  mode: z.enum(ACCOUNT_MODES),
   action: z.enum(ACCOUNT_IMPORT_ACTIONS),
   existingAccountId: z.string().nullable(),
   renamedFrom: z.string().nullable(),
@@ -655,6 +610,7 @@ export type AccountImportPreview = z.infer<typeof accountImportPreviewSchema>;
 
 export const accountImportFileSchema = z.object({
   name: z.string(),
+  fileHash: z.string(),
   provider: z.enum(PROVIDERS).nullable(),
   rows: z.array(accountImportRowSchema),
   preview: accountImportPreviewSchema,
@@ -666,7 +622,6 @@ export const accountRemovalCandidateSchema = z.object({
   accountId: id,
   provider: z.enum(PROVIDERS),
   label: z.string(),
-  mode: z.enum(ACCOUNT_MODES),
   status: z.enum(ACCOUNT_STATUSES),
   accountBlocked: z.boolean(),
   domainCount: z.number().int().nonnegative(),
@@ -694,6 +649,7 @@ export const accountImportListSchema = z.object({
   directory: z.string(),
   files: z.array(accountImportFileSchema),
   removedAccounts: z.array(accountRemovalCandidateSchema),
+  unmanagedAccounts: z.array(accountRemovalCandidateSchema),
   removalBlockedReason: z.string().nullable(),
   fingerprint: z.string(),
   resetPreview: accountImportResetPreviewSchema,
@@ -707,6 +663,25 @@ export const accountImportRowRequestSchema = z.object({
   row: z.number().int().positive(),
 });
 export type AccountImportRowRequest = z.infer<typeof accountImportRowRequestSchema>;
+
+const accountImportRowValuesSchema = z.array(z.string().max(65_535)).min(1).max(200);
+
+export const accountImportRowCreateRequestSchema = z.object({
+  file: z.string().min(1).max(255),
+  fileHash: z.string().min(1).max(128),
+  values: accountImportRowValuesSchema,
+});
+export type AccountImportRowCreateRequest = z.infer<typeof accountImportRowCreateRequestSchema>;
+
+export const accountImportRowUpdateRequestSchema = accountImportRowRequestSchema.extend({
+  values: accountImportRowValuesSchema,
+});
+export type AccountImportRowUpdateRequest = z.infer<typeof accountImportRowUpdateRequestSchema>;
+
+export const accountImportAdoptRequestSchema = z.object({
+  accountId: id,
+});
+export type AccountImportAdoptRequest = z.infer<typeof accountImportAdoptRequestSchema>;
 
 export const accountImportDirectoryUpdateSchema = z.object({
   directory: z.string().trim().min(1).max(4096),

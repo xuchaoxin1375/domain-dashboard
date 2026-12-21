@@ -92,7 +92,7 @@ export const OPTIONAL_COLUMNS: OptionalColumnKey[] = [
 ];
 
 export type AccountColumnKey =
-  "account" | "provider" | "mode" | "status" | "domainCount" | "lastSync" | "skipSync";
+  "account" | "provider" | "status" | "domainCount" | "lastSync" | "skipSync";
 
 export type AccountOptionalColumnKey = "domainCount" | "lastSync" | "skipSync";
 
@@ -101,7 +101,6 @@ export interface AccountColumnConfig extends BaseColumnConfig<AccountColumnKey> 
 export const ACCOUNT_TABLE_COLUMNS: AccountColumnConfig[] = [
   { key: "account", label: "账号", width: 200, min: 180, max: 360, required: true },
   { key: "provider", label: "注册商", width: 130, min: 120, max: 220, required: true },
-  { key: "mode", label: "模式", width: 90, min: 84, max: 140, required: true },
   { key: "status", label: "连接状态", width: 120, min: 108, max: 180, required: true },
   { key: "domainCount", label: "域名数", width: 100, min: 96, max: 140 },
   { key: "lastSync", label: "最后同步", width: 196, min: 112, max: 260 },

@@ -216,14 +216,7 @@ export async function disableDomainDnssec(
     provider !== "openprovider" ||
     !PROVIDER_DNSSEC_SUPPORTED[provider]
   ) {
-    throw new HttpError(
-      422,
-      "DNSSEC_UNSUPPORTED",
-      "只有 OpenProvider 可写真实账号支持关闭 DNSSEC。",
-    );
-  }
-  if (account.mode !== "read_write") {
-    throw new HttpError(409, "INELIGIBLE_DOMAIN", "只读账号不能关闭 DNSSEC。");
+    throw new HttpError(422, "DNSSEC_UNSUPPORTED", "只有 OpenProvider 真实账号支持关闭 DNSSEC。");
   }
 
   const adapter = createProvider("openprovider", "live");
@@ -243,7 +236,6 @@ export async function disableDomainDnssec(
   const ctx: ProviderContext = {
     accountId: account.id,
     provider: "openprovider",
-    mode: account.mode as ProviderContext["mode"],
     credentials,
     now: new Date(),
   };

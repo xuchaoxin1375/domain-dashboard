@@ -104,11 +104,10 @@ async function mockDomainIds(count: number): Promise<string[]> {
     });
     const items = response.json().items as Array<{
       id: string;
-      accountMode: string;
       accountKind: string;
     }>;
     for (const item of items) {
-      if (item.accountMode === "read_write" && item.accountKind === "mock" && !seen.has(item.id)) {
+      if (item.accountKind === "mock" && !seen.has(item.id)) {
         seen.add(item.id);
         ids.push(item.id);
       }

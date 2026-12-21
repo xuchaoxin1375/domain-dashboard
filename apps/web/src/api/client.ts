@@ -1,11 +1,12 @@
 import type {
-  AccountConnectionTest,
-  AccountCreate,
   AccountDirectoryValidation,
+  AccountImportAdoptRequest,
   AccountImportApplyResult,
   AccountImportList,
   AccountImportResetResult,
+  AccountImportRowCreateRequest,
   AccountImportRowRequest,
+  AccountImportRowUpdateRequest,
   AccountRemoveRequest,
   AccountRemoveResult,
   AccountSummary,
@@ -13,7 +14,6 @@ import type {
   AccountSyncPausedBatchResponse,
   AccountTestRequest,
   AccountTestResult,
-  AccountUpdate,
   AuthSession,
   AuthStatus,
   DnssecDisableResult,
@@ -227,17 +227,6 @@ export function getAccounts(): Promise<{ items: AccountSummary[] }> {
   return apiFetch("/accounts");
 }
 
-export function createAccount(input: AccountCreate): Promise<AccountSummary> {
-  return apiFetch("/accounts", { method: "POST", body: JSON.stringify(input) });
-}
-
-export function updateAccount(id: string, input: AccountUpdate): Promise<AccountSummary> {
-  return apiFetch(`/accounts/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body: JSON.stringify(input),
-  });
-}
-
 export function setAccountsSyncPaused(
   input: AccountSyncPausedBatchRequest,
 ): Promise<AccountSyncPausedBatchResponse> {
@@ -335,10 +324,31 @@ export function resetAccountImport(fingerprint: string): Promise<AccountImportRe
   });
 }
 
-export function testConnection(input: AccountConnectionTest): Promise<AccountTestResult> {
-  return apiFetch("/accounts/test-connection", {
+export function createAccountImportRow(
+  input: AccountImportRowCreateRequest,
+): Promise<AccountImportList> {
+  return apiFetch("/import/accounts/rows", {
     method: "POST",
     body: JSON.stringify(input),
+    cache: "no-store",
+  });
+}
+
+export function updateAccountImportRow(
+  input: AccountImportRowUpdateRequest,
+): Promise<AccountImportList> {
+  return apiFetch("/import/accounts/rows", {
+    method: "PATCH",
+    body: JSON.stringify(input),
+    cache: "no-store",
+  });
+}
+
+export function adoptAccountToConfig(input: AccountImportAdoptRequest): Promise<AccountImportList> {
+  return apiFetch("/import/accounts/adopt", {
+    method: "POST",
+    body: JSON.stringify(input),
+    cache: "no-store",
   });
 }
 
