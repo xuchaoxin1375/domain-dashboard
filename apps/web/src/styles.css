@@ -8133,6 +8133,10 @@ dialog.modal.modal-import {
   box-shadow: var(--elev-2);
 }
 
+body:has(.settings-savebar) .toast-region {
+  bottom: 96px;
+}
+
 .settings-save-status {
   display: flex;
   align-items: flex-start;
@@ -8161,12 +8165,24 @@ dialog.modal.modal-import {
   color: var(--c-danger);
 }
 
-.settings-save-actions {
+.settings-save-controls {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   margin-left: auto;
+}
+
+.settings-save-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-save-close {
+  flex: none;
+  color: var(--c-text-2);
 }
 
 .settings-state {
@@ -8237,8 +8253,18 @@ dialog.modal.modal-import {
     padding: 12px;
   }
 
-  .settings-save-actions {
+  body:has(.settings-savebar) .toast-region {
+    bottom: 148px;
+  }
+
+  .settings-save-controls {
     width: 100%;
+    flex-wrap: nowrap;
+  }
+
+  .settings-save-actions {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .settings-save-actions .btn {

@@ -32,6 +32,7 @@ type SettingsGroup = "sync" | "domains" | "lists" | "whois" | "accounts";
 
 const VALIDATION_MESSAGE = `请输入 0–${MAX_SKIP_FRESH_MINUTES} 的整数分钟。`;
 const WHOIS_CONCURRENCY_MESSAGE = `请输入 1–${MAX_WHOIS_CONCURRENCY} 的整数并发数。`;
+const SAVE_BAR_AUTO_DISMISS_MS = 6000;
 
 const SETTINGS_SECTIONS: {
   id: SettingsGroup;
@@ -174,8 +175,10 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const continueRef = useRef<HTMLButtonElement>(null);
+  const saveBarRef = useRef<HTMLElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [dismissedRefreshErrorKey, setDismissedRefreshErrorKey] = useState<string | null>(null);
+  const [savedNoticeVisible, setSavedNoticeVisible] = useState(false);
   const [activeSection, setActiveSection] = useState<SettingsGroup>("sync");
   const [draftValue, setDraftValue] = useState<string | null>(null);
   const [domainsDraftValue, setDomainsDraftValue] = useState<boolean | null>(null);
@@ -224,6 +227,9 @@ export function SettingsPage() {
   const dirty = syncDirty || domainsDirty || listsDirty || whoisDirty || accountsDirty;
   const updateSaving = updateSettings.isPending;
   const saving = updateSaving || checkingBeforeSave;
+  const saveBarActive = dirty || saving || Boolean(saveError);
+  const showSavedNotice = !saveBarActive && savedNoticeVisible;
+  const showSaveBar = saveBarActive || savedNoticeVisible;
   const accountsFeedbackInvalid =
     Boolean(accountsError) || isDirectoryValidationInvalid(directoryValidation.state);
   const refreshErrorKey = `${settingsQuery.errorUpdatedAt}:${settingsQuery.errorUpdateCount}`;
@@ -268,6 +274,99 @@ export function SettingsPage() {
       window.removeEventListener("resize", updateActiveSection);
     };
   }, [hasData, visibleSectionKey]);
+
+  useEffect(() => {
+    if (dirty) setSavedNoticeVisible(false);
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!showSavedNotice) return;
+    const node = saveBarRef.current;
+    if (!node) return;
+    let remainingMs = SAVE_BAR_AUTO_DISMISS_MS;
+    let startedAt = 0;
+    let timeoutId: number | null = null;
+    let paused = false;
+    let disposed = false;
+    let hovered = false;
+    let focused = false;
+    let pageHidden = document.visibilityState === "hidden";
+
+    const clearTimeoutId = () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+    };
+    const dismiss = () => {
+      if (!disposed) setSavedNoticeVisible(false);
+    };
+    const startTimer = () => {
+      if (paused || disposed || timeoutId !== null) return;
+      if (remainingMs <= 0) {
+        dismiss();
+        return;
+      }
+      startedAt = Date.now();
+      timeoutId = window.setTimeout(dismiss, remainingMs);
+    };
+    const pauseTimer = () => {
+      if (paused || disposed) return;
+      paused = true;
+      if (startedAt) {
+        remainingMs = Math.max(0, remainingMs - (Date.now() - startedAt));
+        startedAt = 0;
+      }
+      clearTimeoutId();
+    };
+    const resumeTimer = () => {
+      if (disposed || !paused) return;
+      paused = false;
+      startTimer();
+    };
+    const syncPauseState = () => {
+      if (hovered || focused || pageHidden) pauseTimer();
+      else resumeTimer();
+    };
+    const handleMouseEnter = () => {
+      hovered = true;
+      syncPauseState();
+    };
+    const handleMouseLeave = () => {
+      hovered = false;
+      syncPauseState();
+    };
+    const handleFocusIn = () => {
+      focused = true;
+      syncPauseState();
+    };
+    const handleFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Node && node.contains(event.relatedTarget)) return;
+      focused = false;
+      syncPauseState();
+    };
+    const handleVisibilityChange = () => {
+      pageHidden = document.visibilityState === "hidden";
+      syncPauseState();
+    };
+
+    if (pageHidden) paused = true;
+    else startTimer();
+    node.addEventListener("mouseenter", handleMouseEnter);
+    node.addEventListener("mouseleave", handleMouseLeave);
+    node.addEventListener("focusin", handleFocusIn);
+    node.addEventListener("focusout", handleFocusOut);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      disposed = true;
+      clearTimeoutId();
+      node.removeEventListener("mouseenter", handleMouseEnter);
+      node.removeEventListener("mouseleave", handleMouseLeave);
+      node.removeEventListener("focusin", handleFocusIn);
+      node.removeEventListener("focusout", handleFocusOut);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [showSavedNotice]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -461,6 +560,7 @@ export function SettingsPage() {
     setWhoisError(null);
     setAccountsError(null);
     setSaveError(null);
+    setSavedNoticeVisible(false);
     setOpeningPicker(false);
     directoryValidation.reset();
   }
@@ -531,6 +631,7 @@ export function SettingsPage() {
       setWhoisError(null);
       directoryValidation.reset();
       setAccountsError(null);
+      setSavedNoticeVisible(true);
       const messages: string[] = [];
       if (update.sync) {
         const minutes = next.sync.skipFreshMinutes;
@@ -1045,63 +1146,85 @@ export function SettingsPage() {
             </div>
           )}
 
-          <footer className="settings-savebar">
-            <div
-              className={`settings-save-status ${saveError ? "is-error" : dirty ? "is-dirty" : ""}`}
-              role="status"
-            >
-              {saveError ? (
-                <>
-                  <Icon name="alertCircle" size={14} />
-                  <span>{saveError}</span>
-                </>
-              ) : checkingBeforeSave ? (
-                <>
-                  <Icon name="loader" size={14} className="spin" />
-                  <span>正在校验配置文件目录…</span>
-                </>
-              ) : updateSaving ? (
-                <>
-                  <Icon name="loader" size={14} className="spin" />
-                  <span>正在保存设置…</span>
-                </>
-              ) : dirty ? (
-                <>
-                  <Icon name="info" size={14} />
-                  <span>有未保存的更改；保存后对本实例所有设备生效。</span>
-                </>
-              ) : (
-                <>
-                  <Icon name="checkCircle" size={14} />
-                  <span>当前设置已保存。</span>
-                </>
-              )}
-            </div>
-            <div className="settings-save-actions">
-              <button
-                className="btn btn-secondary"
-                type="button"
-                disabled={!dirty || saving}
-                onClick={resetDraft}
+          {showSaveBar ? (
+            <footer ref={saveBarRef} className="settings-savebar">
+              <div
+                className={`settings-save-status ${saveError ? "is-error" : dirty ? "is-dirty" : ""}`}
+                role="status"
               >
-                撤销更改
-              </button>
-              <button
-                className="btn btn-primary"
-                type="submit"
-                disabled={!dirty || saving}
-                aria-busy={saving || undefined}
-              >
-                {saving ? (
+                {saveError ? (
                   <>
-                    <Icon name="loader" size={15} className="spin" /> 保存中…
+                    <Icon name="alertCircle" size={14} />
+                    <span>{saveError}</span>
+                  </>
+                ) : checkingBeforeSave ? (
+                  <>
+                    <Icon name="loader" size={14} className="spin" />
+                    <span>正在校验配置文件目录…</span>
+                  </>
+                ) : updateSaving ? (
+                  <>
+                    <Icon name="loader" size={14} className="spin" />
+                    <span>正在保存设置…</span>
+                  </>
+                ) : dirty ? (
+                  <>
+                    <Icon name="info" size={14} />
+                    <span>有未保存的更改；保存后对本实例所有设备生效。</span>
                   </>
                 ) : (
-                  "保存设置"
+                  <>
+                    <Icon name="checkCircle" size={14} />
+                    <span>当前设置已保存。</span>
+                  </>
                 )}
-              </button>
-            </div>
-          </footer>
+              </div>
+              <div className="settings-save-controls">
+                <div className="settings-save-actions">
+                  <button
+                    className="btn btn-secondary"
+                    type="button"
+                    disabled={!dirty || saving}
+                    onClick={resetDraft}
+                  >
+                    撤销更改
+                  </button>
+                  <button
+                    className="btn btn-primary"
+                    type="submit"
+                    disabled={!dirty || saving}
+                    aria-busy={saving || undefined}
+                  >
+                    {saving ? (
+                      <>
+                        <Icon name="loader" size={15} className="spin" /> 保存中…
+                      </>
+                    ) : (
+                      "保存设置"
+                    )}
+                  </button>
+                </div>
+                {showSavedNotice ? (
+                  <button
+                    className="icon-btn settings-save-close"
+                    type="button"
+                    aria-label="关闭设置已保存提示"
+                    title="关闭提示"
+                    onClick={() => setSavedNoticeVisible(false)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setSavedNoticeVisible(false);
+                      }
+                    }}
+                  >
+                    <Icon name="x" size={15} />
+                  </button>
+                ) : null}
+              </div>
+            </footer>
+          ) : null}
         </form>
       )}
 
