@@ -53,7 +53,7 @@
 | 账号状态 | `status` | 全部 / 正常(`normal`) / 认证失败(`auth_failed`) / 需要处理(`error`) / 未检查(`unknown`)；使用 `resolveDomainAccountDisplayStatus(account.status, account.lastErrorCode === "PROVIDER_AUTH")` 口径，标签取 `DOMAIN_ACCOUNT_STATUS_LABELS` |
 | 全量刷新 | `sync` | 全部 / 将参与(`participating`) / 手动跳过(`paused`) / 认证失败阻断(`auth_blocked`) / 近期已同步(`fresh`)；使用 `accountSkipPreview(account, skipFreshMinutes)` 判定：返回 `null` 匹配 `participating`，否则按原因匹配；`fresh` 仅在设置阈值 `> 0` 时可匹配 |
 
-- 同步账号配置应用/移除等变更后账号列表重新拉取，筛选与 chips 以 URL 为准；`status` 旧值(`attention` 等)或未知参数按无效值忽略并回退全部状态，实现时同步更新相关测试。
+- 账号配置应用/移除等变更后账号列表重新拉取，筛选与 chips 以 URL 为准；`status` 旧值(`attention` 等)或未知参数按无效值忽略并回退全部状态，实现时同步更新相关测试。
 - 所有筛选条件按 AND 组合；生效条件在表格上方 `.chips-row` 用 `.chip` 显示，支持单项移除与“清除全部”；空筛选结果显示“没有匹配的账号”与清除筛选入口。
 - 全量刷新过滤需要读取设置阈值：账号页复用 `useSettings()`；设置尚未返回或读取失败时阈值按 `0` 处理，`近期已同步` 选项禁用并显示原因文案，不阻塞账号页加载。
 - 状态列在非测试/同步中状态下复用 `AccountStatusBadge`(传 `account.status` 与 `accountBlocked`)，测试中与同步排队/进行中的临时文案保持不变，使列显示与筛选口径一致；列宽按最小宽度量测确认徽标不截断。

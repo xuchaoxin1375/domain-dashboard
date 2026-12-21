@@ -116,7 +116,7 @@
 - E2：`pnpm build` 退出码 0。首屏预算检查通过（`index-C3-lkY0m.js` 352.77 kB minified / 109.19 kB gzip）；CSS `index-BF3LH2Lq.css` 110.55 kB。
 - E3：实际入口 `http://192.168.1.22:8765/`（当前运行模式 `--lan --host 192.168.1.22 --port 8765`；`pnpm ops restart` 保持原监听与认证模式，健康接口 200，PID 32244）：
   - 账号页添加账号：注册商下拉选 NameSilo 后显示“NameSilo（真实 API）”，字段为“API Key”（占位“NameSilo API Key”），无 API Secret，测试连接前保存按钮禁用；账号表徽标 DOM 为 `.provider-badge.provider-namesilo`（`N NameSilo`）。
-  - 同步账号配置：`namesilo.csv` 标签 1 行，预览列为 `account / password（掩码）/ api_key（掩码）`，行 `zqymgm9898` 导入后动作变为“已导入”；账号页新增可写 live 账号，状态未检查。
+  - 账号配置：`namesilo.csv` 标签 1 行，预览列为 `account / password（掩码）/ api_key（掩码）`，行 `zqymgm9898` 导入后动作变为“已导入”；账号页新增可写 live 账号，状态未检查。
   - 测试连接：toast 显示“连接正常 凭据有效，账号下共 1 个域名。”，账号状态变为正常。
   - 同步：点击同步后 toast“强制同步完成：1/1 个账号 成功账号刷新 1 个域名 · 耗时 2 秒”，账号域名数 1、状态正常。
   - 域名页（账号筛选）：`agrarhaustierde.com` 正常、到期 `2027-12-16`（364 天后）、`N NameSilo`、账号 `zqymgm9898`、`ns1.dnsowl.com +2`、自动续费关闭、已锁。

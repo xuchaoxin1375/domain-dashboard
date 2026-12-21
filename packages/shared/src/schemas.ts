@@ -707,6 +707,94 @@ export const accountImportResetResultSchema = z.object({
 });
 export type AccountImportResetResult = z.infer<typeof accountImportResetResultSchema>;
 
+export const ACCOUNT_IMPORT_UPLOAD_LIMITS = {
+  maxFiles: 50,
+  maxCsvBytes: 1024 * 1024,
+  maxTotalCsvBytes: 4 * 1024 * 1024,
+  maxZipBytes: 4 * 1024 * 1024,
+  maxZipEntries: 200,
+  maxZipUncompressedBytes: 32 * 1024 * 1024,
+  maxRowErrors: 20,
+  bodyLimitBytes: 8 * 1024 * 1024,
+} as const;
+
+const accountImportUploadSchema = z.object({
+  name: z.string().min(1).max(1024),
+  contentBase64: z.string().max(6_000_000),
+});
+export type AccountImportUpload = z.infer<typeof accountImportUploadSchema>;
+
+export const accountImportUploadValidateRequestSchema = z.object({
+  uploads: z.array(accountImportUploadSchema).min(1).max(100),
+});
+export type AccountImportUploadValidateRequest = z.infer<
+  typeof accountImportUploadValidateRequestSchema
+>;
+
+export const accountImportUploadErrorSchema = z.object({
+  row: z.number().int().positive().nullable(),
+  message: z.string(),
+});
+export type AccountImportUploadError = z.infer<typeof accountImportUploadErrorSchema>;
+
+export const accountImportUploadFileResultSchema = z.object({
+  sourceName: z.string(),
+  provider: z.enum(PROVIDERS).nullable(),
+  targetFile: z.string().nullable(),
+  targetExists: z.boolean(),
+  targetFileHash: z.string().nullable(),
+  backupFile: z.string().nullable(),
+  rowCount: z.number().int().nonnegative(),
+  columns: z.array(z.string()),
+  valid: z.boolean(),
+  errors: z.array(accountImportUploadErrorSchema),
+});
+export type AccountImportUploadFileResult = z.infer<typeof accountImportUploadFileResultSchema>;
+
+export const accountImportUploadValidationSchema = z.object({
+  directory: z.string(),
+  valid: z.boolean(),
+  files: z.array(accountImportUploadFileResultSchema),
+  errors: z.array(z.string()),
+});
+export type AccountImportUploadValidation = z.infer<typeof accountImportUploadValidationSchema>;
+
+export const accountImportUploadExpectedTargetSchema = z.object({
+  file: z.string().min(1).max(255),
+  fileHash: z.string().min(1).max(128).nullable(),
+});
+export type AccountImportUploadExpectedTarget = z.infer<
+  typeof accountImportUploadExpectedTargetSchema
+>;
+
+export const accountImportUploadApplyRequestSchema = z.object({
+  uploads: z.array(accountImportUploadSchema).min(1).max(100),
+  expectedTargets: z
+    .array(accountImportUploadExpectedTargetSchema)
+    .min(1)
+    .max(ACCOUNT_IMPORT_UPLOAD_LIMITS.maxFiles)
+    .refine((items) => new Set(items.map((item) => item.file)).size === items.length, {
+      message: "expectedTargets 文件不能重复。",
+    }),
+});
+export type AccountImportUploadApplyRequest = z.infer<typeof accountImportUploadApplyRequestSchema>;
+
+export const accountImportUploadAppliedFileSchema = z.object({
+  sourceName: z.string(),
+  provider: z.enum(PROVIDERS),
+  targetFile: z.string(),
+  backupFile: z.string().nullable(),
+  rows: z.number().int().nonnegative(),
+  created: z.boolean(),
+});
+export type AccountImportUploadAppliedFile = z.infer<typeof accountImportUploadAppliedFileSchema>;
+
+export const accountImportUploadApplyResultSchema = z.object({
+  applied: z.array(accountImportUploadAppliedFileSchema),
+  list: accountImportListSchema,
+});
+export type AccountImportUploadApplyResult = z.infer<typeof accountImportUploadApplyResultSchema>;
+
 const moneyText = z
   .string()
   .min(1)

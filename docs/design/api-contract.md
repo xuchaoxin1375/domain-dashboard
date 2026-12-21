@@ -501,7 +501,7 @@ interface StatsSummary {
 
 ### 已移除的手动新建/编辑账号接口
 
-`POST /accounts`、`PATCH /accounts/:id` 与 `POST /accounts/test-connection` 已移除；不再支持从面板手动新建、编辑账号或预保存测试凭据。账号凭据与域名清单统一在配置目录 CSV 中维护，通过“同步账号配置”弹窗写回 CSV 并应用（见[账号目录导入](#账号目录导入)），连接测试保留为 `POST /accounts/:id/test`。
+`POST /accounts`、`PATCH /accounts/:id` 与 `POST /accounts/test-connection` 已移除；不再支持从面板手动新建、编辑账号或预保存测试凭据。账号凭据与域名清单统一在配置目录 CSV 中维护，通过“账号配置”弹窗写回 CSV 并应用（见[账号目录导入](#账号目录导入)），连接测试保留为 `POST /accounts/:id/test`。
 
 ### `POST /accounts/sync-paused`
 
@@ -953,7 +953,7 @@ interface OpenproviderBillingList<T> {
 
 ## 账号目录导入
 
-账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；列映射见[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)与[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名；CSV 行编辑/新增与未纳入账号写入也只写 CSV，随后由用户确认应用。
+账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；列映射见[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)与[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名；CSV 行编辑/新增、未纳入账号写入与客户端导入覆盖也只写 CSV，随后由用户确认应用。客户端可上传 CSV、文件夹或 ZIP 包校验并覆盖配置目录对应 CSV，覆盖前按日期自动备份，详见[账号配置更名与客户端导入覆盖设计](account-config-upload.md)与下文 `POST /import/accounts/upload/validate`、`POST /import/accounts/upload/apply`。
 
 ### `GET /import/accounts`
 
@@ -1065,6 +1065,84 @@ interface OpenproviderBillingList<T> {
 - 编辑时敏感列（`api_key`、`api_secret`、`password`、`token`、`credential` 等掩码列）传入空字符串表示保留原字段值；非敏感列空字符串清空该字段。新增行直接使用传入值。
 - 写回保留 BOM、表头、未涉及行、原有换行风格与引号；写入使用临时文件 + 原文复核后的原子替换，失败返回 `500 CONFIG_WRITE_FAILED`，原文件不变。
 - 响应与日志不返回凭据明文；日志只记录文件、行号、动作，不记录行值。
+
+### `POST /import/accounts/upload/validate`
+
+只读校验客户端上传的 CSV / ZIP 包，不写文件、不生成备份、不修改本地账号。该路由 `bodyLimit` 为 8 MiB（其余路由沿用默认 1 MiB）。日志只记录上传数量、文件数量与是否有效，不记录 CSV 内容或凭据。
+
+请求（`uploads` 至少 1 项；每项 `name` 为 `.csv` 或 `.zip` 文件名，可带文件夹相对路径；`contentBase64` 为标准 Base64）：
+
+```json
+{
+  "uploads": [
+    { "name": "spaceship.csv", "contentBase64": "YWNjb3VudCxhcGlfa2V5LGFwaV9zZWNyZXQK..." },
+    { "name": "bundle.zip", "contentBase64": "UEsDB..." }
+  ]
+}
+```
+
+- 限制：单批最多 50 个 CSV，单个 CSV 解码后 ≤1 MiB，整批 CSV 解码后合计 ≤4 MiB，ZIP 包文件 ≤4 MiB；ZIP 包内忽略目录、非 CSV、`__MACOSX/` 与 `._*` 资源文件，拒绝加密、分卷、ZIP64、损坏、超限与超过 200 个条目。同一批 CSV（含 ZIP 解包结果）的 basename 忽略大小写不得重复。
+- 校验：严格 UTF-8 解码（允许 BOM，拒绝非法 UTF-8 与 NUL 字节）；按文件名或 `provider`/`registrar` 列识别唯一受支持注册商（混合、冲突或无法识别拒绝）；表头非空、列名非空、归一列名不重复、对应注册商必需字段存在（允许既有附加/忽略列）；逐行校验列数与表头一致、凭据有效、OpenProvider endpoint 仅官方主机、Wix `account_id`/有效 `domains` ≤1000、标签非空 ≤80 且同文件不重复；仅表头零数据行合法。错误只含行号与原因，不返回单元格凭据值；每文件最多返回前 20 条行级错误并在文案中注明其余数量。
+- 目标解析：该注册商已有唯一可解析且 `provider` 匹配的 CSV 时覆盖并保留原文件名（如 `hostiginer.csv`）；无对应文件时新建规范 `<provider>.csv`；存在多个候选、包含该注册商行的混合/损坏文件、属于该注册商但无法解析的文件、规范名被占用或同批重复目标时整批拒绝。
+
+响应（200，`Cache-Control: no-store`）：
+
+```json
+{
+  "directory": "C:/Users/…/domain_accounts",
+  "valid": true,
+  "files": [
+    {
+      "sourceName": "spaceship.csv",
+      "provider": "spaceship",
+      "targetFile": "spaceship.csv",
+      "targetExists": true,
+      "targetFileHash": "a1b2c3d4e5f60718",
+      "backupFile": "spaceship.csv.2026-12-21.bak",
+      "rowCount": 1,
+      "columns": ["account", "api_key", "api_secret"],
+      "valid": true,
+      "errors": []
+    }
+  ],
+  "errors": []
+}
+```
+
+- `files[*].errors[*]` 为 `{ row, message }`；文件级/目标级错误的 `row` 为 `null`，行级错误 `row` 从 1 开始（跳过全空行）。
+- `backupFile` 为按当前目录预测的备份文件名（不存在旧文件时为 `null`）；`targetFileHash` 为当前目标文件 `fileHash`（新建时为 `null`）。任一文件或批次错误时 `valid=false`，`errors` 为批次级错误（如 `多个上传文件指向同一目标文件…`）。
+- 目录不存在/不可读返回 `404 CONFIG_NOT_FOUND`；Base64/扩展名/格式/大小/解包/数量/重复 basename 错误返回 `422 CONFIG_INVALID`；请求体 schema 错误返回 `400 VALIDATION_ERROR`。
+
+### `POST /import/accounts/upload/apply`
+
+请求在 `uploads` 基础上增加 `expectedTargets`（来自校验响应的目标集合与 `fileHash`，新建目标为 `null`；不允许重复文件）：
+
+```json
+{
+  "uploads": [ … ],
+  "expectedTargets": [{ "file": "spaceship.csv", "fileHash": "a1b2c3d4e5f60718" }]
+}
+```
+
+- 服务端重新解包并完整校验；内容校验失败返回 `422 VALIDATION_ERROR`，目标冲突或重复目标返回 `422 CONFIG_INVALID`，均不写文件。随后重新解析目标并复核 `expectedTargets` 与当前目标哈希/存在性；任何不一致返回 `409 CONFIG_CHANGED`，不备份也不写文件。
+- 通过后按目标文件名排序写入：覆盖已有目标前，在同目录写入旧文件原始字节精确副本 `<原文件名>.<YYYY-MM-DD>.bak`（服务端本地日期；同日重复按 `-2`、`-3` 递增，权限尽量保留），再以临时文件原子替换目标；新建目标不产生备份。备份失败不覆盖目标；任一写入失败时用本批备份恢复已覆盖目标、删除本批新建文件；回滚失败写服务端错误日志（仅目标名、备份名与错误，不含凭据）并保留备份供手工恢复，返回 `500 CONFIG_WRITE_FAILED` 或原错误。
+- 成功返回 200（`Cache-Control: no-store`）：`applied` 列出每个文件的 `sourceName/provider/targetFile/backupFile/rows/created`，`list` 为覆盖后的最新 `AccountImportList`。只写配置文件，不修改数据库、本地账号、凭据密文或域名缓存；`.bak` 不参与 `*.csv` 解析、预览与目录 CSV 计数；不自动清理备份。日志只记录源文件名、目标文件名、注册商、行数、备份文件名与动作。
+
+```json
+{
+  "applied": [
+    {
+      "sourceName": "spaceship.csv",
+      "provider": "spaceship",
+      "targetFile": "spaceship.csv",
+      "backupFile": "spaceship.csv.2026-12-21.bak",
+      "rows": 1,
+      "created": false
+    }
+  ],
+  "list": { "directory": "…", "files": [], "removedAccounts": [], "unmanagedAccounts": [], "removalBlockedReason": null, "fingerprint": "…", "resetPreview": { "importableCount": 0, "skippedCount": 0, "blockedReason": null }, "localSummary": { "accounts": 0, "configAccounts": 0, "manualAccounts": 0, "mockAccounts": 0, "domains": 0 } }
+}
+```
 
 ### `POST /import/accounts/adopt`
 

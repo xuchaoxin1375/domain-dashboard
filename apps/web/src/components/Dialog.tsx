@@ -18,6 +18,7 @@ export function Dialog({
   width,
   className,
   initialFocusRef,
+  closeDisabled = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -28,10 +29,21 @@ export function Dialog({
   width?: number;
   className?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
+  closeDisabled?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const escapeHandledRef = useRef(false);
   const titleId = useId();
+
+  function requestEscapeClose() {
+    if (closeDisabled || escapeHandledRef.current) return;
+    escapeHandledRef.current = true;
+    window.setTimeout(() => {
+      escapeHandledRef.current = false;
+    }, 0);
+    onClose();
+  }
 
   useEffect(() => {
     const dialog = ref.current;
@@ -68,12 +80,18 @@ export function Dialog({
       className={className ? `modal ${className}` : "modal"}
       aria-labelledby={titleId}
       style={width ? ({ "--modal-width": `${width}px` } as CSSProperties) : undefined}
-      onClose={onClose}
+      onClose={closeDisabled ? () => undefined : onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        requestEscapeClose();
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !closeDisabled) onClose();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        requestEscapeClose();
       }}
     >
       <div className="modal-shell">
@@ -84,7 +102,14 @@ export function Dialog({
             </h2>
             {subtitle ? <p className="modal-sub">{subtitle}</p> : null}
           </div>
-          <button className="icon-btn" type="button" aria-label="关闭" onClick={onClose}>
+          <button
+            className="icon-btn"
+            type="button"
+            aria-label="关闭"
+            title={closeDisabled ? "正在校验或写入，请稍候" : "关闭"}
+            disabled={closeDisabled}
+            onClick={onClose}
+          >
             <Icon name="x" size={18} />
           </button>
         </div>

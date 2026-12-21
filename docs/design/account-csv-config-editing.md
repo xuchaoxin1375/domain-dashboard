@@ -6,17 +6,17 @@
 
 ## 背景与问题
 
-- 账号页存在两套配置入口：手动“添加账号/编辑账号”弹窗（写入 `origin=manual`，要求测试通过，保存时服务端再次测试并同步执行完整域名同步）与“同步账号配置”弹窗（读取配置目录 CSV，账号真源，导入不测试、不同步）。手动账号不会落入 CSV，导致配置与本地账号漂移。
+- 账号页存在两套配置入口：手动“添加账号/编辑账号”弹窗（写入 `origin=manual`，要求测试通过，保存时服务端再次测试并同步执行完整域名同步）与“账号配置”弹窗（读取配置目录 CSV，账号真源，导入不测试、不同步）。手动账号不会落入 CSV，导致配置与本地账号漂移。
 - 2026-12-21 11:33（本地时间）日志核对：`POST /api/v1/accounts/test-connection` 返回 `200`（913ms），随后 `POST /api/v1/accounts` 返回 `201` 但耗时 77,208ms；没有保存失败或 4xx/5xx 错误日志。原因是保存接口在返回前同步执行了 NameSilo 全量域名同步（逐域名详情约 1s 间隔），前端“保存中…”长时间无结果；新账号已入库（NameSilo、`origin=manual`）但 `namesilo.csv` 中没有对应行。
 - 只读/可写模式当前没有实际区分：本地 34 个账号全部为 `read_write`，却占用账号表列、筛选条件、表单与 NS/DNSSEC 跳过逻辑；用户明确认为该概念没有用途。
 - 手动添加账号强制“先测试连接成功才能保存”，服务端创建/编辑凭据时又测试一次；连接测试暂时失败（如 Wix 403、网络抖动）时无法保存配置。
 
 ## 目标
 
-- 账号配置统一由配置目录 CSV 管理：移除“添加账号”按钮和独立的新增/编辑弹窗，在“同步账号配置”弹窗内开放编辑现有 CSV 行与新增配置行。
+- 账号配置统一由配置目录 CSV 管理：移除“添加账号”按钮和独立的新增/编辑弹窗，在“账号配置”弹窗内开放编辑现有 CSV 行与新增配置行。
 - 编辑/新增行只写回 CSV 并重新读取预览，不测试连接、不同步域名；用户在弹窗内点击“应用配置变更/导入”后才更新本地账号。
-- 账号页行内“编辑”按钮打开“同步账号配置”弹窗并定位到该账号对应的 CSV 行；配置来源账号已不在 CSV 时定位“待移除账号”，未纳入 CSV 的手动账号定位“未纳入 CSV”标签页。
-- 对已存在的本地手动 live 账号，在“同步账号配置”弹窗提供“写入 CSV”确认操作：按对应注册商 CSV 表头追加一行并转为配置来源；凭据不明文回传前端或写入日志。
+- 账号页行内“编辑”按钮打开“账号配置”弹窗并定位到该账号对应的 CSV 行；配置来源账号已不在 CSV 时定位“待移除账号”，未纳入 CSV 的手动账号定位“未纳入 CSV”标签页。
+- 对已存在的本地手动 live 账号，在“账号配置”弹窗提供“写入 CSV”确认操作：按对应注册商 CSV 表头追加一行并转为配置来源；凭据不明文回传前端或写入日志。
 - 彻底移除只读/可写模式：删除共享契约、账号页列/筛选/表单、CSV `mode` 解析、NS/DNSSEC 只读跳过与风险码；旧数据一律按可写处理。
 - 连接测试保留为账号页行内可选诊断动作（`POST /api/v1/accounts/:id/test`），不阻塞任何配置保存或导入。
 
@@ -33,12 +33,12 @@
 
 ### CSV 为唯一账号配置源
 
-- 账号页移除“添加账号”按钮、空态“添加账号”按钮与新增/编辑弹窗；页头保留“同步账号配置”，空态主按钮改为打开“同步账号配置”。
+- 账号页移除“添加账号”按钮、空态“添加账号”按钮与新增/编辑弹窗；页头保留“账号配置”，空态主按钮改为打开“账号配置”。
 - 账号页行操作保留：同步、测试连接、账单（适用时）、编辑图标、移除图标。编辑图标不再打开本地编辑弹窗，而是以 `focusAccountId` 打开同步弹窗并定位。
 - 移除 `POST /api/v1/accounts`、`POST /api/v1/accounts/test-connection` 与 `PATCH /api/v1/accounts/:id`；单账号全量刷新跳过切换改用既有 `POST /api/v1/accounts/sync-paused`（`accountIds: [id]`）。保留 `POST /api/v1/accounts/:id/test`、`POST /api/v1/accounts/:id/sync` 与移除接口。
 - 预览/导入继续复用既有 `GET /api/v1/import/accounts`、`POST /api/v1/import/accounts/apply` 与全新导入 `POST /api/v1/import/accounts/reset`。
 
-### 同步账号配置弹窗编辑与新增行
+### 账号配置弹窗编辑与新增行
 
 - 弹窗在文件标签页提供“编辑”行操作（所有可解析行可用）与工具栏“新增配置行”按钮；两者在**同一弹窗内**切换到编辑视图，不叠加第二个弹窗。编辑视图标题为“编辑配置行”/“新增配置行”，底部为“取消/保存到 CSV”。
 - 编辑视图按当前 CSV 文件的原始表头渲染字段，直接编辑原始列值：
@@ -82,11 +82,11 @@
   - 移除账号表“模式”列、账号筛选项/URL `mode`/chips、排序与模式徽标；移除 `ACCOUNT_MODE_FILTER_*`、`import-labels` 中 mode 文案。
   - 域名页/详情抽屉/NS 向导/域名清单粘贴弹窗/概览账号健康中的只读提示、跳过计数与“只读阻断”统计移除；`accountMode` 字段不再使用。
   - 删除账号新增/编辑弹窗、`AccountForm`、`testConnection` 预保存测试调用、`useCreateAccount` 与 `useUpdateAccount`；单行全量刷新跳过切换复用 `useSetAccountsSyncPaused`。
-  - 页脚与说明文案改为“凭据只保存在本地密文与配置目录 CSV；账号配置变更在同步账号配置弹窗完成”。
+  - 页脚与说明文案改为“凭据只保存在本地密文与配置目录 CSV；账号配置变更在账号配置弹窗完成”。
 
 ### 账号页编辑入口跳转定位
 
-- 账号页行内编辑按钮调用 `openImportForAccount(account.id)` 打开“同步账号配置”弹窗并把 `focusAccountId` 传入。
+- 账号页行内编辑按钮调用 `openImportForAccount(account.id)` 打开“账号配置”弹窗并把 `focusAccountId` 传入。
 - 弹窗加载 `AccountImportList` 后按以下顺序定位一次：
   - 已在 `files[].rows` 中匹配 `existingAccountId === focusAccountId`：切到对应文件标签、滚动到该数据行并把焦点放到该行“编辑”按钮。
   - 在 `removedAccounts` 中：切到“待移除账号”标签并聚焦该行移除按钮。
@@ -117,7 +117,7 @@ CSV 行编辑/新增与后续应用：
 sequenceDiagram
     autonumber
     actor U as 用户
-    participant D as 同步账号配置弹窗
+    participant D as 账号配置弹窗
     participant API as Fastify API
     participant CSV as domain_accounts/*.csv
     participant DB as SQLite
@@ -148,7 +148,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor U as 用户
-    participant D as 同步账号配置弹窗
+    participant D as 账号配置弹窗
     participant API as Fastify API
     participant CSV as 对应注册商 CSV
     participant DB as SQLite

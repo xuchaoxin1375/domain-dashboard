@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_IMPORT_UPLOAD_LIMITS,
   type AccountImportList,
   type AccountRemovalCandidate,
   type AccountStatus,
@@ -11,6 +12,10 @@ import {
   accountImportRowCreateRequestSchema,
   accountImportRowRequestSchema,
   accountImportRowUpdateRequestSchema,
+  accountImportUploadApplyRequestSchema,
+  accountImportUploadApplyResultSchema,
+  accountImportUploadValidateRequestSchema,
+  accountImportUploadValidationSchema,
   type ProviderId,
 } from "@domain-dashboard/shared";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
@@ -44,6 +49,7 @@ import {
   readImportRow,
   saveImportRow,
 } from "../import/account-directory.js";
+import { applyAccountConfigUpload, validateAccountConfigUpload } from "../import/account-upload.js";
 import { resetAccountsFromConfig } from "../import/reset.js";
 import { requireReadableAccountsDirectory } from "../settings/directory.js";
 import { readAccountsDirectory, updateSettings } from "../settings/service.js";
@@ -175,6 +181,72 @@ export function registerImportRoutes(
         updateSettings(database, { accounts: { directory } }, config.accountsDirectory);
         request.log.info({ directory }, "Account config directory updated");
         return result;
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
+
+  typed.post(
+    "/accounts/upload/validate",
+    {
+      bodyLimit: ACCOUNT_IMPORT_UPLOAD_LIMITS.bodyLimitBytes,
+      schema: {
+        tags: ["accounts"],
+        body: accountImportUploadValidateRequestSchema,
+        response: { 200: accountImportUploadValidationSchema },
+      },
+    },
+    async (request) => {
+      try {
+        const directory = readAccountsDirectory(database, config.accountsDirectory);
+        const result = validateAccountConfigUpload(directory, request.body.uploads);
+        request.log.info(
+          {
+            uploadCount: request.body.uploads.length,
+            fileCount: result.files.length,
+            valid: result.valid,
+          },
+          "Account config upload validated",
+        );
+        return result;
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
+
+  typed.post(
+    "/accounts/upload/apply",
+    {
+      bodyLimit: ACCOUNT_IMPORT_UPLOAD_LIMITS.bodyLimitBytes,
+      schema: {
+        tags: ["accounts"],
+        body: accountImportUploadApplyRequestSchema,
+        response: { 200: accountImportUploadApplyResultSchema },
+      },
+    },
+    async (request) => {
+      try {
+        const directory = readAccountsDirectory(database, config.accountsDirectory);
+        const applied = applyAccountConfigUpload(directory, request.body, {
+          error: (details, message) => request.log.error(details, message),
+        });
+        const list = buildImportList(database, config, directory);
+        request.log.info(
+          {
+            files: applied.map((item) => ({
+              sourceName: item.sourceName,
+              provider: item.provider,
+              targetFile: item.targetFile,
+              backupFile: item.backupFile,
+              rows: item.rows,
+              created: item.created,
+            })),
+          },
+          "Account config uploaded and applied",
+        );
+        return { applied, list };
       } catch (error) {
         importHttpError(error);
       }

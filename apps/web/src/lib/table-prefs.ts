@@ -118,7 +118,7 @@ export type RemovedAccountColumnKey =
 
 export interface RemovedAccountColumnConfig extends BaseColumnConfig<RemovedAccountColumnKey> {}
 
-/** 同步账号配置弹窗的待移除账号表：复用账号表列宽基线，与导入预览表共用表格协议。 */
+/** 账号配置弹窗的待移除账号表：复用账号表列宽基线，与导入预览表共用表格协议。 */
 export const REMOVED_ACCOUNT_COLUMNS: RemovedAccountColumnConfig[] = [
   { key: "account", label: "账号", width: 200, min: 180, max: 360 },
   { key: "provider", label: "注册商", width: 130, min: 120, max: 220 },

@@ -6,6 +6,10 @@ import {
   accountImportResetResultSchema,
   accountImportRowCreateRequestSchema,
   accountImportRowUpdateRequestSchema,
+  accountImportUploadApplyRequestSchema,
+  accountImportUploadApplyResultSchema,
+  accountImportUploadValidateRequestSchema,
+  accountImportUploadValidationSchema,
   accountRemovalCandidateSchema,
   accountRemoveRequestSchema,
   accountRemoveResultSchema,
@@ -134,5 +138,93 @@ describe("account config sync contracts", () => {
       true,
     );
     expect(accountImportAdoptRequestSchema.safeParse({ accountId: "" }).success).toBe(false);
+  });
+
+  it("validates account configuration upload requests and results", () => {
+    expect(
+      accountImportUploadValidateRequestSchema.safeParse({
+        uploads: [{ name: "spaceship.csv", contentBase64: "YSxiCg==" }],
+      }).success,
+    ).toBe(true);
+    expect(accountImportUploadValidateRequestSchema.safeParse({ uploads: [] }).success).toBe(false);
+    expect(
+      accountImportUploadValidateRequestSchema.safeParse({
+        uploads: [{ name: "spaceship.csv", contentBase64: "x".repeat(6_000_001) }],
+      }).success,
+    ).toBe(false);
+
+    const applyRequest = {
+      uploads: [{ name: "spaceship.csv", contentBase64: "YSxiCg==" }],
+      expectedTargets: [{ file: "spaceship.csv", fileHash: null }],
+    };
+    expect(accountImportUploadApplyRequestSchema.safeParse(applyRequest).success).toBe(true);
+    expect(
+      accountImportUploadApplyRequestSchema.safeParse({
+        ...applyRequest,
+        expectedTargets: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      accountImportUploadApplyRequestSchema.safeParse({
+        ...applyRequest,
+        expectedTargets: [
+          { file: "spaceship.csv", fileHash: null },
+          { file: "spaceship.csv", fileHash: "hash-a" },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      accountImportUploadValidationSchema.parse({
+        directory: "/data/accounts",
+        valid: false,
+        files: [
+          {
+            sourceName: "spaceship.csv",
+            provider: "spaceship",
+            targetFile: "spaceship.csv",
+            targetExists: true,
+            targetFileHash: "abc123",
+            backupFile: "spaceship.csv.2026-12-21.bak",
+            rowCount: 1,
+            columns: ["account", "api_key", "api_secret"],
+            valid: false,
+            errors: [{ row: 1, message: "缺少 api_key 或 api_secret。" }],
+          },
+        ],
+        errors: [],
+      }),
+    ).toMatchObject({ valid: false, files: [{ provider: "spaceship" }] });
+
+    expect(
+      accountImportUploadApplyResultSchema.parse({
+        applied: [
+          {
+            sourceName: "spaceship.csv",
+            provider: "spaceship",
+            targetFile: "spaceship.csv",
+            backupFile: null,
+            rows: 0,
+            created: true,
+          },
+        ],
+        list: {
+          directory: "/data/accounts",
+          files: [],
+          removedAccounts: [],
+          unmanagedAccounts: [],
+          removalBlockedReason: null,
+          fingerprint: "abc123",
+          resetPreview: { importableCount: 0, skippedCount: 0, blockedReason: null },
+          localSummary: {
+            accounts: 0,
+            configAccounts: 0,
+            manualAccounts: 0,
+            mockAccounts: 0,
+            domains: 0,
+          },
+        },
+      }),
+    ).toMatchObject({ applied: [{ created: true }] });
   });
 });

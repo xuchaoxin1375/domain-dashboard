@@ -191,7 +191,7 @@ sequenceDiagram
 - 构建：`pnpm build` 退出码 0；首屏预算通过（`assets/index-oSxFaGRE.js` 357.13 kB minified / 110.31 kB gzip；CSS 116.25 kB）。
 - 实际入口（2026-12-18，`http://192.168.1.22:8765/`，`pnpm ops restart --lan --host 192.168.1.22 --port 8765` 加载最新构建，健康接口 200）：
   - 账号页“添加账号”选择 Wix 后显示“Account ID”“API Key”“域名清单”字段与 Manage Domains/未知字段说明；未填写时不再提前显示红色错误，保存按钮禁用并提示原因；弹窗在 1280 宽度无横向溢出。
-  - “同步账号配置”打开 `wix.csv` 标签页：`domains` 为空时预览列为 `account / password（掩码）/ api_key（掩码）/ account_id / domains`，行标记缺少凭据（悬停 title 给出“缺少 domains（Wix 需至少一个域名清单）”）；补齐 `domains=brithomehardwareuk.com` 并导入后再次打开，同一行显示 `account_id`、`domains` 明文，`password`/`api_key` 为掩码，操作状态为“未变化”。
+  - “账号配置”打开 `wix.csv` 标签页：`domains` 为空时预览列为 `account / password（掩码）/ api_key（掩码）/ account_id / domains`，行标记缺少凭据（悬停 title 给出“缺少 domains（Wix 需至少一个域名清单）”）；补齐 `domains=brithomehardwareuk.com` 并导入后再次打开，同一行显示 `account_id`、`domains` 明文，`password`/`api_key` 为掩码，操作状态为“未变化”。
   - 用户已在实际入口导入 Wix 账号并触发强制同步：账号总数变为 27，Wix 账号行显示 `W Wix` 徽标与失败状态；同步面板显示“Wix API Key 缺少 Domains（Manage Domains）权限，或无权访问该账号。”，耗时不足 1 秒，无域名入库；浏览器控制台无条目，服务端日志无 warn/error/4xx/5xx，日志不包含 API Key。
   - 账号表在 1280 视口无页面横向溢出（clientWidth=scrollWidth=1270），可见数据列渲染宽度与 `style.width` 一致（账号 200、注册商 130、模式 90、连接状态 120、域名数 100、最后同步 196、跳过全量 112）。
 - 真实 Wix 只读验证（BLOCKED，Wix 平台 API Key 权限映射）：

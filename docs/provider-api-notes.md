@@ -322,7 +322,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 ### 接入结果
 
 - 2026-12-18：代码、迁移、导入解析、账号页字段、导出与统计、NS 预览限制与 fixture 测试已落地；`pnpm check` 与 `pnpm build` 通过。
-- 配置目录 `wix.csv` 已补 `account_id=24db35a2-25b0-4445-80cb-df801c3a3540` 与 `domains=brithomehardwareuk.com`；用户已在 `http://192.168.1.22:8765/` 导入 Wix 账号并触发强制同步，Wix 返回 403 导致同步失败（账号行显示 `W Wix` 徽标、失败状态与错误提示，耗时不足 1 秒，无域名入库）；再次打开“同步账号配置”显示 `wix.csv` 中该行 `account_id`/`domains` 明文、`password`/`api_key` 掩码、操作“未变化”。
+- 配置目录 `wix.csv` 已补 `account_id=24db35a2-25b0-4445-80cb-df801c3a3540` 与 `domains=brithomehardwareuk.com`；用户已在 `http://192.168.1.22:8765/` 导入 Wix 账号并触发强制同步，Wix 返回 403 导致同步失败（账号行显示 `W Wix` 徽标、失败状态与错误提示，耗时不足 1 秒，无域名入库）；再次打开“账号配置”显示 `wix.csv` 中该行 `account_id`/`domains` 明文、`password`/`api_key` 掩码、操作“未变化”。
 - Wix 后台核对（2026-12-18）：使用的账号级 API Key 139 项权限全部勾选（All sites，含 Manage Domains 与 Manage Premium Subscriptions），`Save & Close` 为禁用状态；`wix-account-id` 与后台账号 ID 一致；`brithomehardwareuk.com` 在该账号 Domains 页未分配域名列表中（Wix 注册，续费日 2027-12-17）。
 - 直接调用同一 Key：`/domains/v1/dns-zones/brithomehardwareuk.com`、`/premium/domains/v1/dns-propagations/brithomehardwareuk.com`、`/domains/v1/connected-domains` 均 HTTP 200；`GET /domains/v1/registered-domains/brithomehardwareuk.com` 返回 403 `DOMAINS_PERMISSION_DENIED` → `Permission denied 'premium:domains:v1:registered_domain:get_registered_domain'`。用户另试的第二个全权限 Key 同样失败，等待约 35 分钟重试仍为 403。Wix 官方 Domains skills 文档声明这些调用运行在用户上下文（不可用 API key/集成 token），Authentication/Admin Operations 文档说明账号级操作与外部集成应使用 API key、OAuth 客户端凭据仅覆盖项目自己的站点、REST 不支持以 Wix 用户身份认证。诊断结论：Wix 平台侧 API Key 权限映射不一致或 Registered Domains API 尚未向 API Key 开放，需 Wix 支持修复/确认受支持的认证方式。
 - 因上述阻塞，真实 Wix 域名列表/详情/导出与 NS 写入未执行；真实 NS 写入仍需测试域名、目标 NS、可写确认，并先核对 `fieldMask` 文档差异（`nameServers` vs `{ paths: ["name_servers"] }`）。
@@ -559,7 +559,8 @@ pnpm start
 - 域名页：按账号筛选；Hostinger 自动续费列显示 `—`；Wix 自动续费与转移锁列显示 `—`；Ultahost 转移锁列显示 `—`、名称服务器列显示 `—`（悬停提示 API 不返回当前名称服务器）；pending 域名显示“待验证”且无到期/NS；OpenProvider `REQ/TRANSFER` 显示“转移中”；NameSilo、Wix 与 Ultahost 导出 `registration_date` 取注册日期，Wix `verification_status` 取 ICANN 验证状态。
 - 域名详情：真实账号显示 NS、锁定、隐私；只读账号的 NS 变更按钮禁用，OpenProvider/NameSilo 可写账号可用；Ultahost 详情显示 API 限制说明与“未确认”结果提示。
 - Mock：新增账号时勾选“创建 Mock 演示账号”，保存后导入 60 个演示域名，不访问真实 API。
-- 账号配置文件导入：打开“同步账号配置”，确认目录路径与原始 CSV 预览，使用行内“导入”或“导入全部/导入所选”直接导入；弹窗无测试入口与测试状态列，导入仅写本地凭据，不触发注册商请求或同步。CSV 中已不存在的配置来源账号在“待移除账号”标签页列出，确认后调用 `POST /accounts/:id/remove` 移除本地账号与域名缓存；面板移除配置来源账号时可同时删除对应 CSV 行。
+- 账号配置文件导入：打开“账号配置”，确认目录路径与原始 CSV 预览，使用行内“导入”或“导入全部/导入所选”直接导入；弹窗无测试入口与测试状态列，导入仅写本地凭据，不触发注册商请求或同步。CSV 中已不存在的配置来源账号在“待移除账号”标签页列出，确认后调用 `POST /accounts/:id/remove` 移除本地账号与域名缓存；面板移除配置来源账号时可同时删除对应 CSV 行。
+- 客户端导入账号配置：在“账号配置”弹窗路径行点击“导入账号配置…”，选择多个 CSV、文件夹或 ZIP 包；服务端校验通过后以确认视图展示源文件、注册商、覆盖/新建目标、行数、预测备份名与字段列表，确认“覆盖并导入（N 个文件）”后旧 CSV 同目录生成 `<原文件名>.<YYYY-MM-DD>.bak` 并按日期递增；成功后刷新预览并提示尚未应用到本地账号，仍需手动点击“应用配置变更”或“全新导入”。
 - 健康接口：`/api/v1/health` 返回 `status: ok`。
 
 ## 参考来源与核验状态

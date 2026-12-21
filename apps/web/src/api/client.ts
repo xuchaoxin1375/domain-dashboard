@@ -7,6 +7,10 @@ import type {
   AccountImportRowCreateRequest,
   AccountImportRowRequest,
   AccountImportRowUpdateRequest,
+  AccountImportUploadApplyRequest,
+  AccountImportUploadApplyResult,
+  AccountImportUploadValidateRequest,
+  AccountImportUploadValidation,
   AccountRemoveRequest,
   AccountRemoveResult,
   AccountSummary,
@@ -346,6 +350,26 @@ export function updateAccountImportRow(
 
 export function adoptAccountToConfig(input: AccountImportAdoptRequest): Promise<AccountImportList> {
   return apiFetch("/import/accounts/adopt", {
+    method: "POST",
+    body: JSON.stringify(input),
+    cache: "no-store",
+  });
+}
+
+export function validateAccountImportUpload(
+  input: AccountImportUploadValidateRequest,
+): Promise<AccountImportUploadValidation> {
+  return apiFetch("/import/accounts/upload/validate", {
+    method: "POST",
+    body: JSON.stringify(input),
+    cache: "no-store",
+  });
+}
+
+export function applyAccountImportUpload(
+  input: AccountImportUploadApplyRequest,
+): Promise<AccountImportUploadApplyResult> {
+  return apiFetch("/import/accounts/upload/apply", {
     method: "POST",
     body: JSON.stringify(input),
     cache: "no-store",

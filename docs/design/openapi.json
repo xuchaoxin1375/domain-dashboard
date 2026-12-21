@@ -2910,6 +2910,740 @@
         }
       }
     },
+    "/api/v1/import/accounts/upload/validate": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "uploads": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        },
+                        "contentBase64": {
+                          "type": "string",
+                          "maxLength": 6000000
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "contentBase64"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "uploads"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "directory": {
+                      "type": "string"
+                    },
+                    "valid": {
+                      "type": "boolean"
+                    },
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sourceName": {
+                            "type": "string"
+                          },
+                          "provider": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "spaceship",
+                                  "hostinger",
+                                  "openprovider",
+                                  "namesilo",
+                                  "wix",
+                                  "ultahost",
+                                  "westcn",
+                                  "truehost"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "targetFile": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "targetExists": {
+                            "type": "boolean"
+                          },
+                          "targetFileHash": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "backupFile": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "rowCount": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "columns": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "valid": {
+                            "type": "boolean"
+                          },
+                          "errors": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "row": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "row",
+                                "message"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "sourceName",
+                          "provider",
+                          "targetFile",
+                          "targetExists",
+                          "targetFileHash",
+                          "backupFile",
+                          "rowCount",
+                          "columns",
+                          "valid",
+                          "errors"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "directory",
+                    "valid",
+                    "files",
+                    "errors"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import/accounts/upload/apply": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "uploads": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        },
+                        "contentBase64": {
+                          "type": "string",
+                          "maxLength": 6000000
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "contentBase64"
+                      ]
+                    }
+                  },
+                  "expectedTargets": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "file": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "fileHash": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "file",
+                        "fileHash"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "uploads",
+                  "expectedTargets"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "applied": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sourceName": {
+                            "type": "string"
+                          },
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "spaceship",
+                              "hostinger",
+                              "openprovider",
+                              "namesilo",
+                              "wix",
+                              "ultahost",
+                              "westcn",
+                              "truehost"
+                            ]
+                          },
+                          "targetFile": {
+                            "type": "string"
+                          },
+                          "backupFile": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "rows": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "created": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "sourceName",
+                          "provider",
+                          "targetFile",
+                          "backupFile",
+                          "rows",
+                          "created"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "list": {
+                      "type": "object",
+                      "properties": {
+                        "directory": {
+                          "type": "string"
+                        },
+                        "files": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "fileHash": {
+                                "type": "string"
+                              },
+                              "provider": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "spaceship",
+                                      "hostinger",
+                                      "openprovider",
+                                      "namesilo",
+                                      "wix",
+                                      "ultahost",
+                                      "westcn",
+                                      "truehost"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "rows": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "file": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "fileHash": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 128
+                                    },
+                                    "row": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "provider": {
+                                      "type": "string",
+                                      "enum": [
+                                        "spaceship",
+                                        "hostinger",
+                                        "openprovider",
+                                        "namesilo",
+                                        "wix",
+                                        "ultahost",
+                                        "westcn",
+                                        "truehost"
+                                      ]
+                                    },
+                                    "label": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200
+                                    },
+                                    "action": {
+                                      "type": "string",
+                                      "enum": [
+                                        "create",
+                                        "update",
+                                        "unchanged",
+                                        "conflict",
+                                        "missing"
+                                      ]
+                                    },
+                                    "existingAccountId": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "renamedFrom": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "hasCredentials": {
+                                      "type": "boolean"
+                                    },
+                                    "credentialKind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "key-secret",
+                                        "token",
+                                        "account-id-token",
+                                        "username-password"
+                                      ]
+                                    },
+                                    "message": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "file",
+                                    "fileHash",
+                                    "row",
+                                    "provider",
+                                    "label",
+                                    "action",
+                                    "existingAccountId",
+                                    "renamedFrom",
+                                    "hasCredentials",
+                                    "credentialKind",
+                                    "message"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "preview": {
+                                "type": "object",
+                                "properties": {
+                                  "columns": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "rows": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "maskedColumns": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "columns",
+                                  "rows",
+                                  "maskedColumns"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "error": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "fileHash",
+                              "provider",
+                              "rows",
+                              "preview",
+                              "error"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "removedAccounts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "accountId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "provider": {
+                                "type": "string",
+                                "enum": [
+                                  "spaceship",
+                                  "hostinger",
+                                  "openprovider",
+                                  "namesilo",
+                                  "wix",
+                                  "ultahost",
+                                  "westcn",
+                                  "truehost"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "connected",
+                                  "error",
+                                  "unknown"
+                                ]
+                              },
+                              "accountBlocked": {
+                                "type": "boolean"
+                              },
+                              "domainCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "lastListSyncAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "accountId",
+                              "provider",
+                              "label",
+                              "status",
+                              "accountBlocked",
+                              "domainCount",
+                              "lastListSyncAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "unmanagedAccounts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "accountId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "provider": {
+                                "type": "string",
+                                "enum": [
+                                  "spaceship",
+                                  "hostinger",
+                                  "openprovider",
+                                  "namesilo",
+                                  "wix",
+                                  "ultahost",
+                                  "westcn",
+                                  "truehost"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "connected",
+                                  "error",
+                                  "unknown"
+                                ]
+                              },
+                              "accountBlocked": {
+                                "type": "boolean"
+                              },
+                              "domainCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "lastListSyncAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "accountId",
+                              "provider",
+                              "label",
+                              "status",
+                              "accountBlocked",
+                              "domainCount",
+                              "lastListSyncAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "removalBlockedReason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "fingerprint": {
+                          "type": "string"
+                        },
+                        "resetPreview": {
+                          "type": "object",
+                          "properties": {
+                            "importableCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "skippedCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "blockedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "importableCount",
+                            "skippedCount",
+                            "blockedReason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "localSummary": {
+                          "type": "object",
+                          "properties": {
+                            "accounts": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "configAccounts": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "manualAccounts": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "mockAccounts": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "domains": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "accounts",
+                            "configAccounts",
+                            "manualAccounts",
+                            "mockAccounts",
+                            "domains"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "directory",
+                        "files",
+                        "removedAccounts",
+                        "unmanagedAccounts",
+                        "removalBlockedReason",
+                        "fingerprint",
+                        "resetPreview",
+                        "localSummary"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "applied",
+                    "list"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/import/accounts/apply": {
       "post": {
         "tags": [

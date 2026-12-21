@@ -94,7 +94,8 @@ export class AccountImportError extends Error {
   }
 }
 
-type Columns = Record<string, number>;
+export type AccountImportColumns = Record<string, number>;
+type Columns = AccountImportColumns;
 
 const SUPPORTED_PROVIDERS = new Set<ProviderId>([
   "spaceship",
@@ -118,19 +119,23 @@ const PROVIDER_ALIASES = new Map<string, ProviderId>([
 const OPENPROVIDER_HOSTS = new Set(["api.openprovider.eu", "api.sandbox.openprovider.nl"]);
 const DEFAULT_OPENPROVIDER_BASE = "https://api.openprovider.eu/v1";
 
-function normalize(value: string): string {
+export function normalize(value: string): string {
   return value
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
 }
 
-function providerFrom(value: string | undefined): ProviderId | null {
+export function providerFrom(value: string | undefined): ProviderId | null {
   if (!value) return null;
   return PROVIDER_ALIASES.get(normalize(value)) ?? null;
 }
 
-function buildColumns(header: string[]): Columns {
+export function isSupportedImportProvider(provider: ProviderId | null): provider is ProviderId {
+  return provider !== null && SUPPORTED_PROVIDERS.has(provider);
+}
+
+export function buildColumns(header: string[]): Columns {
   const columns: Columns = {};
   header.forEach((value, index) => {
     const key = normalize(value);
@@ -139,7 +144,7 @@ function buildColumns(header: string[]): Columns {
   return columns;
 }
 
-function column(columns: Columns, ...names: string[]): number {
+export function column(columns: Columns, ...names: string[]): number {
   for (const name of names) {
     const index = columns[normalize(name)];
     if (index !== undefined) return index;
@@ -147,7 +152,7 @@ function column(columns: Columns, ...names: string[]): number {
   return -1;
 }
 
-function cell(values: string[], index: number): string {
+export function cell(values: string[], index: number): string {
   return index >= 0 ? (values[index] ?? "").trim() : "";
 }
 
@@ -167,7 +172,7 @@ function openProviderBase(raw: string): { base: string | null; error: string | n
   return { base: `https://${host}/v1`, error: null };
 }
 
-interface CredentialResult {
+export interface CredentialResult {
   credentials: Credentials | null;
   kind: AccountImportCredentialKind;
   message: string | null;
@@ -176,7 +181,7 @@ interface CredentialResult {
 
 const NO_INVENTORY: string[] = [];
 
-function credentialsFor(
+export function credentialsFor(
   provider: ProviderId,
   values: string[],
   columns: Columns,
@@ -348,7 +353,7 @@ function existingForProvider(
   );
 }
 
-function resolveLabel(
+export function resolveLabel(
   provider: ProviderId,
   values: string[],
   columns: Columns,
@@ -405,7 +410,7 @@ function resolveTarget(
   return { action: "create", existingAccountId: null, message: null };
 }
 
-function fileHash(text: string): string {
+export function fileHash(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 

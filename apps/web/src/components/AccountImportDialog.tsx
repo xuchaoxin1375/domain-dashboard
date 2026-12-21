@@ -3,6 +3,8 @@ import type {
   AccountImportList,
   AccountImportRow,
   AccountImportRowRequest,
+  AccountImportUpload,
+  AccountImportUploadValidation,
   AccountRemovalCandidate,
 } from "@domain-dashboard/shared";
 import {
@@ -10,19 +12,27 @@ import {
   PROVIDER_LABELS,
   resolveDomainAccountDisplayStatus,
 } from "@domain-dashboard/shared";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   adoptAccountToConfig,
   applyAccountImportRow,
+  applyAccountImportUpload,
   createAccountImportRow,
   getAccountImportList,
   removeAccount,
   resetAccountImport,
   updateAccountImportDirectory,
   updateAccountImportRow,
+  validateAccountImportUpload,
 } from "../api/client.js";
 import { useAccounts } from "../api/queries.js";
+import {
+  planCsvFiles,
+  planFolderFiles,
+  planZipFile,
+  readBlobAsBase64,
+} from "../lib/account-upload.js";
 import { csvColumns } from "../lib/csv-columns.js";
 import { hasDesktopDirectoryPicker, pickDesktopDirectory } from "../lib/desktop-directory.js";
 import { formatDateTime } from "../lib/format.js";
@@ -76,6 +86,9 @@ interface RowEditorState {
 }
 
 type ImportMode = "sync" | "clean";
+
+type UploadPhase = "choose" | "validating" | "result" | "invalid" | "applying";
+type UploadSelectionKind = "csv" | "folder" | "zip";
 
 interface ApplyPlan {
   rows: AccountImportRow[];
@@ -590,6 +603,18 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const [adoptTarget, setAdoptTarget] = useState<AccountRemovalCandidate | null>(null);
   const [adoptBusy, setAdoptBusy] = useState(false);
   const [adoptError, setAdoptError] = useState<string | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadPhase, setUploadPhase] = useState<UploadPhase>("choose");
+  const [uploadPending, setUploadPending] = useState<AccountImportUpload[] | null>(null);
+  const [uploadValidation, setUploadValidation] = useState<AccountImportUploadValidation | null>(
+    null,
+  );
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadConflict, setUploadConflict] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
   const [focusRequest, setFocusRequest] = useState<{
     kind: "row" | "account";
     key: string;
@@ -599,7 +624,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const focusHandledRef = useRef<string | null>(null);
   const directoryValidation = useAccountDirectoryValidation();
   const directoryInputRef = useRef<HTMLInputElement>(null);
+  const csvInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const zipInputRef = useRef<HTMLInputElement>(null);
   const runRef = useRef(0);
+  const uploadRunRef = useRef(0);
   const nativePickerAvailable = hasDesktopDirectoryPicker();
 
   const loadLatest = useCallback(
@@ -641,6 +670,14 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         setAdoptTarget(null);
         setAdoptBusy(false);
         setAdoptError(null);
+        uploadRunRef.current += 1;
+        setUploadOpen(false);
+        setUploadPhase("choose");
+        setUploadPending(null);
+        setUploadValidation(null);
+        setUploadError(null);
+        setUploadConflict(false);
+        setUploadNotice(null);
         setPostImportSyncNotice(false);
         setQuickSyncError(null);
         setFocusRequest(null);
@@ -684,6 +721,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     void loadLatest(false);
     return () => {
       runRef.current += 1;
+      uploadRunRef.current += 1;
     };
   }, [open, loadLatest]);
 
@@ -693,6 +731,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const confirmingAdopt = adoptTarget !== null;
   const confirmingAny = confirmingRemoval || confirmingApply || confirmingClean || confirmingAdopt;
   const editingRow = rowEditor !== null;
+  const uploadBusy = uploadPhase === "validating" || uploadPhase === "applying";
   const busy =
     loading ||
     reloading ||
@@ -704,7 +743,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     applyBusy ||
     cleanBusy ||
     rowSaving ||
-    adoptBusy;
+    adoptBusy ||
+    uploadBusy;
   const pendingSyncAccounts = useMemo(
     () => selectAccountsPendingInitialSync(accountsQuery.data?.items ?? []),
     [accountsQuery.data],
@@ -722,7 +762,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     if (!open) return;
     const refreshOnFocus = () => {
       if (document.visibilityState !== "visible") return;
-      if (busy || confirmingAny || editingRow) return;
+      if (busy || confirmingAny || editingRow || uploadOpen) return;
       void loadLatest(true);
     };
     window.addEventListener("focus", refreshOnFocus);
@@ -731,7 +771,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [open, busy, confirmingAny, editingRow, loadLatest]);
+  }, [open, busy, confirmingAny, editingRow, uploadOpen, loadLatest]);
 
   useEffect(() => {
     if (!data) return;
@@ -1592,6 +1632,527 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     }
   }
 
+  function resetUploadSelection() {
+    uploadRunRef.current += 1;
+    setUploadPhase("choose");
+    setUploadPending(null);
+    setUploadValidation(null);
+    setUploadError(null);
+    setUploadConflict(false);
+  }
+
+  function openUploadView() {
+    if (busy || uploadOpen) return;
+    uploadRunRef.current += 1;
+    setUploadOpen(true);
+    setUploadPhase("choose");
+    setUploadPending(null);
+    setUploadValidation(null);
+    setUploadError(null);
+    setUploadConflict(false);
+  }
+
+  function closeUploadView() {
+    if (uploadBusy) return;
+    uploadRunRef.current += 1;
+    setUploadOpen(false);
+    setUploadPhase("choose");
+    setUploadPending(null);
+    setUploadValidation(null);
+    setUploadError(null);
+    setUploadConflict(false);
+  }
+
+  async function validateUploadPayload(uploads: AccountImportUpload[]) {
+    const runId = ++uploadRunRef.current;
+    setUploadPending(uploads);
+    setUploadValidation(null);
+    setUploadError(null);
+    setUploadConflict(false);
+    setUploadPhase("validating");
+    try {
+      const result = await validateAccountImportUpload({ uploads });
+      if (uploadRunRef.current !== runId) return;
+      setUploadValidation(result);
+      setUploadPhase(result.valid ? "result" : "invalid");
+    } catch (caught) {
+      if (uploadRunRef.current !== runId) return;
+      setUploadError(errorMessage(caught));
+      setUploadPhase("invalid");
+    }
+  }
+
+  async function handleUploadSelection(files: File[], kind: UploadSelectionKind) {
+    const plan =
+      kind === "csv"
+        ? planCsvFiles(files)
+        : kind === "folder"
+          ? planFolderFiles(files)
+          : planZipFile(files[0]);
+    if (plan.error) {
+      uploadRunRef.current += 1;
+      setUploadPhase("choose");
+      setUploadPending(null);
+      setUploadValidation(null);
+      setUploadError(plan.error);
+      setUploadConflict(false);
+      return;
+    }
+    if (plan.items.length === 0) return;
+    const runId = ++uploadRunRef.current;
+    setUploadPhase("validating");
+    setUploadPending(null);
+    setUploadValidation(null);
+    setUploadError(null);
+    setUploadConflict(false);
+    let uploads: AccountImportUpload[];
+    try {
+      uploads = await Promise.all(
+        plan.items.map(async (item) => ({
+          name: item.sourceName,
+          contentBase64: await readBlobAsBase64(item.file),
+        })),
+      );
+    } catch {
+      if (uploadRunRef.current !== runId) return;
+      setUploadPhase("choose");
+      setUploadError("读取所选文件失败，请重试。");
+      return;
+    }
+    if (uploadRunRef.current !== runId) return;
+    await validateUploadPayload(uploads);
+  }
+
+  function handleUploadFileInput(event: ChangeEvent<HTMLInputElement>, kind: UploadSelectionKind) {
+    const input = event.currentTarget;
+    const files = input.files ? Array.from(input.files) : [];
+    input.value = "";
+    void handleUploadSelection(files, kind);
+  }
+
+  async function confirmUploadApply() {
+    if (uploadPhase !== "result" || !uploadValidation?.valid || !uploadPending) return;
+    const validation = uploadValidation;
+    const uploads = uploadPending;
+    const expectedTargets = validation.files.flatMap((file) =>
+      file.targetFile ? [{ file: file.targetFile, fileHash: file.targetFileHash }] : [],
+    );
+    if (expectedTargets.length !== validation.files.length) return;
+    const runId = ++uploadRunRef.current;
+    setUploadPhase("applying");
+    setUploadError(null);
+    try {
+      const result = await applyAccountImportUpload({ uploads, expectedTargets });
+      if (uploadRunRef.current !== runId) return;
+      const firstTarget = result.applied[0]?.targetFile ?? validation.files[0]?.targetFile ?? "";
+      setData(result.list);
+      setActiveFile(firstTarget);
+      setQuery("");
+      setSelected(new Set());
+      setStates({});
+      setSelectedRemoved(new Set());
+      setRemovalErrors({});
+      setRemoveDialogTargets([]);
+      setApplyPlan(null);
+      setApplyError(null);
+      setCleanPlan(null);
+      setCleanError(null);
+      setRowEditor(null);
+      setRowError(null);
+      setAdoptTarget(null);
+      setAdoptError(null);
+      setError(null);
+      setPostImportSyncNotice(false);
+      setQuickSyncError(null);
+      setUploadOpen(false);
+      setUploadPhase("choose");
+      setUploadPending(null);
+      setUploadValidation(null);
+      setUploadError(null);
+      setUploadConflict(false);
+      const overwritten = result.applied.filter((item) => !item.created).length;
+      const created = result.applied.filter((item) => item.created).length;
+      const countParts = [
+        overwritten > 0 ? `覆盖 ${overwritten} 个文件` : null,
+        created > 0 ? `新建 ${created} 个文件` : null,
+      ].filter((part): part is string => Boolean(part));
+      const backupFiles = result.applied.flatMap((item) =>
+        item.backupFile ? [item.backupFile] : [],
+      );
+      const targetSummary = result.applied.map((item) => item.targetFile).join("、");
+      const backupSummary = backupFiles.length > 0 ? `；备份：${backupFiles.join("、")}` : "";
+      const title = `已导入账号配置：${countParts.join("、") || `写入 ${result.applied.length} 个文件`}`;
+      const detail = `目标：${targetSummary}${backupSummary}。尚未应用到本地账号，请继续点击“应用配置变更”或“全新导入”。`;
+      setUploadNotice({ title, message: detail });
+      notify("ok", title, detail);
+      onImported();
+    } catch (caught) {
+      if (uploadRunRef.current !== runId) return;
+      const message = errorMessage(caught);
+      if (caught instanceof ApiError && caught.code === "CONFIG_CHANGED") {
+        setUploadConflict(true);
+        setUploadError(message);
+        setUploadValidation(null);
+        setUploadPhase("invalid");
+        return;
+      }
+      setUploadError(message);
+      setUploadPhase("result");
+    }
+  }
+
+  function renderUploadFiles(files: AccountImportUploadValidation["files"], validResult: boolean) {
+    return (
+      <ul className="remove-account-list">
+        {files.map((file) => {
+          const targetLabel = file.targetFile
+            ? `${file.targetExists ? "覆盖" : "新建"} ${file.targetFile}`
+            : "目标未确定";
+          const backupLabel = file.backupFile
+            ? `备份：${file.backupFile}`
+            : file.targetExists
+              ? "备份：未确定"
+              : "新建文件，无需备份";
+          const columnsLabel =
+            file.columns.length > 0 ? `字段：${file.columns.join("、")}` : "字段：无有效表头";
+          return (
+            <li
+              key={file.sourceName}
+              className="remove-account-item"
+              style={{ alignItems: "flex-start" }}
+            >
+              <div className="remove-account-main">
+                <strong title={file.sourceName}>{file.sourceName}</strong>
+                <span className="remove-account-meta">
+                  {file.provider ? (
+                    <ProviderBadge provider={file.provider} />
+                  ) : (
+                    <span>未识别注册商</span>
+                  )}
+                  <span>{file.rowCount.toLocaleString("zh-CN")} 行</span>
+                </span>
+                {validResult || file.targetFile ? (
+                  <span className="import-cell-text" title={targetLabel}>
+                    {targetLabel}
+                  </span>
+                ) : null}
+                {validResult ? (
+                  <>
+                    <span className="import-cell-text" title={backupLabel}>
+                      {backupLabel}
+                    </span>
+                    <span className="import-cell-text" title={columnsLabel}>
+                      {columnsLabel}
+                    </span>
+                  </>
+                ) : (
+                  file.errors.map((item) => (
+                    <span
+                      key={`${item.row ?? "file"}:${item.message}`}
+                      className="field-help"
+                      style={{ color: "var(--c-danger)" }}
+                    >
+                      {item.row ? `第 ${item.row} 行：` : "文件："}
+                      {item.message}
+                    </span>
+                  ))
+                )}
+              </div>
+              <span className="remove-account-count">
+                {validResult ? (file.targetExists ? "覆盖" : "新建") : "未通过"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  function renderUploadView() {
+    const validation = uploadValidation;
+    const pendingNames = uploadPending?.map((item) => item.name) ?? [];
+    const overwriteCount = validation?.files.filter((file) => file.targetExists).length ?? 0;
+    const createCount = validation ? validation.files.length - overwriteCount : 0;
+    return (
+      <div className="remove-confirm-view">
+        <div className="remove-body">
+          {uploadPhase === "choose" ? (
+            <>
+              <div className="alert alert-info">
+                <Icon name="info" size={16} />
+                <div>
+                  <strong>从客户端选择账号配置</strong>：可一次多选多个 CSV，或选择包含 CSV
+                  的文件夹，或选择一个 ZIP
+                  包。上传后先在服务端校验注册商与字段；任何文件或行不合法都会整批拒绝，不写入磁盘。
+                </div>
+              </div>
+              <div className="import-path">
+                <Icon name="importFile" size={15} />
+                <div style={{ flex: "1 1 320px", minWidth: 0 }}>
+                  <strong style={{ color: "var(--c-text)", fontSize: 13 }}>选择导入来源</strong>
+                  <div className="field-help" style={{ marginTop: 2 }}>
+                    覆盖已有 CSV 前会在同目录自动生成按日期命名的 .bak 备份；只写
+                    CSV，不会自动更新本地账号。单批最多 50 个 CSV，单个不超过 1 MiB，合计不超过 4
+                    MiB；ZIP 包不超过 4 MiB。
+                  </div>
+                </div>
+                <div className="import-path-actions">
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    disabled={uploadBusy}
+                    onClick={() => csvInputRef.current?.click()}
+                  >
+                    <Icon name="fileDown" size={13} /> 选择 CSV 文件
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    disabled={uploadBusy}
+                    onClick={() => folderInputRef.current?.click()}
+                  >
+                    <Icon name="folder" size={13} /> 选择文件夹
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    disabled={uploadBusy}
+                    onClick={() => zipInputRef.current?.click()}
+                  >
+                    <Icon name="importFile" size={13} /> 选择 ZIP 包
+                  </button>
+                </div>
+              </div>
+              {uploadError ? (
+                <div className="inline-error" role="alert">
+                  <Icon name="alert" size={15} />
+                  <span>{uploadError}</span>
+                </div>
+              ) : null}
+            </>
+          ) : uploadPhase === "validating" ? (
+            <div className="import-loading">
+              <Icon name="loader" size={15} className="spin" /> 正在上传并校验配置，请稍候…
+            </div>
+          ) : uploadPhase === "invalid" ? (
+            <>
+              {uploadConflict ? (
+                <div className="alert alert-warning">
+                  <Icon name="alert" size={16} />
+                  <div>
+                    <strong>配置已变化，未写入任何文件</strong>：
+                    {uploadError ?? "目标文件已变化，请重新校验后再覆盖导入。"}
+                  </div>
+                </div>
+              ) : validation ? (
+                <>
+                  <div className="alert alert-warning">
+                    <Icon name="alert" size={16} />
+                    <div>
+                      <strong>校验未通过</strong>
+                      ：整批不会写入任何文件，也不会修改本地账号。请修正后重新选择。
+                    </div>
+                  </div>
+                  {validation.errors.length > 0 ? (
+                    <div className="inline-error" role="alert">
+                      <Icon name="alert" size={15} />
+                      <span>{validation.errors.join("；")}</span>
+                    </div>
+                  ) : null}
+                </>
+              ) : uploadError ? (
+                <div className="inline-error" role="alert">
+                  <Icon name="alert" size={15} />
+                  <span>{uploadError}</span>
+                </div>
+              ) : null}
+              {validation ? renderUploadFiles(validation.files, false) : null}
+              {!validation && !uploadConflict && pendingNames.length > 0 ? (
+                <div className="callout">
+                  已保留所选文件：{pendingNames.join("、")}；可点击“重新校验”重试。
+                </div>
+              ) : null}
+            </>
+          ) : uploadPhase === "result" && validation?.valid ? (
+            <>
+              <div className="alert alert-warning">
+                <Icon name="alert" size={16} />
+                <div>
+                  <strong>将覆盖旧配置并自动备份</strong>：将覆盖 {overwriteCount} 个已有
+                  CSV（覆盖前在同目录自动生成按日期命名的 .bak 备份）
+                  {createCount > 0 ? `，并新建 ${createCount} 个 CSV` : ""}
+                  。只写配置目录
+                  CSV，不会修改或清空本地账号；确认后仍需手动点击“应用配置变更”或切换到“全新导入”才会更新本地账号。
+                </div>
+              </div>
+              <div className="import-summary">
+                <span>{validation.files.length} 个文件</span>
+                <span>{validation.files.reduce((sum, file) => sum + file.rowCount, 0)} 行</span>
+                <span>{overwriteCount} 个覆盖</span>
+                {createCount > 0 ? <span>{createCount} 个新建</span> : null}
+              </div>
+              {renderUploadFiles(validation.files, true)}
+              {uploadError ? (
+                <div className="inline-error" role="alert">
+                  <Icon name="alert" size={15} />
+                  <span>{uploadError}</span>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <div className="import-loading">
+              <Icon name="loader" size={15} className="spin" /> 正在处理…
+            </div>
+          )}
+          <input
+            ref={csvInputRef}
+            type="file"
+            multiple
+            accept=".csv,text/csv"
+            hidden
+            disabled={uploadBusy}
+            onChange={(event) => handleUploadFileInput(event, "csv")}
+          />
+          <input
+            ref={folderInputRef}
+            type="file"
+            multiple
+            webkitdirectory=""
+            hidden
+            disabled={uploadBusy}
+            onChange={(event) => handleUploadFileInput(event, "folder")}
+          />
+          <input
+            ref={zipInputRef}
+            type="file"
+            accept=".zip,application/zip"
+            hidden
+            disabled={uploadBusy}
+            onChange={(event) => handleUploadFileInput(event, "zip")}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  function renderUploadFooter() {
+    const validation = uploadValidation;
+    const pending = uploadPending;
+    if (uploadPhase === "validating") {
+      return (
+        <div className="import-footer">
+          <span className="field-help" style={{ marginRight: "auto" }}>
+            正在上传并校验配置，请稍候…
+          </span>
+          <button className="btn btn-ghost" type="button" disabled>
+            返回
+          </button>
+          <button className="btn btn-primary" type="button" disabled>
+            校验中…
+          </button>
+        </div>
+      );
+    }
+    if (uploadPhase === "applying") {
+      return (
+        <div className="import-footer">
+          <span className="field-help" style={{ marginRight: "auto" }}>
+            正在备份并覆盖配置 CSV，请稍候…
+          </span>
+          <button className="btn btn-ghost" type="button" disabled>
+            返回
+          </button>
+          <button className="btn btn-primary" type="button" disabled>
+            正在覆盖并导入…
+          </button>
+        </div>
+      );
+    }
+    if (uploadPhase === "result" && validation?.valid) {
+      return (
+        <div className="import-footer">
+          <span className="field-help" style={{ marginRight: "auto" }}>
+            确认后先备份旧文件，再原子替换目标 CSV；尚未应用到本地账号。
+          </span>
+          <button
+            className="btn btn-ghost"
+            type="button"
+            disabled={uploadBusy}
+            onClick={closeUploadView}
+          >
+            返回
+          </button>
+          <button
+            className="btn btn-ghost"
+            type="button"
+            disabled={uploadBusy}
+            onClick={resetUploadSelection}
+          >
+            重新选择
+          </button>
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={uploadBusy}
+            onClick={() => void confirmUploadApply()}
+          >
+            覆盖并导入（{validation.files.length} 个文件）
+          </button>
+        </div>
+      );
+    }
+    if (uploadPhase === "invalid") {
+      const canRevalidate = Boolean(pending) && !validation;
+      return (
+        <div className="import-footer">
+          <span className="field-help" style={{ marginRight: "auto" }}>
+            {uploadConflict
+              ? "配置已变化，未写入任何文件；请重新校验后再覆盖。"
+              : validation
+                ? "校验未通过，整批不会写入任何文件。"
+                : uploadError
+                  ? "校验失败，已保留所选内容以便重试。"
+                  : "请重新选择要导入的文件。"}
+          </span>
+          <button className="btn btn-ghost" type="button" onClick={closeUploadView}>
+            返回
+          </button>
+          <button
+            className={canRevalidate ? "btn btn-secondary" : "btn btn-primary"}
+            type="button"
+            onClick={resetUploadSelection}
+          >
+            重新选择
+          </button>
+          {canRevalidate && pending ? (
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={() => void validateUploadPayload(pending)}
+            >
+              重新校验
+            </button>
+          ) : null}
+        </div>
+      );
+    }
+    return (
+      <div className="import-footer">
+        <span className="field-help" style={{ marginRight: "auto" }}>
+          支持一次多选 CSV、选择文件夹或 ZIP 包；覆盖前自动备份旧 CSV。
+        </span>
+        <button
+          className="btn btn-ghost"
+          type="button"
+          disabled={uploadBusy}
+          onClick={closeUploadView}
+        >
+          取消
+        </button>
+      </div>
+    );
+  }
+
   const directoryLabel = data?.directory ?? (error ? "目录读取失败" : "正在读取账号凭据目录…");
   const selectedCount = selected.size;
   const removalFailures = removedAccounts
@@ -1638,32 +2199,36 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         ? `配置目录中存在多个 ${PROVIDER_LABELS[adoptTarget.provider]} CSV 文件，无法确定写入目标。`
         : null;
 
-  const dialogTitle = confirmingClean
-    ? "确认全新导入"
-    : confirmingApply
-      ? "确认应用配置变更"
-      : confirmingRemoval
-        ? removeTargets.length === 1
-          ? "确认移除账号"
-          : `确认移除 ${removeTargets.length} 个账号`
-        : confirmingAdopt
-          ? "写入 CSV 并纳入配置"
-          : rowEditor
-            ? rowEditor.mode === "edit"
-              ? "编辑配置行"
-              : "新增配置行"
-            : "同步账号配置";
-  const dialogSubtitle = confirmingClean
-    ? "仅清空并重建本地账号与域名缓存，不影响注册商后台的域名，也不会执行 NS 变更。"
-    : confirmingApply
-      ? "先导入新增/更新账号，再移除待移除账号的本地数据；不影响注册商后台，也不会执行 NS 变更。"
-      : confirmingRemoval
-        ? "仅删除本地数据，不影响注册商后台的域名，也不会执行 NS 变更。"
-        : confirmingAdopt
-          ? "仅把账号凭据追加到配置目录 CSV 并转为配置来源，不影响注册商后台、域名缓存与名称服务器。"
-          : rowEditor
-            ? `${rowEditor.file.name}${rowEditor.rowNumber ? ` 第 ${rowEditor.rowNumber} 行` : "（新增行）"} · 按原始 CSV 列编辑；凭据列留空保持原值；保存只写 CSV，不测试连接、不同步域名。`
-            : "以配置目录 CSV 为账号真源：可编辑或新增配置行，预览新增、更新、标签改名、待移除与未纳入 CSV 的账号；保存只写 CSV，点击应用后才更新本地账号，不测试连接、不同步域名。";
+  const dialogTitle = uploadOpen
+    ? "导入账号配置（覆盖旧配置）"
+    : confirmingClean
+      ? "确认全新导入"
+      : confirmingApply
+        ? "确认应用配置变更"
+        : confirmingRemoval
+          ? removeTargets.length === 1
+            ? "确认移除账号"
+            : `确认移除 ${removeTargets.length} 个账号`
+          : confirmingAdopt
+            ? "写入 CSV 并纳入配置"
+            : rowEditor
+              ? rowEditor.mode === "edit"
+                ? "编辑配置行"
+                : "新增配置行"
+              : "账号配置";
+  const dialogSubtitle = uploadOpen
+    ? "从客户端选择 CSV 文件、文件夹或 ZIP 包，校验注册商字段后覆盖配置目录对应文件并自动备份旧文件；只写 CSV，不会自动更新本地账号。"
+    : confirmingClean
+      ? "仅清空并重建本地账号与域名缓存，不影响注册商后台的域名，也不会执行 NS 变更。"
+      : confirmingApply
+        ? "先导入新增/更新账号，再移除待移除账号的本地数据；不影响注册商后台，也不会执行 NS 变更。"
+        : confirmingRemoval
+          ? "仅删除本地数据，不影响注册商后台的域名，也不会执行 NS 变更。"
+          : confirmingAdopt
+            ? "仅把账号凭据追加到配置目录 CSV 并转为配置来源，不影响注册商后台、域名缓存与名称服务器。"
+            : rowEditor
+              ? `${rowEditor.file.name}${rowEditor.rowNumber ? ` 第 ${rowEditor.rowNumber} 行` : "（新增行）"} · 按原始 CSV 列编辑；凭据列留空保持原值；保存只写 CSV，不测试连接、不同步域名。`
+              : "以配置目录 CSV 为账号真源：可编辑或新增配置行、从客户端导入 CSV 覆盖旧配置，预览新增、更新、标签改名、待移除与未纳入 CSV 的账号；保存或覆盖只写 CSV，点击应用后才更新本地账号，不测试连接、不同步域名。";
 
   const applyConfirmLabel = applyBusy
     ? "正在应用配置变更…"
@@ -1688,7 +2253,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   }
 
   function handleDialogClose() {
-    if (removeBusy || applyBusy || cleanBusy || adoptBusy || rowSaving) return;
+    if (removeBusy || applyBusy || cleanBusy || adoptBusy || rowSaving || uploadBusy) return;
+    if (uploadOpen) {
+      closeUploadView();
+      return;
+    }
     if (confirmingApply) {
       setApplyPlan(null);
       setApplyError(null);
@@ -1722,8 +2291,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       subtitle={dialogSubtitle}
       width={1180}
       className="modal-import"
+      closeDisabled={uploadBusy}
       footer={
-        confirmingClean && cleanPlan ? (
+        uploadOpen ? (
+          renderUploadFooter()
+        ) : confirmingClean && cleanPlan ? (
           <div className="import-footer">
             <span className="field-help" style={{ marginRight: "auto" }}>
               {cleanBusy
@@ -1980,7 +2552,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         )
       }
     >
-      {confirmingClean && cleanPlan ? (
+      {uploadOpen ? (
+        renderUploadView()
+      ) : confirmingClean && cleanPlan ? (
         <div className="remove-confirm-view">
           <div className="remove-body">
             <div className="alert alert-danger">
@@ -2319,6 +2893,15 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                     />
                     {reloading ? "读取中…" : "重新读取"}
                   </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    disabled={busy}
+                    title="从客户端选择 CSV、文件夹或 ZIP 包，校验后覆盖配置目录 CSV（覆盖前自动备份）"
+                    onClick={openUploadView}
+                  >
+                    <Icon name="importFile" size={13} /> 导入账号配置…
+                  </button>
                 </div>
               </>
             )}
@@ -2341,6 +2924,24 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                 </p>
               ) : null}
             </>
+          ) : null}
+
+          {uploadNotice ? (
+            <div className="alert alert-success" role="status">
+              <Icon name="checkCircle" size={15} />
+              <div>
+                <strong>{uploadNotice.title}</strong>：{uploadNotice.message}
+              </div>
+              <button
+                className="icon-btn alert-close"
+                type="button"
+                aria-label="关闭导入结果提示"
+                title="关闭提示"
+                onClick={() => setUploadNotice(null)}
+              >
+                <Icon name="x" size={15} />
+              </button>
+            </div>
           ) : null}
 
           {postImportSyncNotice && !error && data !== null && pendingSyncAccounts.length > 0 ? (

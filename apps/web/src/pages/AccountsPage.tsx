@@ -641,7 +641,7 @@ export function AccountsPage() {
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
             <SyncActions hasLiveAccounts={hasLiveAccounts} buttonClassName="btn-secondary" />
             <button className="btn btn-primary" type="button" onClick={openImport}>
-              <Icon name="importFile" size={15} /> 同步账号配置
+              <Icon name="importFile" size={15} /> 账号配置
             </button>
           </>
         }
@@ -972,9 +972,9 @@ export function AccountsPage() {
             <Icon name="users" size={22} />
           </span>
           <h3>还没有账号</h3>
-          <p>在配置目录 CSV 中准备账号配置，然后在“同步账号配置”中导入或编辑。</p>
+          <p>在配置目录 CSV 中准备账号配置，然后在“账号配置”中导入或编辑。</p>
           <button className="btn btn-primary" type="button" onClick={openImport}>
-            <Icon name="importFile" size={15} /> 同步账号配置
+            <Icon name="importFile" size={15} /> 账号配置
           </button>
         </div>
       ) : pageAccounts.length === 0 ? (
@@ -1291,7 +1291,7 @@ export function AccountsPage() {
                             className="icon-btn icon-btn-sm"
                             type="button"
                             aria-label={`编辑 ${account.label}`}
-                            title="在同步账号配置中编辑"
+                            title="在账号配置中编辑"
                             onClick={() => openImportForAccount(account.id)}
                           >
                             <Icon name="pencil" size={15} />
@@ -1379,8 +1379,7 @@ export function AccountsPage() {
 
       <p className="meta-line" style={{ marginTop: 12 }}>
         <Icon name="shield" size={14} />{" "}
-        凭据不会出现在前端响应、日志或导出文件中；账号配置由配置目录 CSV
-        管理，在“同步账号配置”中编辑。
+        凭据不会出现在前端响应、日志或导出文件中；账号配置由配置目录 CSV 管理，在“账号配置”中编辑。
       </p>
 
       {selectedAccounts.length > 0 ? (

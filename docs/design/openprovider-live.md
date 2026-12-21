@@ -44,7 +44,7 @@ OpenProvider 没有长期 API Key，只能用用户名/密码调用 `POST /v1/au
 - `OPENPROVIDER_CAPABILITIES.updateNameservers=true`，可写账号可以在 NS 向导或域名详情抽屉中编辑 OpenProvider 域名。
 - 适配器通过 `PUT /v1/domains/{id}` 发送 `name_servers`；域名当前使用 `ns_group` 时同时发送 `ns_group: ""` 清空分组。
 - 写入后调用 `GET /v1/domains/{id}` 回读；回读失败返回空 NS，由上层把该项标记为 `unknown`，不谎报已验证。
-- 账号只读/可写模式已移除，所有 OpenProvider 账号统一按可写处理；配置由 CSV 维护并在同步账号配置弹窗编辑。
+- 账号只读/可写模式已移除，所有 OpenProvider 账号统一按可写处理；配置由 CSV 维护并在账号配置弹窗编辑。
 
 ### 敏感字段
 

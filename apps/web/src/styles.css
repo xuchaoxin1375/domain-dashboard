@@ -4324,7 +4324,9 @@ dialog.modal[open] {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   margin-left: auto;
 }
