@@ -39,6 +39,7 @@ export function createImportedLiveAccount(
       id: accountId,
       providerId: input.provider,
       kind: "live",
+      // 遗留列：业务统一按 kind=live + CSV 配置源管理，不再读取 origin。
       origin: "config",
       label: input.label,
       // 遗留列：只读/可写模式已移除，所有账号统一按可写处理。

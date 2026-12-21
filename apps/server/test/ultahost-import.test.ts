@@ -27,7 +27,6 @@ function existing(overrides: Partial<ExistingImportAccount> = {}): ExistingImpor
     id: "u1",
     providerId: "ultahost",
     kind: "live",
-    origin: "config",
     label: "demo",
     credentials: { apiKey: "sk_live_test_key", apiSecret: "" },
     ...overrides,

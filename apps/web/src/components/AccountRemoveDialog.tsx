@@ -1,4 +1,4 @@
-import type { AccountOrigin, ProviderId } from "@domain-dashboard/shared";
+import type { ProviderId } from "@domain-dashboard/shared";
 import { type ReactNode, useState } from "react";
 import { Icon } from "../lib/icons.js";
 import { Dialog } from "./Dialog.js";
@@ -8,7 +8,6 @@ export interface AccountRemoveTarget {
   id: string;
   label: string;
   provider: ProviderId;
-  origin: AccountOrigin;
   kind: "live" | "mock";
   domainCount: number;
 }
@@ -26,9 +25,8 @@ export function accountRemoveConfirmLabel(targets: AccountRemoveTarget[], busy: 
   return targets.length > 1 ? `移除 ${targets.length} 个账号` : "移除账号";
 }
 
-function originLabel(target: AccountRemoveTarget): string {
-  if (target.kind === "mock") return "Mock 账号";
-  return target.origin === "config" ? "配置来源" : "手动添加";
+function kindLabel(target: AccountRemoveTarget): string {
+  return target.kind === "mock" ? "Mock 账号" : "配置来源";
 }
 
 export function AccountRemoveSummary({
@@ -66,7 +64,7 @@ export function AccountRemoveSummary({
               <strong title={target.label}>{target.label}</strong>
               <span className="remove-account-meta">
                 <ProviderBadge provider={target.provider} />
-                <span>{originLabel(target)}</span>
+                <span>{kindLabel(target)}</span>
               </span>
             </div>
             <span className="remove-account-count">

@@ -617,7 +617,7 @@ export function AccountsPage() {
         configNote = result.configRow.removed
           ? `，并已从 ${result.configRow.file} 删除第 ${result.configRow.row} 行。`
           : "；CSV 中未找到对应行（可能已手动删除），仅移除了本地账号。";
-      } else if (target.kind === "live" && target.origin === "config") {
+      } else if (target.kind === "live") {
         configNote = "；CSV 对应行已保留，可稍后重新导入。";
       }
       notify(
@@ -1521,16 +1521,13 @@ export function AccountsPage() {
                   id: removing.id,
                   label: removing.label,
                   provider: removing.provider,
-                  origin: removing.origin,
                   kind: removing.kind,
                   domainCount: removing.domainCount,
                 },
               ]
             : []
         }
-        allowConfigWriteback={
-          removing !== null && removing.kind === "live" && removing.origin === "config"
-        }
+        allowConfigWriteback={removing !== null && removing.kind === "live"}
         busy={removeAccount.isPending}
         error={removeError}
         onClose={closeRemove}

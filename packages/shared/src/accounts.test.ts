@@ -13,7 +13,6 @@ function accountSummary(overrides: Record<string, unknown> = {}) {
     id: "account-1",
     provider: "spaceship",
     kind: "live",
-    origin: "config",
     label: "Alpha",
     status: "connected",
     capabilities: SPACESHIP_CAPABILITIES,

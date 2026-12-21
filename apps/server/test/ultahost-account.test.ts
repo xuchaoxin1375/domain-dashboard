@@ -323,7 +323,6 @@ describe("Ultahost account integration", () => {
     expect(synced.json()).toMatchObject({
       provider: "ultahost",
       kind: "live",
-      origin: "config",
       domainCount: 2,
       status: "connected",
     });

@@ -85,7 +85,7 @@ async function importLabel(label: string) {
     payload: { file: row.file, fileHash: row.fileHash, row: row.row },
   });
   expect(response.statusCode).toBe(201);
-  return response.json().account as { id: string; origin: string; label: string };
+  return response.json().account as { id: string; label: string };
 }
 
 async function removeAccountRequest(accountId: string, payload?: { removeConfigRow?: boolean }) {
@@ -135,9 +135,6 @@ describe("account config sync and removal", () => {
     alphaId = alpha.id;
     betaId = beta.id;
     gammaId = gamma.id;
-    expect(alpha.origin).toBe("config");
-    expect(beta.origin).toBe("config");
-    expect(gamma.origin).toBe("config");
 
     insertDomain(alphaId, "domain-alpha-1", "a1.example");
     insertDomain(alphaId, "domain-alpha-2", "a2.example");
@@ -195,7 +192,6 @@ describe("account config sync and removal", () => {
       accountId: gammaId,
       label: "Gamma",
       provider: "spaceship",
-      origin: "config",
       domainCount: 1,
       configRow: { removed: false, file: null, row: null },
     });
@@ -211,7 +207,6 @@ describe("account config sync and removal", () => {
     expect(response.json()).toMatchObject({
       accountId: alphaId,
       label: "Alpha",
-      origin: "config",
       domainCount: 2,
       configRow: { removed: true, file: "spaceship.csv", row: 1 },
     });
@@ -252,11 +247,10 @@ describe("account config sync and removal", () => {
     expect(file.rows[0]).toMatchObject({ label: "Beta", action: "create", row: 1 });
     const recreated = await importLabel("Beta");
     expect(recreated.id).not.toBe(betaId);
-    expect(recreated.origin).toBe("config");
     betaId = recreated.id;
   });
 
-  it("rejects config-row writeback for manual accounts and removes them locally", async () => {
+  it("rejects config-row writeback for mock accounts and removes them locally", async () => {
     const createdMock = createMockAccount(database, {
       provider: "spaceship",
       label: "Manual Mock",
@@ -268,7 +262,6 @@ describe("account config sync and removal", () => {
     const listed = await app.inject({ method: "GET", url: "/api/v1/accounts", headers });
     expect(listed.json().items.find((item: { id: string }) => item.id === mock.id)).toMatchObject({
       kind: "mock",
-      origin: "manual",
       domainCount: 60,
     });
 
@@ -282,7 +275,6 @@ describe("account config sync and removal", () => {
     expect(removed.statusCode).toBe(200);
     expect(removed.json()).toMatchObject({
       accountId: mock.id,
-      origin: "manual",
       domainCount: 60,
       configRow: { removed: false, file: null, row: null },
     });

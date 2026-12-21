@@ -15,7 +15,6 @@ import {
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
-  adoptAccountToConfig,
   applyAccountImportRow,
   applyAccountImportUpload,
   createAccountImportRow,
@@ -62,7 +61,6 @@ import { ColumnResizer } from "./table/ColumnResizer.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
 const REMOVED_TAB = "__removed__";
-const UNMANAGED_TAB = "__unmanaged__";
 
 type RowPhase = "importing" | "imported" | "error";
 
@@ -285,7 +283,7 @@ function ImportRawTable({
                             type="button"
                             disabled={busy}
                             data-row-action="edit"
-                            title="编辑配置行（仅写回 CSV，不测试连接、不同步）"
+                            title="编辑配置行（保存并导入时写回 CSV 并更新本地账号，不测试连接、不同步）"
                             aria-label={`编辑 ${parsed.label}（${file.name} 第 ${item.rowNumber} 行）`}
                             onClick={() => onEditRow(item)}
                           >
@@ -600,9 +598,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const [rowEditor, setRowEditor] = useState<RowEditorState | null>(null);
   const [rowSaving, setRowSaving] = useState(false);
   const [rowError, setRowError] = useState<string | null>(null);
-  const [adoptTarget, setAdoptTarget] = useState<AccountRemovalCandidate | null>(null);
-  const [adoptBusy, setAdoptBusy] = useState(false);
-  const [adoptError, setAdoptError] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadPhase, setUploadPhase] = useState<UploadPhase>("choose");
   const [uploadPending, setUploadPending] = useState<AccountImportUpload[] | null>(null);
@@ -667,9 +662,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         setRowEditor(null);
         setRowSaving(false);
         setRowError(null);
-        setAdoptTarget(null);
-        setAdoptBusy(false);
-        setAdoptError(null);
         uploadRunRef.current += 1;
         setUploadOpen(false);
         setUploadPhase("choose");
@@ -728,8 +720,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const confirmingRemoval = removeDialogTargets.length > 0;
   const confirmingApply = applyPlan !== null;
   const confirmingClean = cleanPlan !== null;
-  const confirmingAdopt = adoptTarget !== null;
-  const confirmingAny = confirmingRemoval || confirmingApply || confirmingClean || confirmingAdopt;
+  const confirmingAny = confirmingRemoval || confirmingApply || confirmingClean;
   const editingRow = rowEditor !== null;
   const uploadBusy = uploadPhase === "validating" || uploadPhase === "applying";
   const busy =
@@ -743,7 +734,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     applyBusy ||
     cleanBusy ||
     rowSaving ||
-    adoptBusy ||
     uploadBusy;
   const pendingSyncAccounts = useMemo(
     () => selectAccountsPendingInitialSync(accountsQuery.data?.items ?? []),
@@ -779,10 +769,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       if (data.removedAccounts.length === 0) setActiveFile(data.files[0]?.name ?? "");
       return;
     }
-    if (activeFile === UNMANAGED_TAB) {
-      if (data.unmanagedAccounts.length === 0) setActiveFile(data.files[0]?.name ?? "");
-      return;
-    }
     if (!data.files.some((file) => file.name === activeFile)) {
       setActiveFile(data.files[0]?.name ?? "");
     }
@@ -811,13 +797,10 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   }, [allRows]);
 
   const removedAccounts = data?.removedAccounts ?? [];
-  const unmanagedAccounts = data?.unmanagedAccounts ?? [];
   const renamedRows = useMemo(() => allRows.filter((row) => row.renamedFrom !== null), [allRows]);
   const canApplyChanges = importableRows.length > 0 || removedAccounts.length > 0;
   const isRemovedTab = activeFile === REMOVED_TAB && removedAccounts.length > 0;
-  const isUnmanagedTab = activeFile === UNMANAGED_TAB && unmanagedAccounts.length > 0;
-  const isConfigListTab = isRemovedTab || isUnmanagedTab;
-  const activeFileData = isConfigListTab
+  const activeFileData = isRemovedTab
     ? null
     : (data?.files.find((file) => file.name === activeFile) ?? data?.files[0] ?? null);
 
@@ -883,22 +866,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         .includes(needle),
     );
   }, [removedAccounts, query]);
-  const filteredUnmanaged = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return unmanagedAccounts;
-    return unmanagedAccounts.filter((candidate) =>
-      [
-        candidate.label,
-        candidate.accountId,
-        candidate.provider,
-        accountStatusLabel(candidate),
-        String(candidate.domainCount),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle),
-    );
-  }, [unmanagedAccounts, query]);
   const selectedRemovedCandidates = useMemo(
     () => removedAccounts.filter((candidate) => selectedRemoved.has(candidate.accountId)),
     [removedAccounts, selectedRemoved],
@@ -936,11 +903,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     }
     if (data.removedAccounts.some((candidate) => candidate.accountId === focusAccountId)) {
       setActiveFile(REMOVED_TAB);
-      setFocusRequest({ kind: "account", key: focusAccountId, token: Date.now() });
-      return;
-    }
-    if (data.unmanagedAccounts.some((candidate) => candidate.accountId === focusAccountId)) {
-      setActiveFile(UNMANAGED_TAB);
       setFocusRequest({ kind: "account", key: focusAccountId, token: Date.now() });
     }
   }, [open, data, focusAccountId]);
@@ -1035,75 +997,40 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               fileHash: editor.file.fileHash,
               values: editor.values,
             });
-      const savedFile = editor.file.name;
-      const savedRow =
-        editor.mode === "edit"
-          ? editor.rowNumber
-          : (result.files.find((file) => file.name === savedFile)?.rows.at(-1)?.row ?? null);
+      const saved = result.saved;
       setRowEditor(null);
-      await loadLatest(true);
-      setActiveFile(savedFile);
-      if (savedRow !== null) {
-        setFocusRequest({ kind: "row", key: `${savedFile}#${savedRow}`, token: Date.now() });
+      setData(result.list);
+      setActiveFile(saved.file);
+      setFocusRequest({
+        kind: "row",
+        key: `${saved.file}#${saved.row}`,
+        token: Date.now(),
+      });
+      if (saved.action === "created") {
+        setPostImportSyncNotice(true);
+        setQuickSyncError(null);
       }
       onImported();
-      notify(
-        "ok",
-        "已写入 CSV",
-        "配置行已保存但尚未应用到本地账号；请点击“应用配置变更/导入”更新本地账号。",
-      );
+      if (saved.action === "created") {
+        notify(
+          "ok",
+          "已保存并导入",
+          "已写入 CSV 并创建本地账号；尚未测试或同步域名，需要时请在账号页处理。",
+        );
+      } else if (saved.action === "updated") {
+        notify(
+          "ok",
+          "已保存并导入",
+          "已写入 CSV 并更新本地账号；尚未测试或同步域名，需要时请在账号页处理。",
+        );
+      } else {
+        notify("ok", "已保存", "已写入 CSV，配置与本地账号一致，无需更新。");
+      }
+      await loadLatest(true);
     } catch (caught) {
       setRowError(errorMessage(caught));
     } finally {
       setRowSaving(false);
-    }
-  }
-
-  function openAdoptDialog(candidate: AccountRemovalCandidate) {
-    if (busy || confirmingAny) return;
-    setAdoptError(null);
-    setAdoptTarget(candidate);
-  }
-
-  function closeAdoptDialog() {
-    if (adoptBusy) return;
-    setAdoptTarget(null);
-    setAdoptError(null);
-  }
-
-  async function confirmAdopt() {
-    if (!adoptTarget || adoptBusy || adoptBlockedReason) return;
-    const target = adoptTarget;
-    setAdoptBusy(true);
-    setAdoptError(null);
-    try {
-      const result = await adoptAccountToConfig({ accountId: target.accountId });
-      const matchedFile = result.files.find((file) =>
-        file.rows.some((row) => row.existingAccountId === target.accountId),
-      );
-      const matchedRow = matchedFile?.rows.find(
-        (row) => row.existingAccountId === target.accountId,
-      );
-      setAdoptTarget(null);
-      await loadLatest(true);
-      if (matchedFile) setActiveFile(matchedFile.name);
-      if (matchedFile && matchedRow) {
-        setFocusRequest({
-          kind: "row",
-          key: `${matchedFile.name}#${matchedRow.row}`,
-          token: Date.now(),
-        });
-      }
-      onImported();
-      notify(
-        "ok",
-        "已写入 CSV 并纳入配置",
-        `已追加到 ${matchedFile?.name ?? "对应 CSV"} 并转为配置来源；账号与本地域名缓存保留。`,
-      );
-    } catch (caught) {
-      setAdoptError(errorMessage(caught));
-    } finally {
-      setAdoptBusy(false);
     }
   }
 
@@ -1152,12 +1079,12 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   }
 
   function openRemoveDialog(targets: AccountRemovalCandidate[]) {
-    if (targets.length === 0 || removeBusy || applyBusy || cleanBusy || adoptBusy) return;
+    if (targets.length === 0 || removeBusy || applyBusy || cleanBusy) return;
     setRemoveDialogTargets(targets);
   }
 
   function openApplyDialog() {
-    if (applyBusy || cleanBusy || removeBusy || adoptBusy) return;
+    if (applyBusy || cleanBusy || removeBusy) return;
     if (importableRows.length === 0 && removedAccounts.length > 0) {
       openRemoveDialog(removedAccounts);
       return;
@@ -1759,8 +1686,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       setCleanError(null);
       setRowEditor(null);
       setRowError(null);
-      setAdoptTarget(null);
-      setAdoptError(null);
       setError(null);
       setPostImportSyncNotice(false);
       setQuickSyncError(null);
@@ -2166,7 +2091,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     id: candidate.accountId,
     label: candidate.label,
     provider: candidate.provider,
-    origin: "config",
     kind: "live",
     domainCount: candidate.domainCount,
   }));
@@ -2186,18 +2110,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const applyRemovedDomainCount = applyPlan
     ? applyPlan.removed.reduce((sum, candidate) => sum + candidate.domainCount, 0)
     : 0;
-  const adoptCandidateFiles = adoptTarget
-    ? (data?.files.filter((file) => !file.error && file.provider === adoptTarget.provider) ?? [])
-    : [];
-  const adoptTargetFile =
-    adoptCandidateFiles.length === 1 ? (adoptCandidateFiles[0]?.name ?? null) : null;
-  const adoptBlockedReason = !adoptTarget
-    ? null
-    : adoptCandidateFiles.length === 0
-      ? `配置目录中没有 ${PROVIDER_LABELS[adoptTarget.provider]} 对应的可解析 CSV 文件。`
-      : adoptCandidateFiles.length > 1
-        ? `配置目录中存在多个 ${PROVIDER_LABELS[adoptTarget.provider]} CSV 文件，无法确定写入目标。`
-        : null;
 
   const dialogTitle = uploadOpen
     ? "导入账号配置（覆盖旧配置）"
@@ -2209,13 +2121,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
           ? removeTargets.length === 1
             ? "确认移除账号"
             : `确认移除 ${removeTargets.length} 个账号`
-          : confirmingAdopt
-            ? "写入 CSV 并纳入配置"
-            : rowEditor
-              ? rowEditor.mode === "edit"
-                ? "编辑配置行"
-                : "新增配置行"
-              : "账号配置";
+          : rowEditor
+            ? rowEditor.mode === "edit"
+              ? "编辑配置行"
+              : "新增配置行"
+            : "账号配置";
   const dialogSubtitle = uploadOpen
     ? "从客户端选择 CSV 文件、文件夹或 ZIP 包，校验注册商字段后覆盖配置目录对应文件并自动备份旧文件；只写 CSV，不会自动更新本地账号。"
     : confirmingClean
@@ -2224,11 +2134,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         ? "先导入新增/更新账号，再移除待移除账号的本地数据；不影响注册商后台，也不会执行 NS 变更。"
         : confirmingRemoval
           ? "仅删除本地数据，不影响注册商后台的域名，也不会执行 NS 变更。"
-          : confirmingAdopt
-            ? "仅把账号凭据追加到配置目录 CSV 并转为配置来源，不影响注册商后台、域名缓存与名称服务器。"
-            : rowEditor
-              ? `${rowEditor.file.name}${rowEditor.rowNumber ? ` 第 ${rowEditor.rowNumber} 行` : "（新增行）"} · 按原始 CSV 列编辑；凭据列留空保持原值；保存只写 CSV，不测试连接、不同步域名。`
-              : "以配置目录 CSV 为账号真源：可编辑或新增配置行、从客户端导入 CSV 覆盖旧配置，预览新增、更新、标签改名、待移除与未纳入 CSV 的账号；保存或覆盖只写 CSV，点击应用后才更新本地账号，不测试连接、不同步域名。";
+          : rowEditor
+            ? `${rowEditor.file.name}${rowEditor.rowNumber ? ` 第 ${rowEditor.rowNumber} 行` : "（新增行）"} · 按原始 CSV 列编辑；凭据列留空保持原值；保存并导入会写回 CSV 并立即更新本地账号，不测试连接、不同步域名。`
+            : "以配置目录 CSV 为账号真源：可编辑或新增配置行、从客户端导入 CSV 覆盖旧配置，预览新增、更新、标签改名与待移除账号；编辑/新增保存并导入会同时写回 CSV 并更新本地账号，其余导入与上传覆盖仍按应用配置变更更新本地账号；不测试连接、不同步域名。";
 
   const applyConfirmLabel = applyBusy
     ? "正在应用配置变更…"
@@ -2253,7 +2161,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   }
 
   function handleDialogClose() {
-    if (removeBusy || applyBusy || cleanBusy || adoptBusy || rowSaving || uploadBusy) return;
+    if (removeBusy || applyBusy || cleanBusy || rowSaving || uploadBusy) return;
     if (uploadOpen) {
       closeUploadView();
       return;
@@ -2270,10 +2178,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     }
     if (confirmingRemoval) {
       setRemoveDialogTargets([]);
-      return;
-    }
-    if (confirmingAdopt) {
-      closeAdoptDialog();
       return;
     }
     if (rowEditor) {
@@ -2377,37 +2281,12 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               {accountRemoveConfirmLabel(removeTargets, removeBusy)}
             </button>
           </div>
-        ) : confirmingAdopt && adoptTarget ? (
-          <div className="import-footer">
-            <span className="field-help" style={{ marginRight: "auto" }}>
-              {adoptBusy
-                ? "正在写入 CSV…"
-                : (adoptBlockedReason ?? "确认后把账号凭据写入配置目录 CSV 并转为配置来源。")}
-            </span>
-            <button
-              className="btn btn-ghost"
-              type="button"
-              disabled={adoptBusy}
-              onClick={closeAdoptDialog}
-            >
-              返回
-            </button>
-            <button
-              className="btn btn-primary"
-              type="button"
-              disabled={adoptBusy || Boolean(adoptBlockedReason)}
-              title={adoptBlockedReason ?? "把账号凭据追加到对应 CSV 并转为配置来源"}
-              onClick={() => void confirmAdopt()}
-            >
-              {adoptBusy ? "正在写入…" : "写入 CSV"}
-            </button>
-          </div>
         ) : rowEditor ? (
           <div className="import-footer">
             <span className="field-help" style={{ marginRight: "auto" }}>
               {rowSaving
-                ? "正在写入 CSV…"
-                : "保存只写入 CSV 文件，不测试连接、不同步域名；保存后再应用配置变更。"}
+                ? "正在写回 CSV 并导入本地账号…"
+                : "保存并导入会原子写回 CSV 并立即更新本地账号，不测试连接、不同步域名；失败时回滚 CSV。"}
             </span>
             <button
               className="btn btn-ghost"
@@ -2423,7 +2302,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               disabled={rowSaving}
               onClick={() => void saveRowEditor()}
             >
-              {rowSaving ? "保存中…" : "保存到 CSV"}
+              {rowSaving ? "保存并导入中…" : "保存并导入"}
             </button>
           </div>
         ) : cleanModeActive && resetPreview && localSummary ? (
@@ -2492,14 +2371,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               移除全部（{removedAccounts.length}）
             </button>
           </div>
-        ) : isUnmanagedTab ? (
-          <div className="import-footer">
-            <span className="import-selection">未纳入 CSV {unmanagedAccounts.length} 个账号</span>
-            <span className="import-footer-spacer" />
-            <button className="btn btn-ghost" type="button" onClick={onClose} disabled={busy}>
-              关闭
-            </button>
-          </div>
         ) : (
           <div className="import-footer">
             <span className="import-selection">
@@ -2561,7 +2432,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               <Icon name="alert" size={16} />
               <div>
                 <strong>将清空全部本地账号与域名缓存</strong>：
-                {`${cleanPlan.localSummary.accounts} 个本地账号（配置来源 ${cleanPlan.localSummary.configAccounts} / 未纳入 CSV ${cleanPlan.localSummary.manualAccounts} / Mock ${cleanPlan.localSummary.mockAccounts}）与 ${cleanPlan.localSummary.domains.toLocaleString("zh-CN")} 个域名缓存会立即删除，然后按当前配置新建 ${cleanPlan.resetPreview.importableCount} 个账号。`}
+                {`${cleanPlan.localSummary.accounts} 个本地账号（配置来源 ${cleanPlan.localSummary.configAccounts} / Mock ${cleanPlan.localSummary.mockAccounts}）与 ${cleanPlan.localSummary.domains.toLocaleString("zh-CN")} 个域名缓存会立即删除，然后按当前配置新建 ${cleanPlan.resetPreview.importableCount} 个账号。`}
               </div>
             </div>
             <ul className="remove-account-list">
@@ -2569,8 +2440,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                 <div className="remove-account-main">
                   <strong>清空本地账号</strong>
                   <span className="remove-account-meta">
-                    配置来源 {cleanPlan.localSummary.configAccounts} · 未纳入 CSV{" "}
-                    {cleanPlan.localSummary.manualAccounts} · Mock{" "}
+                    配置来源 {cleanPlan.localSummary.configAccounts} · Mock{" "}
                     {cleanPlan.localSummary.mockAccounts}，含全部凭据密文
                   </span>
                 </div>
@@ -2702,44 +2572,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         <div className="remove-confirm-view">
           <AccountRemoveSummary targets={removeTargets} />
         </div>
-      ) : confirmingAdopt && adoptTarget ? (
-        <div className="remove-confirm-view">
-          <div className="remove-body">
-            <div className="alert alert-warning">
-              <Icon name="alert" size={16} />
-              <div>
-                <strong>将把凭据写入配置目录 CSV（明文）</strong>
-                ：会按对应注册商 CSV
-                表头在文件末尾追加一行，并把该账号转为配置来源；不会修改注册商后台、本地域名缓存或名称服务器。
-              </div>
-            </div>
-            <ul className="remove-account-list">
-              <li className="remove-account-item">
-                <div className="remove-account-main">
-                  <strong title={adoptTarget.label}>{adoptTarget.label}</strong>
-                  <span className="remove-account-meta">
-                    <ProviderBadge provider={adoptTarget.provider} />
-                    <span>{accountStatusLabel(adoptTarget)}</span>
-                    <span>{adoptTarget.accountId}</span>
-                  </span>
-                </div>
-                <span className="remove-account-count">
-                  {adoptTarget.domainCount.toLocaleString("zh-CN")} 个域名缓存
-                </span>
-              </li>
-            </ul>
-            <p className="field-help">
-              {adoptBlockedReason ??
-                `${adoptTargetFile ? `写入目标：${adoptTargetFile}。` : ""}写入后账号与域名缓存保留，仅把来源从“未纳入 CSV”转为配置来源；CSV 中的明文凭据由你自行保管。`}
-            </p>
-            {adoptError ? (
-              <div className="inline-error" role="alert">
-                <Icon name="alert" size={15} />
-                <span>{adoptError}</span>
-              </div>
-            ) : null}
-          </div>
-        </div>
       ) : rowEditor ? (
         <div className="import-body">
           <div className="form-stack">
@@ -2750,7 +2582,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                 {rowEditor.mode === "edit"
                   ? " 凭据列不回填原值，留空表示保留原值；非凭据列留空会清空该列。"
                   : " 新增行会追加到文件末尾，凭据列需要填写。"}
-                保存只写入 CSV，不测试连接、不同步域名。
+                保存并导入会在写回 CSV 后立即更新本地账号，不测试连接、不同步域名。
               </div>
             </div>
             <div className="form-grid">
@@ -3015,7 +2847,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                     <Icon name="alert" size={15} />
                     <div>
                       <strong>全新导入会清空全部本地账号与域名缓存</strong>
-                      ：包括配置来源、未纳入 CSV 与 Mock
+                      ：包括配置来源与 Mock
                       账号及全部凭据；随后按当前配置重新创建账号。不会改动注册商后台、设置与已有名称服务器操作审计。
                     </div>
                   </div>
@@ -3024,8 +2856,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                       <div className="remove-account-main">
                         <strong>将清空本地数据</strong>
                         <span className="remove-account-meta">
-                          配置来源 {localSummary.configAccounts} · 未纳入 CSV{" "}
-                          {localSummary.manualAccounts} · Mock {localSummary.mockAccounts}
+                          配置来源 {localSummary.configAccounts} · Mock {localSummary.mockAccounts}
                         </span>
                       </div>
                       <span className="remove-account-count">
@@ -3063,7 +2894,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                     </div>
                   ) : null}
                   <p className="field-help">
-                    全新导入不使用逐行选择：确认后会清空全部本地账号（含未纳入 CSV 与
+                    全新导入不使用逐行选择：确认后会清空全部本地账号（含配置来源与
                     Mock）、凭据密文与域名缓存，再按当前配置目录创建 live
                     账号；不测试连接、不同步域名，也不会执行 NS
                     变更。适用于想彻底丢弃本地旧状态、按配置重新开始的场景；确认后无法在面板撤销。
@@ -3084,9 +2915,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                     {counts.missing > 0 ? <span>{counts.missing} 个缺少凭据</span> : null}
                     {removedAccounts.length > 0 ? (
                       <span>{removedAccounts.length} 个待移除</span>
-                    ) : null}
-                    {unmanagedAccounts.length > 0 ? (
-                      <span>{unmanagedAccounts.length} 个未纳入 CSV</span>
                     ) : null}
                     {!canApplyChanges ? <span>当前配置与本地账号已对齐</span> : null}
                   </div>
@@ -3141,20 +2969,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                         <span className="import-tab-count">{removedAccounts.length}</span>
                       </button>
                     ) : null}
-                    {unmanagedAccounts.length > 0 ? (
-                      <button
-                        key={UNMANAGED_TAB}
-                        className="import-tab"
-                        type="button"
-                        role="tab"
-                        aria-selected={isUnmanagedTab}
-                        onClick={() => setActiveFile(UNMANAGED_TAB)}
-                      >
-                        <Icon name="users" size={14} />
-                        <span className="import-tab-name">未纳入 CSV</span>
-                        <span className="import-tab-count">{unmanagedAccounts.length}</span>
-                      </button>
-                    ) : null}
                   </div>
 
                   <div className="import-toolbar">
@@ -3163,13 +2977,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                       <Icon name="search" size={15} />
                       <input
                         type="search"
-                        placeholder={
-                          isRemovedTab
-                            ? "搜索待移除账号"
-                            : isUnmanagedTab
-                              ? "搜索未纳入 CSV 的账号"
-                              : "搜索 CSV 内容或账号标签"
-                        }
+                        placeholder={isRemovedTab ? "搜索待移除账号" : "搜索 CSV 内容或账号标签"}
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                       />
@@ -3193,7 +3001,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                         <Icon name="x" size={12} /> 清除筛选
                       </button>
                     ) : null}
-                    {!isConfigListTab && activeFileData ? (
+                    {!isRemovedTab && activeFileData ? (
                       <button
                         className="btn btn-secondary btn-sm"
                         type="button"
@@ -3207,7 +3015,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                             ? activeFileData.error
                             : activeFileData.preview.columns.length === 0
                               ? "该文件没有表头，无法新增配置行"
-                              : "按当前 CSV 表头在文件末尾新增一行（仅写 CSV）"
+                              : "按当前 CSV 表头在文件末尾新增一行（保存并导入）"
                         }
                         onClick={() => openCreateRow(activeFileData)}
                       >
@@ -3259,46 +3067,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                         />
                       )}
                       <p className="field-help">
-                        这里列出配置来源 live 账号中已不在当前 CSV
-                        的本地账号；它们不会自动删除，移除前会显示确认页核对本地域名缓存数量。移除仅删除本地账号、凭据与域名缓存，不影响注册商后台，也不会回写
+                        这里列出本地 live 账号中已不在当前 CSV
+                        的账号；它们不会自动删除，移除前会显示确认页核对本地域名缓存数量。移除仅删除本地账号、凭据与域名缓存，不影响注册商后台，也不会回写
                         CSV。
-                      </p>
-                    </>
-                  ) : isUnmanagedTab ? (
-                    <>
-                      {filteredUnmanaged.length === 0 ? (
-                        <div className="import-empty">
-                          <p>{hasFilter ? "没有匹配的未纳入账号。" : "没有未纳入 CSV 的账号。"}</p>
-                          {hasFilter ? (
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              type="button"
-                              onClick={clearFilters}
-                            >
-                              清除筛选
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <ConfigAccountsTable
-                          candidates={filteredUnmanaged}
-                          busy={busy}
-                          selectable={false}
-                          highlightKey={highlightKey}
-                          onActionRow={openAdoptDialog}
-                          actionLabel="写入 CSV"
-                          actionTitle={(candidate, error) =>
-                            error ??
-                            `把 ${candidate.label} 的凭据写入对应注册商 CSV 并转为配置来源（会先确认）`
-                          }
-                          ariaLabel="未纳入 CSV 的本地账号列表，可横向滚动"
-                          caption="未纳入配置目录 CSV 的本地账号列表"
-                        />
-                      )}
-                      <p className="field-help">
-                        这里列出手动添加且未在 CSV 中匹配到的本地 live 账号；写入 CSV
-                        前会显示确认页，确认后按对应注册商表头追加一行并转为配置来源，账号
-                        ID、凭据密文、域名缓存与同步状态保留。
                       </p>
                     </>
                   ) : (
@@ -3347,8 +3118,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                         />
                       ) : null}
                       <p className="field-help">
-                        表格直接渲染 CSV 原始列，凭据列显示为掩码；“编辑/新增配置行”只写回
-                        CSV（凭据列留空保持原值），不测试连接、不同步域名；点击“导入/应用配置变更”后才更新本地账号与凭据，导入后的账号尚未测试或同步。每次打开、切回窗口或点击“重新读取”都会读取磁盘上的最新
+                        表格直接渲染 CSV
+                        原始列，凭据列显示为掩码；“编辑/新增配置行”点击保存并导入后会把该行写回 CSV
+                        并立即更新本地账号与凭据（凭据列留空保持原值），不测试连接、不同步域名；其余行点击“导入/应用配置变更”后更新本地账号，导入后的账号尚未测试或同步。每次打开、切回窗口或点击“重新读取”都会读取磁盘上的最新
                         CSV。
                       </p>
                     </>

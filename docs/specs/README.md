@@ -75,3 +75,4 @@
 | [SPEC-0024](0024-account-csv-config-editing.md) | 账号 CSV 配置编辑与移除读写模式 | Accepted | 2026-12-21 | [设计说明](../design/account-csv-config-editing.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md) |
 | [SPEC-0025](0025-initial-sync-shortcut.md) | 新增账号快速同步域名 | Implemented | 2026-12-21 | [设计说明](../design/initial-sync-shortcut.md) |
 | [SPEC-0026](0026-account-config-upload.md) | 账号配置更名与客户端导入覆盖备份 | Implemented | 2026-12-21 | [设计说明](../design/account-config-upload.md) |
+| [SPEC-0027](0027-account-config-direct-import.md) | 账号配置移除未纳入 CSV 与行保存直接导入 | Implemented | 2026-12-21 | [设计说明](../design/account-config-direct-import.md) |

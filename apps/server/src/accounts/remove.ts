@@ -1,5 +1,4 @@
 import type {
-  AccountOrigin,
   AccountRemoveRequest,
   AccountRemoveResult,
   ProviderId,
@@ -78,20 +77,12 @@ export function removeAccount(
   const verifyConfigAbsent = input.verifyConfigAbsent ?? false;
   const row = getAccountRow(database, accountId);
   if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
-  const configManaged = row.kind === "live" && row.origin === "config";
+  const configManaged = row.kind === "live";
   if (removeConfigRow && !configManaged) {
-    throw new HttpError(
-      422,
-      "INVALID_ACCOUNT",
-      "Only config-managed live accounts can remove a config row.",
-    );
+    throw new HttpError(422, "INVALID_ACCOUNT", "Only live accounts can remove a config row.");
   }
   if (verifyConfigAbsent && !configManaged) {
-    throw new HttpError(
-      422,
-      "INVALID_ACCOUNT",
-      "Only config-managed live accounts can verify config absence.",
-    );
+    throw new HttpError(422, "INVALID_ACCOUNT", "Only live accounts can verify config absence.");
   }
   if (syncRuns.isAccountActive(accountId)) {
     throw new HttpError(
@@ -184,7 +175,6 @@ export function removeAccount(
     accountId: row.id,
     label: row.label,
     provider: row.providerId as ProviderId,
-    origin: row.origin as AccountOrigin,
     domainCount,
     configRow,
   };

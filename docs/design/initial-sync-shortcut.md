@@ -41,7 +41,7 @@
 - 集合包含：
   - 配置同步应用新建、全新导入重建的账号（默认 `status=unknown`、`lastListSyncAt=null`）；
   - 仅测试连接成功但从未同步域名的账号（`status=connected` 且 `lastListSyncAt=null`），避免“测试连接后快捷按钮消失”；
-  - 历史未同步或未纳入 CSV 的 live 账号（不限制 `origin`），保持与账号页“从未同步”列口径一致。
+  - 历史未同步的 live 账号，保持与账号页“从未同步”列口径一致。
 - 集合排除：
   - 同步成功：`lastListSyncAt` 变为非空，自然退出；
   - 同步失败：`status=error`，避免提示条长期驻留，仍可在账号表中查看失败原因并重试；

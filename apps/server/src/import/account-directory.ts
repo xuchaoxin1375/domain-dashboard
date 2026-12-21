@@ -27,7 +27,6 @@ export interface ExistingImportAccount {
   id: string;
   providerId: string;
   kind: string;
-  origin?: string;
   label: string;
   credentials?: Credentials | null;
   domainInventory?: string[];
@@ -37,7 +36,6 @@ export interface ExistingImportAccountSource {
   id: string;
   providerId: string;
   kind: string;
-  origin: string;
   label: string;
   credentialsCiphertext: string;
   domainInventoryJson?: string;
@@ -63,7 +61,6 @@ export function existingImportAccountsFromRows(
     id: row.id,
     providerId: row.providerId,
     kind: row.kind,
-    origin: row.origin,
     label: row.label,
     credentials: decryptCredentials(row.credentialsCiphertext, masterKey),
     domainInventory: parseInventoryJson(row.domainInventoryJson),
@@ -641,7 +638,7 @@ function applyRenameCandidates(
 
   const unmatchedAccounts = new Map<string, ExistingImportAccount[]>();
   for (const account of existingAccounts) {
-    if (account.kind !== "live" || account.origin !== "config" || !account.credentials) continue;
+    if (account.kind !== "live" || !account.credentials) continue;
     const provider = account.providerId as ProviderId;
     if (!SUPPORTED_PROVIDERS.has(provider)) continue;
     if (matched.has(`${provider}:${account.id}`)) continue;
@@ -777,7 +774,6 @@ export interface RemovableAccountRow {
   id: string;
   providerId: string;
   kind: string;
-  origin: string;
   label: string;
   status: string;
   accountBlocked: boolean;
@@ -791,7 +787,7 @@ export interface RemovedAccountsResult {
 }
 
 /**
- * 推断配置目录中已消失的配置来源账号。
+ * 推断配置目录中已消失的 live 账号。
  * 文件损坏或目录为空时不推断，避免临时异常导致误删候选。
  */
 export function findRemovedAccounts(
@@ -819,10 +815,7 @@ export function findRemovedAccounts(
   }
   const removedAccounts = accounts
     .filter(
-      (account) =>
-        account.kind === "live" &&
-        account.origin === "config" &&
-        !matched.has(`${account.providerId}:${account.id}`),
+      (account) => account.kind === "live" && !matched.has(`${account.providerId}:${account.id}`),
     )
     .map((account) => ({
       accountId: account.id,
@@ -920,10 +913,13 @@ export type SaveImportRowInput =
  * 写回单条 CSV 配置行：编辑现有行或追加新行；保留表头、BOM、其他行、换行与引号，
  * 敏感列留空时保留原值；写前校验文件哈希与注册商凭据规则，不测试连接、不同步。
  */
-export function saveImportRow(
-  directory: string,
-  input: SaveImportRowInput,
-): { file: string; row: number } {
+export interface SaveImportRowResult {
+  file: string;
+  row: number;
+  rollback: () => void;
+}
+
+export function saveImportRow(directory: string, input: SaveImportRowInput): SaveImportRowResult {
   assertConfigDirectory(directory);
   const filePath = configFilePath(directory, input.file);
   let originalText: string;
@@ -990,200 +986,9 @@ export function saveImportRow(
       ? replaceCsvDataRow(originalText, targetRow, values)
       : appendCsvDataRow(originalText, values);
   writeConfigFileAtomic(filePath, originalText, nextText, "保存");
-  return { file: input.file, row: targetRow };
-}
-
-export interface AdoptAccountInput {
-  accountId: string;
-  provider: ProviderId;
-  label: string;
-  credentials: Credentials;
-  domainInventory?: string[];
-}
-
-export interface AdoptAccountResult {
-  file: string;
-  row: number;
-  rollback: () => void;
-}
-
-const ADOPT_COLUMN_KEYS = {
-  apiKey: new Set(["apikey", "key", "api"]),
-  apiSecret: new Set(["apisecret", "secret"]),
-  token: new Set(["apitoken", "token", "accesstoken"]),
-  password: new Set(["password", "pass"]),
-  account: new Set(["account", "username", "user", "email", "login"]),
-  label: new Set(["label", "accountlabel"]),
-  endpoint: new Set(["endpoint", "loginurl", "url"]),
-  accountId: new Set(["accountid", "wixaccountid"]),
-  domains: new Set(["domains", "domainlist", "domaininventory"]),
-  provider: new Set(["provider", "registrar"]),
-};
-
-/**
- * 把一个未纳入 CSV 的手动 live 账号按对应注册商 CSV 表头写成新行；
- * 只写文件，调用方在成功后更新账号 origin 并负责在失败时调用 rollback。
- */
-export function adoptAccountToConfig(
-  directory: string,
-  existingAccounts: ExistingImportAccount[],
-  input: AdoptAccountInput,
-): AdoptAccountResult {
-  assertConfigDirectory(directory);
-  const files = readImportDirectory(directory, existingAccounts);
-  const alreadyMatched = files.find((file) =>
-    file.rows.some(
-      (row) => row.provider === input.provider && row.existingAccountId === input.accountId,
-    ),
-  );
-  if (alreadyMatched) {
-    throw new AccountImportError(
-      "INVALID_ACCOUNT",
-      `该账号已由 ${alreadyMatched.name} 中的行匹配，无需重复写入。`,
-    );
-  }
-  const candidates = files.filter((file) => !file.error && file.provider === input.provider);
-  if (candidates.length === 0) {
-    throw new AccountImportError(
-      "CONFIG_INVALID",
-      `配置目录中没有 ${PROVIDER_LABELS[input.provider]} 对应的可解析 CSV 文件，无法写入；请先创建对应 CSV 文件或更改目录。`,
-    );
-  }
-  if (candidates.length > 1) {
-    throw new AccountImportError(
-      "CONFIG_INVALID",
-      `配置目录中存在多个 ${PROVIDER_LABELS[input.provider]} CSV 文件，无法确定写入目标；请先手动处理。`,
-    );
-  }
-  const file = candidates[0];
-  if (!file) {
-    throw new AccountImportError("CONFIG_INVALID", "未找到可写入的配置文件。");
-  }
-  const filePath = configFilePath(directory, file.name);
-  let originalText: string;
-  try {
-    originalText = fs.readFileSync(filePath, "utf8");
-  } catch {
-    throw new AccountImportError("CONFIG_WRITE_FAILED", `无法读取配置文件 ${file.name}。`);
-  }
-  if (fileHash(originalText) !== file.contentHash) {
-    throw new AccountImportError("CONFIG_CHANGED", "配置文件已变化，请重新读取后再写入。");
-  }
-  const records = parseCsvRecords(originalText);
-  const header = records[0]?.values ?? [];
-  if (records.length === 0 || header.length === 0) {
-    throw new AccountImportError("CONFIG_INVALID", `${file.name} 没有有效表头，无法写入。`);
-  }
-  const values = new Array<string>(header.length).fill("");
-  const normalizedHeader = header.map(normalize);
-  const providerNeedsLabel = input.label;
-  normalizedHeader.forEach((key, index) => {
-    if (!key) return;
-    if (ADOPT_COLUMN_KEYS.provider.has(key)) {
-      values[index] = input.provider;
-      return;
-    }
-    if (ADOPT_COLUMN_KEYS.label.has(key)) {
-      values[index] = providerNeedsLabel;
-      return;
-    }
-    switch (input.provider) {
-      case "spaceship":
-        if (ADOPT_COLUMN_KEYS.account.has(key)) values[index] = providerNeedsLabel;
-        else if (ADOPT_COLUMN_KEYS.apiKey.has(key)) values[index] = input.credentials.apiKey;
-        else if (ADOPT_COLUMN_KEYS.apiSecret.has(key)) values[index] = input.credentials.apiSecret;
-        break;
-      case "hostinger":
-        if (ADOPT_COLUMN_KEYS.account.has(key)) values[index] = providerNeedsLabel;
-        else if (ADOPT_COLUMN_KEYS.token.has(key) || ADOPT_COLUMN_KEYS.apiKey.has(key))
-          values[index] = input.credentials.apiKey;
-        break;
-      case "namesilo":
-      case "ultahost":
-        if (ADOPT_COLUMN_KEYS.account.has(key)) values[index] = providerNeedsLabel;
-        else if (ADOPT_COLUMN_KEYS.apiKey.has(key) || ADOPT_COLUMN_KEYS.token.has(key))
-          values[index] = input.credentials.apiKey;
-        break;
-      case "wix":
-        if (ADOPT_COLUMN_KEYS.account.has(key)) values[index] = providerNeedsLabel;
-        else if (ADOPT_COLUMN_KEYS.apiKey.has(key)) values[index] = input.credentials.apiKey;
-        else if (ADOPT_COLUMN_KEYS.accountId.has(key))
-          values[index] = input.credentials.accountId ?? "";
-        else if (ADOPT_COLUMN_KEYS.domains.has(key))
-          values[index] = (input.domainInventory ?? []).join(";");
-        break;
-      case "openprovider":
-        if (ADOPT_COLUMN_KEYS.account.has(key)) {
-          values[index] = input.credentials.apiSecret
-            ? input.credentials.apiKey
-            : providerNeedsLabel;
-        } else if (ADOPT_COLUMN_KEYS.password.has(key)) {
-          values[index] = input.credentials.apiSecret;
-        } else if (ADOPT_COLUMN_KEYS.token.has(key)) {
-          values[index] = input.credentials.apiSecret ? "" : input.credentials.apiKey;
-        } else if (ADOPT_COLUMN_KEYS.endpoint.has(key)) {
-          values[index] = input.credentials.endpoint ?? "";
-        }
-        break;
-    }
-  });
-  const columns = buildColumns(header);
-  if (values.every((value) => value.trim() === "")) {
-    throw new AccountImportError(
-      "CONFIG_INVALID",
-      `${file.name} 的表头没有可写入的账号或凭据列，无法写入。`,
-    );
-  }
-  const credentialResult = credentialsFor(input.provider, values, columns);
-  if (!credentialResult.credentials) {
-    throw new AccountImportError(
-      "CONFIG_INVALID",
-      `无法把该账号写入 ${file.name}：${credentialResult.message ?? "表头缺少必要列。"}`,
-    );
-  }
-  if (
-    !credentialsEqual(
-      input.provider,
-      input.credentials,
-      credentialResult.credentials,
-      input.domainInventory ?? [],
-      credentialResult.domainInventory,
-    )
-  ) {
-    throw new AccountImportError(
-      "CONFIG_INVALID",
-      `CSV 表头无法完整表达该账号的凭据（${file.name} 缺少必要列或列值不匹配）。`,
-    );
-  }
-  const liveForProvider = existingForProvider(existingAccounts, input.provider);
-  const rowsInFileForProvider = file.rows.filter((row) => row.provider === input.provider).length;
-  const afterRows = rowsInFileForProvider + 1;
-  const labelIndex = normalizedHeader.findIndex((key) => ADOPT_COLUMN_KEYS.label.has(key));
-  const accountIndex = normalizedHeader.findIndex((key) => ADOPT_COLUMN_KEYS.account.has(key));
-  let resolvedLabel: string | null = null;
-  if (labelIndex >= 0) {
-    resolvedLabel = values[labelIndex] ?? "";
-  } else if (
-    afterRows === 1 &&
-    liveForProvider.length === 1 &&
-    liveForProvider[0]?.id === input.accountId
-  ) {
-    resolvedLabel = input.label;
-  } else if (accountIndex >= 0) {
-    const rawAccount = (values[accountIndex] ?? "").trim();
-    resolvedLabel = rawAccount || null;
-  }
-  if (resolvedLabel !== input.label) {
-    throw new AccountImportError(
-      "CONFIG_INVALID",
-      `无法在 ${file.name} 中保持账号标签“${input.label}”；该文件缺少 label 列或账号列值与标签不一致，请先手动编辑 CSV。`,
-    );
-  }
-  const nextText = appendCsvDataRow(originalText, values);
-  writeConfigFileAtomic(filePath, originalText, nextText, "写入");
   return {
-    file: file.name,
-    row: records.length,
+    file: input.file,
+    row: targetRow,
     rollback: () => {
       let current: string;
       try {
@@ -1191,11 +996,11 @@ export function adoptAccountToConfig(
       } catch {
         throw new AccountImportError(
           "CONFIG_CHANGED",
-          `配置文件 ${file.name} 已不存在，无法恢复。`,
+          `配置文件 ${input.file} 已不存在，无法恢复。`,
         );
       }
       if (current !== nextText) {
-        throw new AccountImportError("CONFIG_CHANGED", `配置文件 ${file.name} 已变化，无法恢复。`);
+        throw new AccountImportError("CONFIG_CHANGED", `配置文件 ${input.file} 已变化，无法恢复。`);
       }
       writeConfigFileAtomic(filePath, nextText, originalText, "恢复");
     },

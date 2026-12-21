@@ -18,7 +18,6 @@ function account(
     provider,
     label,
     kind: "live",
-    origin: "config",
     status: "unknown",
     capabilities: {
       listDomains: true,
@@ -52,11 +51,10 @@ describe("initial sync helpers", () => {
       status: "connected",
       lastCheckedAt: BASE_TIME,
     });
-    const legacyManual = account({
-      id: "manual",
+    const unsynced = account({
+      id: "unsynced",
       provider: "namesilo",
       label: "Legacy",
-      origin: "manual",
     });
     const synced = account({
       id: "synced",
@@ -93,14 +91,13 @@ describe("initial sync helpers", () => {
       provider: "spaceship",
       label: "Mock",
       kind: "mock",
-      origin: "manual",
     });
-    const accounts = [fresh, tested, legacyManual, synced, failed, paused, auth, mock];
+    const accounts = [fresh, tested, unsynced, synced, failed, paused, auth, mock];
 
     expect(selectAccountsPendingInitialSync(accounts).map((item) => item.id)).toEqual([
       "fresh",
       "tested",
-      "manual",
+      "unsynced",
     ]);
     expect(accountPendingInitialSync(failed)).toBe(false);
     expect(accountPendingInitialSync(synced)).toBe(false);

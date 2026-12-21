@@ -2,7 +2,6 @@ import { z } from "zod";
 import { DOMAIN_DNSSEC_STATUSES } from "./dnssec.js";
 import { MAX_DOMAIN_MATCH } from "./domains.js";
 import {
-  ACCOUNT_ORIGINS,
   ACCOUNT_STATUSES,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
   DOMAIN_BUCKET_FILTERS,
@@ -44,7 +43,6 @@ export const accountSummarySchema = z.object({
   id,
   provider: z.enum(PROVIDERS),
   kind: z.enum(["mock", "live"]),
-  origin: z.enum(ACCOUNT_ORIGINS),
   label: z.string().min(1).max(80),
   status: z.enum(ACCOUNT_STATUSES),
   capabilities: providerCapabilitiesSchema,
@@ -547,7 +545,6 @@ export const accountRemoveResultSchema = z.object({
   accountId: id,
   label: z.string(),
   provider: z.enum(PROVIDERS),
-  origin: z.enum(ACCOUNT_ORIGINS),
   domainCount: z.number().int().nonnegative(),
   configRow: accountRemovalConfigRowSchema,
 });
@@ -639,7 +636,6 @@ export type AccountImportResetPreview = z.infer<typeof accountImportResetPreview
 export const accountImportLocalSummarySchema = z.object({
   accounts: z.number().int().nonnegative(),
   configAccounts: z.number().int().nonnegative(),
-  manualAccounts: z.number().int().nonnegative(),
   mockAccounts: z.number().int().nonnegative(),
   domains: z.number().int().nonnegative(),
 });
@@ -649,7 +645,6 @@ export const accountImportListSchema = z.object({
   directory: z.string(),
   files: z.array(accountImportFileSchema),
   removedAccounts: z.array(accountRemovalCandidateSchema),
-  unmanagedAccounts: z.array(accountRemovalCandidateSchema),
   removalBlockedReason: z.string().nullable(),
   fingerprint: z.string(),
   resetPreview: accountImportResetPreviewSchema,
@@ -678,10 +673,16 @@ export const accountImportRowUpdateRequestSchema = accountImportRowRequestSchema
 });
 export type AccountImportRowUpdateRequest = z.infer<typeof accountImportRowUpdateRequestSchema>;
 
-export const accountImportAdoptRequestSchema = z.object({
-  accountId: id,
+export const accountImportRowSaveResultSchema = z.object({
+  list: accountImportListSchema,
+  saved: z.object({
+    file: z.string().min(1).max(255),
+    row: z.number().int().positive(),
+    action: z.enum(["created", "updated", "unchanged"]),
+    accountId: id.nullable(),
+  }),
 });
-export type AccountImportAdoptRequest = z.infer<typeof accountImportAdoptRequestSchema>;
+export type AccountImportRowSaveResult = z.infer<typeof accountImportRowSaveResultSchema>;
 
 export const accountImportDirectoryUpdateSchema = z.object({
   directory: z.string().trim().min(1).max(4096),

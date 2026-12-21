@@ -46,7 +46,6 @@ function existing(overrides: Partial<ExistingImportAccount> = {}): ExistingImpor
     id: "account-1",
     providerId: "openprovider",
     kind: "live",
-    origin: "config",
     label: "OpenProvider",
     ...overrides,
   };
@@ -231,7 +230,6 @@ describe("account directory import", () => {
     const alpha = existing({
       id: "s1",
       providerId: "spaceship",
-      origin: "config",
       label: "Alpha",
       credentials: { apiKey: "key-a", apiSecret: "secret-a" },
     });
@@ -267,7 +265,6 @@ describe("account directory import", () => {
         existing({
           id: "s1",
           providerId: "spaceship",
-          origin: "config",
           label: "Alpha",
           credentials: { apiKey: "key-a", apiSecret: "secret-a" },
         }),
@@ -282,12 +279,11 @@ describe("account directory import", () => {
     expect(publicImportFile(file).rows[0]?.renamedFrom).toBe("Alpha");
   });
 
-  it("does not infer a rename when credentials differ, ambiguity exists or the account is manual", () => {
+  it("does not infer a rename when credentials differ or ambiguity exists", () => {
     write("spaceship.csv", "label,account,api_key,api_secret\nAlpine,a,key-a,secret-a\n");
     const alpha = existing({
       id: "s1",
       providerId: "spaceship",
-      origin: "config",
       label: "Alpha",
       credentials: { apiKey: "key-a", apiSecret: "secret-a" },
     });
@@ -296,24 +292,11 @@ describe("account directory import", () => {
     expect(changed.action).toBe("create");
     expect(changed.renamedFrom).toBeNull();
 
-    const manual = existing({
-      id: "s-manual",
-      providerId: "spaceship",
-      origin: "manual",
-      label: "Alpha",
-      credentials: { apiKey: "key-a", apiSecret: "secret-a" },
-    });
-    write("spaceship.csv", "label,account,api_key,api_secret\nAlpine,a,key-a,secret-a\n");
-    const manualRow = rowAt(fileAt(readImportDirectory(directory, [manual])));
-    expect(manualRow.action).toBe("create");
-    expect(manualRow.renamedFrom).toBeNull();
-
     const duplicateAccounts = [
       alpha,
       existing({
         id: "s2",
         providerId: "spaceship",
-        origin: "config",
         label: "Beta",
         credentials: { apiKey: "key-a", apiSecret: "secret-a" },
       }),
@@ -437,7 +420,6 @@ describe("account directory import", () => {
         id: "gone",
         providerId: "spaceship",
         kind: "live",
-        origin: "config",
         label: "Gone",
         status: "unknown",
         accountBlocked: false,
@@ -448,7 +430,6 @@ describe("account directory import", () => {
         id: "manual",
         providerId: "spaceship",
         kind: "live",
-        origin: "manual",
         label: "Manual",
         status: "connected",
         accountBlocked: false,
@@ -459,7 +440,6 @@ describe("account directory import", () => {
         id: "mock",
         providerId: "spaceship",
         kind: "mock",
-        origin: "manual",
         label: "Mock",
         status: "connected",
         accountBlocked: false,
@@ -479,6 +459,15 @@ describe("account directory import", () => {
         domainCount: 3,
         lastListSyncAt: null,
       },
+      {
+        accountId: "manual",
+        provider: "spaceship",
+        label: "Manual",
+        status: "connected",
+        accountBlocked: false,
+        domainCount: 2,
+        lastListSyncAt: null,
+      },
     ]);
   });
 
@@ -488,7 +477,6 @@ describe("account directory import", () => {
         id: "a1",
         providerId: "spaceship",
         kind: "live",
-        origin: "config",
         label: "A",
         status: "connected",
         accountBlocked: false,
@@ -524,7 +512,6 @@ describe("account directory import", () => {
         id: "spaceship-1",
         providerId: "spaceship",
         kind: "live",
-        origin: "config",
         label: "Mixed",
         status: "connected",
         accountBlocked: false,

@@ -117,7 +117,6 @@ describe("clean import (reset accounts from config)", () => {
   let localSummary: {
     accounts: number;
     configAccounts: number;
-    manualAccounts: number;
     mockAccounts: number;
     domains: number;
   };
@@ -177,7 +176,6 @@ describe("clean import (reset accounts from config)", () => {
     expect(listed.localSummary).toEqual({
       accounts: 3,
       configAccounts: 2,
-      manualAccounts: 0,
       mockAccounts: 1,
       domains: countRows("domains"),
     });
@@ -322,7 +320,6 @@ describe("clean import (reset accounts from config)", () => {
       id: string;
       label: string;
       kind: string;
-      origin: string;
       status: string;
       domainCount: number;
       lastListSyncAt: string | null;
@@ -333,7 +330,6 @@ describe("clean import (reset accounts from config)", () => {
     for (const item of items) {
       expect(item).toMatchObject({
         kind: "live",
-        origin: "config",
         status: "unknown",
         domainCount: 0,
         lastListSyncAt: null,

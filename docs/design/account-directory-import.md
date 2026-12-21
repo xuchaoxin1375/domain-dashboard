@@ -1,7 +1,7 @@
 # 账号目录导入与批量同步
 
-- 状态：Accepted，2026-12-14 已实现并在实际入口验证；2026-12-21 更新：同步弹窗开放 CSV 行编辑/新增与未纳入账号写入，移除添加/编辑弹窗与只读/可写模式
-- 关联：[OpenProvider 真实接入](openprovider-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)
+- 状态：Accepted，2026-12-14 已实现并在实际入口验证；2026-12-21 更新：同步弹窗开放 CSV 行编辑/新增，移除添加/编辑弹窗与只读/可写模式；同日按 [SPEC-0027](../specs/0027-account-config-direct-import.md) 移除“未纳入 CSV”与手动来源分支，编辑/新增配置行保存即导入本地账号
+- 关联：[OpenProvider 真实接入](openprovider-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)、[SPEC-0027](../specs/0027-account-config-direct-import.md)
 
 ## 目标
 
@@ -10,15 +10,15 @@
 - 配置文件目录是账号凭据的唯一真源；默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，不保留单文件或内置账号配置副本。
 - 每个文件可代表一个注册商；也允许用 `provider` 列在一个文件里混合多家。
 - 支持 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；按列名映射各自的凭据与 Wix 域名清单。
-- 同名 live 账号仅本地更新凭据、mode 或标签改名并标记为未测试，保留账号 ID、已有域名和上次同步时间；凭据、标签与生效 mode 均一致的既有账号标记为 `unchanged`（未变化），不进入待导入范围；导入不测试、不同步，由用户自行在账号页测试连接或同步。
+- 同名 live 账号仅本地更新凭据或标签改名并标记为未测试，保留账号 ID、已有域名和上次同步时间；凭据与标签均一致的既有账号标记为 `unchanged`（未变化），不进入待导入范围；导入不测试、不同步，由用户自行在账号页测试连接或同步。
 - 账号页提供“同步全部”，由服务端同步任务批量拉取并显示进度。
-- 配置文件中已不存在的配置来源账号在同步弹窗中列为待移除，确认后移除本地账号与域名缓存；弹窗可一次确认按“先导入、后移除”应用配置变更，也可切换“全新导入”模式清空全部本地账号与域名缓存后按配置重建；面板移除配置来源账号时可同时删除对应 CSV 行，细节见[账号配置同步与移除账号设计](account-config-sync.md)。
+- 配置文件中已不存在的本地 live 账号在同步弹窗中列为待移除，确认后移除本地账号与域名缓存；弹窗可一次确认按“先导入、后移除”应用配置变更，也可切换“全新导入”模式清空全部本地账号与域名缓存后按配置重建；面板移除 live 账号时可同时删除对应 CSV 行，细节见[账号配置同步与移除账号设计](account-config-sync.md)。
 
 ## 非目标
 
 - 不监听目录变化、不自动导入；必须手动打开导入弹窗。
 - 不按单文件导入；只读取用户指定配置目录下的 `*.csv` 文件（路径由已认证用户在设置页“账号配置”或导入弹窗中指定并校验为目录）。
-- 不导出、不回传明文凭据；CSV 预览只返回原始列结构，凭据列统一掩码。面板可写回删除 CSV 行、编辑/新增配置行与写入未纳入 CSV 的手动账号；编辑时敏感列不回填原值、留空保持原值，响应与日志不返回明文，详见[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)。
+- 不导出、不回传明文凭据；CSV 预览只返回原始列结构，凭据列统一掩码。面板可写回删除 CSV 行、编辑/新增配置行并在保存时立即导入本地账号；编辑时敏感列不回填原值、留空保持原值，失败时回滚 CSV，响应与日志不返回明文，详见[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)与[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)。
 - 导入不调用注册商 API，不测试连接也不同步域名；测试与同步由用户在账号页手动触发。
 - 不自动执行 NS 变更；账号只读/可写模式已移除，所有账号统一按可写处理，CSV 的 `mode` 列被忽略。
 - 不把 CSV 文件提交到仓库。
@@ -67,7 +67,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 - 设置页“账号配置”和导入弹窗按文件标签打开不同 CSV 的原始内容预览；弹窗表格复用项目 `data-table`、`ResizableColgroup`、`ColumnResizer`、填充列与列宽持久化协议。
 - 动态列宽按实际渲染表头文案（含“（掩码）”后缀）加内边距与把手安全区计算默认值和最小值，旧持久化宽度读取时按下限夹取；表头文字在内容盒内单行省略并保留完整 `title`，不得与列宽把手线重叠。
 - 服务端返回 `preview.columns`、`preview.rows`、`preview.maskedColumns`；`api_key`、`api_secret`、`password`、`pass`、`token`、`credential` 及中文“密码/密钥/令牌”列替换为 `••••••`，空值保持为空。
-- 导入弹窗表头展示 CSV 原始列（凭据列标注“掩码”），另加选择列与操作列（“编辑”图标与“导入/状态”）；工具栏提供“新增配置行”，选中行可在同一弹窗内按原始列编辑并保存到 CSV；不展示解析后的动作/凭据方式列，也不提供测试入口或测试状态列。
+- 导入弹窗表头展示 CSV 原始列（凭据列标注“掩码”），另加选择列与操作列（“编辑”图标与“导入/状态”）；工具栏提供“新增配置行”，选中行可在同一弹窗内按原始列编辑，点击“保存并导入”后原子写回 CSV 并立即更新本地账号；不展示解析后的动作/凭据方式列，也不提供测试入口或测试状态列。
 
 ## 标签与同名账号
 
@@ -83,7 +83,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 
 | 情况 | 动作 |
 |---|---|
-| 同 provider、同标签 live 账号 | `update`：仅本地更新密文/mode，标记未测试并保留已有域名和上次同步时间 |
+| 同 provider、同标签 live 账号 | `update`：仅本地更新密文/域名清单/可选标签，标记未测试并保留已有域名和上次同步时间 |
 | 不同 provider、同标签 live 账号 | 不冲突：按“注册商 + 标签”独立判定，可 `create` 或更新各自 provider 的账号 |
 | 同 provider、同标签 Mock 账号 | `conflict`：不覆盖 |
 | 无同 provider 同标签账号 | `create`：仅本地创建 live 账号，状态为未检查/未同步 |
@@ -106,24 +106,24 @@ sequenceDiagram
     U->>W: 打开“账号配置”
     W->>S: GET /import/accounts
     S->>DIR: 读取文件、表头、行
-    S->>DB: 读取现有账号标签/注册商/mode
-    S-->>W: 文件/行 + create/update/conflict/missing
-    U->>W: 勾选行并点击“导入”/“导入全部”/“导入所选”
-    W->>S: POST /import/accounts/apply
+    S->>DB: 读取现有 live 账号标签/注册商
+    S-->>W: 文件/行 + create/update/unchanged/conflict/missing
+    U->>W: 勾选行并点击“导入”/“导入全部”/“导入所选”或编辑/新增行点击“保存并导入”
+    W->>S: POST /import/accounts/apply（编辑/新增行为 POST/PATCH /import/accounts/rows）
     alt 同名 live 账号
-        S->>DB: 更新 AES-256-GCM 密文、mode；状态置为 unknown，清空上次检查/错误，保留域名和上次同步时间
+        S->>DB: 更新 AES-256-GCM 密文；状态置为 unknown，清空上次检查/错误，保留域名和上次同步时间
     else 新建
         S->>DB: 创建状态为 unknown 的 live 账号
     end
-    S-->>W: account + action（不测试、不同步）
+    S-->>W: 逐行 account + action / 行保存 { list, saved }（不测试、不同步）
 ```
 
 ## 账号移除与配置同步
 
-- CSV 导入创建的 live 账号记录为 `origin=config`；历史手动账号与 Mock 账号记录为 `origin=manual`。既有 live 账号通过迁移回填为 `config`；未匹配到 CSV 的手动 live 账号列在“未纳入 CSV”标签页，可确认“写入 CSV”转为 `config`。
-- `GET /import/accounts` 额外返回 `removedAccounts` 与 `removalBlockedReason`：列出所有已解析 CSV 中都不存在的 `config` 来源 live 账号；任一文件解析出错或目录中没有 CSV 文件时不推断待移除账号。
+- 2026-12-21 起本地 live 账号统一按 CSV 匹配（不再读取 `origin` 列；数据库列仅作遗留保留）：`GET /import/accounts` 不返回 `origin`、`unmanagedAccounts` 或 `manualAccounts`，`configAccounts` 统计全部 live 账号；未匹配 CSV 的 live 账号统一进入 `removedAccounts`，不再提供“未纳入 CSV”标签页与 adopt 写入流程。
+- `GET /import/accounts` 额外返回 `removedAccounts` 与 `removalBlockedReason`：列出所有已解析 CSV 中都不存在的本地 live 账号（Mock 不参与）；任一文件解析出错或目录中没有 CSV 文件时不推断待移除账号。
 - 同步弹窗的待移除账号列表展示本地域名缓存数，移除前在同一弹窗内切换到确认视图；确认后调用 `POST /accounts/:id/remove` 删除本地账号、凭据密文与级联域名缓存，保留名称服务器操作审计，不影响注册商后台。
-- 账号列表可移除任意账号；配置来源 live 账号默认勾选同时删除对应 CSV 行。写回只删除匹配记录并保留表头、其他行、BOM 与换行格式；文件变化、目录不可用或写入失败时不删除本地账号。
+- 账号列表可移除任意账号；live 账号（不再区分历史来源）默认勾选同时删除对应 CSV 行，Mock 不显示该选项。写回只删除匹配记录并保留表头、其他行、BOM 与换行格式；文件变化、目录不可用或写入失败时不删除本地账号。
 - 不监听文件变化、不自动删除；只有表头且可识别的 CSV 视为零账号文件，以便清空某注册商配置后推断移除；完整契约见[账号配置同步与移除账号设计](account-config-sync.md)。
 
 ## 同步全部
@@ -155,7 +155,7 @@ sequenceDiagram
 - 单文件单账号且同注册商只有一个 live 账号时，标签会沿用现有账号；多账号场景应在 CSV 增加 `label` 列，避免歧义。
 - 不监听文件变化，也不会自动导入或自动删除；编辑 CSV 后切回“账号配置”弹窗或点击“重新读取”即可刷新导入行、未变化行与待移除账号，移除仍需用户确认。
 - 账号标签是配置行的身份标识；仅修改标签且凭据一致时会识别为改名并保留原账号 ID 与域名缓存，但凭据同时变化或存在多个同凭据候选时仍按新增 + 待移除处理。
-- “全新导入”模式会清空全部本地账号（含手动添加与 Mock）与域名缓存；不影响注册商后台、设置与已有名称服务器操作审计，不调用注册商、不测试、不同步。
+- “全新导入”模式会清空全部本地账号（含配置来源与 Mock）与域名缓存；不影响注册商后台、设置与已有名称服务器操作审计，不调用注册商、不测试、不同步。
 - 所有账号统一按可写处理；导入不会自动执行 NS 变更。
 - OpenProvider 的 `endpoint` 在 CSV 中维护；在同步弹窗编辑 `openprovider.csv` 行时可直接修改 `endpoint`，保存校验只接受官方生产/沙箱主机。
 - CSV 里的明文凭据由用户自行保管；应用只负责读取和加密入库。

@@ -44,7 +44,7 @@
 | 400 | `INVALID_NAMESERVER` | 目标 NS 不是合法 FQDN、数量不在 2–6 或重复 |
 | 400 | `CREDENTIALS_REQUIRED` | 保留错误码（旧手动创建/更新入口已移除；导入缺凭据以行 `missing` 表示） |
 | 400 | `SYNC_NOT_SUPPORTED` | Mock 账号不支持手动同步或显式触发同步 |
-| 400 / 422 | `INVALID_ACCOUNT` | 账号类型不符合当前操作（非 live 账号、非配置来源账号等） |
+| 400 / 422 | `INVALID_ACCOUNT` | 账号类型不符合当前操作（非 live 账号等） |
 | 401 | `AUTH_REQUIRED` | 未登录或会话过期 |
 | 401 | `INVALID_CREDENTIALS` | 密码错误 |
 | 401 | `OPS_AUTH_REQUIRED` | 本机运维关闭缺少或携带无效 `X-Ops-Token` |
@@ -95,7 +95,7 @@
 | 422 | `PROVIDER_REJECTED` | 注册商业务拒绝（如订单不存在或参数被拒） |
 | 429 | `RATE_LIMITED` | 登录或接口限流 |
 | 500 | `INTERNAL` | 未预期错误或服务端响应不符合契约 |
-| 500 | `CONFIG_WRITE_FAILED` | 写回账号配置文件失败（保存配置行、写入未纳入账号或移除账号为 500） |
+| 500 | `CONFIG_WRITE_FAILED` | 写回账号配置文件失败（保存配置行或移除账号为 500） |
 | 502 | `PROVIDER_ERROR` | 注册商返回不可分类错误或畸形响应 |
 | 502 | `PROVIDER_UNAVAILABLE` | 注册商网络或超时不可用 |
 | 502 | `SYNC_FAILED` | 账号同步失败，账号状态置为 `error` |
@@ -196,7 +196,6 @@ interface Account {
   id: string;
   provider: ProviderId;
   kind: "live" | "mock";
-  origin: "config" | "manual";
   label: string;
   status: AccountStatus;
   capabilities: ProviderCapabilities;
@@ -217,7 +216,7 @@ interface Account {
 
 - `domainInventory`：外部提供的域名清单（规范化、去重后）；当前仅 Wix 使用，其他注册商与 Mock 账号为空数组。Wix 无全量域名列表端点，同步按该清单逐域名读取。
 - `syncPaused`：用户勾选的“跳过全量刷新”；不影响单账号同步。
-- `origin`：账号来源；`config` 表示配置文件导入的 live 账号，`manual` 表示历史上的手动账号或 Mock 账号。配置同步只推断 `config` 来源账号的待移除状态；未匹配到 CSV 的手动 live 账号在 `unmanagedAccounts` 中列出并可“写入 CSV”转为 `config`；既有 live 账号由迁移 `0005_account_origin.sql` 回填为 `config`。账号只读/可写模式已移除，所有账号统一按可写处理。
+- 账号来源与读写模式不再对外返回：本地 live 账号统一按 CSV 作为唯一配置源匹配，未匹配任何 CSV 行的 live 账号进入待移除账号，Mock 账号不参与 CSV 匹配与待移除推断；SQLite `origin` 与 `mode` 仅作为遗留列保留，业务逻辑不读取，所有账号统一按可写处理。
 - `lastErrorCode` / `lastErrorMessage` / `lastErrorAt`：最近一次同步失败信息；`PROVIDER_AUTH`（401/403）会让账号在下一次全量刷新时自动标记为 `auth_blocked` 跳过。更新凭据、连接测试成功、取消跳过或成功同步后清空。
 
 ### Nameserver
@@ -480,7 +479,6 @@ interface StatsSummary {
       "id": "a1b2…",
       "provider": "spaceship",
       "kind": "live",
-      "origin": "config",
       "label": "个人主账号",
       "status": "connected",
       "capabilities": { "listDomains": true, "getDomain": true, "readNameservers": true, "updateNameservers": true, "dnsRecords": false, "renew": false },
@@ -501,7 +499,7 @@ interface StatsSummary {
 
 ### 已移除的手动新建/编辑账号接口
 
-`POST /accounts`、`PATCH /accounts/:id` 与 `POST /accounts/test-connection` 已移除；不再支持从面板手动新建、编辑账号或预保存测试凭据。账号凭据与域名清单统一在配置目录 CSV 中维护，通过“账号配置”弹窗写回 CSV 并应用（见[账号目录导入](#账号目录导入)），连接测试保留为 `POST /accounts/:id/test`。
+`POST /accounts`、`PATCH /accounts/:id` 与 `POST /accounts/test-connection` 已移除；不再支持从面板手动新建、编辑账号或预保存测试凭据。账号凭据与域名清单统一在配置目录 CSV 中维护，通过“账号配置”弹窗编辑/新增（保存并导入）或应用配置（见[账号目录导入](#账号目录导入)），连接测试保留为 `POST /accounts/:id/test`。
 
 ### `POST /accounts/sync-paused`
 
@@ -580,8 +578,8 @@ interface StatsSummary {
 约束：
 
 - 删除账号记录、密文凭据及该账号下全部本地域名缓存（外键级联）；既有名称服务器操作审计保留，`operation_items.domain_id` 置空并保留域名名称与结果。
-- `removeConfigRow=true` 仅允许 `kind=live` 且 `origin=config` 的账号；手动账号或 Mock 账号返回 `422 INVALID_ACCOUNT`，不修改任何数据。
-- `verifyConfigAbsent=true` 也仅允许 `kind=live` 且 `origin=config` 的账号，用于从“待移除账号”确认的移除：删除前重新读取并解析当前配置目录，若账号重新被任意 CSV 行匹配返回 `409 CONFIG_CHANGED`，若目录没有 CSV 文件或任一文件无法解析返回 `409 CONFIG_UNVERIFIED`，若目录不可用返回 `404 CONFIG_NOT_FOUND`；以上情况都不删除本地账号。
+- `removeConfigRow=true` 仅允许 `kind=live` 的账号；Mock 账号返回 `422 INVALID_ACCOUNT`，不修改任何数据。
+- `verifyConfigAbsent=true` 也仅允许 `kind=live` 的账号，用于从“待移除账号”确认的移除：删除前重新读取并解析当前配置目录，若账号重新被任意 CSV 行匹配返回 `409 CONFIG_CHANGED`，若目录没有 CSV 文件或任一文件无法解析返回 `409 CONFIG_UNVERIFIED`，若目录不可用返回 `404 CONFIG_NOT_FOUND`；以上情况都不删除本地账号。
 - 写回时按当前配置目录解析结果定位 `existingAccountId` 与账号注册商均匹配的 CSV 行并删除该记录，保留表头、其他行、BOM 与原有换行；写回前再次校验文件内容未变化。目录不存在或不是目录返回 `404 CONFIG_NOT_FOUND`；读取/解析失败返回 `422`；文件已变化返回 `409 CONFIG_CHANGED`；写入失败返回 `500 CONFIG_WRITE_FAILED`；以上情况都不删除本地账号。
 - 请求写回但对应行已不存在（例如已手动从 CSV 删除）时不报错：跳过 CSV 删除，继续删除本地账号并返回 `configRow.removed=false`。
 - 账号在当前同步任务中处于 `queued` 或 `running`，或其域名被运行中/排队中的名称服务器操作或批次引用时返回 `409 ACCOUNT_BUSY`，不修改数据。
@@ -594,7 +592,6 @@ interface StatsSummary {
   "accountId": "…",
   "label": "CSNLIN",
   "provider": "spaceship",
-  "origin": "config",
   "domainCount": 406,
   "configRow": { "removed": true, "file": "spaceship.csv", "row": 12 }
 }
@@ -953,15 +950,15 @@ interface OpenproviderBillingList<T> {
 
 ## 账号目录导入
 
-账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；列映射见[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)与[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名；CSV 行编辑/新增、未纳入账号写入与客户端导入覆盖也只写 CSV，随后由用户确认应用。客户端可上传 CSV、文件夹或 ZIP 包校验并覆盖配置目录对应 CSV，覆盖前按日期自动备份，详见[账号配置更名与客户端导入覆盖设计](account-config-upload.md)与下文 `POST /import/accounts/upload/validate`、`POST /import/accounts/upload/apply`。
+账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；列映射见[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)与[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名；编辑/新增配置行（`POST/PATCH /import/accounts/rows`）保存时原子写回 CSV 并立即导入该行，失败回滚 CSV；其余逐行/批量应用与客户端导入覆盖只写 CSV 或等待用户确认应用，客户端覆盖仅刷新预览。客户端可上传 CSV、文件夹或 ZIP 包校验并覆盖配置目录对应 CSV，覆盖前按日期自动备份，详见[账号配置更名与客户端导入覆盖设计](account-config-upload.md)与下文 `POST /import/accounts/upload/validate`、`POST /import/accounts/upload/apply`。
 
 ### `GET /import/accounts`
 
 响应包含文件名、注册商、解析动作、原始 CSV 预览、冲突信息、配置指纹、全新导入预览、本地账号统计，以及配置中已消失的待移除账号；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
 
-解析动作 `action` 取值：`create`（新建）、`update`（更新凭据或标签改名）、`unchanged`（凭据与标签均与既有 live 账号一致）、`conflict`（同注册商同名 Mock 或同注册商重复标签）、`missing`（缺少凭据或 endpoint 非法）；CSV 中的 `mode` 列被忽略，所有账号统一按可写处理。不同注册商允许同名标签（账号身份按注册商 + 标签区分）；缺少 `label` 列时导入以 `account`/`username`/`email` 隐式生成标签。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为原 `origin=config` live 账号的更新，其余情况按新增 + 待移除处理。
+解析动作 `action` 取值：`create`（新建）、`update`（更新凭据或标签改名）、`unchanged`（凭据与标签均与既有 live 账号一致）、`conflict`（同注册商同名 Mock 或同注册商重复标签）、`missing`（缺少凭据或 endpoint 非法）；CSV 中的 `mode` 列被忽略，所有账号统一按可写处理。不同注册商允许同名标签（账号身份按注册商 + 标签区分）；缺少 `label` 列时导入以 `account`/`username`/`email` 隐式生成标签。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为未匹配 live 账号的更新（不再区分历史 `origin`），其余情况按新增 + 待移除处理。
 
-`removedAccounts` 仅包含本地 `kind=live`、`origin=config` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号；`unmanagedAccounts` 列出本地 `kind=live`、`origin=manual` 且未被任何 CSV 行匹配到的账号（含展示字段，不含凭据）。每个文件项返回 `fileHash`（原 `contentHash`）。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。`fingerprint` 由配置目录解析结果生成，文件增删或内容变化都会变化；`resetPreview` 返回按当前配置全部重建时的可导入/跳过行数与阻断原因；`localSummary` 返回本地账号总数、`configAccounts`、`manualAccounts`、`mockAccounts` 与本地域名缓存总数。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
+`removedAccounts` 包含本地所有 `kind=live` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号（无论历史 `origin` 列值）；Mock 账号不参与匹配也不出现在待移除列表。不再返回 `unmanagedAccounts` 字段。每个文件项返回 `fileHash`（原 `contentHash`）。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。`fingerprint` 由配置目录解析结果生成，文件增删或内容变化都会变化；`resetPreview` 返回按当前配置全部重建时的可导入/跳过行数与阻断原因；`localSummary` 返回本地账号总数、`configAccounts`（全部 live 账号数）、`mockAccounts` 与本地域名缓存总数。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
 
 ```json
 {
@@ -1005,17 +1002,6 @@ interface OpenproviderBillingList<T> {
       "lastListSyncAt": "2026-12-14T00:00:00.000Z"
     }
   ],
-  "unmanagedAccounts": [
-    {
-      "accountId": "…",
-      "provider": "namesilo",
-      "label": "Manual Account",
-      "status": "connected",
-      "accountBlocked": false,
-      "domainCount": 12,
-      "lastListSyncAt": "2026-12-14T00:00:00.000Z"
-    }
-  ],
   "removalBlockedReason": null,
   "fingerprint": "a1b2c3d4e5f60718",
   "resetPreview": {
@@ -1025,8 +1011,7 @@ interface OpenproviderBillingList<T> {
   },
   "localSummary": {
     "accounts": 4,
-    "configAccounts": 2,
-    "manualAccounts": 1,
+    "configAccounts": 3,
     "mockAccounts": 1,
     "domains": 128
   }
@@ -1047,7 +1032,7 @@ interface OpenproviderBillingList<T> {
 
 ### `POST /import/accounts/rows` 与 `PATCH /import/accounts/rows`
 
-编辑或新增配置目录 CSV 行：`POST /import/accounts/rows` 追加新行，`PATCH /import/accounts/rows` 替换指定数据行；成功返回最新 `AccountImportList`（200）。两接口只写 CSV，不调用注册商 API、不测试连接、不同步域名、不修改本地账号。
+编辑或新增配置目录 CSV 行并在保存后立即导入本地账号：`POST /import/accounts/rows` 追加新行，`PATCH /import/accounts/rows` 替换指定数据行；成功返回 `AccountImportRowSaveResult`（200）：`{ list: AccountImportList, saved: { file, row, action: "created" | "updated" | "unchanged", accountId: string | null } }`。两接口不调用注册商 API、不测试连接、不同步域名；`created` 创建新 live 账号，`updated` 更新凭据/标签并保留账号 ID、域名缓存与上次同步时间，`unchanged` 保留 CSV 且不写数据库。
 
 请求：
 
@@ -1064,7 +1049,8 @@ interface OpenproviderBillingList<T> {
 - `values` 长度必须等于表头列数；全空行、无法识别注册商、缺少/非法凭据、非法 endpoint 或非法 Wix 清单返回 `422 VALIDATION_ERROR`；编辑时 `row` 不存在返回 `404 IMPORT_ROW_NOT_FOUND`。校验失败不改文件。
 - 编辑时敏感列（`api_key`、`api_secret`、`password`、`token`、`credential` 等掩码列）传入空字符串表示保留原字段值；非敏感列空字符串清空该字段。新增行直接使用传入值。
 - 写回保留 BOM、表头、未涉及行、原有换行风格与引号；写入使用临时文件 + 原文复核后的原子替换，失败返回 `500 CONFIG_WRITE_FAILED`，原文件不变。
-- 响应与日志不返回凭据明文；日志只记录文件、行号、动作，不记录行值。
+- 保存后重新解析目录定位该行：解析为 `conflict`、`missing` 或缺少凭据时回滚 CSV 并返回 `422 IMPORT_ROW_NOT_IMPORTABLE`；数据库写入失败时尝试回滚 CSV，回滚前校验当前文件仍等于写入后文本，回滚失败仅记录文件、行号与错误日志；以上失败均保持本地账号不变。
+- 响应与日志不返回凭据明文；日志只记录文件、行号、动作与账号 ID，不记录行值。
 
 ### `POST /import/accounts/upload/validate`
 
@@ -1140,24 +1126,9 @@ interface OpenproviderBillingList<T> {
       "created": false
     }
   ],
-  "list": { "directory": "…", "files": [], "removedAccounts": [], "unmanagedAccounts": [], "removalBlockedReason": null, "fingerprint": "…", "resetPreview": { "importableCount": 0, "skippedCount": 0, "blockedReason": null }, "localSummary": { "accounts": 0, "configAccounts": 0, "manualAccounts": 0, "mockAccounts": 0, "domains": 0 } }
+  "list": { "directory": "…", "files": [], "removedAccounts": [], "removalBlockedReason": null, "fingerprint": "…", "resetPreview": { "importableCount": 0, "skippedCount": 0, "blockedReason": null }, "localSummary": { "accounts": 0, "configAccounts": 0, "mockAccounts": 0, "domains": 0 } }
 }
 ```
-
-### `POST /import/accounts/adopt`
-
-把未纳入 CSV 的手动 live 账号按对应注册商 CSV 表头追加一行并转为配置来源。
-
-请求：
-
-```json
-{ "accountId": "a1b2…" }
-```
-
-- 仅允许 `kind=live` 且 `origin=manual` 的账号；Mock 或配置来源账号返回 `422 INVALID_ACCOUNT`。
-- 按注册商选择配置目录中唯一可解析的 CSV 文件并按表头映射凭据/标签；无候选文件、存在多个候选文件、缺少必要列、无法表达凭据或无法保持本地账号标签时返回 `422 CONFIG_INVALID`（或文件解析错误相应状态），不修改文件与数据库。
-- 成功后仅把本地账号 `origin` 更新为 `config`，保留账号 ID、凭据密文、域名缓存、状态与同步时间；返回最新 `AccountImportList`（200），原账号对应行通常显示 `unchanged`。
-- 日志只记录账号 ID、注册商、文件名与行号，不记录凭据。
 
 ### `POST /import/accounts/apply`
 
@@ -1167,14 +1138,13 @@ interface OpenproviderBillingList<T> {
 { "file": "openprovider.csv", "fileHash": "a1b2c3d4e5f60718", "row": 1 }
 ```
 
-服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文与域名清单（标签改名行同时把标签更新为新标签）；标签改名行同时保留原账号 ID、已有域名、`lastListSyncAt` 与既有 `origin`，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，返回 `action=updated`；没有同名账号时创建 live 账号（`origin=config`），状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。`unchanged` 行不可导入，提交返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
+服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文与域名清单（标签改名行同时把标签更新为新标签）；标签改名行同时保留原账号 ID、已有域名与 `lastListSyncAt`，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，返回 `action=updated`；没有同名账号时创建 live 账号，状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。`unchanged` 行不可导入，提交返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
 
 ```json
 {
   "account": {
     "id": "…",
     "kind": "live",
-    "origin": "config",
     "status": "unknown",
     "lastCheckedAt": null,
     "lastListSyncAt": null,
@@ -1189,7 +1159,7 @@ interface OpenproviderBillingList<T> {
 
 ### `POST /import/accounts/reset`
 
-“全新导入”模式使用：清空全部本地账号（含手动添加与 Mock）、凭据密文与域名缓存，再按当前配置目录创建配置来源 live 账号；不调用注册商 API、不测试连接、不同步域名，不清空设置、名称服务器操作审计与批次历史。
+“全新导入”模式使用：清空全部本地账号（含配置来源与 Mock）、凭据密文与域名缓存，再按当前配置目录创建 live 账号；不调用注册商 API、不测试连接、不同步域名，不清空设置、名称服务器操作审计与批次历史。
 
 请求：
 

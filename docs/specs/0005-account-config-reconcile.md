@@ -1,3 +1,5 @@
+> 2026-12-21 更新：本文中 `origin=config` 限制、手动账号不进入待移除推断与 `origin=config` 返回字段已由 [SPEC-0027](0027-account-config-direct-import.md) 取代；现在所有本地 live 账号统一按 CSV 匹配，未匹配行进入待移除账号，响应不再返回 `origin`。
+
 ## SPEC-0005：账号配置对齐闭环与全新导入
 
 - 状态：Implemented(2026-12-16 用户通过交互确认完整闭环与识别标签改名候选方案；同日补充全新导入模式与未变化行识别；必需 AC 已全部 VERIFIED)

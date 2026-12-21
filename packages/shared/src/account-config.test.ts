@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  accountImportAdoptRequestSchema,
   accountImportListSchema,
   accountImportResetRequestSchema,
   accountImportResetResultSchema,
   accountImportRowCreateRequestSchema,
+  accountImportRowSaveResultSchema,
   accountImportRowUpdateRequestSchema,
   accountImportUploadApplyRequestSchema,
   accountImportUploadApplyResultSchema,
@@ -14,13 +14,8 @@ import {
   accountRemoveRequestSchema,
   accountRemoveResultSchema,
 } from "./schemas.js";
-import { ACCOUNT_ORIGINS } from "./status.js";
 
 describe("account config sync contracts", () => {
-  it("exposes config and manual account origins", () => {
-    expect(ACCOUNT_ORIGINS).toEqual(["config", "manual"]);
-  });
-
   it("defaults account removal requests to local-only removal", () => {
     expect(accountRemoveRequestSchema.parse({})).toEqual({});
     expect(accountRemoveRequestSchema.parse({ removeConfigRow: true })).toEqual({
@@ -42,11 +37,19 @@ describe("account config sync contracts", () => {
         accountId: "account-1",
         label: "Alpha",
         provider: "spaceship",
-        origin: "config",
         domainCount: 3,
         configRow: { removed: true, file: "spaceship.csv", row: 2 },
       }),
-    ).toMatchObject({ origin: "config", configRow: { removed: true, row: 2 } });
+    ).toMatchObject({ configRow: { removed: true, row: 2 } });
+    expect(
+      accountRemoveResultSchema.parse({
+        accountId: "account-1",
+        label: "Alpha",
+        provider: "spaceship",
+        domainCount: 3,
+        configRow: { removed: true, file: "spaceship.csv", row: 2 },
+      }),
+    ).not.toHaveProperty("origin");
 
     const candidate = {
       accountId: "account-2",
@@ -70,20 +73,19 @@ describe("account config sync contracts", () => {
         },
       ],
       removedAccounts: [candidate],
-      unmanagedAccounts: [{ ...candidate, accountId: "account-3", label: "Manual" }],
       removalBlockedReason: null,
       fingerprint: "abc123",
       resetPreview: { importableCount: 0, skippedCount: 0, blockedReason: null },
       localSummary: {
         accounts: 1,
         configAccounts: 1,
-        manualAccounts: 1,
         mockAccounts: 0,
         domains: 12,
       },
     });
     expect(list.removedAccounts).toHaveLength(1);
-    expect(list.unmanagedAccounts[0]?.label).toBe("Manual");
+    expect(list).not.toHaveProperty("unmanagedAccounts");
+    expect(list.localSummary).not.toHaveProperty("manualAccounts");
     expect(list.files[0]?.fileHash).toBe("hash-1");
     expect(list.removalBlockedReason).toBeNull();
     expect(list.fingerprint).toBe("abc123");
@@ -110,7 +112,7 @@ describe("account config sync contracts", () => {
     ).toBe(false);
   });
 
-  it("validates CSV row editing and unmanaged account adoption requests", () => {
+  it("validates CSV row editing and row save results", () => {
     expect(
       accountImportRowCreateRequestSchema.safeParse({
         file: "namesilo.csv",
@@ -134,10 +136,34 @@ describe("account config sync contracts", () => {
         values: [],
       }).success,
     ).toBe(false);
-    expect(accountImportAdoptRequestSchema.safeParse({ accountId: "account-1" }).success).toBe(
-      true,
-    );
-    expect(accountImportAdoptRequestSchema.safeParse({ accountId: "" }).success).toBe(false);
+
+    const list = accountImportListSchema.parse({
+      directory: "/data/accounts",
+      files: [],
+      removedAccounts: [],
+      removalBlockedReason: null,
+      fingerprint: "abc123",
+      resetPreview: { importableCount: 0, skippedCount: 0, blockedReason: null },
+      localSummary: { accounts: 0, configAccounts: 0, mockAccounts: 0, domains: 0 },
+    });
+    expect(
+      accountImportRowSaveResultSchema.parse({
+        list,
+        saved: { file: "namesilo.csv", row: 1, action: "created", accountId: "account-1" },
+      }),
+    ).toMatchObject({ saved: { row: 1, action: "created", accountId: "account-1" } });
+    expect(
+      accountImportRowSaveResultSchema.safeParse({
+        list,
+        saved: { file: "namesilo.csv", row: 1, action: "unchanged", accountId: null },
+      }).success,
+    ).toBe(true);
+    expect(
+      accountImportRowSaveResultSchema.safeParse({
+        list,
+        saved: { file: "namesilo.csv", row: 1, action: "deleted", accountId: null },
+      }).success,
+    ).toBe(false);
   });
 
   it("validates account configuration upload requests and results", () => {
@@ -212,14 +238,12 @@ describe("account config sync contracts", () => {
           directory: "/data/accounts",
           files: [],
           removedAccounts: [],
-          unmanagedAccounts: [],
           removalBlockedReason: null,
           fingerprint: "abc123",
           resetPreview: { importableCount: 0, skippedCount: 0, blockedReason: null },
           localSummary: {
             accounts: 0,
             configAccounts: 0,
-            manualAccounts: 0,
             mockAccounts: 0,
             domains: 0,
           },

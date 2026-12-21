@@ -2,7 +2,9 @@
 
 - 状态：Accepted(2026-12-21 用户确认四项边界并确认规格；代码与自动化/隔离实例验证完成，任务 IMPLEMENTED，实际入口登录态走查待用户验收)
 - 日期：2026-12-21
-- 关联：[账号 CSV 配置编辑与移除读写模式设计](../design/account-csv-config-editing.md)、[账号配置同步与移除账号设计](../design/account-config-sync.md)、[账号目录导入与批量同步](../design/account-directory-import.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md)
+- 关联：[账号 CSV 配置编辑与移除读写模式设计](../design/account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](../design/account-config-direct-import.md)、[账号配置同步与移除账号设计](../design/account-config-sync.md)、[账号目录导入与批量同步](../design/account-directory-import.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md)、[SPEC-0027](0027-account-config-direct-import.md)
+
+> 2026-12-21 更新：本规格中“未纳入 CSV”标签页、adopt 接口、`origin`/`unmanagedAccounts`/`manualAccounts` 分支与“行保存只写 CSV 再应用”的行为已由 [SPEC-0027](0027-account-config-direct-import.md) 取代；保留只读/可写模式移除与 CSV 行编辑/写回格式等仍有效约束。以下为 SPEC-0024 当时记录。
 
 ### 目标与用户结果
 

@@ -29,7 +29,6 @@ function account(
     provider,
     label,
     kind: "live",
-    origin: "config",
     status: "connected",
     capabilities: {
       listDomains: true,

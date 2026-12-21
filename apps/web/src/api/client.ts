@@ -1,11 +1,11 @@
 import type {
   AccountDirectoryValidation,
-  AccountImportAdoptRequest,
   AccountImportApplyResult,
   AccountImportList,
   AccountImportResetResult,
   AccountImportRowCreateRequest,
   AccountImportRowRequest,
+  AccountImportRowSaveResult,
   AccountImportRowUpdateRequest,
   AccountImportUploadApplyRequest,
   AccountImportUploadApplyResult,
@@ -330,7 +330,7 @@ export function resetAccountImport(fingerprint: string): Promise<AccountImportRe
 
 export function createAccountImportRow(
   input: AccountImportRowCreateRequest,
-): Promise<AccountImportList> {
+): Promise<AccountImportRowSaveResult> {
   return apiFetch("/import/accounts/rows", {
     method: "POST",
     body: JSON.stringify(input),
@@ -340,17 +340,9 @@ export function createAccountImportRow(
 
 export function updateAccountImportRow(
   input: AccountImportRowUpdateRequest,
-): Promise<AccountImportList> {
+): Promise<AccountImportRowSaveResult> {
   return apiFetch("/import/accounts/rows", {
     method: "PATCH",
-    body: JSON.stringify(input),
-    cache: "no-store",
-  });
-}
-
-export function adoptAccountToConfig(input: AccountImportAdoptRequest): Promise<AccountImportList> {
-  return apiFetch("/import/accounts/adopt", {
-    method: "POST",
     body: JSON.stringify(input),
     cache: "no-store",
   });

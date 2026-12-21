@@ -74,7 +74,7 @@ flowchart LR
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
-| `provider_accounts` | `id`、`provider`、`kind`、`origin`、`label`、`mode`、`credentials_ciphertext`、`capabilities_json`、`status`、`last_checked_at`、`last_list_sync_at`、`last_detail_sync_at` | 一个注册商可有多个账号；`kind` 为 `live` 或 `mock`；`origin` 为 `config` 或 `manual`；`mode` 为 `read_only` 或 `read_write`；凭据只存密文 |
+| `provider_accounts` | `id`、`provider`、`kind`、`origin`、`label`、`mode`、`credentials_ciphertext`、`capabilities_json`、`status`、`last_checked_at`、`last_list_sync_at`、`last_detail_sync_at` | 一个注册商可有多个账号；`kind` 为 `live` 或 `mock`；`origin`、`mode` 为遗留列（历史数据与兼容写入保留，业务逻辑不读取，统一按 CSV 配置源与可写处理）；凭据只存密文 |
 | `domains` | `id`、`account_id`、`name`、`unicode_name`、`tld`、`status_raw`、`status_norm`、`lifecycle`、`expires_at`、`renewal_at`、`auto_renew`、`locked`、`privacy`、`nameservers_json`、`flags_json`、`raw_json`、`last_synced_at`、`detail_synced_at`、`sync_error` | 统一视图 + 原始字段；`detail_synced_at` 为空表示详情待补全 |
 | `sync_runs` | `id`、`account_id`、`kind`、`status`、`started_at`、`finished_at`、`counts_json`、`cursor`、`error` | `kind` 为 `list` 或 `detail`；`cursor` 支持断点续跑 |
 | `operations` | `id`、`account_id`、`action`、`status`、`before_json`、`after_json`、`idempotency_key`、`request_id`、`created_at`、`finished_at` | 一次批量写操作的账本 |
@@ -313,7 +313,7 @@ Spaceship 特别注意：`provider=basic` 与自定义 `hosts` 是两种模式�
 | 域名详情 | 判断单个域名风险 | 状态原始值、到期/续费、NS、锁、隐私、同步错误、注册局 WHOIS/RDAP 数据（可跳转工具页）、最近操作 |
 | 注册局查询 | 单域名深查、批量查询与查询历史 | 批量粘贴、并发状态（并发上限/运行中/排队/当前槽位域名与耗时）、状态筛选、结果表显示选项与详情抽屉、失败/超时重试、CSV 导出、查询历史列表/详情/搜索/导出/回填域名/删除与清理、设置页全局并发数（1–32），单域名完整公开字段/EPP 状态说明/名称服务器与 IP/DNSSEC DS/查询尝试路径/原始响应 |
 | NS 变更向导 | 安全地批量改 NS | 选择域名、输入目标 NS、diff、风险提示、确认、进度、逐条结果 |
-| 账号 | 管理注册商连接 | 账号配置（CSV 原始预览/编辑/新增行、客户端导入 CSV/文件夹/ZIP 覆盖与按日期 `.bak` 备份、待移除与未纳入 CSV 账号、应用/全新导入）、移除账号（确认本地缓存与可选 CSV 行删除）、连接测试、最后同步、错误 |
+| 账号 | 管理注册商连接 | 账号配置（CSV 原始预览/编辑/新增行与保存并导入、客户端导入 CSV/文件夹/ZIP 覆盖与按日期 `.bak` 备份、待移除账号确认、应用/全新导入）、移除账号（确认本地缓存与可选 CSV 行删除）、连接测试、最后同步、错误 |
 | 操作审计 | 追溯写操作 | 时间、账号、动作、结果、before/after、请求 ID、回滚入口 |
 | 设置 | 调整同步与安全 | 同步周期、批量上限、日志级别、备份入口、主题 |
 

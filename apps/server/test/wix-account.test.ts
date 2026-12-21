@@ -278,7 +278,7 @@ describe("Wix account integration", () => {
     expect(csv.body).not.toContain("secret@example.com");
   });
 
-  it("updates inventory through CSV row editing and applying, then syncs", async () => {
+  it("updates inventory through CSV row editing and direct import, then syncs", async () => {
     writeFileSync(
       path.join(config.accountsDirectory, "wix.csv"),
       "label,account,api_key,account_id,domains\nWix Demo,account,wix-secret-key,wix-account,example.com\n",
@@ -337,24 +337,21 @@ describe("Wix account integration", () => {
       },
     });
     expect(updated.statusCode).toBe(200);
-    const updatedList = updated.json() as {
-      files: Array<{ name: string; fileHash: string; rows: Array<{ action: string }> }>;
+    const updatedBody = updated.json() as {
+      list: {
+        files: Array<{ name: string; fileHash: string; rows: Array<{ action: string }> }>;
+      };
+      saved: { file: string; row: number; action: string; accountId: string | null };
     };
-    const updatedFile = updatedList.files.find((item) => item.name === "wix.csv");
-    if (!updatedFile) throw new Error("updated wix.csv missing");
-    expect(updatedFile.rows[0]?.action).toBe("update");
-
-    const applied = await app.inject({
-      method: "POST",
-      url: "/api/v1/import/accounts/apply",
-      headers: authHeaders(),
-      payload: { file: "wix.csv", fileHash: updatedFile.fileHash, row: 1 },
-    });
-    expect(applied.statusCode).toBe(200);
-    expect(applied.json()).toMatchObject({
+    expect(updatedBody.saved).toEqual({
+      file: "wix.csv",
+      row: 1,
       action: "updated",
-      account: { domainInventory: ["example.com", "second.com"] },
+      accountId,
     });
+    const updatedFile = updatedBody.list.files.find((item) => item.name === "wix.csv");
+    if (!updatedFile) throw new Error("updated wix.csv missing");
+    expect(updatedFile.rows[0]?.action).toBe("unchanged");
 
     const synced = await app.inject({
       method: "POST",

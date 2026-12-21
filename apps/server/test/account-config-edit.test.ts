@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.js";
 import { providerAccounts } from "../src/db/schema.js";
+import { saveRowAndImport } from "../src/import/row-save.js";
 import { providerCapabilities } from "../src/providers/index.js";
-import { encryptCredentials } from "../src/security/credentials.js";
-import { insertMockDomains } from "../src/services/seed.js";
+import { decryptCredentials, encryptCredentials } from "../src/security/credentials.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "domain-dashboard-config-edit-"));
 const config: AppConfig = {
@@ -35,6 +35,42 @@ let app: FastifyInstance;
 let database: AppDatabase;
 let headers: Record<string, string> = {};
 
+interface ImportRowSummary {
+  file: string;
+  fileHash: string;
+  row: number;
+  provider: string;
+  label: string;
+  action: string;
+  existingAccountId: string | null;
+  renamedFrom: string | null;
+  message: string | null;
+}
+
+interface ImportListSummary {
+  files: Array<{
+    name: string;
+    fileHash: string;
+    rows: ImportRowSummary[];
+    preview: { columns: string[]; rows: string[][]; maskedColumns: number[] };
+  }>;
+  removedAccounts: Array<{
+    accountId: string;
+    provider: string;
+    label: string;
+    status: string;
+    accountBlocked: boolean;
+    domainCount: number;
+    lastListSyncAt: string | null;
+  }>;
+  localSummary: {
+    accounts: number;
+    configAccounts: number;
+    mockAccounts: number;
+    domains: number;
+  };
+}
+
 function csvPath(name: string): string {
   return path.join(config.accountsDirectory, name);
 }
@@ -43,10 +79,24 @@ function writeCsv(name: string, content: string): void {
   writeFileSync(csvPath(name), content, "utf8");
 }
 
-function insertManualLiveAccount(input: {
+function insertDomain(accountId: string, domainId: string, name: string): void {
+  database.sqlite
+    .prepare(
+      `INSERT INTO domains (
+        id, account_id, provider, name, unicode_name, tld, status_raw, status_norm,
+        lifecycle, expires_at, renewal_at, auto_renew, locked, privacy, nameservers_json,
+        flags_json, raw_json, last_synced_at, detail_synced_at, sync_error
+      ) VALUES (?, ?, 'namesilo', ?, NULL, 'com', 'ACTIVE', 'active',
+        NULL, NULL, NULL, 0, 0, 0, '[]', '{}', '{}', ?, NULL, NULL)`,
+    )
+    .run(domainId, accountId, name, Date.now());
+}
+
+function insertLiveAccount(input: {
   provider: "namesilo" | "openprovider" | "hostinger";
   label: string;
   credentials: { apiKey: string; apiSecret: string; accountId?: string };
+  origin: "config" | "manual";
   domainInventory?: string[];
 }): string {
   const id = randomUUID();
@@ -57,7 +107,7 @@ function insertManualLiveAccount(input: {
       id,
       providerId: input.provider,
       kind: "live",
-      origin: "manual",
+      origin: input.origin,
       label: input.label,
       mode: "read_write",
       credentialsCiphertext: encryptCredentials(input.credentials, config.masterKey),
@@ -71,27 +121,56 @@ function insertManualLiveAccount(input: {
   return id;
 }
 
-async function getImportList() {
+function insertMockAccount(provider: "namesilo", label: string): string {
+  const id = randomUUID();
+  const now = new Date();
+  database.db
+    .insert(providerAccounts)
+    .values({
+      id,
+      providerId: provider,
+      kind: "mock",
+      origin: "manual",
+      label,
+      mode: "read_write",
+      credentialsCiphertext: encryptCredentials(
+        { apiKey: "mock-key", apiSecret: "mock-secret" },
+        config.masterKey,
+      ),
+      capabilitiesJson: "{}",
+      status: "connected",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  return id;
+}
+
+async function getImportList(): Promise<ImportListSummary> {
   const response = await app.inject({
     method: "GET",
     url: "/api/v1/import/accounts",
     headers,
   });
   expect(response.statusCode).toBe(200);
+  return response.json() as ImportListSummary;
+}
+
+async function applyConfiguredRow(label: string) {
+  const list = await getImportList();
+  const file = list.files.find((item) => item.name === "namesilo.csv");
+  const row = file?.rows.find((item) => item.label === label);
+  if (!row) throw new Error(`Missing import row for ${label}`);
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/v1/import/accounts/apply",
+    headers,
+    payload: { file: row.file, fileHash: row.fileHash, row: row.row },
+  });
+  expect(response.statusCode).toBe(201);
   return response.json() as {
-    files: Array<{
-      name: string;
-      fileHash: string;
-      rows: Array<{ label: string; action: string; row: number }>;
-    }>;
-    removedAccounts: Array<{ accountId: string }>;
-    unmanagedAccounts: Array<{
-      accountId: string;
-      label: string;
-      provider: string;
-      domainCount: number;
-    }>;
-    localSummary: { manualAccounts: number };
+    account: { id: string; label: string; status: string; domainCount: number };
+    action: string;
   };
 }
 
@@ -108,9 +187,10 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  database.sqlite.exec("DROP TRIGGER IF EXISTS fail_account_update");
   database.sqlite.prepare("DELETE FROM domains").run();
   database.sqlite.prepare("DELETE FROM provider_accounts").run();
-  for (const file of ["namesilo.csv", "spaceship.csv", "openprovider.csv"]) {
+  for (const file of ["namesilo.csv", "spaceship.csv", "openprovider.csv", "wix.csv"]) {
     rmSync(csvPath(file), { force: true });
   }
 });
@@ -121,12 +201,22 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("account CSV row editing and creation", () => {
-  it("replaces a row, preserves format and keeps blank sensitive columns", async () => {
+describe("account CSV row saving and direct import", () => {
+  it("edits credentials and renames a row while preserving the local account", async () => {
     const original = "\uFEFFaccount,password,api_key\r\nAlpha,p@ss,key-a\r\nBeta,p2,key-b\r\n";
     writeCsv("namesilo.csv", original);
-    const list = await getImportList();
-    const file = list.files.find((item) => item.name === "namesilo.csv");
+    const alpha = await applyConfiguredRow("Alpha");
+    const alphaId = alpha.account.id;
+    const syncedAt = new Date("2026-12-20T08:00:00.000Z");
+    database.sqlite
+      .prepare(
+        "UPDATE provider_accounts SET status = 'connected', last_list_sync_at = ? WHERE id = ?",
+      )
+      .run(syncedAt.getTime(), alphaId);
+    insertDomain(alphaId, "domain-alpha-1", "alpha.example");
+
+    const listed = await getImportList();
+    const file = listed.files.find((item) => item.name === "namesilo.csv");
     if (!file) throw new Error("namesilo.csv missing");
 
     const response = await app.inject({
@@ -137,28 +227,124 @@ describe("account CSV row editing and creation", () => {
         file: "namesilo.csv",
         fileHash: file.fileHash,
         row: 1,
-        values: ["Alpha2", "", "key-new,quoted"],
+        values: ["Alpha", "", "key-new,quoted"],
       },
     });
     expect(response.statusCode).toBe(200);
-    const updated = readFileSync(csvPath("namesilo.csv"), "utf8");
-    expect(updated).toBe(
-      '\uFEFFaccount,password,api_key\r\nAlpha2,p@ss,"key-new,quoted"\r\nBeta,p2,key-b\r\n',
-    );
     const body = response.json() as {
-      files: Array<{
-        name: string;
-        fileHash: string;
-        preview: { rows: string[][] };
-      }>;
+      list: ImportListSummary;
+      saved: { file: string; row: number; action: string; accountId: string | null };
     };
-    const updatedFile = body.files.find((item) => item.name === "namesilo.csv");
-    expect(updatedFile?.preview.rows[0]).toEqual(["Alpha2", "••••••", "••••••"]);
-    expect(JSON.stringify(response.json())).not.toContain("p@ss");
-    expect(JSON.stringify(response.json())).not.toContain("key-new");
+    expect(body.saved).toEqual({
+      file: "namesilo.csv",
+      row: 1,
+      action: "updated",
+      accountId: alphaId,
+    });
+    const updatedCsv =
+      '\uFEFFaccount,password,api_key\r\nAlpha,p@ss,"key-new,quoted"\r\nBeta,p2,key-b\r\n';
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(updatedCsv);
+
+    const updatedFile = body.list.files.find((item) => item.name === "namesilo.csv");
+    expect(updatedFile?.preview.rows[0]).toEqual(["Alpha", "••••••", "••••••"]);
+    expect(updatedFile?.rows.find((row) => row.row === 1)).toMatchObject({
+      label: "Alpha",
+      action: "unchanged",
+      existingAccountId: alphaId,
+    });
+    expect(body.list.removedAccounts).toEqual([]);
+    expect(body.list.localSummary).toMatchObject({
+      accounts: 1,
+      configAccounts: 1,
+      mockAccounts: 0,
+      domains: 1,
+    });
+    expect(JSON.stringify(body)).not.toContain("p@ss");
+    expect(JSON.stringify(body)).not.toContain("key-new");
+
+    const row = database.sqlite
+      .prepare("SELECT * FROM provider_accounts WHERE id = ?")
+      .get(alphaId) as {
+      id: string;
+      label: string;
+      status: string;
+      last_list_sync_at: number | null;
+      credentials_ciphertext: string;
+    };
+    expect(row).toMatchObject({
+      id: alphaId,
+      label: "Alpha",
+      status: "unknown",
+      last_list_sync_at: syncedAt.getTime(),
+    });
+    expect(decryptCredentials(row.credentials_ciphertext, config.masterKey)).toEqual({
+      apiKey: "key-new,quoted",
+      apiSecret: "",
+    });
     expect(
-      database.sqlite.prepare("SELECT COUNT(*) AS count FROM provider_accounts").get(),
-    ).toEqual({ count: 0 });
+      database.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM domains WHERE account_id = ?")
+        .get(alphaId),
+    ).toEqual({ count: 1 });
+
+    if (!updatedFile) throw new Error("updated namesilo.csv missing");
+    const renamed = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/import/accounts/rows",
+      headers,
+      payload: {
+        file: "namesilo.csv",
+        fileHash: updatedFile.fileHash,
+        row: 1,
+        values: ["Alpha2", "", ""],
+      },
+    });
+    expect(renamed.statusCode).toBe(200);
+    const renamedBody = renamed.json() as {
+      list: ImportListSummary;
+      saved: { file: string; row: number; action: string; accountId: string | null };
+    };
+    expect(renamedBody.saved).toEqual({
+      file: "namesilo.csv",
+      row: 1,
+      action: "updated",
+      accountId: alphaId,
+    });
+    const renamedCsv =
+      '\uFEFFaccount,password,api_key\r\nAlpha2,p@ss,"key-new,quoted"\r\nBeta,p2,key-b\r\n';
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(renamedCsv);
+    expect(renamedBody.list.removedAccounts).toEqual([]);
+    expect(
+      renamedBody.list.files
+        .find((item) => item.name === "namesilo.csv")
+        ?.rows.find((item) => item.row === 1),
+    ).toMatchObject({
+      label: "Alpha2",
+      action: "unchanged",
+      existingAccountId: alphaId,
+    });
+    const renamedRow = database.sqlite
+      .prepare(
+        "SELECT label, last_list_sync_at, credentials_ciphertext FROM provider_accounts WHERE id = ?",
+      )
+      .get(alphaId) as {
+      label: string;
+      last_list_sync_at: number | null;
+      credentials_ciphertext: string;
+    };
+    expect(renamedRow).toMatchObject({
+      label: "Alpha2",
+      last_list_sync_at: syncedAt.getTime(),
+    });
+    expect(decryptCredentials(renamedRow.credentials_ciphertext, config.masterKey)).toEqual({
+      apiKey: "key-new,quoted",
+      apiSecret: "",
+    });
+    expect(
+      database.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM domains WHERE account_id = ?")
+        .get(alphaId),
+    ).toEqual({ count: 1 });
 
     const stale = await app.inject({
       method: "PATCH",
@@ -173,13 +359,13 @@ describe("account CSV row editing and creation", () => {
     });
     expect(stale.statusCode).toBe(409);
     expect(stale.json().error.code).toBe("CONFIG_CHANGED");
-    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(updated);
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(renamedCsv);
   });
 
-  it("appends new rows and rejects invalid rows without touching files", async () => {
+  it("appends a new row, creates a local account and skips DB writes when unchanged", async () => {
     writeCsv("namesilo.csv", "account,password,api_key\nAlpha,p@ss,key-a\n");
-    const list = await getImportList();
-    const file = list.files.find((item) => item.name === "namesilo.csv");
+    const listed = await getImportList();
+    const file = listed.files.find((item) => item.name === "namesilo.csv");
     if (!file) throw new Error("namesilo.csv missing");
 
     const created = await app.inject({
@@ -193,48 +379,310 @@ describe("account CSV row editing and creation", () => {
       },
     });
     expect(created.statusCode).toBe(200);
+    const createdBody = created.json() as {
+      list: ImportListSummary;
+      saved: { file: string; row: number; action: string; accountId: string | null };
+    };
+    expect(createdBody.saved).toMatchObject({
+      file: "namesilo.csv",
+      row: 2,
+      action: "created",
+    });
+    expect(createdBody.saved.accountId).toMatch(/^[0-9a-f-]{36}$/);
     expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(
       "account,password,api_key\nAlpha,p@ss,key-a\nGamma,pass,key-gamma\n",
     );
-    const createdFile = (created.json().files as typeof list.files).find(
-      (item) => item.name === "namesilo.csv",
-    );
-    expect(createdFile?.rows.map((row) => row.label)).toEqual(["Alpha", "Gamma"]);
-    expect(JSON.stringify(created.json())).not.toContain("key-gamma");
+    expect(createdBody.list.files[0]?.rows.find((row) => row.label === "Gamma")).toMatchObject({
+      action: "unchanged",
+      existingAccountId: createdBody.saved.accountId,
+    });
+    expect(createdBody.list.localSummary).toMatchObject({
+      accounts: 1,
+      configAccounts: 1,
+      mockAccounts: 0,
+      domains: 0,
+    });
+    expect(JSON.stringify(createdBody)).not.toContain("key-gamma");
 
-    const newHash = createdFile?.fileHash ?? "";
-    const before = readFileSync(csvPath("namesilo.csv"), "utf8");
-    for (const payload of [
-      {
+    const accountId = createdBody.saved.accountId as string;
+    const beforeUnchanged = database.sqlite
+      .prepare("SELECT updated_at, credentials_ciphertext FROM provider_accounts WHERE id = ?")
+      .get(accountId) as { updated_at: number; credentials_ciphertext: string };
+    const createdFile = createdBody.list.files.find((item) => item.name === "namesilo.csv");
+    if (!createdFile) throw new Error("updated namesilo.csv missing");
+    const unchanged = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/import/accounts/rows",
+      headers,
+      payload: {
         file: "namesilo.csv",
-        fileHash: newHash,
-        values: ["Only One", "", ""],
+        fileHash: createdFile.fileHash,
+        row: 2,
+        values: ["Gamma", "", ""],
       },
-      {
+    });
+    expect(unchanged.statusCode).toBe(200);
+    expect(unchanged.json().saved).toEqual({
+      file: "namesilo.csv",
+      row: 2,
+      action: "unchanged",
+      accountId,
+    });
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(
+      "account,password,api_key\nAlpha,p@ss,key-a\nGamma,pass,key-gamma\n",
+    );
+    const afterUnchanged = database.sqlite
+      .prepare("SELECT updated_at, credentials_ciphertext FROM provider_accounts WHERE id = ?")
+      .get(accountId) as { updated_at: number; credentials_ciphertext: string };
+    expect(afterUnchanged).toEqual(beforeUnchanged);
+  });
+
+  it("rolls back CSV on conflicts and database failures", async () => {
+    const original = "account,password,api_key\nAlpha,p@ss,key-a\n";
+    writeCsv("namesilo.csv", original);
+    const alpha = await applyConfiguredRow("Alpha");
+    const alphaId = alpha.account.id;
+    insertMockAccount("namesilo", "Gamma");
+    const beforeRow = database.sqlite
+      .prepare(
+        "SELECT label, updated_at, credentials_ciphertext FROM provider_accounts WHERE id = ?",
+      )
+      .get(alphaId) as { label: string; updated_at: number; credentials_ciphertext: string };
+
+    const listed = await getImportList();
+    const file = listed.files.find((item) => item.name === "namesilo.csv");
+    if (!file) throw new Error("namesilo.csv missing");
+
+    const duplicate = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/rows",
+      headers,
+      payload: {
         file: "namesilo.csv",
-        fileHash: newHash,
-        values: ["", "", ""],
+        fileHash: file.fileHash,
+        values: ["Alpha", "pass", "key-duplicate"],
       },
-      {
+    });
+    expect(duplicate.statusCode).toBe(422);
+    expect(duplicate.json().error.code).toBe("IMPORT_ROW_NOT_IMPORTABLE");
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(original);
+    expect(JSON.stringify(duplicate.json())).not.toContain("key-duplicate");
+
+    const mockConflict = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/rows",
+      headers,
+      payload: {
         file: "namesilo.csv",
-        fileHash: newHash,
-        values: ["Too", "many", "columns", "here"],
+        fileHash: file.fileHash,
+        values: ["Gamma", "pass", "key-gamma"],
       },
-      {
-        file: "../namesilo.csv",
-        fileHash: newHash,
-        values: ["Escape", "", "key"],
+    });
+    expect(mockConflict.statusCode).toBe(422);
+    expect(mockConflict.json().error.code).toBe("IMPORT_ROW_NOT_IMPORTABLE");
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(original);
+
+    const missing = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/rows",
+      headers,
+      payload: {
+        file: "namesilo.csv",
+        fileHash: file.fileHash,
+        values: ["Broken", "", ""],
       },
-    ]) {
-      const invalid = await app.inject({
-        method: "POST",
+    });
+    expect(missing.statusCode).toBe(422);
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(original);
+
+    database.sqlite.exec(`
+      CREATE TRIGGER fail_account_update
+      BEFORE UPDATE ON provider_accounts
+      BEGIN
+        SELECT RAISE(ABORT, 'forced account update failure');
+      END;
+    `);
+    let failed: Awaited<ReturnType<typeof app.inject>>;
+    try {
+      failed = await app.inject({
+        method: "PATCH",
         url: "/api/v1/import/accounts/rows",
         headers,
-        payload,
+        payload: {
+          file: "namesilo.csv",
+          fileHash: file.fileHash,
+          row: 1,
+          values: ["AlphaFailed", "", "key-fail"],
+        },
       });
-      expect([400, 422]).toContain(invalid.statusCode);
+    } finally {
+      database.sqlite.exec("DROP TRIGGER IF EXISTS fail_account_update");
     }
-    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(before);
+    expect(failed.statusCode).toBe(500);
+    expect(failed.json().error.code).toBe("INTERNAL");
+    expect(failed.body).not.toContain("key-fail");
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(original);
+    const afterRow = database.sqlite
+      .prepare(
+        "SELECT label, updated_at, credentials_ciphertext FROM provider_accounts WHERE id = ?",
+      )
+      .get(alphaId) as { label: string; updated_at: number; credentials_ciphertext: string };
+    expect(afterRow).toEqual(beforeRow);
+    expect(
+      database.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM provider_accounts WHERE kind = 'mock'")
+        .get(),
+    ).toEqual({ count: 1 });
+  });
+
+  it("treats legacy manual live accounts as CSV-managed and has no adopt endpoint", async () => {
+    const manualId = insertLiveAccount({
+      provider: "namesilo",
+      label: "Manual NameSilo",
+      credentials: { apiKey: "manual-secret-key", apiSecret: "" },
+      origin: "manual",
+    });
+    insertDomain(manualId, "domain-manual-1", "manual.example");
+    writeCsv("namesilo.csv", "label,account,password,api_key\nExisting,existing,,existing-key\n");
+
+    const listed = await getImportList();
+    expect(listed).not.toHaveProperty("unmanagedAccounts");
+    expect(listed.localSummary).toEqual({
+      accounts: 1,
+      configAccounts: 1,
+      mockAccounts: 0,
+      domains: 1,
+    });
+    expect(listed.removedAccounts).toEqual([
+      {
+        accountId: manualId,
+        provider: "namesilo",
+        label: "Manual NameSilo",
+        status: "unknown",
+        accountBlocked: false,
+        domainCount: 1,
+        lastListSyncAt: null,
+      },
+    ]);
+
+    const adopt = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/adopt",
+      headers,
+      payload: { accountId: manualId },
+    });
+    expect(adopt.statusCode).toBe(404);
+
+    writeCsv(
+      "namesilo.csv",
+      "label,account,password,api_key\nRenamed,renamed,,manual-secret-key\n",
+    );
+    const renamedList = await getImportList();
+    const file = renamedList.files.find((item) => item.name === "namesilo.csv");
+    const row = file?.rows[0];
+    if (!file || !row) throw new Error("namesilo.csv missing");
+    expect(row).toMatchObject({
+      label: "Renamed",
+      action: "update",
+      existingAccountId: manualId,
+      renamedFrom: "Manual NameSilo",
+    });
+    expect(renamedList.removedAccounts).toEqual([]);
+
+    const applied = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/apply",
+      headers,
+      payload: { file: row.file, fileHash: row.fileHash, row: row.row },
+    });
+    expect(applied.statusCode).toBe(200);
+    expect(applied.json()).toMatchObject({
+      action: "updated",
+      account: { id: manualId, label: "Renamed", domainCount: 1 },
+    });
+    expect(JSON.stringify(applied.json())).not.toContain("manual-secret-key");
+    expect(
+      database.sqlite.prepare("SELECT origin FROM provider_accounts WHERE id = ?").get(manualId),
+    ).toEqual({ origin: "manual" });
+
+    const removed = await app.inject({
+      method: "POST",
+      url: `/api/v1/accounts/${manualId}/remove`,
+      headers,
+      payload: { removeConfigRow: true },
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(removed.json()).toMatchObject({
+      accountId: manualId,
+      domainCount: 1,
+      configRow: { removed: true, file: "namesilo.csv", row: 1 },
+    });
+    expect(removed.json()).not.toHaveProperty("origin");
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe("label,account,password,api_key\n");
+  });
+
+  it("logs rollback failure without credentials when database and CSV rollback both fail", async () => {
+    const original = "account,password,api_key\nAlpha,p@ss,key-a\n";
+    writeCsv("namesilo.csv", original);
+    const alpha = await applyConfiguredRow("Alpha");
+    const listed = await getImportList();
+    const file = listed.files.find((item) => item.name === "namesilo.csv");
+    if (!file) throw new Error("namesilo.csv missing");
+
+    database.sqlite.exec(`
+      CREATE TRIGGER fail_account_update
+      BEFORE UPDATE ON provider_accounts
+      BEGIN
+        SELECT RAISE(ABORT, 'forced account update failure');
+      END;
+    `);
+    const originalRename = fs.renameSync.bind(fs);
+    let renameCalls = 0;
+    const spy = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      renameCalls += 1;
+      if (renameCalls === 1) return originalRename(from, to);
+      throw new Error("forced rollback rename failure");
+    });
+    const logs: Array<{ details: Record<string, unknown>; message: string }> = [];
+    let caught: unknown = null;
+    try {
+      saveRowAndImport(
+        database,
+        config,
+        config.accountsDirectory,
+        {
+          mode: "update",
+          file: "namesilo.csv",
+          fileHash: file.fileHash,
+          row: 1,
+          values: ["Alpha", "", "key-rollback-fail"],
+        },
+        {
+          error: (details, message) => {
+            logs.push({ details, message });
+          },
+        },
+      );
+    } catch (error) {
+      caught = error;
+    } finally {
+      spy.mockRestore();
+      database.sqlite.exec("DROP TRIGGER IF EXISTS fail_account_update");
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(renameCalls).toBeGreaterThanOrEqual(2);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.details).toMatchObject({ file: "namesilo.csv", row: 1 });
+    expect(JSON.stringify(logs)).not.toContain("key-rollback-fail");
+    expect(JSON.stringify(logs)).not.toContain("p@ss");
+    const row = database.sqlite
+      .prepare("SELECT label, credentials_ciphertext FROM provider_accounts WHERE id = ?")
+      .get(alpha.account.id) as { label: string; credentials_ciphertext: string };
+    expect(row.label).toBe("Alpha");
+    expect(decryptCredentials(row.credentials_ciphertext, config.masterKey)).toEqual({
+      apiKey: "key-a",
+      apiSecret: "",
+    });
   });
 
   it("validates provider-specific row requirements", async () => {
@@ -242,8 +690,8 @@ describe("account CSV row editing and creation", () => {
       "openprovider.csv",
       "account,password,endpoint\nuser,pass,api.openprovider.eu/v1/auth/login\n",
     );
-    const list = await getImportList();
-    const file = list.files.find((item) => item.name === "openprovider.csv");
+    const listed = await getImportList();
+    const file = listed.files.find((item) => item.name === "openprovider.csv");
     if (!file) throw new Error("openprovider.csv missing");
     const invalidEndpoint = await app.inject({
       method: "PATCH",
@@ -261,153 +709,5 @@ describe("account CSV row editing and creation", () => {
     expect(readFileSync(csvPath("openprovider.csv"), "utf8")).toContain(
       "api.openprovider.eu/v1/auth/login",
     );
-  });
-});
-
-describe("unmanaged account adoption into CSV", () => {
-  it("lists and writes a manual live account into the provider CSV while preserving local data", async () => {
-    insertManualLiveAccount({
-      provider: "namesilo",
-      label: "Manual NameSilo",
-      credentials: { apiKey: "manual-secret-key", apiSecret: "" },
-    });
-    const manualId = (
-      database.sqlite.prepare("SELECT id FROM provider_accounts WHERE origin = 'manual'").get() as {
-        id: string;
-      }
-    ).id;
-    insertMockDomains(database, {
-      accountId: manualId,
-      provider: "namesilo",
-      seed: "manual-account",
-      count: 1,
-      now: new Date(),
-    });
-    writeCsv(
-      "namesilo.csv",
-      "account,password,api_key\nExisting,,existing-key\nOther,,other-key\n",
-    );
-
-    const before = await getImportList();
-    expect(before.unmanagedAccounts).toMatchObject([
-      { accountId: manualId, label: "Manual NameSilo", provider: "namesilo", domainCount: 1 },
-    ]);
-    expect(before.removedAccounts).toEqual([]);
-
-    const adopted = await app.inject({
-      method: "POST",
-      url: "/api/v1/import/accounts/adopt",
-      headers,
-      payload: { accountId: manualId },
-    });
-    expect(adopted.statusCode).toBe(200);
-    const body = adopted.json() as Awaited<ReturnType<typeof getImportList>>;
-    expect(body.unmanagedAccounts).toEqual([]);
-    expect(body.removedAccounts).toEqual([]);
-    expect(JSON.stringify(body)).not.toContain("manual-secret-key");
-    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(
-      "account,password,api_key\nExisting,,existing-key\nOther,,other-key\nManual NameSilo,,manual-secret-key\n",
-    );
-    const file = body.files.find((item) => item.name === "namesilo.csv");
-    expect(file?.rows.find((row) => row.label === "Manual NameSilo")).toMatchObject({
-      action: "unchanged",
-    });
-    const accountRow = database.sqlite
-      .prepare("SELECT id, origin FROM provider_accounts WHERE id = ?")
-      .get(manualId) as { id: string; origin: string };
-    expect(accountRow).toEqual({ id: manualId, origin: "config" });
-    expect(
-      database.sqlite
-        .prepare("SELECT COUNT(*) AS count FROM domains WHERE account_id = ?")
-        .get(manualId),
-    ).toEqual({ count: 1 });
-  });
-
-  it("rejects mock, config and unsupported manual accounts without changing files or origin", async () => {
-    const manualId = insertManualLiveAccount({
-      provider: "hostinger",
-      label: "No File Hostinger",
-      credentials: { apiKey: "hostinger-token", apiSecret: "" },
-    });
-    const mockId = (() => {
-      const id = randomUUID();
-      const now = new Date();
-      database.db
-        .insert(providerAccounts)
-        .values({
-          id,
-          providerId: "namesilo",
-          kind: "mock",
-          origin: "manual",
-          label: "Mock",
-          mode: "read_write",
-          credentialsCiphertext: encryptCredentials(
-            { apiKey: "mock-key", apiSecret: "mock-secret" },
-            config.masterKey,
-          ),
-          capabilitiesJson: "{}",
-          status: "connected",
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      return id;
-    })();
-
-    const noFile = await app.inject({
-      method: "POST",
-      url: "/api/v1/import/accounts/adopt",
-      headers,
-      payload: { accountId: manualId },
-    });
-    expect(noFile.statusCode).toBe(422);
-    expect(noFile.json().error.code).toBe("CONFIG_INVALID");
-    expect(
-      (
-        database.sqlite
-          .prepare("SELECT origin FROM provider_accounts WHERE id = ?")
-          .get(manualId) as {
-          origin: string;
-        }
-      ).origin,
-    ).toBe("manual");
-
-    const mock = await app.inject({
-      method: "POST",
-      url: "/api/v1/import/accounts/adopt",
-      headers,
-      payload: { accountId: mockId },
-    });
-    expect(mock.statusCode).toBe(422);
-    expect(mock.json().error.code).toBe("INVALID_ACCOUNT");
-
-    writeCsv("namesilo.csv", "account,password\nExisting,pass\n");
-    insertManualLiveAccount({
-      provider: "namesilo",
-      label: "Another NameSilo",
-      credentials: { apiKey: "another-key", apiSecret: "" },
-    });
-    const missingColumnManual = insertManualLiveAccount({
-      provider: "namesilo",
-      label: "Missing Key Column",
-      credentials: { apiKey: "manual-key", apiSecret: "" },
-    });
-    const beforeFile = readFileSync(csvPath("namesilo.csv"), "utf8");
-    const invalid = await app.inject({
-      method: "POST",
-      url: "/api/v1/import/accounts/adopt",
-      headers,
-      payload: { accountId: missingColumnManual },
-    });
-    expect(invalid.statusCode).toBe(422);
-    expect(invalid.json().error.code).toBe("CONFIG_INVALID");
-    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(beforeFile);
-    expect(
-      (
-        database.sqlite
-          .prepare("SELECT origin FROM provider_accounts WHERE id = ?")
-          .get(missingColumnManual) as { origin: string }
-      ).origin,
-    ).toBe("manual");
   });
 });

@@ -1,5 +1,4 @@
 import {
-  type AccountOrigin,
   type AccountStatus,
   type AccountSummary,
   MOCK_CAPABILITIES,
@@ -57,7 +56,6 @@ export function toAccountSummary(row: AccountRow, domainCount: number): AccountS
     id: row.id,
     provider: row.providerId as ProviderId,
     kind: row.kind as AccountSummary["kind"],
-    origin: row.origin as AccountOrigin,
     label: row.label,
     status: row.status as AccountStatus,
     capabilities: parseCapabilities(row.capabilitiesJson),
