@@ -73,3 +73,4 @@
 | [SPEC-0022](0022-api-contract-tooling.md) | API 契约工具链与文档一致性治理 | Implemented | 2026-12-21 | [设计说明（兼任 spec）](0022-api-contract-tooling.md)、[API 契约](../design/api-contract.md) |
 | [SPEC-0023](0023-dnssec-control.md) | DNSSEC 控制与 NS 变更防护 | Implemented | 2026-12-21 | [设计说明](../design/dnssec-control.md) |
 | [SPEC-0024](0024-account-csv-config-editing.md) | 账号 CSV 配置编辑与移除读写模式 | Accepted | 2026-12-21 | [设计说明](../design/account-csv-config-editing.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md) |
+| [SPEC-0025](0025-initial-sync-shortcut.md) | 新增账号快速同步域名 | Implemented | 2026-12-21 | [设计说明](../design/initial-sync-shortcut.md) |

@@ -22,11 +22,13 @@ import {
   updateAccountImportDirectory,
   updateAccountImportRow,
 } from "../api/client.js";
+import { useAccounts } from "../api/queries.js";
 import { csvColumns } from "../lib/csv-columns.js";
 import { hasDesktopDirectoryPicker, pickDesktopDirectory } from "../lib/desktop-directory.js";
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { accountImportActionLabel } from "../lib/import-labels.js";
+import { buildInitialSyncRequest, selectAccountsPendingInitialSync } from "../lib/initial-sync.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import { REMOVED_ACCOUNT_COLUMNS } from "../lib/table-prefs.js";
 import {
@@ -42,7 +44,9 @@ import {
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
 import { Dialog } from "./Dialog.js";
 import { DirectoryValidationFeedback } from "./DirectoryValidationFeedback.js";
+import { PendingInitialSyncNotice } from "./PendingInitialSyncNotice.js";
 import { ProviderBadge } from "./ProviderBadge.js";
+import { useSyncRunContext } from "./SyncRunProvider.js";
 import { useToast } from "./ToastProvider.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
@@ -550,6 +554,10 @@ function ConfigAccountsTable({
 
 export function AccountImportDialog({ open, focusAccountId = null, onClose, onImported }: Props) {
   const { notify } = useToast();
+  const accountsQuery = useAccounts();
+  const { run: syncRun, starting: syncStarting, start: startSync } = useSyncRunContext();
+  const [postImportSyncNotice, setPostImportSyncNotice] = useState(false);
+  const [quickSyncError, setQuickSyncError] = useState<string | null>(null);
   const [data, setData] = useState<AccountImportList | null>(null);
   const [activeFile, setActiveFile] = useState("");
   const [query, setQuery] = useState("");
@@ -633,6 +641,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         setAdoptTarget(null);
         setAdoptBusy(false);
         setAdoptError(null);
+        setPostImportSyncNotice(false);
+        setQuickSyncError(null);
         setFocusRequest(null);
         setHighlightKey(null);
         focusHandledRef.current = null;
@@ -695,6 +705,18 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     cleanBusy ||
     rowSaving ||
     adoptBusy;
+  const pendingSyncAccounts = useMemo(
+    () => selectAccountsPendingInitialSync(accountsQuery.data?.items ?? []),
+    [accountsQuery.data],
+  );
+  const quickSyncBlockedReason =
+    syncRun?.status === "running"
+      ? "同步任务进行中，可在同步面板查看进度或取消"
+      : syncStarting
+        ? "正在启动同步任务，请稍候"
+        : busy
+          ? "正在处理配置操作，请稍候"
+          : null;
 
   useEffect(() => {
     if (!open) return;
@@ -1273,6 +1295,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       setRemoveDialogTargets([]);
       setImportProgress({ done: 0, total: 0 });
       setError(null);
+      setPostImportSyncNotice(false);
+      setQuickSyncError(null);
       directoryValidation.reset();
       setEditingDirectory(false);
       setOpeningPicker(false);
@@ -1350,6 +1374,10 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     const runId = runRef.current;
     const outcome = await importRowBatch(target);
     if (runRef.current !== runId) return;
+    if (outcome.created > 0) {
+      setPostImportSyncNotice(true);
+      setQuickSyncError(null);
+    }
     if (outcome.importedKeys.length > 0) {
       clearImportedSelection(outcome.importedKeys);
       onImported();
@@ -1451,6 +1479,10 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         );
       }
       await loadLatest(true);
+      if (outcome.created > 0) {
+        setPostImportSyncNotice(true);
+        setQuickSyncError(null);
+      }
 
       const importedSummary =
         outcome.imported > 0
@@ -1527,6 +1559,10 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       setImportMode("sync");
       onImported();
       await loadLatest(false);
+      if (result.importedCount > 0) {
+        setPostImportSyncNotice(true);
+        setQuickSyncError(null);
+      }
       notify(
         "ok",
         `已全新导入 ${result.importedCount} 个账号`,
@@ -1636,6 +1672,20 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         ? `应用变更并移除 ${applyPlan.removed.length} 个账号`
         : `移除 ${applyPlan.removed.length} 个账号`
       : `确认导入 ${applyPlan?.rows.length ?? 0} 个账号`;
+
+  async function startPendingImportSync() {
+    if (quickSyncBlockedReason) return;
+    const request = buildInitialSyncRequest(pendingSyncAccounts);
+    if (!request) return;
+    setQuickSyncError(null);
+    const started = await startSync(request, {
+      onError: (message) => setQuickSyncError(message),
+    });
+    if (started) {
+      setPostImportSyncNotice(false);
+      onClose();
+    }
+  }
 
   function handleDialogClose() {
     if (removeBusy || applyBusy || cleanBusy || adoptBusy || rowSaving) return;
@@ -2291,6 +2341,17 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                 </p>
               ) : null}
             </>
+          ) : null}
+
+          {postImportSyncNotice && !error && data !== null && pendingSyncAccounts.length > 0 ? (
+            <PendingInitialSyncNotice
+              accounts={pendingSyncAccounts}
+              starting={syncStarting}
+              blockedReason={quickSyncBlockedReason}
+              error={quickSyncError}
+              primary
+              onSync={() => void startPendingImportSync()}
+            />
           ) : null}
 
           {error ? (

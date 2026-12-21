@@ -33,6 +33,7 @@ import { LoadingScreen } from "../components/LoadingScreen.js";
 import { NamesiloBillingDialog } from "../components/NamesiloBillingDialog.js";
 import { OpenproviderBillingDialog } from "../components/OpenproviderBillingDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
+import { PendingInitialSyncNotice } from "../components/PendingInitialSyncNotice.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { SyncActions } from "../components/SyncActions.js";
 import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
@@ -61,6 +62,11 @@ import {
 import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import {
+  buildInitialSyncRequest,
+  pendingInitialSyncSignature,
+  selectAccountsPendingInitialSync,
+} from "../lib/initial-sync.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import { supportsNamesiloBilling } from "../lib/namesilo-billing.js";
 import { supportsOpenproviderBilling } from "../lib/openprovider-billing.js";
@@ -193,6 +199,8 @@ export function AccountsPage() {
   const [billingAccount, setBillingAccount] = useState<AccountSummary | null>(null);
   const [removing, setRemoving] = useState<AccountSummary | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [pendingSyncDismissedKey, setPendingSyncDismissedKey] = useState<string | null>(null);
+  const [pendingSyncError, setPendingSyncError] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
   const filters = useMemo(
@@ -239,6 +247,18 @@ export function AccountsPage() {
   const syncBusy = Boolean(activeRun) || starting;
   const pausePending = setSyncPaused.isPending;
   const hasLiveAccounts = accounts.some((account) => account.kind === "live");
+  const pendingSyncAccounts = useMemo(() => selectAccountsPendingInitialSync(accounts), [accounts]);
+  const pendingSyncKey = useMemo(
+    () => pendingInitialSyncSignature(pendingSyncAccounts),
+    [pendingSyncAccounts],
+  );
+  const pendingSyncBlockedReason = activeRun
+    ? "同步任务进行中，可在同步面板查看进度或取消"
+    : starting
+      ? "正在启动同步任务，请稍候"
+      : null;
+  const showPendingSyncNotice =
+    pendingSyncAccounts.length > 0 && pendingSyncDismissedKey !== pendingSyncKey;
   const filteredAccounts = useMemo(
     () => filterAccounts(accounts, filters, skipFreshMinutes),
     [accounts, filters, skipFreshMinutes],
@@ -362,6 +382,22 @@ export function AccountsPage() {
     void queryClient.invalidateQueries({ queryKey: ["domains"] });
     void queryClient.invalidateQueries({ queryKey: ["stats"] });
     void queryClient.invalidateQueries({ queryKey: ["account-import-list"] });
+  }
+
+  async function startPendingSync() {
+    if (syncBusy) return;
+    const request = buildInitialSyncRequest(pendingSyncAccounts);
+    if (!request) return;
+    setPendingSyncError(null);
+    const started = await startSync(request, {
+      onError: (message) => setPendingSyncError(message),
+    });
+    if (started) setPendingSyncError(null);
+  }
+
+  function dismissPendingSyncNotice() {
+    setPendingSyncDismissedKey(pendingSyncKey);
+    setPendingSyncError(null);
   }
 
   async function toggleSyncPaused(account: AccountSummary, skip: boolean) {
@@ -625,6 +661,17 @@ export function AccountsPage() {
       />
 
       <SyncRunPanel />
+
+      {showPendingSyncNotice ? (
+        <PendingInitialSyncNotice
+          accounts={pendingSyncAccounts}
+          starting={starting}
+          blockedReason={pendingSyncBlockedReason}
+          error={pendingSyncError}
+          onSync={() => void startPendingSync()}
+          onDismiss={dismissPendingSyncNotice}
+        />
+      ) : null}
 
       <div className="summary-strip">
         <div className="summary-item">

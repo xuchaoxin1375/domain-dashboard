@@ -6799,6 +6799,65 @@ dialog.modal.modal-import {
   opacity: 1;
 }
 
+.pending-sync {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.import-body > .pending-sync {
+  margin-bottom: 0;
+}
+
+.pending-sync-notice {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.pending-sync-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.pending-sync-accounts {
+  color: var(--c-text-2);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.pending-sync-hint {
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.pending-sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+
+.pending-sync-close {
+  color: var(--c-text-2);
+}
+
+.pending-sync-error {
+  margin-top: 0;
+}
+
+@media (max-width: 640px) {
+  .pending-sync-actions {
+    width: 100%;
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+}
+
 .sync-panel {
   display: grid;
   gap: 12px;
