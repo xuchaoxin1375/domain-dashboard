@@ -1,8 +1,8 @@
 # DNSSEC 控制与 NS 变更防护
 
-- 状态：Accepted（2026-12-21 用户确认按设计实现；已实现并通过自动化与隔离实例浏览器走查，真实 OpenProvider 写入待用户授权测试域名验证，等待实际入口验收）
+- 状态：Accepted（2026-12-21 用户确认按设计实现；已实现并通过自动化、隔离实例浏览器走查与实际入口重启验证；用户已验收通过并提交 `3059701`；真实 OpenProvider 写入待用户授权测试域名验证）
 - 日期：2026-12-21
-- 关联：[SPEC-0023](../specs/0023-dnssec-control.md)、[OpenProvider 真实接入](openprovider-live.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[API 契约](api-contract.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[DESIGN.md](../../DESIGN.md)、[前端表格设计与开发规范](frontend-table-design.md)
+- 关联：[SPEC-0023](../specs/0023-dnssec-control.md)、[OpenProvider 真实接入](openprovider-live.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[API 契约](api-contract.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[DESIGN.md](../../DESIGN.md)、[前端表格设计与开发规范](frontend-table-design.md)
 
 ## 目标
 
@@ -39,6 +39,20 @@
 - 当前本地库快照（2026-12-21 只读查询）：OpenProvider 共 4 个账号、218 个域名，其中 1 个账号下 9 个域名为 `isDnssecEnabled=true`、`dnssec="signedDelegation"`，其余 209 个为 `unsigned`；现有同步已把 `dnssec_keys` 保存在 `raw_json`，`flags` 已有 `isDnssecEnabled` 与 `dnssec`。
 - 其他注册商公开 API 现状：Spaceship 公开 API 无 DNSSEC 端点；Hostinger Domains Portfolio API 无 DNSSEC 端点；NameSilo 有 DS 记录查询/添加/删除但当前同步未读取且需额外逐域名请求；Wix 仅有读取字段且当前访问受 403 阻塞；Ultahost 无 DNSSEC API。因此本轮只有 OpenProvider 能给出确定状态与关闭能力。
 - 未验证项：OpenProvider 关闭 DNSSEC 的精确请求体组合（`is_dnssec_enabled: false` 与 `dnssec_keys: []` 同时提交）尚未用真实域名执行；本面板的 NS 写入本身也未用真实域名验证。注册商写入回读只证明 OpenProvider 侧记录，不代表注册局 DS 立即消失。
+
+## 与注册局查询的关系
+
+本功能涉及两套 DNSSEC 数据来源，用途和限制不同，不能互相替代：
+
+| 数据来源 | 所在位置 | 来源与刷新 | 反映内容 | 用途与边界 |
+| --- | --- | --- | --- | --- |
+| 注册商侧状态 | 域名详情 DNSSEC 区块（`DomainDetail.dnssec`） | 注册商 API 同步缓存；关闭操作实时读取并回读更新 | OpenProvider 侧 `is_dnssec_enabled` / `dnssec` 字段 | 判断能否关闭与是否可写；NS 风险门禁的输入之一 |
+| 注册局公开数据 | `/whois` 注册局查询与域名详情“注册局数据”（按需查询） | RDAP(Registration Data Access Protocol, 注册数据访问协议) 优先、WHOIS 回退；单次结果缓存 1 小时，可强制刷新 | 注册局公开的 DNSSEC 启用标记与 DS(Delegation Signer, 委派签名者) 记录（`dsRecords[]`） | 人工核对 DS 是否仍在；不写入本地 `domains` 表 |
+
+- 关闭 DNSSEC 后，注册商回读只证明 OpenProvider 侧记录已关闭，注册局 DS 移除可能存在延迟；可用注册局查询查看 `dnssec` 与 `dsRecords` 是否仍存在，作为等待 DS 缓存过期期间的核对参考，也可用 `dig DS <domain>` 交叉确认。
+- 注册局查询的 `dnssec` 为 `null` 或 `dsRecords` 为空表示本次响应未提供或无法解析，不代表一定是未启用；字段可得性取决于 TLD(Top-Level Domain, 顶级域) 的 RDAP/WHOIS 响应与解析结果，界面缺失时显示 `—`，不会误报为未启用。
+- NS 风险门禁当前只基于注册商同步状态、最近 24 小时成功关闭记录与账号类型计算，不自动调用注册局查询或 `dig`；`DNSSEC_STATUS_UNKNOWN`、`DNSSEC_RECENTLY_DISABLED` 仍要求用户人工核对后确认，注册局查询结果不参与服务端 `acknowledgedRiskCodes` 校验。
+- 注册局查询的字段、接口与界面见 [域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)。
 
 ## 关键决策与替代方案
 

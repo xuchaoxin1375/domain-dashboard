@@ -2,7 +2,7 @@
 
 - 状态：Accepted，2026-12-15 已按“独立工具页 + 字段补全”改版实现并在实际入口走查；2026-12-20 扩展查询历史与并发设置（[SPEC-0021](../specs/0021-whois-history-concurrency.md)）
 - 日期：2026-12-15
-- 关联：[API 契约](api-contract.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[域名管理面板架构设计](../architecture.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
+- 关联：[API 契约](api-contract.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[DNSSEC 控制与 NS 变更防护](dnssec-control.md)、[域名管理面板架构设计](../architecture.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 参考实现：`C:/repos/domain-checker` 的核心查询链路、确定性判定规则与历史/并发配置思路；不移植其 Flask 任务中心、暂停/继续、执着模式、查询模式、多主题与 DNS/HTTP 探测。2026-12-20 起批量任务历史、并发配置与重启中断恢复按 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md) 扩展。
 
 ### 背景与问题
@@ -190,6 +190,8 @@ sequenceDiagram
 | `raw` | `{ format: "rdap_json" \| "whois_text"; text: string } \| null` | 仅单域名查询响应返回；批量任务项省略该字段 |
 
 批量任务项在以上查询字段之外携带任务状态，不携带 `raw`。`queued` / `running` 项的查询字段为 `null` 或空数组。
+
+`dnssec` 与 `dsRecords` 来自注册局公开的 RDAP/WHOIS 响应，可作为关闭 DNSSEC 后核对注册局 DS 是否已移除的参考，但不等于注册商侧回读结果，也不替代注册商同步状态；字段未提供或无法解析时 `dnssec` 为 `null`、`dsRecords` 为空，界面显示 `—`，不误报为未启用。NS 风险门禁不会自动调用注册局查询，两套数据来源的边界见 [DNSSEC 控制与 NS 变更防护](dnssec-control.md)。
 
 #### API
 

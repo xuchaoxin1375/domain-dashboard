@@ -1,8 +1,8 @@
 ## SPEC-0023：DNSSEC 控制与 NS 变更防护
 
-- 状态：Implemented（2026-12-21 必需 AC 已实现并通过自动化、隔离实例浏览器走查与实际入口重启验证；等待用户在实际入口验收后提交）
+- 状态：Implemented（2026-12-21 必需 AC 已实现并通过自动化、隔离实例浏览器走查与实际入口重启验证；用户已验收通过并提交 `3059701`；真实 OpenProvider 关闭写入仍为 `NOT_RUN`，等待授权测试域名）
 - 日期：2026-12-21
-- 关联：[DNSSEC 控制与 NS 变更防护设计](../design/dnssec-control.md)、[OpenProvider 真实接入](../design/openprovider-live.md)、[名称服务器批量执行与服务端批次历史](../design/nameserver-batch-execution.md)、[API 契约](../design/api-contract.md)、[DESIGN.md](../../DESIGN.md)、[前端表格设计与开发规范](../design/frontend-table-design.md)
+- 关联：[DNSSEC 控制与 NS 变更防护设计](../design/dnssec-control.md)、[OpenProvider 真实接入](../design/openprovider-live.md)、[名称服务器批量执行与服务端批次历史](../design/nameserver-batch-execution.md)、[API 契约](../design/api-contract.md)、[域名注册局 WHOIS/RDAP 查询设计](../design/whois-lookup.md)、[DESIGN.md](../../DESIGN.md)、[前端表格设计与开发规范](../design/frontend-table-design.md)
 
 ### 目标与用户结果
 
@@ -41,6 +41,7 @@
   - NS 预览风险：所有 preview/plan/批次预览对 live 账号域名按同一规则产生 `DNSSEC_ENABLED`、`DNSSEC_STATUS_UNKNOWN`、`DNSSEC_RECENTLY_DISABLED`，不改变 `eligible` 判定；Mock 账号不产生 DNSSEC 风险；最近关闭窗口为最近 24 小时内存在 `succeeded` 的 `dnssec.disable` 操作且当前非 `enabled`；风险分组包含对应 `domainIds`，`summary.riskCount` 与实际风险分组数一致。
   - 确认码校验：`POST /nameservers/apply` 校验已保存预览 eligible 项的必需 DNSSEC 风险码，`POST /nameservers/batches` 按重新计算的 plan eligible 项校验；缺少任一必需码返回 `409 DNSSEC_ACK_REQUIRED` 且 `details.riskCodes` 为缺少的风险码，不创建 operation/批次；全部携带后行为与既有流程一致；无 DNSSEC 风险时省略字段保持兼容。批次后续批内部预览沿用创建时授权，不要求前端再次提供确认码。
   - 错误码 `DNSSEC_UNSUPPORTED`、`DNSSEC_ACK_REQUIRED` 同时登记到共享 `ERROR_CODES` 与 `docs/design/api-contract.md` 错误表；`docs/design/openapi.json` 与生成文档一致。
+  - 数据来源边界：域名详情 DNSSEC 区块来自注册商 API 同步与关闭回读；`/whois` 注册局查询与域名详情“注册局数据”来自注册局公开 RDAP/WHOIS 响应，仅作人工核对参考，`dnssec=null` 或 `dsRecords` 为空不代表未启用；NS 风险计算与 `acknowledgedRiskCodes` 校验不自动调用注册局查询或 `dig`。
 - 错误与恢复：
   - 前端提交失败保留确认/结果上下文与可行动原因，失败/未确认可重试；只读或 Mock 不显示可点击按钮但显示可见原因；取消确认不发请求；切换域名/关闭抽屉重置 DNSSEC 状态。
   - 未勾选 DNSSEC 额外确认时提交按钮禁用；后端仍拒绝绕过；收到 `DNSSEC_ACK_REQUIRED` 显示可行动错误并保留已选/计划。
@@ -132,11 +133,11 @@
   - AC：AC-10（并复核 AC-01 至 AC-09）
   - 依赖：T-04、T-05
   - 范围：`docs/design/api-contract.md`、`docs/design/openapi.json`、`docs/provider-api-notes.md`、`DESIGN.md`、`README.md`、`docs/design/openprovider-live.md`、`docs/design/nameserver-batch-execution.md`、`docs/specs/README.md`、本 spec；`pnpm check`、`pnpm build`、实际入口走查
-  - 完成：文档与契约一致；`pnpm openapi:generate` 更新快照；`pnpm check` 与 `pnpm build` 通过；实际入口 8765 走查并记录证据；真实写入未授权时如实标 `NOT_RUN`；等待用户验收后提交。
+  - 完成：文档与契约一致；`pnpm openapi:generate` 更新快照；`pnpm check` 与 `pnpm build` 通过；实际入口 8765 走查并记录证据；真实写入未授权时如实标 `NOT_RUN`；用户验收通过并提交 `3059701`。
   - 验证：`pnpm check`、`pnpm build`、实际入口手工/自动化走查
-  - 证据：E3：`pnpm check` 退出码 0（shared 37、server 406 passed/2 skipped、desktop 21、web 70、ops 30、windows 5、electron 6，Biome 0 error；仅既有原型告警）；`pnpm build` 退出码 0 且预算通过（`assets/index-B6qDiCZJ.js` 370.00 kB minified / 113.81 kB gzip）；`pnpm openapi:generate` 已更新 `docs/design/openapi.json`；`docs/design/api-contract.md` 错误表/新端点与 `provider-api-notes.md`、`DESIGN.md`、`README.md`、spec 索引同步。实际入口 8765：经用户确认 `node scripts/ops.mjs restart --force` 重启，`ops status --json` 为 `running: ok`、`buildChanged: false`、`webBuildId: mxwmay08-m7tm5fr0` 与 `index.html` 一致，入口引用 `assets/index-B6qDiCZJ.js` 且产物含“关闭 DNSSEC”；`/api/v1/health` 正常、服务日志无 level>=50 错误；被中断批次按授权归档 50/50 成功为 paused（nextBatchIndex=1，剩余 5 个可继续）。8765 为局域网密码模式，完整界面走查在仓库外同构建免密隔离实例（端口 8795，数据副本）完成，证据见 E2；登录后 8765 页面验收待用户确认。真实 OpenProvider 关闭写入 NOT_RUN（等待用户提供并授权测试域名）。
+  - 证据：E3：`pnpm check` 退出码 0（shared 37、server 406 passed/2 skipped、desktop 21、web 70、ops 30、windows 5、electron 6，Biome 0 error；仅既有原型告警）；`pnpm build` 退出码 0 且预算通过（`assets/index-B6qDiCZJ.js` 370.00 kB minified / 113.81 kB gzip）；`pnpm openapi:generate` 已更新 `docs/design/openapi.json`；`docs/design/api-contract.md` 错误表/新端点与 `provider-api-notes.md`、`DESIGN.md`、`README.md`、spec 索引同步。实际入口 8765：经用户确认 `node scripts/ops.mjs restart --force` 重启，`ops status --json` 为 `running: ok`、`buildChanged: false`、`webBuildId: mxwmay08-m7tm5fr0` 与 `index.html` 一致，入口引用 `assets/index-B6qDiCZJ.js` 且产物含“关闭 DNSSEC”；`/api/v1/health` 正常、服务日志无 level>=50 错误；被中断批次按授权归档 50/50 成功为 paused（nextBatchIndex=1，剩余 5 个可继续）。8765 为局域网密码模式，完整界面走查在仓库外同构建免密隔离实例（端口 8795，数据副本）完成，证据见 E2；用户已验收通过并确认提交与同步，提交 `3059701 feat: add DNSSEC controls and nameserver change guardrails` 已推送 `origin/main`。真实 OpenProvider 关闭写入 NOT_RUN（等待用户提供并授权测试域名）。
   - 状态：VERIFIED
-  - 下一步：等待用户验收（含登录 8765 页面确认）后按仓库规范提交并同步
+  - 下一步：无
   - 阻塞：真实 OpenProvider 写验证需用户提供并授权测试域名
 - 交付约定：本次 UI/交互改动以用户在实际入口验收为完成条件；验收前不提交，验收后按仓库规范提交与同步。
 
@@ -153,10 +154,11 @@
 | AC-07 | 用户确认“警告并额外确认” / 设计服务端校验 | `nameservers/service.ts`、`batches.ts`、路由 | server 单测 | E1：apply/batch 缺确认码 `409 DNSSEC_ACK_REQUIRED` 且不创建；带码 apply 成功、batch 创建及后续批推进成功；未知状态同规则 | VERIFIED |
 | AC-08 | 设计界面与交互链路 / 确认复选框要求 | `DomainDrawer.tsx`、`NameserverWizardPage.tsx` | 隔离实例浏览器走查 + web 单测 | E2：抽屉与向导均显示风险与额外复选框，未勾选禁用、仅常规勾选仍禁用、勾选后允许；无写入提交；web 70 passed；截图 `05`、`06` | VERIFIED |
 | AC-09 | 设计启动恢复与最近操作 | `nameservers/service.ts` 恢复逻辑、`DomainDrawer.tsx` | server 单测 + 浏览器走查 | E1：`recoverInterruptedOperations` 将 dnssec.disable 置 interrupted/unknown(INTERRUPTED)；详情 recentOperations action 与标签；E2 界面显示最近操作与操作结果 | VERIFIED |
-| AC-10 | Spec 工作流 / 仓库门禁 | 全部改动与文档 | `pnpm check`、`pnpm build`、实际入口走查 | E3：check/build 通过、OpenAPI 与错误表一致；8765 已重启加载 `mxwmay08-m7tm5fr0` / `index-B6qDiCZJ.js`，健康/静态资源/日志正常，产物含 DNSSEC 功能；隔离实例同构建完成界面走查（E2）；真实写入 NOT_RUN（无授权测试域名），等待用户验收 | VERIFIED |
+| AC-10 | Spec 工作流 / 仓库门禁 | 全部改动与文档 | `pnpm check`、`pnpm build`、实际入口走查 | E3：check/build 通过、OpenAPI 与错误表一致；8765 已重启加载 `mxwmay08-m7tm5fr0` / `index-B6qDiCZJ.js`，健康/静态资源/日志正常，产物含 DNSSEC 功能；隔离实例同构建完成界面走查（E2）；用户已验收通过并提交 `3059701`；真实写入 NOT_RUN（无授权测试域名） | VERIFIED |
 
 ### 规格变更记录
 
 - 2026-12-21：新建 SPEC-0023 与设计说明；记录用户确认的三项范围；尚未实现。
 - 2026-12-21（实现前细化）：明确 Mock 账号不参与 DNSSEC 状态读取/控制与 NS DNSSEC 风险，`supported` 要求 provider 支持且账号为 live；原因：Mock 为本地演示数据，不涉及真实 DNSSEC 解析；影响 AC-01、AC-06 与设计说明，不影响核心范围。
-- 2026-12-21（实现与验证）：T-01 至 T-06 完成，AC-01 至 AC-10 均通过自动化/隔离实例走查与实际入口重启验证；真实 OpenProvider 关闭写入因无用户授权测试域名保持 `NOT_RUN`；等待用户验收后提交。
+- 2026-12-21（实现与验证）：T-01 至 T-06 完成，AC-01 至 AC-10 均通过自动化/隔离实例走查与实际入口重启验证；真实 OpenProvider 关闭写入因无用户授权测试域名保持 `NOT_RUN`。
+- 2026-12-21（验收与提交）：用户验收通过，已提交 `3059701 feat: add DNSSEC controls and nameserver change guardrails` 并推送 `origin/main`；补充注册商侧 DNSSEC 状态与注册局公开 DNSSEC/DS 查询的数据来源边界及交叉链接，明确注册局查询仅作人工核对、不参与 NS 风险门禁与 `acknowledgedRiskCodes` 校验；不改代码。
