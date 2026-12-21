@@ -175,6 +175,7 @@ export function SettingsPage() {
   const location = useLocation();
   const continueRef = useRef<HTMLButtonElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [dismissedRefreshErrorKey, setDismissedRefreshErrorKey] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<SettingsGroup>("sync");
   const [draftValue, setDraftValue] = useState<string | null>(null);
   const [domainsDraftValue, setDomainsDraftValue] = useState<boolean | null>(null);
@@ -225,6 +226,9 @@ export function SettingsPage() {
   const saving = updateSaving || checkingBeforeSave;
   const accountsFeedbackInvalid =
     Boolean(accountsError) || isDirectoryValidationInvalid(directoryValidation.state);
+  const refreshErrorKey = `${settingsQuery.errorUpdatedAt}:${settingsQuery.errorUpdateCount}`;
+  const showRefreshError =
+    settingsQuery.isError && hasData && dismissedRefreshErrorKey !== refreshErrorKey;
   const searchTerms = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = searchTerms.length > 0;
   const visibleSections = SETTINGS_SECTIONS.filter((section) =>
@@ -605,7 +609,7 @@ export function SettingsPage() {
         </div>
       ) : (
         <form className="settings-page" noValidate onSubmit={(event) => void handleSubmit(event)}>
-          {settingsQuery.isError ? (
+          {showRefreshError ? (
             <div className="alert alert-warning" role="status">
               <Icon name="alertCircle" size={16} />
               <div>
@@ -619,6 +623,15 @@ export function SettingsPage() {
                   重试
                 </button>
               </div>
+              <button
+                className="icon-btn alert-close"
+                type="button"
+                aria-label="关闭设置刷新失败提示"
+                title="关闭提示"
+                onClick={() => setDismissedRefreshErrorKey(refreshErrorKey)}
+              >
+                <Icon name="x" size={15} />
+              </button>
             </div>
           ) : null}
 

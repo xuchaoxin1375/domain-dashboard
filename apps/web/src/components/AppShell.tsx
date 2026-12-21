@@ -121,6 +121,14 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
   const lanAccess = Boolean(auth.data?.lanAccess);
   const isWide = useMediaQuery("(min-width: 1025px)");
   const isMobile = useMediaQuery("(max-width: 768px)");
+  const [dismissedBuildChanged, setDismissedBuildChanged] = useState(false);
+  const [dismissedOutdatedWebBuildId, setDismissedOutdatedWebBuildId] = useState<string | null>(
+    null,
+  );
+  const serverWebBuildId = health.data?.webBuildId ?? null;
+  const showBuildChangedNotice = buildChanged && !dismissedBuildChanged;
+  const showOutdatedBuildNotice =
+    frontendBuildOutdated && serverWebBuildId !== dismissedOutdatedWebBuildId;
   const [pinned, setPinned] = useState(() => {
     const stored = localStorage.getItem("domain-dashboard.sidebar-pinned");
     if (stored !== null) return stored !== "false";
@@ -143,6 +151,10 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
     if (userMenuRef.current) userMenuRef.current.open = false;
     lifecycle.requestAction(action);
   }
+
+  useEffect(() => {
+    if (!buildChanged) setDismissedBuildChanged(false);
+  }, [buildChanged]);
 
   useEffect(() => {
     document.body.classList.toggle("mobile-nav-open", mobileOpen);
@@ -413,7 +425,7 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
       />
 
       <main className="main" id="main">
-        {buildChanged ? (
+        {showBuildChangedNotice ? (
           <div className="restart-notice" role="status">
             <span className="restart-notice-icon" aria-hidden="true">
               <Icon name="alert" size={16} />
@@ -427,18 +439,29 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
                 </span>
               )}
             </div>
-            {lifecycleActions.restartService ? (
+            <div className="restart-notice-actions">
+              {lifecycleActions.restartService ? (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  onClick={() => lifecycle.requestAction("restart")}
+                >
+                  <Icon name="rotate" size={14} /> 重启服务
+                </button>
+              ) : null}
               <button
-                className="btn btn-secondary btn-sm"
+                className="icon-btn restart-notice-close"
                 type="button"
-                onClick={() => lifecycle.requestAction("restart")}
+                aria-label="关闭待重启提示"
+                title="关闭提示"
+                onClick={() => setDismissedBuildChanged(true)}
               >
-                <Icon name="rotate" size={14} /> 重启服务
+                <Icon name="x" size={15} />
               </button>
-            ) : null}
+            </div>
           </div>
         ) : null}
-        {frontendBuildOutdated ? (
+        {showOutdatedBuildNotice ? (
           <div className="restart-notice" role="status">
             <span className="restart-notice-icon" aria-hidden="true">
               <Icon name="refresh" size={16} />
@@ -447,13 +470,24 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
               <strong>页面已有新版本</strong>
               <span>当前标签页仍使用旧构建资源，刷新后加载最新页面；未保存的输入不会保留。</span>
             </div>
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              onClick={lifecycle.reloadPage}
-            >
-              <Icon name="refresh" size={14} /> 刷新页面
-            </button>
+            <div className="restart-notice-actions">
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                onClick={lifecycle.reloadPage}
+              >
+                <Icon name="refresh" size={14} /> 刷新页面
+              </button>
+              <button
+                className="icon-btn restart-notice-close"
+                type="button"
+                aria-label="关闭新版本提示"
+                title="关闭提示"
+                onClick={() => setDismissedOutdatedWebBuildId(serverWebBuildId)}
+              >
+                <Icon name="x" size={15} />
+              </button>
+            </div>
           </div>
         ) : null}
         <div className="main-inner">
