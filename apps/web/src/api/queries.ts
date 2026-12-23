@@ -232,6 +232,8 @@ export function useDomainFacets(
     queryKey: ["domain-facets", filters],
     queryFn: () => getDomainFacets(filters),
     enabled: options.enabled ?? true,
+    // 勾选即时生效会改变查询键；刷新期间保留上一份出现次数，避免清单临时回退为全量选项或插入加载行。
+    placeholderData: (previous) => previous,
     retry: false,
   });
 }

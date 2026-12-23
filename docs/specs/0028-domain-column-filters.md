@@ -104,3 +104,4 @@
 
 - 2026-12-23：新建 SPEC-0028 草案；依据用户确认：采用多选值清单（Excel 轻量版）、保留顶部搜索与域名分类并移除桌面工具栏筛选按钮（窄屏卡片保留替代入口）、列头面板即时生效。
 - 2026-12-23：用户确认按草案实现（Accepted）；完成共享/服务端/前端实现与文档同步，`pnpm check`、`pnpm build`、隔离实例与实际入口 8765 只读走查通过；用户验收通过，标记 Implemented/VERIFIED。
+- 2026-12-23：修复列头筛选勾选即时刷新的瞬态闪烁：`useDomainFacets` 刷新期间保留上一份出现次数（`placeholderData`）；`FilterOptionList` 仅在首次无数据时显示加载提示且不渲染回退全选值，数据就绪后一次性显示最终清单，错误态保留可勾选兜底清单与重试。验证：延迟 300ms 按帧采样隔离实例 `stability_iso_results.json` 172/172 通过（5 个列筛选首次/再次勾选、反选、快速连续勾选、错误重试与 390 分组面板无加载行/选项集合/搜索框/行位置闪现）；实际入口 `http://127.0.0.1:8765/` 回环只读走查 `actual_results.json` 23/23 与 `actual_stability_results.json` 71/71 通过，无控制台错误，随后恢复 lan/password 模式（`buildChanged=false`，`webBuildId=mxzqp1si-f9hy33j1`）；`pnpm check` exit=0（shared 43、server 428+2 skipped、desktop 21、web 86、ops 30、windows 5、electron 6），`pnpm build` exit=0（首屏 `370.04 kB` minified / `113.95 kB` gzip）。

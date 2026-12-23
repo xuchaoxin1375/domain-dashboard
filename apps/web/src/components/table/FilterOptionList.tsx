@@ -30,7 +30,11 @@ export function FilterOptionList({
   const [query, setQuery] = useState("");
   const searchId = useId();
   const selectedSet = new Set(selected);
-  const searchable = options.length > searchableThreshold || query.length > 0;
+  // 只读加载态不渲染回退/全量选项；数据就绪后再一次性给出最终清单，避免选项数量、
+  // 搜索框和加载行在勾选刷新时来回插入/移除造成布局跳动。错误态仍保留可勾选的回退清单。
+  const showLoading = loading && !error;
+  const showOptions = !showLoading;
+  const searchable = showOptions && (options.length > searchableThreshold || query.length > 0);
   const needle = query.trim().toLowerCase();
   const visibleOptions = needle
     ? options.filter(
@@ -85,12 +89,12 @@ export function FilterOptionList({
             </button>
           ) : null}
         </div>
-      ) : loading ? (
+      ) : null}
+      {showLoading ? (
         <div className="column-filter-status" role="status">
           <Icon name="loader" size={13} className="spin" /> 正在加载出现次数…
         </div>
-      ) : null}
-      {emptyMessage ? (
+      ) : emptyMessage ? (
         <p className="column-filter-empty">{emptyMessage}</p>
       ) : (
         <div className="filter-option-list">
@@ -103,7 +107,7 @@ export function FilterOptionList({
               />
               <span className="filter-option-label">{option.label}</span>
               <span className="filter-option-count">
-                {!loading && !error && typeof option.count === "number"
+                {!error && typeof option.count === "number"
                   ? option.count.toLocaleString("zh-CN")
                   : ""}
               </span>
