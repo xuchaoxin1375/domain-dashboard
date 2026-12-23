@@ -5,6 +5,7 @@ import {
   DOMAIN_COLUMN_FILTERS,
   hasActiveColumnFilters,
   matchesDomainClientFilters,
+  normalizeOrderedFilterValues,
   readDomainFilters,
   setDomainFilterParam,
   summarizeFilterValues,
@@ -84,6 +85,17 @@ describe("domain filter URL state", () => {
       toggleOrderedFilterValue(["active", "expired"], "active", ["active", "expired"]),
     ).toEqual(["expired"]);
     expect(toggleOrderedFilterValue(["active"], "active", ["active", "expired"])).toBeUndefined();
+  });
+
+  it("normalizes bulk-selected values by option order and deduplicates", () => {
+    expect(
+      normalizeOrderedFilterValues(["expired", "active", "expired"], ["active", "expired"]),
+    ).toEqual(["active", "expired"]);
+    expect(
+      normalizeOrderedFilterValues(["unknown", "expired", "active"], ["active", "expired"]),
+    ).toEqual(["active", "expired", "unknown"]);
+    expect(normalizeOrderedFilterValues([], ["active", "expired"])).toBeUndefined();
+    expect(normalizeOrderedFilterValues(undefined, ["active", "expired"])).toBeUndefined();
   });
 
   it("summarizes chips and counts active values", () => {

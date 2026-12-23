@@ -8,6 +8,7 @@ export interface DomainFilterGroup {
   options: readonly ColumnFilterOption[];
   selected: readonly string[];
   onToggle: (id: string) => void;
+  onSelectionChange: (ids: readonly string[]) => void;
   onClear: () => void;
   loading?: boolean;
   error?: string | null;
@@ -59,6 +60,7 @@ export function DomainFilterPanel({
                 options={group.options}
                 selected={group.selected}
                 onToggle={group.onToggle}
+                onSelectionChange={group.onSelectionChange}
                 loading={group.loading}
                 error={group.error}
                 onRetry={group.onRetry}

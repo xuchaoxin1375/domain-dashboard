@@ -2288,6 +2288,45 @@ body.sidebar-collapsed .main {
   color: var(--c-text);
 }
 
+.filter-option-bulk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  min-height: 30px;
+  margin-bottom: 2px;
+  padding: 0 2px 4px;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.filter-option-bulk-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--c-text-2);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.filter-option-bulk-all input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--c-primary);
+  cursor: pointer;
+}
+
+.filter-option-bulk-all input[type="checkbox"][disabled] {
+  cursor: not-allowed;
+}
+
+.filter-option-bulk-invert.btn {
+  height: 26px;
+  padding: 0 8px;
+}
+
 .column-filter-body {
   display: flex;
   flex-direction: column;

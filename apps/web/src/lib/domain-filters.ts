@@ -172,16 +172,25 @@ export function toggleOrderedFilterValue(
   const next = new Set(current ?? []);
   if (next.has(value)) next.delete(value);
   else next.add(value);
+  return normalizeOrderedFilterValues([...next], order);
+}
+
+/** 按选项顺序规范化选中值并去重；空集合返回 undefined 以删除 URL 参数。 */
+export function normalizeOrderedFilterValues(
+  values: readonly string[] | undefined,
+  order: readonly string[],
+): string[] | undefined {
+  const present = new Set(values ?? []);
   const ordered: string[] = [];
   const seen = new Set<string>();
   for (const candidate of order) {
-    if (next.has(candidate) && !seen.has(candidate)) {
+    if (present.has(candidate) && !seen.has(candidate)) {
       ordered.push(candidate);
       seen.add(candidate);
     }
   }
-  for (const candidate of current ?? []) {
-    if (next.has(candidate) && !seen.has(candidate)) {
+  for (const candidate of values ?? []) {
+    if (present.has(candidate) && !seen.has(candidate)) {
       ordered.push(candidate);
       seen.add(candidate);
     }

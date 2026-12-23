@@ -56,6 +56,7 @@ import {
   getDomainColumnFilter,
   hasActiveColumnFilters,
   matchesDomainClientFilters,
+  normalizeOrderedFilterValues,
   readDomainFilters,
   setDomainFilterParam,
   summarizeFilterValues,
@@ -281,6 +282,12 @@ export function DomainsPage() {
       value,
       columnFilterOptionOrder(key),
     );
+    updateParams({ [meta.param]: next, page: "1" }, { preservePopovers: true });
+  }
+
+  function setColumnFilterValues(key: DomainColumnFilterKey, values: readonly string[]) {
+    const meta = getDomainColumnFilter(key);
+    const next = normalizeOrderedFilterValues(values, columnFilterOptionOrder(key));
     updateParams({ [meta.param]: next, page: "1" }, { preservePopovers: true });
   }
 
@@ -747,6 +754,7 @@ export function DomainsPage() {
       options: buildColumnFilterOptions(meta.key),
       selected: columnFilterValues(meta.key),
       onToggle: (id: string) => toggleColumnFilterValue(meta.key, id),
+      onSelectionChange: (ids: readonly string[]) => setColumnFilterValues(meta.key, ids),
       onClear: () => clearColumnFilter(meta.key, { preservePopovers: true }),
       loading: state.loading,
       error: state.error,
@@ -901,6 +909,7 @@ export function DomainsPage() {
           options={buildColumnFilterOptions(columnFilter)}
           selected={columnFilterValues(columnFilter)}
           onToggle={(id) => toggleColumnFilterValue(columnFilter, id)}
+          onSelectionChange={(ids) => setColumnFilterValues(columnFilter, ids)}
           onClear={() => clearColumnFilter(columnFilter, { preservePopovers: true })}
           onClose={(reason) => closeColumnFilter(columnFilter, reason)}
           loading={activeColumnFilterState.loading}
