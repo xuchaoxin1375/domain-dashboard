@@ -58,6 +58,8 @@ pnpm start
 
 需要常驻运行且不想每次启动都重新构建时，先在仓库根目录执行 `pnpm build`，再由进程管理器运行 `node apps/server/dist/index.js`；更新代码后重新构建并重启服务。进程管理器需使用与 `pnpm start` 相同的用户、仓库根目录和 `.env`/环境变量。
 
+由 agent 或自动化工具启动、重启常驻服务时，必须保持现有实例的运行模式与可用性（变更或停机前先经用户确认）；后台启动不得弹出可见的 `cmd`/`pwsh`/`node` 控制台窗口，并须脱离工具 shell 的作业对象。不能只依赖 `Start-Process -WindowStyle Hidden`，也不能以为用 WMI/CIM 启动 `cmd.exe` 就不会弹窗（仍可能创建可见控制台）；应使用隐藏启动器或无窗口进程，并在启动命令退出后的独立调用中复核进程存活、健康接口、端口与运行模式，交付前用 `pnpm ops status --json` 核对 `mode`/`authMode`/`port`/`buildChanged`。
+
 ### 停止、重启与端口
 
 - 前台运行时按 `Ctrl+C` 停止；等待进程退出后再启动新实例。
