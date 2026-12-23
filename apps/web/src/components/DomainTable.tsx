@@ -11,6 +11,11 @@ import {
   useState,
 } from "react";
 import {
+  type DomainColumnFilterKey,
+  getDomainColumnFilter,
+  isDomainColumnFilterKey,
+} from "../lib/domain-filters.js";
+import {
   daysUntil,
   formatDateShort,
   formatDateTime,
@@ -38,6 +43,46 @@ import { type ColumnOrderDragController, useColumnOrderDrag } from "./table/useC
 const SELECT_COLUMN_WIDTH = 44;
 const ACTIONS_COLUMN_WIDTH = 76;
 
+interface HeaderFilterProps {
+  activeFilterColumn?: DomainColumnFilterKey | null;
+  filterValueCounts?: Partial<Record<DomainColumnFilterKey, number>>;
+  onToggleFilter?: (key: DomainColumnFilterKey) => void;
+  onFilterButtonRef?: (key: DomainColumnFilterKey, element: HTMLButtonElement | null) => void;
+}
+
+function FilterTrigger({
+  column,
+  activeFilterColumn,
+  filterCount,
+  onToggleFilter,
+  onFilterButtonRef,
+}: HeaderFilterProps & { column: ColumnConfig; filterCount: number }) {
+  if (!isDomainColumnFilterKey(column.key) || !onToggleFilter) return null;
+  const key = column.key;
+  const meta = getDomainColumnFilter(key);
+  const filterLabel = column.label;
+  const active = filterCount > 0;
+  return (
+    <button
+      ref={(element) => onFilterButtonRef?.(key, element)}
+      className="th-filter"
+      type="button"
+      aria-label={active ? `筛选${filterLabel}，已选 ${filterCount} 项` : `筛选${filterLabel}`}
+      aria-haspopup="dialog"
+      aria-expanded={activeFilterColumn === key}
+      aria-pressed={active}
+      title={active ? `筛选${filterLabel}（已选 ${filterCount} 项）` : `筛选${filterLabel}`}
+      data-filter-key={meta.key}
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggleFilter(key);
+      }}
+    >
+      <Icon name="filter" size={14} />
+    </button>
+  );
+}
+
 function SortHeader({
   column,
   sort,
@@ -46,6 +91,10 @@ function SortHeader({
   prefs,
   drag,
   isLast,
+  activeFilterColumn,
+  filterValueCounts,
+  onToggleFilter,
+  onFilterButtonRef,
 }: {
   column: ColumnConfig;
   sort: DomainSort;
@@ -54,10 +103,13 @@ function SortHeader({
   prefs: TablePrefsController;
   drag: ColumnOrderDragController<ColumnKey>;
   isLast: boolean;
-}) {
+} & HeaderFilterProps) {
   const active = column.sortKey === sort;
   const ariaSort = active ? (order === "asc" ? "ascending" : "descending") : "none";
   const nextOrder = active ? (order === "asc" ? "desc" : "asc") : "asc";
+  const filterCount = isDomainColumnFilterKey(column.key)
+    ? (filterValueCounts?.[column.key] ?? 0)
+    : 0;
   return (
     <th
       scope="col"
@@ -70,15 +122,23 @@ function SortHeader({
         <button
           className="th-sort"
           type="button"
+          title={column.label}
           onClick={() => onSort(column.sortKey as DomainSort)}
           aria-label={`按${column.label}${nextOrder === "asc" ? "升序" : "降序"}排序`}
         >
-          <span>{column.label}</span>
+          <span className="th-sort-label">{column.label}</span>
           <span className={`sort-icon ${active ? "active" : ""}`}>
             <Icon name={active && order === "asc" ? "chevronUp" : "chevronDown"} size={13} />
           </span>
         </button>
         {column.key === "status" ? <StatusHelpButton /> : null}
+        <FilterTrigger
+          column={column}
+          activeFilterColumn={activeFilterColumn}
+          filterCount={filterCount}
+          onToggleFilter={onToggleFilter}
+          onFilterButtonRef={onFilterButtonRef}
+        />
       </div>
       <ColumnResizer
         label={column.label}
@@ -98,12 +158,20 @@ function PlainHeader({
   prefs,
   drag,
   isLast,
+  activeFilterColumn,
+  filterValueCounts,
+  onToggleFilter,
+  onFilterButtonRef,
 }: {
   column: ColumnConfig;
   prefs: TablePrefsController;
   drag: ColumnOrderDragController<ColumnKey>;
   isLast: boolean;
-}) {
+} & HeaderFilterProps) {
+  const filterCount = isDomainColumnFilterKey(column.key)
+    ? (filterValueCounts?.[column.key] ?? 0)
+    : 0;
+  const hasFilter = isDomainColumnFilterKey(column.key) && Boolean(onToggleFilter);
   return (
     <th
       scope="col"
@@ -111,7 +179,20 @@ function PlainHeader({
       style={{ width: prefs.prefs.widths[column.key] }}
       {...drag.getHeaderProps(column.key)}
     >
-      <span className="th-label">{column.label}</span>
+      <div className="th-head">
+        <span className="th-label" title={column.label}>
+          {column.label}
+        </span>
+        {hasFilter ? (
+          <FilterTrigger
+            column={column}
+            activeFilterColumn={activeFilterColumn}
+            filterCount={filterCount}
+            onToggleFilter={onToggleFilter}
+            onFilterButtonRef={onFilterButtonRef}
+          />
+        ) : null}
+      </div>
       <ColumnResizer
         label={column.label}
         width={prefs.prefs.widths[column.key]}
@@ -268,6 +349,10 @@ export function DomainTable({
   onCopy,
   isNarrow,
   rowContextMenu,
+  activeFilterColumn,
+  filterValueCounts,
+  onToggleFilter,
+  onFilterButtonRef,
 }: {
   items: DomainSummary[];
   selected: Set<string>;
@@ -283,7 +368,7 @@ export function DomainTable({
   onCopy: (domain: DomainSummary) => void;
   isNarrow: boolean;
   rowContextMenu?: (domain: DomainSummary) => RowContextMenuEntry[];
-}) {
+} & HeaderFilterProps) {
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     domain: DomainSummary;
@@ -550,6 +635,10 @@ export function DomainTable({
                     prefs={prefs}
                     drag={drag}
                     isLast={column.key === lastColumnKey}
+                    activeFilterColumn={activeFilterColumn}
+                    filterValueCounts={filterValueCounts}
+                    onToggleFilter={onToggleFilter}
+                    onFilterButtonRef={onFilterButtonRef}
                   />
                 ) : (
                   <PlainHeader
@@ -558,6 +647,10 @@ export function DomainTable({
                     prefs={prefs}
                     drag={drag}
                     isLast={column.key === lastColumnKey}
+                    activeFilterColumn={activeFilterColumn}
+                    filterValueCounts={filterValueCounts}
+                    onToggleFilter={onToggleFilter}
+                    onFilterButtonRef={onFilterButtonRef}
                   />
                 ),
               )}

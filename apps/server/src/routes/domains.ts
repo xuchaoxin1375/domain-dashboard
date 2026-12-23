@@ -2,6 +2,8 @@ import {
   dnssecDisableRequestSchema,
   dnssecDisableResultSchema,
   domainDetailSchema,
+  domainFacetsResponseSchema,
+  domainFilterQuerySchema,
   domainListQuerySchema,
   domainListResponseSchema,
   domainMatchRequestSchema,
@@ -13,7 +15,7 @@ import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { disableDomainDnssec } from "../dnssec/service.js";
-import { getDomainDetail, listDomains, matchDomains } from "../domains/query.js";
+import { getDomainDetail, getDomainFacets, listDomains, matchDomains } from "../domains/query.js";
 import { HttpError } from "../http/errors.js";
 import { requireIdempotencyKey } from "../http/idempotency.js";
 
@@ -55,6 +57,19 @@ export function registerDomainRoutes(
       },
     },
     async (request) => matchDomains(database, request.body.names, request.body.normalize),
+  );
+
+  typed.get(
+    "/facets",
+    {
+      schema: {
+        tags: ["domains"],
+        description: "按当前筛选条件返回域名列筛选各字段的出现次数（排除该字段自身筛选）。",
+        querystring: domainFilterQuerySchema,
+        response: { 200: domainFacetsResponseSchema },
+      },
+    },
+    async (request) => getDomainFacets(database, request.query),
   );
 
   typed.get(

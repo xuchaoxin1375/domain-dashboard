@@ -1,13 +1,24 @@
 import {
+  type AccountStatus,
+  DOMAIN_ACCOUNT_DISPLAY_STATUSES,
+  DOMAIN_EXPIRY_FILTERS,
   type DomainBucketFilter,
   type DomainDetail,
+  type DomainExpiryFilter,
+  type DomainFacetsResponse,
+  type DomainFilterQuery,
   type DomainListQuery,
   type DomainSummary,
+  matchesDomainExpiry,
   type Nameserver,
+  NORMALIZED_STATUSES,
+  type NormalizedStatus,
   normalizeDomainName,
   PROVIDER_AUTO_RENEW_KNOWN,
   PROVIDER_DNSSEC_SUPPORTED,
   PROVIDER_LOCK_KNOWN,
+  PROVIDERS,
+  resolveDomainAccountDisplayStatus,
   resolveDomainDnssecStatus,
   STATUS_ORDER,
   type StatsSummary,
@@ -71,30 +82,72 @@ function accountBlockedSql(): SQL {
   return sql`(${providerAccounts.status} = 'error' AND COALESCE(${providerAccounts.lastErrorCode}, '') = 'PROVIDER_AUTH')`;
 }
 
+type DomainFilterField = "provider" | "accountId" | "accountDisplayStatus" | "status" | "expiry";
+
 function effectiveBucket(
-  query: DomainListQuery,
+  query: DomainFilterQuery,
   ignoreAuthFailedAccounts: boolean,
 ): DomainBucketFilter {
   return query.bucket ?? (ignoreAuthFailedAccounts ? "active" : "all");
 }
 
-function domainWhere(query: DomainListQuery, ignoreAuthFailedAccounts: boolean): SQL | undefined {
+function accountDisplayStatusSql(status: (typeof DOMAIN_ACCOUNT_DISPLAY_STATUSES)[number]): SQL {
+  if (status === "auth_failed") return accountBlockedSql();
+  if (status === "normal") return eq(providerAccounts.status, "connected");
+  if (status === "error") {
+    return sql`${providerAccounts.status} = 'error' AND NOT ${accountBlockedSql()}`;
+  }
+  return eq(providerAccounts.status, "unknown");
+}
+
+function expirySql(value: DomainExpiryFilter, now: Date): SQL {
+  if (value === "expired") {
+    return or(eq(domains.statusNorm, "expired"), lt(domains.expiresAt, now)) as SQL;
+  }
+  if (value === "grace" || value === "redemption") {
+    return eq(domains.statusNorm, value);
+  }
+  const days = Number.parseInt(value, 10);
+  return and(
+    eq(domains.statusNorm, "expiring"),
+    gte(domains.expiresAt, now),
+    lte(domains.expiresAt, new Date(now.getTime() + days * DAY)),
+  ) as SQL;
+}
+
+function orSql(conditions: SQL[]): SQL | undefined {
+  if (conditions.length === 0) return undefined;
+  if (conditions.length === 1) return conditions[0];
+  return or(...conditions) as SQL;
+}
+
+function domainWhere(
+  query: DomainFilterQuery,
+  ignoreAuthFailedAccounts: boolean,
+  exclude?: DomainFilterField,
+): SQL | undefined {
   const conditions: SQL[] = [];
   const now = new Date();
 
   if (query.q) conditions.push(like(domains.name, `%${query.q}%`));
-  if (query.provider) conditions.push(eq(domains.providerId, query.provider));
-  if (query.accountId) conditions.push(eq(domains.accountId, query.accountId));
-  if (query.accountDisplayStatus === "auth_failed") {
-    conditions.push(accountBlockedSql());
-  } else if (query.accountDisplayStatus === "normal") {
-    conditions.push(eq(providerAccounts.status, "connected"));
-  } else if (query.accountDisplayStatus === "error") {
-    conditions.push(sql`${providerAccounts.status} = 'error' AND NOT ${accountBlockedSql()}`);
-  } else if (query.accountDisplayStatus === "unknown") {
-    conditions.push(eq(providerAccounts.status, "unknown"));
+  if (exclude !== "provider" && query.provider && query.provider.length > 0) {
+    conditions.push(inArray(domains.providerId, query.provider));
   }
-  if (query.status) conditions.push(eq(domains.statusNorm, query.status));
+  if (exclude !== "accountId" && query.accountId && query.accountId.length > 0) {
+    conditions.push(inArray(domains.accountId, query.accountId));
+  }
+  if (
+    exclude !== "accountDisplayStatus" &&
+    query.accountDisplayStatus &&
+    query.accountDisplayStatus.length > 0
+  ) {
+    const statusConditions = query.accountDisplayStatus.map(accountDisplayStatusSql);
+    const combined = orSql(statusConditions);
+    if (combined) conditions.push(combined);
+  }
+  if (exclude !== "status" && query.status && query.status.length > 0) {
+    conditions.push(inArray(domains.statusNorm, query.status));
+  }
   if (query.attention) {
     conditions.push(
       inArray(domains.statusNorm, [
@@ -117,17 +170,10 @@ function domainWhere(query: DomainListQuery, ignoreAuthFailedAccounts: boolean):
     conditions.push(sql`NOT ${accountBlockedSql()}`);
   }
 
-  if (query.expiry) {
-    if (query.expiry === "expired") {
-      conditions.push(or(eq(domains.statusNorm, "expired"), lt(domains.expiresAt, now)) as SQL);
-    } else if (query.expiry === "grace" || query.expiry === "redemption") {
-      conditions.push(eq(domains.statusNorm, query.expiry));
-    } else {
-      const days = Number.parseInt(query.expiry, 10);
-      conditions.push(eq(domains.statusNorm, "expiring"));
-      conditions.push(gte(domains.expiresAt, now));
-      conditions.push(lte(domains.expiresAt, new Date(now.getTime() + days * DAY)));
-    }
+  if (exclude !== "expiry" && query.expiry && query.expiry.length > 0) {
+    const expiryConditions = query.expiry.map((value) => expirySql(value, now));
+    const combined = orSql(expiryConditions);
+    if (combined) conditions.push(combined);
   }
 
   return conditions.length > 0 ? and(...conditions) : undefined;
@@ -555,5 +601,106 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
     expiringBuckets: buckets,
     latestSyncedAt: latestSyncedAt ? latestSyncedAt.toISOString() : null,
     generatedAt: new Date().toISOString(),
+  };
+}
+
+type DomainFacetRow = {
+  providerId: string;
+  accountId: string;
+  statusNorm: string;
+  accountStatus: string;
+  accountLastErrorCode: string | null;
+  expiresAt: Date | null;
+};
+
+function readFacetRows(
+  database: AppDatabase,
+  query: DomainFilterQuery,
+  ignoreAuthFailedAccounts: boolean,
+  exclude: DomainFilterField,
+): DomainFacetRow[] {
+  const base = database.db
+    .select({
+      providerId: domains.providerId,
+      accountId: domains.accountId,
+      statusNorm: domains.statusNorm,
+      accountStatus: providerAccounts.status,
+      accountLastErrorCode: providerAccounts.lastErrorCode,
+      expiresAt: domains.expiresAt,
+    })
+    .from(domains)
+    .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id));
+  const where = domainWhere(query, ignoreAuthFailedAccounts, exclude);
+  return (where ? base.where(where) : base).all() as DomainFacetRow[];
+}
+
+/**
+ * 列头多选筛选的出现次数：每个字段在当前其他条件（含搜索/分类/忽略设置/其他筛选字段）下统计，
+ * 排除该字段自身的筛选值，仅返回 count > 0 的选项；语义与列表/导出 domainWhere 一致。
+ */
+export function getDomainFacets(
+  database: AppDatabase,
+  query: DomainFilterQuery,
+): DomainFacetsResponse {
+  const ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database);
+  const now = Date.now();
+
+  const providerCounts = new Map<string, number>();
+  for (const row of readFacetRows(database, query, ignoreAuthFailedAccounts, "provider")) {
+    providerCounts.set(row.providerId, (providerCounts.get(row.providerId) ?? 0) + 1);
+  }
+  const provider = PROVIDERS.filter((value) => (providerCounts.get(value) ?? 0) > 0).map(
+    (value) => ({ value, count: providerCounts.get(value) ?? 0 }),
+  );
+
+  const accountCounts = new Map<string, number>();
+  for (const row of readFacetRows(database, query, ignoreAuthFailedAccounts, "accountId")) {
+    accountCounts.set(row.accountId, (accountCounts.get(row.accountId) ?? 0) + 1);
+  }
+  const accountId = [...accountCounts.entries()]
+    .map(([value, count]) => ({ value, count }))
+    .sort((left, right) => left.value.localeCompare(right.value));
+
+  const accountDisplayCounts = new Map<string, number>();
+  for (const row of readFacetRows(
+    database,
+    query,
+    ignoreAuthFailedAccounts,
+    "accountDisplayStatus",
+  )) {
+    const accountStatus = row.accountStatus as AccountStatus;
+    const blocked = accountStatus === "error" && row.accountLastErrorCode === "PROVIDER_AUTH";
+    const displayStatus = resolveDomainAccountDisplayStatus(accountStatus, blocked);
+    accountDisplayCounts.set(displayStatus, (accountDisplayCounts.get(displayStatus) ?? 0) + 1);
+  }
+  const accountDisplayStatus = DOMAIN_ACCOUNT_DISPLAY_STATUSES.filter(
+    (value) => (accountDisplayCounts.get(value) ?? 0) > 0,
+  ).map((value) => ({ value, count: accountDisplayCounts.get(value) ?? 0 }));
+
+  const statusCounts = new Map<string, number>();
+  for (const row of readFacetRows(database, query, ignoreAuthFailedAccounts, "status")) {
+    statusCounts.set(row.statusNorm, (statusCounts.get(row.statusNorm) ?? 0) + 1);
+  }
+  const status = NORMALIZED_STATUSES.filter((value) => (statusCounts.get(value) ?? 0) > 0).map(
+    (value) => ({ value, count: statusCounts.get(value) ?? 0 }),
+  );
+
+  const expiryRows = readFacetRows(database, query, ignoreAuthFailedAccounts, "expiry");
+  const expiry = DOMAIN_EXPIRY_FILTERS.map((value) => {
+    let count = 0;
+    for (const row of expiryRows) {
+      if (matchesDomainExpiry(row.statusNorm as NormalizedStatus, row.expiresAt, value, now)) {
+        count += 1;
+      }
+    }
+    return { value, count };
+  }).filter((entry) => entry.count > 0);
+
+  return {
+    provider,
+    accountId,
+    accountDisplayStatus,
+    status,
+    expiry,
   };
 }

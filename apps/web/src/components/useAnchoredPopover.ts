@@ -125,6 +125,8 @@ export function useAnchoredPopover({
 
     updatePosition();
     window.addEventListener("resize", schedule);
+    // 表格容器横滚或页面滚动时锚点会相对定位容器移动，捕获阶段监听所有滚动重算位置。
+    window.addEventListener("scroll", schedule, true);
     const observer = new ResizeObserver(schedule);
     const anchor = anchorRef?.current ?? fallbackAnchorRef?.current;
     if (anchor) observer.observe(anchor);
@@ -132,6 +134,7 @@ export function useAnchoredPopover({
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
       observer.disconnect();
     };
   }, [

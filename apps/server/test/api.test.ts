@@ -122,6 +122,57 @@ describe("domains and stats", () => {
     expect(allResponse.json().total).toBe(1000);
   });
 
+  it("accepts repeated filter parameters and returns domain facets", async () => {
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?bucket=all&pageSize=200&status=active&status=expired",
+      headers: await loginHeader(),
+    });
+    expect(list.statusCode).toBe(200);
+    const items = list.json().items as Array<{ statusNorm: string }>;
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((item) => ["active", "expired"].includes(item.statusNorm))).toBe(true);
+
+    const facets = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains/facets?bucket=all&status=active&status=expired",
+      headers: await loginHeader(),
+    });
+    expect(facets.statusCode).toBe(200);
+    const body = facets.json() as {
+      provider: Array<{ value: string; count: number }>;
+      accountId: Array<{ value: string; count: number }>;
+      accountDisplayStatus: Array<{ value: string; count: number }>;
+      status: Array<{ value: string; count: number }>;
+      expiry: Array<{ value: string; count: number }>;
+    };
+    expect(Object.keys(body).sort()).toEqual([
+      "accountDisplayStatus",
+      "accountId",
+      "expiry",
+      "provider",
+      "status",
+    ]);
+    expect(body.status.length).toBeGreaterThan(0);
+    expect(body.provider.every((entry) => entry.count > 0)).toBe(true);
+
+    const exportResponse = await app.inject({
+      method: "GET",
+      url: "/api/v1/export/domains.csv?bucket=all&status=active&status=expired",
+      headers: await loginHeader(),
+    });
+    expect(exportResponse.statusCode).toBe(200);
+    expect(exportResponse.headers["content-type"]).toContain("text/csv");
+
+    const invalid = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?status=active&status=bogus",
+      headers: await loginHeader(),
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error.code).toBe("VALIDATION_ERROR");
+  });
+
   it("filters by attention and stats", async () => {
     const response = await app.inject({
       method: "GET",

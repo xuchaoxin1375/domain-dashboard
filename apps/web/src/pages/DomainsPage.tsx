@@ -4,17 +4,14 @@ import {
   DOMAIN_ACCOUNT_STATUS_LABELS,
   DOMAIN_BUCKET_FILTERS,
   DOMAIN_BUCKET_LABELS,
-  type DomainAccountDisplayStatus,
+  DOMAIN_EXPIRY_FILTERS,
   type DomainBucketFilter,
-  type DomainListQuery,
   type DomainSort,
   type DomainSummary,
   LIST_PAGE_SIZE_OPTIONS,
-  type ListPageSize,
   NORMALIZED_STATUSES,
   PROVIDER_LABELS,
   PROVIDERS,
-  resolveDomainAccountDisplayStatus,
   type SortOrder,
   STATUS_LABELS,
   STATUS_ORDER,
@@ -24,6 +21,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import type { DomainExportFormat } from "../api/client.js";
 import {
   useAccounts,
+  useDomainFacets,
   useDomains,
   useExportDomains,
   useSettings,
@@ -33,20 +31,38 @@ import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { DomainDrawer } from "../components/DomainDrawer.js";
+import { type DomainFilterGroup, DomainFilterPanel } from "../components/DomainFilterPanel.js";
 import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
 import { DomainTable } from "../components/DomainTable.js";
 import { EmptyState } from "../components/EmptyState.js";
-import { FilterPanel } from "../components/FilterPanel.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { SplitButton } from "../components/SplitButton.js";
 import { useToast } from "../components/ToastProvider.js";
+import {
+  type ColumnFilterOption,
+  ColumnFilterPopover,
+} from "../components/table/ColumnFilterPopover.js";
 import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js";
 import { accountDataLabel } from "../lib/accounts.js";
+import {
+  countSelectedColumnFilterValues,
+  DOMAIN_COLUMN_FILTERS,
+  type DomainColumnFilterKey,
+  type DomainFacetKey,
+  getChipOrder,
+  getDomainColumnFilter,
+  hasActiveColumnFilters,
+  matchesDomainClientFilters,
+  readDomainFilters,
+  setDomainFilterParam,
+  summarizeFilterValues,
+  toggleOrderedFilterValue,
+} from "../lib/domain-filters.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
-import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
+import { resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 
@@ -54,104 +70,13 @@ const EXPORT_FORMAT_LABELS: Record<DomainExportFormat, string> = {
   xlsx: "XLSX",
   csv: "CSV",
 };
-const EXPIRY_FILTER_OPTIONS = ["expired", "7d", "14d", "30d"] as const;
 const FILTER_TOAST_KEY = "domains-filter-result";
-const ATTENTION_STATUSES = new Set([
-  "expired",
-  "expiring",
-  "suspended",
-  "redemption",
-  "grace",
-  "pending_verification",
-]);
-
-function readBucket(params: URLSearchParams): DomainBucketFilter | undefined {
-  const value = params.get("bucket");
-  return DOMAIN_BUCKET_FILTERS.includes(value as DomainBucketFilter)
-    ? (value as DomainBucketFilter)
-    : undefined;
-}
 
 function expiryLabel(value: string): string {
   if (value === "expired") return "已过期";
   if (value === "grace") return "宽限期";
   if (value === "redemption") return "赎回期";
   return value.endsWith("d") ? `${value.slice(0, -1)} 天内` : value;
-}
-
-function readAccountDisplayStatus(params: URLSearchParams): DomainAccountDisplayStatus | undefined {
-  const value = params.get("accountDisplayStatus");
-  return DOMAIN_ACCOUNT_DISPLAY_STATUSES.includes(value as DomainAccountDisplayStatus)
-    ? (value as DomainAccountDisplayStatus)
-    : undefined;
-}
-
-function readFilters(params: URLSearchParams, defaultPageSize: ListPageSize): DomainListQuery {
-  return {
-    q: params.get("q") ?? "",
-    provider: (params.get("provider") as DomainListQuery["provider"]) ?? undefined,
-    accountId: params.get("accountId") ?? undefined,
-    accountDisplayStatus: readAccountDisplayStatus(params),
-    status: (params.get("status") as DomainListQuery["status"]) ?? undefined,
-    expiry: (params.get("expiry") as DomainListQuery["expiry"]) ?? undefined,
-    attention: (params.get("attention") as DomainListQuery["attention"]) ?? undefined,
-    bucket: readBucket(params),
-    sort: (params.get("sort") as DomainSort) ?? "name",
-    order: (params.get("order") as SortOrder) ?? "asc",
-    page: Math.max(1, Number(params.get("page") ?? "1") || 1),
-    pageSize: parseListPageSize(params.get("pageSize")) ?? defaultPageSize,
-  };
-}
-
-function matchesClientFilters(
-  domain: DomainSummary,
-  filters: DomainListQuery,
-  ignoreAuthFailedAccounts: boolean,
-): boolean {
-  const now = Date.now();
-  if (filters.q) {
-    const query = filters.q.toLowerCase();
-    const name = domain.name.toLowerCase();
-    const unicode = domain.unicodeName?.toLowerCase() ?? "";
-    if (!name.includes(query) && !unicode.includes(query)) return false;
-  }
-  if (filters.provider && domain.provider !== filters.provider) return false;
-  if (filters.accountId && domain.accountId !== filters.accountId) return false;
-  if (
-    filters.accountDisplayStatus &&
-    resolveDomainAccountDisplayStatus(domain.accountStatus, domain.accountBlocked) !==
-      filters.accountDisplayStatus
-  ) {
-    return false;
-  }
-  const bucket = filters.bucket ?? (ignoreAuthFailedAccounts ? "active" : "all");
-  if (bucket === "active" && domain.accountBlocked) return false;
-  if (bucket === "account_blocked" && !domain.accountBlocked) return false;
-  if (bucket === "stopped") {
-    if (!domain.stopped) return false;
-    if (ignoreAuthFailedAccounts && domain.accountBlocked) return false;
-  }
-  if (filters.status && domain.statusNorm !== filters.status) return false;
-  if (filters.attention && !ATTENTION_STATUSES.has(domain.statusNorm)) return false;
-  if (filters.expiry && filters.expiry !== "all") {
-    const expires = domain.expiresAt ? Date.parse(domain.expiresAt) : null;
-    if (filters.expiry === "expired") {
-      if (domain.statusNorm !== "expired" && !(expires !== null && expires < now)) return false;
-    } else if (filters.expiry === "grace" || filters.expiry === "redemption") {
-      if (domain.statusNorm !== filters.expiry) return false;
-    } else {
-      const days = Number.parseInt(filters.expiry, 10);
-      if (
-        domain.statusNorm !== "expiring" ||
-        expires === null ||
-        expires < now ||
-        expires > now + days * 86_400_000
-      ) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 function compareDomainSummaries(
@@ -185,7 +110,7 @@ export function DomainsPage() {
   const settingsQuery = useSettings();
   const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
   const filters = useMemo(
-    () => readFilters(params, defaultListPageSize),
+    () => readDomainFilters(params, defaultListPageSize),
     [params, defaultListPageSize],
   );
   const query = useDomains(filters, { enabled: !settingsQuery.isPending });
@@ -206,29 +131,53 @@ export function DomainsPage() {
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainSummary>>(new Map());
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
-  const [filterOpen, setFilterOpen] = useState(false);
-  const filterTriggerRef = useRef<HTMLButtonElement>(null);
+  const [columnFilter, setColumnFilter] = useState<DomainColumnFilterKey | null>(null);
+  const filterAnchorsRef = useRef<Partial<Record<DomainColumnFilterKey, HTMLButtonElement | null>>>(
+    {},
+  );
+  const [fallbackFilterOpen, setFallbackFilterOpen] = useState(false);
+  const fallbackFilterTriggerRef = useRef<HTMLButtonElement>(null);
   const [displayOpen, setDisplayOpen] = useState(false);
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<"filtered" | "selected">("filtered");
   const [exportFormat, setExportFormat] = useState<DomainExportFormat>("xlsx");
-  const [draft, setDraft] = useState({
-    provider: filters.provider ?? "",
-    accountId: filters.accountId ?? "",
-    accountDisplayStatus: filters.accountDisplayStatus ?? "",
-    status: filters.status ?? "",
-    expiry: filters.expiry ?? "",
+  const facetsEnabled = Boolean(columnFilter) || (isNarrow && fallbackFilterOpen);
+  const facetFilters = useMemo(
+    () => ({
+      q: filters.q,
+      provider: filters.provider,
+      accountId: filters.accountId,
+      accountDisplayStatus: filters.accountDisplayStatus,
+      status: filters.status,
+      expiry: filters.expiry,
+      attention: filters.attention,
+      bucket: filters.bucket,
+    }),
+    [filters],
+  );
+  const facetsQuery = useDomainFacets(facetFilters, {
+    enabled: !settingsQuery.isPending && facetsEnabled,
   });
+  const activeFilterAnchorRef = useMemo(
+    () => ({
+      get current() {
+        return columnFilter ? (filterAnchorsRef.current[columnFilter] ?? null) : null;
+      },
+    }),
+    [columnFilter],
+  );
 
   const updateParams = useCallback(
-    (values: Record<string, string | undefined>) => {
+    (
+      values: Record<string, string | readonly string[] | undefined>,
+      options: { preservePopovers?: boolean } = {},
+    ) => {
       setParams(
         (current) => {
           const next = new URLSearchParams(current);
           for (const [key, value] of Object.entries(values)) {
-            if (!value) next.delete(key);
-            else next.set(key, value);
+            setDomainFilterParam(next, key, value);
           }
           return next;
         },
@@ -236,30 +185,130 @@ export function DomainsPage() {
       );
       // Keep the current selection when search, filters or pagination change.
       // The bulk bar reports how many selected domains are outside the current result.
-      setFilterOpen(false);
-      setDisplayOpen(false);
+      if (!options.preservePopovers) {
+        setColumnFilter(null);
+        setFallbackFilterOpen(false);
+        setDisplayOpen(false);
+      }
     },
     [setParams],
   );
 
-  function closeFilterPanel(reason?: PopoverDismissReason) {
-    setFilterOpen(false);
+  const registerFilterAnchor = useCallback(
+    (key: DomainColumnFilterKey, element: HTMLButtonElement | null) => {
+      filterAnchorsRef.current[key] = element;
+    },
+    [],
+  );
+
+  function closeColumnFilter(key: DomainColumnFilterKey, reason?: PopoverDismissReason) {
+    setColumnFilter(null);
     if (reason !== "outside") {
-      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+      window.requestAnimationFrame(() => filterAnchorsRef.current[key]?.focus());
     }
   }
 
-  function applyFilterPanel() {
-    updateParams({
-      provider: draft.provider,
-      accountId: draft.accountId,
-      accountDisplayStatus: draft.accountDisplayStatus,
-      status: draft.status,
-      expiry: draft.expiry,
-      attention: undefined,
-      page: "1",
-    });
-    closeFilterPanel();
+  function toggleColumnFilter(key: DomainColumnFilterKey) {
+    setColumnFilter((current) => (current === key ? null : key));
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
+  }
+
+  function closeFallbackFilter(reason?: PopoverDismissReason) {
+    setFallbackFilterOpen(false);
+    if (reason !== "outside") {
+      window.requestAnimationFrame(() => fallbackFilterTriggerRef.current?.focus());
+    }
+  }
+
+  function toggleFallbackFilter() {
+    setFallbackFilterOpen((value) => !value);
+    setColumnFilter(null);
+    setDisplayOpen(false);
+  }
+
+  function columnFilterValues(key: DomainColumnFilterKey): string[] {
+    switch (key) {
+      case "status":
+        return filters.status ?? [];
+      case "accountStatus":
+        return filters.accountDisplayStatus ?? [];
+      case "expiry":
+        return filters.expiry ?? [];
+      case "provider":
+        return filters.provider ?? [];
+      case "account":
+        return filters.accountId ?? [];
+    }
+  }
+
+  function columnFilterOptionOrder(key: DomainColumnFilterKey): readonly string[] {
+    switch (key) {
+      case "status":
+        return NORMALIZED_STATUSES;
+      case "accountStatus":
+        return DOMAIN_ACCOUNT_DISPLAY_STATUSES;
+      case "expiry":
+        return DOMAIN_EXPIRY_FILTERS;
+      case "provider":
+        return PROVIDERS;
+      case "account":
+        return accounts.map((account) => account.id);
+    }
+  }
+
+  function columnFilterChipLabels(key: DomainColumnFilterKey): string[] {
+    switch (key) {
+      case "provider":
+        return (filters.provider ?? []).map((value) => PROVIDER_LABELS[value]);
+      case "account":
+        return (filters.accountId ?? []).map(
+          (id) => accounts.find((account) => account.id === id)?.label ?? id,
+        );
+      case "accountStatus":
+        return (filters.accountDisplayStatus ?? []).map(
+          (value) => DOMAIN_ACCOUNT_STATUS_LABELS[value],
+        );
+      case "status":
+        return (filters.status ?? []).map((value) => STATUS_LABELS[value]);
+      case "expiry":
+        return (filters.expiry ?? []).map((value) => expiryLabel(value));
+    }
+  }
+
+  function toggleColumnFilterValue(key: DomainColumnFilterKey, value: string) {
+    const meta = getDomainColumnFilter(key);
+    const next = toggleOrderedFilterValue(
+      columnFilterValues(key),
+      value,
+      columnFilterOptionOrder(key),
+    );
+    updateParams({ [meta.param]: next, page: "1" }, { preservePopovers: true });
+  }
+
+  function clearColumnFilter(
+    key: DomainColumnFilterKey,
+    options: { preservePopovers?: boolean } = {},
+  ) {
+    const meta = getDomainColumnFilter(key);
+    updateParams(
+      { [meta.param]: undefined, page: "1" },
+      { preservePopovers: options.preservePopovers },
+    );
+  }
+
+  function clearAllColumnFilters() {
+    updateParams(
+      {
+        provider: undefined,
+        accountId: undefined,
+        accountDisplayStatus: undefined,
+        status: undefined,
+        expiry: undefined,
+        page: "1",
+      },
+      { preservePopovers: true },
+    );
   }
 
   useEffect(() => {
@@ -292,9 +341,18 @@ export function DomainsPage() {
     );
   }, [prefs.visibleColumns, filters.sort, setParams]);
 
-  function setFilter(key: string, value: string) {
-    updateParams({ [key]: value, page: "1" });
-  }
+  useEffect(() => {
+    if (
+      columnFilter &&
+      (isNarrow || !prefs.visibleColumns.some((column) => column.key === columnFilter))
+    ) {
+      setColumnFilter(null);
+    }
+  }, [columnFilter, isNarrow, prefs.visibleColumns]);
+
+  useEffect(() => {
+    if (!isNarrow) setFallbackFilterOpen(false);
+  }, [isNarrow]);
 
   function openDrawer(id: string) {
     setParams(
@@ -507,7 +565,7 @@ export function DomainsPage() {
   const selectedViewItems = useMemo(() => {
     if (!selectedOnly) return [];
     return selectedItems
-      .filter((domain) => matchesClientFilters(domain, filters, ignoreAuthFailedAccounts))
+      .filter((domain) => matchesDomainClientFilters(domain, filters, ignoreAuthFailedAccounts))
       .sort((left, right) => compareDomainSummaries(left, right, filters.sort, filters.order));
   }, [selectedOnly, selectedItems, filters, ignoreAuthFailedAccounts]);
   const viewTotal = selectedOnly ? selectedViewItems.length : total;
@@ -521,11 +579,7 @@ export function DomainsPage() {
   }, [filters.page, query.isSuccess, totalPages, updateParams]);
   const hasFilters = Boolean(
     filters.q ||
-      filters.provider ||
-      filters.accountId ||
-      filters.accountDisplayStatus ||
-      filters.status ||
-      filters.expiry ||
+      hasActiveColumnFilters(filters) ||
       filters.attention ||
       (filters.bucket !== undefined && filters.bucket !== defaultBucket),
   );
@@ -533,11 +587,11 @@ export function DomainsPage() {
     () =>
       JSON.stringify({
         q: filters.q ?? "",
-        provider: filters.provider ?? "",
-        accountId: filters.accountId ?? "",
-        accountDisplayStatus: filters.accountDisplayStatus ?? "",
-        status: filters.status ?? "",
-        expiry: filters.expiry ?? "",
+        provider: filters.provider ?? [],
+        accountId: filters.accountId ?? [],
+        accountDisplayStatus: filters.accountDisplayStatus ?? [],
+        status: filters.status ?? [],
+        expiry: filters.expiry ?? [],
         attention: filters.attention ?? "",
         bucket: effectiveBucket,
       }),
@@ -545,10 +599,18 @@ export function DomainsPage() {
   );
   const lastSeenFilterSignature = useRef(filterSignature);
   const pendingFilterSignature = useRef<string | null>(null);
+  const immediateFilterPanelOpen = Boolean(columnFilter) || (isNarrow && fallbackFilterOpen);
   useEffect(() => {
     if (lastSeenFilterSignature.current !== filterSignature) {
       lastSeenFilterSignature.current = filterSignature;
       pendingFilterSignature.current = filterSignature;
+    }
+    // 列头/窄屏分组筛选逐项即时生效，面板保持打开；结果计数与 chips 已直接反馈，
+    // 不在面板打开期间叠加“筛选出 N 个域名”toast，避免遮挡窄屏气泡正文/底栏。
+    if (immediateFilterPanelOpen) {
+      pendingFilterSignature.current = null;
+      dismiss(FILTER_TOAST_KEY);
+      return;
     }
     if (pendingFilterSignature.current !== filterSignature) return;
     if (!hasFilters) {
@@ -579,17 +641,19 @@ export function DomainsPage() {
     query.isFetching,
     query.isPlaceholderData,
     query.data?.total,
+    immediateFilterPanelOpen,
     dismiss,
     notify,
   ]);
   const bucketExcludesAuthFailed =
     effectiveBucket === "active" || (effectiveBucket === "stopped" && ignoreAuthFailedAccounts);
   const bucketConflictAccount =
-    filters.accountDisplayStatus === "auth_failed" && bucketExcludesAuthFailed;
+    Boolean(filters.accountDisplayStatus?.includes("auth_failed")) && bucketExcludesAuthFailed;
   const suggestedBucket = bucketConflictAccount ? "account_blocked" : null;
-  const accountScoped = Boolean(filters.accountId);
-  const scopedAccount = filters.accountId
-    ? accounts.find((account) => account.id === filters.accountId)
+  const scopedAccountId = filters.accountId?.length === 1 ? filters.accountId[0] : undefined;
+  const accountScoped = Boolean(scopedAccountId);
+  const scopedAccount = scopedAccountId
+    ? accounts.find((account) => account.id === scopedAccountId)
     : undefined;
   const visibleSelectedDomains = pageItems.filter((domain) => selected.has(domain.id));
   const hiddenSelectedCount = selected.size - visibleSelectedDomains.length;
@@ -603,86 +667,196 @@ export function DomainsPage() {
     return bucketCounts.stopped;
   };
 
+  const filterValueCounts: Record<DomainColumnFilterKey, number> = {
+    status: filters.status?.length ?? 0,
+    accountStatus: filters.accountDisplayStatus?.length ?? 0,
+    expiry: filters.expiry?.length ?? 0,
+    provider: filters.provider?.length ?? 0,
+    account: filters.accountId?.length ?? 0,
+  };
+
+  function facetCounts(facetKey: DomainFacetKey): Map<string, number> {
+    const entries = facetsQuery.data?.[facetKey] ?? [];
+    return new Map(entries.map((entry) => [entry.value, entry.count]));
+  }
+
+  function buildColumnFilterOptions(key: DomainColumnFilterKey): ColumnFilterOption[] {
+    const meta = getDomainColumnFilter(key);
+    const counts = facetCounts(meta.facetKey);
+    const selected = columnFilterValues(key);
+    const selectedSet = new Set(selected);
+    const hasCounts = Boolean(facetsQuery.data);
+    const visible = (id: string) => selectedSet.has(id) || !hasCounts || (counts.get(id) ?? 0) > 0;
+
+    if (key === "account") {
+      const labels = new Map<string, string>();
+      for (const account of accounts) labels.set(account.id, account.label);
+      for (const entry of facetsQuery.data?.accountId ?? []) {
+        if (!labels.has(entry.value)) labels.set(entry.value, entry.value);
+      }
+      for (const id of selected) {
+        if (!labels.has(id)) labels.set(id, id);
+      }
+      return [...labels.entries()]
+        .filter(([id]) => visible(id))
+        .map(([id, label]) => ({ id, label, count: counts.get(id) }));
+    }
+
+    let entries: ReadonlyArray<readonly [string, string]> = [];
+    if (key === "status") {
+      entries = NORMALIZED_STATUSES.map((value) => [value, STATUS_LABELS[value]] as const);
+    } else if (key === "accountStatus") {
+      entries = DOMAIN_ACCOUNT_DISPLAY_STATUSES.map(
+        (value) => [value, DOMAIN_ACCOUNT_STATUS_LABELS[value]] as const,
+      );
+    } else if (key === "expiry") {
+      entries = DOMAIN_EXPIRY_FILTERS.map((value) => [value, expiryLabel(value)] as const);
+    } else if (key === "provider") {
+      entries = PROVIDERS.map((value) => [value, PROVIDER_LABELS[value]] as const);
+    }
+    return entries
+      .filter(([id]) => visible(id))
+      .map(([id, label]) => ({ id, label, count: counts.get(id) }));
+  }
+
+  function columnFilterState(key: DomainColumnFilterKey): {
+    loading: boolean;
+    error: string | null;
+    onRetry?: () => void;
+  } {
+    let loading = facetsQuery.isPending;
+    let error: string | null = facetsQuery.isError ? "无法加载出现次数，请重试。" : null;
+    let onRetry: (() => void) | undefined = facetsQuery.isError
+      ? () => void facetsQuery.refetch()
+      : undefined;
+    if (key === "account") {
+      if (accountsQuery.isPending) loading = true;
+      if (accountsQuery.isError) {
+        error = "无法加载账号列表，请重试。";
+        onRetry = () => void accountsQuery.refetch();
+      }
+    }
+    return { loading, error, onRetry };
+  }
+
+  const activeColumnFilterMeta = columnFilter ? getDomainColumnFilter(columnFilter) : null;
+  const activeColumnFilterState = columnFilter ? columnFilterState(columnFilter) : null;
+  const columnFilterGroups: DomainFilterGroup[] = DOMAIN_COLUMN_FILTERS.map((meta) => {
+    const state = columnFilterState(meta.key);
+    return {
+      key: meta.key,
+      label: meta.columnLabel,
+      options: buildColumnFilterOptions(meta.key),
+      selected: columnFilterValues(meta.key),
+      onToggle: (id: string) => toggleColumnFilterValue(meta.key, id),
+      onClear: () => clearColumnFilter(meta.key, { preservePopovers: true }),
+      loading: state.loading,
+      error: state.error,
+      onRetry: state.onRetry,
+    };
+  });
+
   const tableCard = (
-    <div className="table-card domains-table-card">
-      <DomainTable
-        items={pageItems}
-        selected={selected}
-        activeId={activeDomainId}
-        prefs={prefs}
-        sort={filters.sort}
-        order={filters.order}
-        selectAllLabel={selectedOnly ? "取消选择当前页已选域名" : "选择当前页全部域名"}
-        onSort={(sort) =>
-          updateParams({
-            sort,
-            order: filters.sort === sort && filters.order === "asc" ? "desc" : "asc",
-            page: "1",
-          })
-        }
-        onOpen={openDrawer}
-        onToggleSelect={toggleSelect}
-        onTogglePage={togglePage}
-        onCopy={copyDomain}
-        isNarrow={isNarrow}
-        rowContextMenu={buildDomainContextMenu}
-      />
-      <div className="table-footer domains-table-footer">
-        <span>
-          第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}
-          {viewTotal.toLocaleString("zh-CN")} 个{selectedOnly ? "已选域名" : "域名"}
-        </span>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <label className="page-size">
-            每页
-            <select
-              className="select"
-              value={pageSize}
-              onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
-            >
-              {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </label>
-          <nav className="pagination" aria-label="分页">
-            <button
-              className="page-btn"
-              type="button"
-              aria-label="上一页"
-              disabled={page <= 1}
-              onClick={() => updateParams({ page: String(page - 1) })}
-            >
-              <Icon name="chevronLeft" size={13} />
-            </button>
-            {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-              const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
-              return candidate <= totalPages ? (
-                <button
-                  className="page-btn"
-                  type="button"
-                  key={candidate}
-                  aria-current={candidate === page ? "page" : undefined}
-                  onClick={() => updateParams({ page: String(candidate) })}
-                >
-                  {candidate}
-                </button>
-              ) : null;
-            })}
-            <button
-              className="page-btn"
-              type="button"
-              aria-label="下一页"
-              disabled={page >= totalPages}
-              onClick={() => updateParams({ page: String(page + 1) })}
-            >
-              <Icon name="chevronRight" size={13} />
-            </button>
-          </nav>
+    <div className="domains-table-region">
+      <div className="table-card domains-table-card">
+        <DomainTable
+          items={pageItems}
+          selected={selected}
+          activeId={activeDomainId}
+          prefs={prefs}
+          sort={filters.sort}
+          order={filters.order}
+          selectAllLabel={selectedOnly ? "取消选择当前页已选域名" : "选择当前页全部域名"}
+          onSort={(sort) =>
+            updateParams({
+              sort,
+              order: filters.sort === sort && filters.order === "asc" ? "desc" : "asc",
+              page: "1",
+            })
+          }
+          onOpen={openDrawer}
+          onToggleSelect={toggleSelect}
+          onTogglePage={togglePage}
+          onCopy={copyDomain}
+          isNarrow={isNarrow}
+          rowContextMenu={buildDomainContextMenu}
+          activeFilterColumn={columnFilter}
+          filterValueCounts={filterValueCounts}
+          onToggleFilter={toggleColumnFilter}
+          onFilterButtonRef={registerFilterAnchor}
+        />
+        <div className="table-footer domains-table-footer">
+          <span>
+            第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}
+            {viewTotal.toLocaleString("zh-CN")} 个{selectedOnly ? "已选域名" : "域名"}
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <label className="page-size">
+              每页
+              <select
+                className="select"
+                value={pageSize}
+                onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
+              >
+                {LIST_PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <nav className="pagination" aria-label="分页">
+              <button
+                className="page-btn"
+                type="button"
+                aria-label="上一页"
+                disabled={page <= 1}
+                onClick={() => updateParams({ page: String(page - 1) })}
+              >
+                <Icon name="chevronLeft" size={13} />
+              </button>
+              {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
+                const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
+                return candidate <= totalPages ? (
+                  <button
+                    className="page-btn"
+                    type="button"
+                    key={candidate}
+                    aria-current={candidate === page ? "page" : undefined}
+                    onClick={() => updateParams({ page: String(candidate) })}
+                  >
+                    {candidate}
+                  </button>
+                ) : null;
+              })}
+              <button
+                className="page-btn"
+                type="button"
+                aria-label="下一页"
+                disabled={page >= totalPages}
+                onClick={() => updateParams({ page: String(page + 1) })}
+              >
+                <Icon name="chevronRight" size={13} />
+              </button>
+            </nav>
+          </div>
         </div>
       </div>
+      {columnFilter && activeColumnFilterMeta && activeColumnFilterState ? (
+        <ColumnFilterPopover
+          key={columnFilter}
+          columnLabel={activeColumnFilterMeta.columnLabel}
+          anchorRef={activeFilterAnchorRef}
+          options={buildColumnFilterOptions(columnFilter)}
+          selected={columnFilterValues(columnFilter)}
+          onToggle={(id) => toggleColumnFilterValue(columnFilter, id)}
+          onClear={() => clearColumnFilter(columnFilter, { preservePopovers: true })}
+          onClose={(reason) => closeColumnFilter(columnFilter, reason)}
+          loading={activeColumnFilterState.loading}
+          error={activeColumnFilterState.error}
+          onRetry={activeColumnFilterState.onRetry}
+        />
+      ) : null}
     </div>
   );
 
@@ -788,7 +962,7 @@ export function DomainsPage() {
             <button
               className="btn btn-secondary btn-sm"
               type="button"
-              onClick={() => setFilter("accountId", "")}
+              onClick={() => clearColumnFilter("account")}
             >
               <Icon name="globe" size={13} /> 查看全部域名
             </button>
@@ -844,26 +1018,21 @@ export function DomainsPage() {
               </button>
             ) : null}
           </label>
-          <button
-            ref={filterTriggerRef}
-            className="btn btn-secondary"
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={filterOpen}
-            onClick={() => {
-              setFilterOpen((value) => !value);
-              setDisplayOpen(false);
-              setDraft({
-                provider: filters.provider ?? "",
-                accountId: filters.accountId ?? "",
-                accountDisplayStatus: filters.accountDisplayStatus ?? "",
-                status: filters.status ?? "",
-                expiry: filters.expiry ?? "",
-              });
-            }}
-          >
-            <Icon name="filter" size={15} /> 筛选
-          </button>
+          {isNarrow ? (
+            <button
+              ref={fallbackFilterTriggerRef}
+              className="btn btn-secondary"
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={fallbackFilterOpen}
+              onClick={toggleFallbackFilter}
+            >
+              <Icon name="filter" size={15} /> 筛选
+              {countSelectedColumnFilterValues(filters) > 0
+                ? `（${countSelectedColumnFilterValues(filters)}）`
+                : ""}
+            </button>
+          ) : null}
           <button
             ref={displayTriggerRef}
             className="btn btn-secondary"
@@ -872,7 +1041,8 @@ export function DomainsPage() {
             aria-expanded={displayOpen}
             onClick={() => {
               setDisplayOpen((value) => !value);
-              setFilterOpen(false);
+              setColumnFilter(null);
+              setFallbackFilterOpen(false);
             }}
           >
             <Icon name="columns" size={15} /> 显示选项
@@ -935,44 +1105,21 @@ export function DomainsPage() {
                 onRemove={() => updateParams({ q: undefined, page: "1" })}
               />
             ) : null}
-            {filters.provider ? (
-              <Chip
-                label="注册商"
-                value={PROVIDER_LABELS[filters.provider]}
-                onRemove={() => setFilter("provider", "")}
-              />
-            ) : null}
-            {filters.accountId ? (
-              <Chip
-                label="账号"
-                value={
-                  accounts.find((account) => account.id === filters.accountId)?.label ??
-                  filters.accountId
-                }
-                onRemove={() => setFilter("accountId", "")}
-              />
-            ) : null}
-            {filters.accountDisplayStatus ? (
-              <Chip
-                label="账号状态"
-                value={DOMAIN_ACCOUNT_STATUS_LABELS[filters.accountDisplayStatus]}
-                onRemove={() => setFilter("accountDisplayStatus", "")}
-              />
-            ) : null}
-            {filters.status ? (
-              <Chip
-                label="标准状态"
-                value={STATUS_LABELS[filters.status]}
-                onRemove={() => setFilter("status", "")}
-              />
-            ) : null}
-            {filters.expiry ? (
-              <Chip
-                label="到期时间"
-                value={expiryLabel(filters.expiry)}
-                onRemove={() => setFilter("expiry", "")}
-              />
-            ) : null}
+            {getChipOrder().map((key) => {
+              const labels = columnFilterChipLabels(key);
+              if (labels.length === 0) return null;
+              const meta = getDomainColumnFilter(key);
+              const summary = summarizeFilterValues(labels);
+              return (
+                <Chip
+                  key={key}
+                  label={meta.chipLabel}
+                  value={summary.text}
+                  title={summary.title}
+                  onRemove={() => clearColumnFilter(key)}
+                />
+              );
+            })}
             {filters.attention ? (
               <Chip
                 label="视图"
@@ -1000,95 +1147,13 @@ export function DomainsPage() {
             </button>
           </div>
         ) : null}
-        {filterOpen ? (
-          <FilterPanel
-            title="筛选域名"
-            anchorRef={filterTriggerRef}
-            onCancel={closeFilterPanel}
-            onApply={applyFilterPanel}
-          >
-            <div className="field">
-              <label htmlFor="filter-provider">注册商</label>
-              <select
-                id="filter-provider"
-                value={draft.provider}
-                onChange={(event) => setDraft({ ...draft, provider: event.target.value })}
-              >
-                <option value="">全部注册商</option>
-                {PROVIDERS.map((provider) => (
-                  <option key={provider} value={provider}>
-                    {PROVIDER_LABELS[provider]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="filter-account">账号</label>
-              <select
-                id="filter-account"
-                value={draft.accountId}
-                onChange={(event) => setDraft({ ...draft, accountId: event.target.value })}
-              >
-                <option value="">全部账号</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="filter-account-status">账号状态</label>
-              <select
-                id="filter-account-status"
-                value={draft.accountDisplayStatus}
-                onChange={(event) =>
-                  setDraft({ ...draft, accountDisplayStatus: event.target.value })
-                }
-              >
-                <option value="">全部账号状态</option>
-                {DOMAIN_ACCOUNT_DISPLAY_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {DOMAIN_ACCOUNT_STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="filter-status">标准状态</label>
-              <select
-                id="filter-status"
-                aria-describedby="filter-status-help"
-                value={draft.status}
-                onChange={(event) => setDraft({ ...draft, status: event.target.value })}
-              >
-                <option value="">全部标准状态</option>
-                {NORMALIZED_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </select>
-              <p className="field-help" id="filter-status-help">
-                按注册商归一化后的标准状态筛选；账号认证失败且原状态为正常的域名，在“域名状态”列显示为“数据过期”。
-              </p>
-            </div>
-            <div className="field">
-              <label htmlFor="filter-expiry">到期时间</label>
-              <select
-                id="filter-expiry"
-                value={draft.expiry}
-                onChange={(event) => setDraft({ ...draft, expiry: event.target.value })}
-              >
-                <option value="">全部到期时间</option>
-                {EXPIRY_FILTER_OPTIONS.map((value) => (
-                  <option key={value} value={value}>
-                    {expiryLabel(value)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </FilterPanel>
+        {isNarrow && fallbackFilterOpen ? (
+          <DomainFilterPanel
+            anchorRef={fallbackFilterTriggerRef}
+            groups={columnFilterGroups}
+            onClose={closeFallbackFilter}
+            onClearAll={clearAllColumnFilters}
+          />
         ) : null}
         {displayOpen ? (
           <DisplayPanel
@@ -1401,9 +1466,19 @@ export function DomainsPage() {
   );
 }
 
-function Chip({ label, value, onRemove }: { label: string; value: string; onRemove: () => void }) {
+function Chip({
+  label,
+  value,
+  title,
+  onRemove,
+}: {
+  label: string;
+  value: string;
+  title?: string;
+  onRemove: () => void;
+}) {
   return (
-    <span className="chip">
+    <span className="chip" title={title ?? `${label}：${value}`}>
       {label}：{value}
       <button type="button" aria-label={`移除筛选 ${label}`} onClick={onRemove}>
         <Icon name="x" size={11} />

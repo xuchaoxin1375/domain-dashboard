@@ -4765,17 +4765,20 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "spaceship",
-                "hostinger",
-                "openprovider",
-                "namesilo",
-                "wix",
-                "ultahost",
-                "westcn",
-                "truehost"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "spaceship",
+                  "hostinger",
+                  "openprovider",
+                  "namesilo",
+                  "wix",
+                  "ultahost",
+                  "westcn",
+                  "truehost"
+                ]
+              }
             },
             "in": "query",
             "name": "provider",
@@ -4783,9 +4786,12 @@
           },
           {
             "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 80
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
             },
             "in": "query",
             "name": "accountId",
@@ -4793,13 +4799,16 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "normal",
-                "auth_failed",
-                "error",
-                "unknown"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "auth_failed",
+                  "error",
+                  "unknown"
+                ]
+              }
             },
             "in": "query",
             "name": "accountDisplayStatus",
@@ -4807,19 +4816,22 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "active",
-                "expiring",
-                "expired",
-                "grace",
-                "redemption",
-                "pending_delete",
-                "suspended",
-                "pending_verification",
-                "transferring",
-                "unknown"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "expiring",
+                  "expired",
+                  "grace",
+                  "redemption",
+                  "pending_delete",
+                  "suspended",
+                  "pending_verification",
+                  "transferring",
+                  "unknown"
+                ]
+              }
             },
             "in": "query",
             "name": "status",
@@ -4827,16 +4839,18 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "all",
-                "7d",
-                "14d",
-                "30d",
-                "expired",
-                "grace",
-                "redemption"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "7d",
+                  "14d",
+                  "30d",
+                  "grace",
+                  "redemption"
+                ]
+              }
             },
             "in": "query",
             "name": "expiry",
@@ -5420,6 +5434,309 @@
         }
       }
     },
+    "/api/v1/domains/facets": {
+      "get": {
+        "tags": [
+          "domains"
+        ],
+        "description": "按当前筛选条件返回域名列筛选各字段的出现次数（排除该字段自身筛选）。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "spaceship",
+                  "hostinger",
+                  "openprovider",
+                  "namesilo",
+                  "wix",
+                  "ultahost",
+                  "westcn",
+                  "truehost"
+                ]
+              }
+            },
+            "in": "query",
+            "name": "provider",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "in": "query",
+            "name": "accountId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "auth_failed",
+                  "error",
+                  "unknown"
+                ]
+              }
+            },
+            "in": "query",
+            "name": "accountDisplayStatus",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "expiring",
+                  "expired",
+                  "grace",
+                  "redemption",
+                  "pending_delete",
+                  "suspended",
+                  "pending_verification",
+                  "transferring",
+                  "unknown"
+                ]
+              }
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "7d",
+                  "14d",
+                  "30d",
+                  "grace",
+                  "redemption"
+                ]
+              }
+            },
+            "in": "query",
+            "name": "expiry",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "true"
+              ]
+            },
+            "in": "query",
+            "name": "attention",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "account_blocked",
+                "stopped",
+                "all"
+              ]
+            },
+            "in": "query",
+            "name": "bucket",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "enum": [
+                              "spaceship",
+                              "hostinger",
+                              "openprovider",
+                              "namesilo",
+                              "wix",
+                              "ultahost",
+                              "westcn",
+                              "truehost"
+                            ]
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "accountId": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "accountDisplayStatus": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "enum": [
+                              "normal",
+                              "auth_failed",
+                              "error",
+                              "unknown"
+                            ]
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "status": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "expiring",
+                              "expired",
+                              "grace",
+                              "redemption",
+                              "pending_delete",
+                              "suspended",
+                              "pending_verification",
+                              "transferring",
+                              "unknown"
+                            ]
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "expiry": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "enum": [
+                              "expired",
+                              "7d",
+                              "14d",
+                              "30d",
+                              "grace",
+                              "redemption"
+                            ]
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "accountId",
+                    "accountDisplayStatus",
+                    "status",
+                    "expiry"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/domains/{id}": {
       "get": {
         "tags": [
@@ -5857,17 +6174,20 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "spaceship",
-                "hostinger",
-                "openprovider",
-                "namesilo",
-                "wix",
-                "ultahost",
-                "westcn",
-                "truehost"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "spaceship",
+                  "hostinger",
+                  "openprovider",
+                  "namesilo",
+                  "wix",
+                  "ultahost",
+                  "westcn",
+                  "truehost"
+                ]
+              }
             },
             "in": "query",
             "name": "provider",
@@ -5875,9 +6195,12 @@
           },
           {
             "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 80
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
             },
             "in": "query",
             "name": "accountId",
@@ -5885,13 +6208,16 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "normal",
-                "auth_failed",
-                "error",
-                "unknown"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "auth_failed",
+                  "error",
+                  "unknown"
+                ]
+              }
             },
             "in": "query",
             "name": "accountDisplayStatus",
@@ -5899,19 +6225,22 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "active",
-                "expiring",
-                "expired",
-                "grace",
-                "redemption",
-                "pending_delete",
-                "suspended",
-                "pending_verification",
-                "transferring",
-                "unknown"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "expiring",
+                  "expired",
+                  "grace",
+                  "redemption",
+                  "pending_delete",
+                  "suspended",
+                  "pending_verification",
+                  "transferring",
+                  "unknown"
+                ]
+              }
             },
             "in": "query",
             "name": "status",
@@ -5919,16 +6248,18 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "all",
-                "7d",
-                "14d",
-                "30d",
-                "expired",
-                "grace",
-                "redemption"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "7d",
+                  "14d",
+                  "30d",
+                  "grace",
+                  "redemption"
+                ]
+              }
             },
             "in": "query",
             "name": "expiry",
@@ -6322,17 +6653,20 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "spaceship",
-                "hostinger",
-                "openprovider",
-                "namesilo",
-                "wix",
-                "ultahost",
-                "westcn",
-                "truehost"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "spaceship",
+                  "hostinger",
+                  "openprovider",
+                  "namesilo",
+                  "wix",
+                  "ultahost",
+                  "westcn",
+                  "truehost"
+                ]
+              }
             },
             "in": "query",
             "name": "provider",
@@ -6340,9 +6674,12 @@
           },
           {
             "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 80
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
             },
             "in": "query",
             "name": "accountId",
@@ -6350,13 +6687,16 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "normal",
-                "auth_failed",
-                "error",
-                "unknown"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "auth_failed",
+                  "error",
+                  "unknown"
+                ]
+              }
             },
             "in": "query",
             "name": "accountDisplayStatus",
@@ -6364,19 +6704,22 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "active",
-                "expiring",
-                "expired",
-                "grace",
-                "redemption",
-                "pending_delete",
-                "suspended",
-                "pending_verification",
-                "transferring",
-                "unknown"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "expiring",
+                  "expired",
+                  "grace",
+                  "redemption",
+                  "pending_delete",
+                  "suspended",
+                  "pending_verification",
+                  "transferring",
+                  "unknown"
+                ]
+              }
             },
             "in": "query",
             "name": "status",
@@ -6384,16 +6727,18 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "all",
-                "7d",
-                "14d",
-                "30d",
-                "expired",
-                "grace",
-                "redemption"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "7d",
+                  "14d",
+                  "30d",
+                  "grace",
+                  "redemption"
+                ]
+              }
             },
             "in": "query",
             "name": "expiry",
@@ -6554,17 +6899,20 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "spaceship",
-                "hostinger",
-                "openprovider",
-                "namesilo",
-                "wix",
-                "ultahost",
-                "westcn",
-                "truehost"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "spaceship",
+                  "hostinger",
+                  "openprovider",
+                  "namesilo",
+                  "wix",
+                  "ultahost",
+                  "westcn",
+                  "truehost"
+                ]
+              }
             },
             "in": "query",
             "name": "provider",
@@ -6572,9 +6920,12 @@
           },
           {
             "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 80
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
             },
             "in": "query",
             "name": "accountId",
@@ -6582,13 +6933,16 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "normal",
-                "auth_failed",
-                "error",
-                "unknown"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "auth_failed",
+                  "error",
+                  "unknown"
+                ]
+              }
             },
             "in": "query",
             "name": "accountDisplayStatus",
@@ -6596,19 +6950,22 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "active",
-                "expiring",
-                "expired",
-                "grace",
-                "redemption",
-                "pending_delete",
-                "suspended",
-                "pending_verification",
-                "transferring",
-                "unknown"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "expiring",
+                  "expired",
+                  "grace",
+                  "redemption",
+                  "pending_delete",
+                  "suspended",
+                  "pending_verification",
+                  "transferring",
+                  "unknown"
+                ]
+              }
             },
             "in": "query",
             "name": "status",
@@ -6616,16 +6973,18 @@
           },
           {
             "schema": {
-              "type": "string",
-              "enum": [
-                "all",
-                "7d",
-                "14d",
-                "30d",
-                "expired",
-                "grace",
-                "redemption"
-              ]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "7d",
+                  "14d",
+                  "30d",
+                  "grace",
+                  "redemption"
+                ]
+              }
             },
             "in": "query",
             "name": "expiry",

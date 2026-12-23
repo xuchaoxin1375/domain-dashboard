@@ -5,8 +5,8 @@ import {
   ACCOUNT_STATUSES,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
   DOMAIN_BUCKET_FILTERS,
+  DOMAIN_EXPIRY_FILTERS,
   DOMAIN_SORTS,
-  EXPIRY_WINDOWS,
   MAX_NAMESERVER_BATCH,
   MAX_NAMESERVER_SELECTION,
   NAMESERVER_BATCH_PAUSE_CODES,
@@ -141,21 +141,72 @@ export const dnssecDisableResultSchema = z.object({
 });
 export type DnssecDisableResult = z.infer<typeof dnssecDisableResultSchema>;
 
-export const domainListQuerySchema = z.object({
+/**
+ * 重复 query 参数解析：同时兼容单值（旧链接）和重复键数组，
+ * 过滤空项并去重；空数组/无有效项视为未筛选。
+ */
+function repeatableQuery<T extends z.ZodType>(item: T) {
+  return z.preprocess((value) => {
+    if (value === undefined || value === null) return undefined;
+    const raw = Array.isArray(value) ? value : [value];
+    const values: string[] = [];
+    for (const entry of raw) {
+      if (typeof entry !== "string") continue;
+      if (entry.length === 0) continue;
+      values.push(entry);
+    }
+    const unique = [...new Set(values)];
+    return unique.length > 0 ? unique : undefined;
+  }, z.array(item).optional());
+}
+
+const domainExpiryQuery = z.preprocess((value) => {
+  if (value === undefined || value === null) return undefined;
+  const raw = Array.isArray(value) ? value : [value];
+  const values = raw
+    .filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
+    .filter((entry) => entry !== "all");
+  const unique = [...new Set(values)];
+  return unique.length > 0 ? unique : undefined;
+}, z.array(z.enum(DOMAIN_EXPIRY_FILTERS)).optional());
+
+export const domainFilterQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
-  provider: z.enum(PROVIDERS).optional(),
-  accountId: z.string().min(1).max(80).optional(),
-  accountDisplayStatus: z.enum(DOMAIN_ACCOUNT_DISPLAY_STATUSES).optional(),
-  status: z.enum(NORMALIZED_STATUSES).optional(),
-  expiry: z.enum(EXPIRY_WINDOWS).optional(),
+  provider: repeatableQuery(z.enum(PROVIDERS)),
+  accountId: repeatableQuery(id),
+  accountDisplayStatus: repeatableQuery(z.enum(DOMAIN_ACCOUNT_DISPLAY_STATUSES)),
+  status: repeatableQuery(z.enum(NORMALIZED_STATUSES)),
+  expiry: domainExpiryQuery,
   attention: z.enum(["true", "1"]).optional(),
   bucket: z.enum(DOMAIN_BUCKET_FILTERS).optional(),
+});
+export type DomainFilterQuery = z.infer<typeof domainFilterQuerySchema>;
+
+export const domainListQuerySchema = domainFilterQuerySchema.extend({
   sort: z.enum(DOMAIN_SORTS).default("name"),
   order: z.enum(SORT_ORDERS).default("asc"),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(25),
 });
 export type DomainListQuery = z.infer<typeof domainListQuerySchema>;
+
+export const domainFacetsResponseSchema = z.object({
+  provider: z.array(z.object({ value: z.enum(PROVIDERS), count: z.number().int().nonnegative() })),
+  accountId: z.array(z.object({ value: id, count: z.number().int().nonnegative() })),
+  accountDisplayStatus: z.array(
+    z.object({
+      value: z.enum(DOMAIN_ACCOUNT_DISPLAY_STATUSES),
+      count: z.number().int().nonnegative(),
+    }),
+  ),
+  status: z.array(
+    z.object({ value: z.enum(NORMALIZED_STATUSES), count: z.number().int().nonnegative() }),
+  ),
+  expiry: z.array(
+    z.object({ value: z.enum(DOMAIN_EXPIRY_FILTERS), count: z.number().int().nonnegative() }),
+  ),
+});
+export type DomainFacetsResponse = z.infer<typeof domainFacetsResponseSchema>;
 
 export const domainListResponseSchema = z.object({
   items: z.array(domainSummarySchema),

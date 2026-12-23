@@ -2,6 +2,7 @@ import type {
   AccountSummary,
   AccountSyncPausedBatchRequest,
   AccountTestRequest,
+  DomainFilterQuery,
   DomainListQuery,
   DomainMatchRequest,
   NameserverApplyRequest,
@@ -34,6 +35,7 @@ import {
   getCurrentSyncRun,
   getCurrentWhoisJob,
   getDomain,
+  getDomainFacets,
   getDomains,
   getHealthStatus,
   getMeta,
@@ -219,6 +221,18 @@ export function useStats(filters: Partial<DomainListQuery>) {
   return useQuery({
     queryKey: ["stats", filters],
     queryFn: () => getStats(filters),
+  });
+}
+
+export function useDomainFacets(
+  filters: Partial<DomainFilterQuery>,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: ["domain-facets", filters],
+    queryFn: () => getDomainFacets(filters),
+    enabled: options.enabled ?? true,
+    retry: false,
   });
 }
 

@@ -186,7 +186,7 @@ export function useColumnOrderDrag<K extends string>({
       const target = event.target;
       if (
         target instanceof Element &&
-        target.closest(".col-resizer, .th-info, a, input, select, textarea")
+        target.closest(".col-resizer, .th-info, .th-filter, a, input, select, textarea")
       ) {
         return;
       }

@@ -22,6 +22,8 @@ import type {
   AuthStatus,
   DnssecDisableResult,
   DomainDetail,
+  DomainFacetsResponse,
+  DomainFilterQuery,
   DomainListQuery,
   DomainListResponse,
   DomainMatchRequest,
@@ -115,6 +117,13 @@ function queryString(filters: object): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        if (entry === undefined || entry === null || entry === "") continue;
+        params.append(key, String(entry));
+      }
+      continue;
+    }
     params.set(key, String(value));
   }
   return params.toString();
@@ -374,6 +383,12 @@ export function getDomains(filters: DomainListQuery): Promise<DomainListResponse
 
 export function getStats(filters: Partial<DomainListQuery>): Promise<StatsSummary> {
   return apiFetch(`/stats/summary?${queryString(filters)}`);
+}
+
+export function getDomainFacets(
+  filters: Partial<DomainFilterQuery>,
+): Promise<DomainFacetsResponse> {
+  return apiFetch(`/domains/facets?${queryString(filters)}`);
 }
 
 export function getDomain(id: string): Promise<DomainDetail> {

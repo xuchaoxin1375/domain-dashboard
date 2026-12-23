@@ -254,6 +254,48 @@ export const EXPIRY_WINDOWS = [
 ] as const;
 export type ExpiryWindow = (typeof EXPIRY_WINDOWS)[number];
 
+/** 域名页面到期筛选可选窗口（不含兼容旧参数 all）；与旧界面筛选面板顺序一致。 */
+export const DOMAIN_EXPIRY_FILTERS = [
+  "expired",
+  "7d",
+  "14d",
+  "30d",
+  "grace",
+  "redemption",
+] as const;
+export type DomainExpiryFilter = (typeof DOMAIN_EXPIRY_FILTERS)[number];
+
+const EXPIRY_DAY_MS = 86_400_000;
+
+/** 与域名列表/导出服务端相同的到期窗口匹配口径，供客户端“仅看已选”与分面计数共用。 */
+export function matchesDomainExpiry(
+  statusNorm: NormalizedStatus,
+  expiresAt: string | Date | null | undefined,
+  window: DomainExpiryFilter,
+  now: number = Date.now(),
+): boolean {
+  const expires =
+    expiresAt instanceof Date
+      ? expiresAt.getTime()
+      : expiresAt
+        ? Date.parse(expiresAt)
+        : Number.NaN;
+  const hasExpires = Number.isFinite(expires);
+  if (window === "expired") {
+    return statusNorm === "expired" || (hasExpires && expires < now);
+  }
+  if (window === "grace" || window === "redemption") {
+    return statusNorm === window;
+  }
+  const days = Number.parseInt(window, 10);
+  return (
+    statusNorm === "expiring" &&
+    hasExpires &&
+    expires >= now &&
+    expires <= now + days * EXPIRY_DAY_MS
+  );
+}
+
 export const DOMAIN_SORTS = ["name", "expiresAt", "status", "provider", "updatedAt"] as const;
 export type DomainSort = (typeof DOMAIN_SORTS)[number];
 

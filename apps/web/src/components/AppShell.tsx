@@ -111,7 +111,11 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
   const activeSyncRun = isSyncRunActive(syncRun.run) ? syncRun.run : null;
   const searchParams = new URLSearchParams(location.search);
   const activeDomainId = location.pathname === "/domains" ? searchParams.get("domain") : null;
-  const activeAccountId = location.pathname === "/domains" ? searchParams.get("accountId") : null;
+  const accountFilterIds =
+    location.pathname === "/domains"
+      ? [...new Set(searchParams.getAll("accountId").filter(Boolean))]
+      : [];
+  const activeAccountId = accountFilterIds.length === 1 ? accountFilterIds[0] : null;
   const scopedAccount = activeAccountId
     ? accounts.data?.items.find((account) => account.id === activeAccountId)
     : undefined;

@@ -141,9 +141,9 @@ export function NameserverWizardPage() {
   const candidatesQuery = useDomains(
     {
       q: search,
-      provider: candidateFilters.provider || undefined,
-      accountId: candidateFilters.accountId || undefined,
-      status: candidateFilters.status || undefined,
+      provider: candidateFilters.provider ? [candidateFilters.provider] : undefined,
+      accountId: candidateFilters.accountId ? [candidateFilters.accountId] : undefined,
+      status: candidateFilters.status ? [candidateFilters.status] : undefined,
       page: candidatePage,
       pageSize: pickerPageSize,
       sort: "name",

@@ -1,6 +1,6 @@
 # 域名控制台 API 契约
 
-- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁
+- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`
 - 版本：`v1`
 - 日期：2026-12-21
 - 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约工具链与文档一致性治理（SPEC-0022）](../specs/0022-api-contract-tooling.md)
@@ -1194,17 +1194,19 @@ interface OpenproviderBillingList<T> {
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `q` | string | — | 域名或 Unicode 名称搜索，最长 200 |
-| `provider` | ProviderId | — | 注册商 |
-| `accountId` | string | — | 账号 |
-| `accountDisplayStatus` | `normal\|auth_failed\|error\|unknown` | — | 账号状态筛选（界面展示口径）：正常（账号 connected）/ 认证失败（error + `PROVIDER_AUTH`）/ 需要处理（其他 error）/ 未检查（unknown）；与其他筛选按交集执行 |
-| `status` | NormalizedStatus | — | 标准状态（归一化状态）；界面筛选器按此维度筛选，不按域名状态显示提示或账号状态 |
-| `expiry` | `all\|7d\|14d\|30d\|expired\|grace\|redemption` | — | 到期时间；界面仅提供 `expired/7d/14d/30d`，宽限期与赎回期由 `status` 承担，接口保留 `grace/redemption` 兼容 |
+| `provider` | ProviderId 或 ProviderId[] | — | 注册商；单值兼容，重复键多选（字段内 OR） |
+| `accountId` | string 或 string[] | — | 账号；单值兼容，重复键多选（字段内 OR） |
+| `accountDisplayStatus` | `normal\|auth_failed\|error\|unknown` 或数组 | — | 账号状态筛选（界面展示口径）：正常（账号 connected）/ 认证失败（error + `PROVIDER_AUTH`）/ 需要处理（其他 error）/ 未检查（unknown）；多值字段内 OR、与其他筛选按交集执行 |
+| `status` | NormalizedStatus 或数组 | — | 标准状态（归一化状态）；界面筛选器按此维度筛选，不按域名状态显示提示或账号状态；多值字段内 OR |
+| `expiry` | `expired\|7d\|14d\|30d\|grace\|redemption` 或数组 | — | 到期窗口；单值兼容，重复键多选（字段内 OR）；`all` 兼容忽略；界面提供 `expired/7d/14d/30d/grace/redemption` |
 | `attention` | `true\|1` | — | 只看需要关注的异常/临期状态 |
 | `bucket` | `active\|account_blocked\|stopped\|all` | 由设置解析：`active`(忽略开启)或 `all`(忽略关闭) | 域名分类；`active`（活跃账号）为非认证失败账号全部域名(含被停止解析等所有状态)；`account_blocked`（账号认证失败）为认证失败账号全部域名(含其中 `suspended`)，始终显式可查；`stopped`（被停止解析）为默认口径内 `suspended` 域名；`all` 为全部本地域名，始终显式可查；与其他筛选按交集执行 |
 | `sort` | `name\|expiresAt\|status\|provider\|updatedAt` | `name` | 排序字段 |
 | `order` | `asc\|desc` | `asc` | 排序方向 |
 | `page` | integer | 1 | 页码 |
 | `pageSize` | integer | 25 | 1–200 |
+
+多值筛选参数（`provider`、`accountId`、`accountDisplayStatus`、`status`、`expiry`）同时接受旧单值与重复 query 键（如 `status=active&status=expiring`）；同一字段内多值按 OR 匹配，不同字段之间以及搜索、分类、`attention` 与忽略认证失败账号口径之间按 AND 组合；重复值与空值去重，未知/无效枚举返回 `400 VALIDATION_ERROR`。`GET /stats/summary` 与 `GET /export/domains.csv|xlsx?scope=filtered` 使用同一多值解析与过滤语义。
 
 响应：
 
@@ -1242,6 +1244,22 @@ interface OpenproviderBillingList<T> {
   "page": 1,
   "pageSize": 25,
   "total": 1000
+}
+```
+
+### `GET /domains/facets`
+
+域名列头多选筛选的出现次数。查询参数与 `GET /domains` 的筛选字段相同（`q`、`provider`、`accountId`、`accountDisplayStatus`、`status`、`expiry`、`attention`、`bucket`；忽略分页/排序），支持重复键多选。每个字段的计数在当前其他条件（`q`、`bucket`、`attention`、忽略认证失败账号设置与**其他**筛选字段）下统计，并排除该字段自身的已选值，便于在同一字段继续追加/取消选项；仅返回 `count > 0` 的选项，不返回伪造计数。`expiry` 窗口存在重叠（7 天包含于 14/30 天），各窗口按自身定义独立计数，列表/导出结果为所选窗口并集。
+
+响应 `DomainFacetsResponse`：
+
+```json
+{
+  "provider": [{ "value": "spaceship", "count": 12 }],
+  "accountId": [{ "value": "a1b2…", "count": 8 }],
+  "accountDisplayStatus": [{ "value": "normal", "count": 20 }],
+  "status": [{ "value": "active", "count": 18 }],
+  "expiry": [{ "value": "7d", "count": 2 }]
 }
 ```
 
@@ -1304,7 +1322,7 @@ interface OpenproviderBillingList<T> {
 
 ### `GET /stats/summary`
 
-接受与 `GET /domains` 相同的筛选参数（忽略分页与排序）。响应：`StatsSummary`。
+接受与 `GET /domains` 相同的筛选参数（含多值重复键；忽略分页与排序）。响应：`StatsSummary`。
 
 ### `GET /export/domains.csv`
 
