@@ -1,6 +1,6 @@
 # 域名列表列头多选筛选设计（简化 Excel 轻量版）
 
-- 状态：Implemented（2026-12-23 按 SPEC-0028 实现并完成自动化/隔离/实际入口验证，用户验收通过；2026-12-23 后续调整：移除“到期”列头漏斗与窄屏分组项，保留到期排序与兼容用 `expiry` URL/API 过滤及可移除 chip；2026-12-23 增强：按 SPEC-0030 统一始终显示搜索框并增加作用于当前可见选项的“全选/反选”；2026-12-23 布局改版：按 SPEC-0031 统一固定 380px 高度、图标化顶部操作栏替代标题、固定搜索与底栏、行悬停“仅看此项”，窄屏改为字段页签面板，详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)）
+- 状态：Implemented（2026-12-23 按 SPEC-0028 实现并完成自动化/隔离/实际入口验证，用户验收通过；2026-12-23 后续调整：移除“到期”列头漏斗与窄屏分组项，保留到期排序与兼容用 `expiry` URL/API 过滤及可移除 chip；2026-12-23 增强：按 SPEC-0030 统一始终显示搜索框并增加作用于当前可见选项的“全选/反选”；2026-12-23 布局改版：按 SPEC-0031 统一固定 380px 高度、图标化顶部操作栏替代标题、固定搜索与底栏、行悬停“仅看此项”，窄屏改为字段页签面板，详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)；2026-12-23 反馈修订：筛选弹窗支持宽度调整与持久化，底栏改为左下角“清除筛选”+ 右侧“导出 N”（打开既有导出范围弹层预选筛选与 XLSX）+ 主按钮“完成”，顶部操作栏收敛为“全选(N)/反选”）
 - 日期：2026-12-23
 - 关联：[SPEC-0028：域名列表列头多选筛选](../specs/0028-domain-column-filters.md)、[前端表格设计与开发规范](frontend-table-design.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[表格筛选与批量操作差距清单与方案](table-filter-bulk-gap-inventory.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 规范依据：`admin-console-design` 技能的 `references/table-operation-styles.md`（表格数据操作风格：Cloudflare、NewAPI、Excel 及轻量变体）中“Excel 轻量版（yacd 类列头筛选）”与“混用规则”；`frontend-design` 技能的 `references/modal-window.md`（弹窗与浮窗结构）中锚定气泡规范。
@@ -12,8 +12,8 @@
 | 参考实现 | [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 现有工具栏筛选/生效 chips/URL 状态；[`FilterPanel.tsx`](../../apps/web/src/components/FilterPanel.tsx) 三段式筛选气泡；[`DomainTable.tsx`](../../apps/web/src/components/DomainTable.tsx) 的 `SortHeader`/`.th-head`/`.th-sort`/`.th-info` 与列宽协议；[`DisplayPanel.tsx`](../../apps/web/src/components/DisplayPanel.tsx) 的锚定三段式即时偏好气泡；[`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx) 的筛选面板与 chips 写法 |
 | 复用原语 | `AnchoredPopover` + `useAnchoredPopover` + `popover-position.ts`；`.popover-panel`/`.popover-arrow`/`.popover-body`/`.panel-actions`/`.panel-title`；`ResizableColgroup`、`ColumnResizer`、`FillerHeaderCell`/`FillerBodyCell`、`tableMinWidth`、`useColumnOrderDrag`、`useTablePrefs`；`.data-table`、`.th-head`、`.th-sort`、`.th-info` 的 32px 表头按钮与焦点样式；`.toolbar`、`.search-field`、`.chips-row`/`.chip`、`.empty-state`、`PageHeader` |
 | 新增共享层 | `ColumnFilterPopover` 与 `FilterOptionList`（列头筛选气泡与复选值清单），以及 `.th-filter`、`.column-filter-*` 共享样式；`useColumnOrderDrag` 忽略 `.th-filter`；`AnchoredPopover` 保留现有定位/关闭语义并增加滚动重定位（表格横滚时气泡跟随锚点）。2026-12-23 按 SPEC-0031 改为固定 380px 外框、图标化操作栏、固定搜索/底栏与“仅看此项”，详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md) |
-| 与参考实现的差异 | 触发点从工具栏按钮改为表头漏斗；面板宽度 320px（值清单，不需要 520px 字段网格）；多选值清单 + 出现次数 + 即时生效，无“应用/取消”底栏；桌面端移除工具栏“筛选”按钮，窄屏卡片视图保留字段页签筛选入口；旧 URL 单值参数继续兼容为单元素数组；`AnchoredPopover` 渲染在表格卡片外的包裹容器中避免被 `.table-card { overflow: hidden/clip }` 裁剪 |
-| 2026-12-23 布局增强 | 按 [SPEC-0031](../specs/0031-filter-popover-fixed-frame.md) 与 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)：列头与窄屏面板统一固定 380px 高度；顶部图标化分段操作栏（三态全选(N)/反选/清空）替代重复标题；底栏已选摘要 + 完成；搜索/操作栏/页签固定，仅 `.filter-option-body` 滚动；行悬停“仅看此项”；窄屏改为 4 个字段页签 + 单字段面板；`useAnchoredPopover` 观察文档尺寸变化重定位 |
+| 与参考实现的差异 | 触发点从工具栏按钮改为表头漏斗；面板默认宽 320px（值清单，不需要 520px 字段网格），支持拖动/键盘调整到 280–720px 并持久化；多选值清单 + 出现次数 + 即时生效，无“应用/取消”底栏；底栏左下角清除筛选、右侧导出 N（当前筛选结果总数，打开既有导出范围弹层预选筛选与 XLSX）与完成；桌面端移除工具栏“筛选”按钮，窄屏卡片视图保留字段页签筛选入口；旧 URL 单值参数继续兼容为单元素数组；`AnchoredPopover` 渲染在表格卡片外的包裹容器中避免被 `.table-card { overflow: hidden/clip }` 裁剪 |
+| 2026-12-23 布局增强 | 按 [SPEC-0031](../specs/0031-filter-popover-fixed-frame.md) 与 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)：列头与窄屏面板统一固定 380px 高度；顶部图标化分段操作栏（全选/反选）替代重复标题；底栏左下角清除筛选、右侧导出计数与主按钮完成；搜索/操作栏/页签固定，仅 `.filter-option-body` 滚动；行悬停“仅看此项”；窄屏改为 4 个字段页签 + 单字段面板；`useAnchoredPopover` 观察文档尺寸变化重定位；筛选弹窗宽度可调并持久化（列头默认 320px/280–720px，窄屏默认 520px/360–760px） |
 
 ## 目标与用户结果
 
@@ -42,17 +42,17 @@
 | 账号（`account`，可选列） | 账号列表（`useAccounts` 的 `id/label`） | `accountId` 可重复 | 无排序 + 漏斗 |
 
 - 列头漏斗使用独立 `<button class="th-filter">`，32×32 命中区、图标 14px、`aria-label` 例如“筛选注册商”；激活时设置 `aria-pressed="true"` 并在可访问名与 `title` 中带“已选 N 项”，视觉使用主色图标与 `--c-primary-soft` 底；与排序按钮、状态 info 按钮、列宽把手各自独立命中区，互不重叠。列拖动忽略 `.th-filter`。
-- 点击漏斗打开 `ColumnFilterPopover`（复用 `AnchoredPopover`，`maxWidth=320`，`role="dialog"` + 可访问名“筛选注册商”）：固定高度 380px（视口不足时夹取），不显示重复标题；顶部为三列等宽图标化操作栏（三态全选(N) checkbox、`swap` 反选、`trash` 清空当前列），下方始终显示值搜索，唯一滚动 `.popover-body.filter-option-body` 放复选值清单，底栏固定为已选摘要与带 `check` 图标的“完成”。搜索框不再按候选数量决定显隐（SPEC-0030）。同一时间只打开一个列筛选气泡；打开列筛选会收起显示选项/窄屏筛选，反之亦然；隐藏当前列时关闭对应气泡但保留已生效筛选与 chips。
+- 点击漏斗打开 `ColumnFilterPopover`（复用 `AnchoredPopover`，默认 `maxWidth=320`，`role="dialog"` + 可访问名“筛选注册商”）：固定高度 380px（视口不足时夹取），默认宽度 320px、可通过右缘把手拖动或键盘调整到 280–720px（Home/End 边界、Enter/双击恢复并清除存储，`<=640px` 隐藏把手，存储键 `domain-dashboard.filter-popover-width:column`），不显示重复标题；顶部为两列等宽图标化操作栏（三态全选(N) checkbox、`swap` 反选），下方始终显示值搜索，唯一滚动 `.popover-body.filter-option-body` 放复选值清单，底栏固定为左下角 `trash` 图标“清除筛选”（无已选禁用）、右侧 `fileDown` 图标“导出 N”（N 为当前筛选结果总数，0 时禁用；点击关闭面板并以 `filtered` 范围 + XLSX 打开既有导出范围弹层）与 `check` 图标主按钮“完成”。已选摘要保留为 `sr-only` `aria-live` 播报。搜索框不再按候选数量决定显隐（SPEC-0030）。同一时间只打开一个列筛选气泡；打开列筛选会收起显示选项/窄屏筛选，反之亦然；隐藏当前列时关闭对应气泡但保留已生效筛选与 chips。
 - 值清单每项为原生 checkbox + 标签 + 右对齐出现次数；行悬停或键盘 `:focus-visible` 时右侧显示蓝色“仅看此项”，点击通过 `onSelectionChange([id])` 只保留该字段该值（其他字段筛选不变）。选项顺序按固定枚举/账号列表顺序，只显示“出现次数 > 0 或当前已选”的值（已选值计数为 0 仍保留以便取消）。值搜索按标签与值忽略大小写过滤，搜索变化时列表滚回顶部，清除按钮恢复完整列表并回焦输入框；无匹配显示“没有匹配的选项”；当前范围没有任何可选值且无已选值时显示“当前范围内没有可选值”。操作栏的全选/反选只作用于当前搜索过滤后可见的选项，搜索外已选值保持不变；清空只清当前字段；批量与行级快捷动作一次规范化写入 URL 并保持面板与焦点（详见 [域名筛选器统一搜索与全选/反选设计](domain-filter-search-bulk.md) 与 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)）。
-- 勾选/取消立即写入 URL（`replace`）并回到第 1 页，面板保持打开、焦点留在触发的 checkbox/按钮；同一字段多选为 OR，不同字段/搜索/分类/账号认证失败忽略口径之间为 AND。操作栏“清空”立即移除该列参数并保持面板打开。底栏只保留已选摘要与“完成”（点击关闭并回焦漏斗），不设“应用/取消”；Esc/点击面板外/再次点击漏斗关闭（Esc 回焦漏斗，点外不抢焦点），关闭不回滚已生效选择。
+- 勾选/取消立即写入 URL（`replace`）并回到第 1 页，面板保持打开、焦点留在触发的 checkbox/按钮；同一字段多选为 OR，不同字段/搜索/分类/账号认证失败忽略口径之间为 AND。底栏“清除筛选”立即移除该列参数并保持面板打开。底栏“导出 N”打开既有导出范围弹层（“全部域名（当前筛选）”与 XLSX 默认选中，取消不请求）；底栏不设“应用/取消”；Esc/点击面板外/再次点击漏斗关闭（Esc 回焦漏斗，点外不抢焦点），关闭不回滚已生效选择。
 - 勾选/取消/清空触发的 facets 刷新保留上一份出现次数（`placeholderData`），新结果到达前不回退为全量兜底选项、不插入加载行，选项 DOM 节点与焦点保持原位；仅首次无数据时显示加载提示且不渲染复选值，操作栏显示 `全选(…)` 并禁用，数据就绪后一次性显示最终清单；错误态仍显示可勾选兜底清单与重试。搜索框始终存在且不随候选数量或加载状态插入/移除。
 - 激活列的筛选状态通过 `aria-pressed`、漏斗高亮、可访问名计数与工具栏下方 chips 共同表达；每个有生效值的字段显示一个 chip（`域名状态：正常、即将到期`；超过 2 个值显示前两个 +“等 N 项”，`title` 给出完整列表；点击移除清空该列全部值）。保留搜索、分类、`attention` 与仅看已选 chip 及“清除全部”。
 
 ### 顶部工具栏与窄屏
 
 - 桌面（>800px 表格视图）：移除工具栏“筛选”按钮及 `FilterPanel`，保留分类下拉、全局搜索（`q`，250ms 防抖）、显示选项、按清单勾选、计数；`mobile-sort`/`mobile-select-all` 仍只在窄屏出现。顶部搜索查跨列关键词，列头筛选按列枚举值，两者分工不同、不重复同一条件。
-- 窄屏（≤800px 卡片视图）：工具栏显示“筛选”按钮（有生效列筛选时显示 `筛选（N）` 计数；`expiry` 不计入该计数），点击打开锚定在按钮上的固定高度 380px 字段页签面板（`AnchoredPopover`，`maxWidth=520`，不显示重复标题；顶部 4 个字段页签域名状态/账号状态/注册商/账号替代标题并带已选计数徽标，一次只显示当前字段的图标化操作栏 + 搜索 + 唯一滚动清单，底栏固定跨字段已选摘要 + 清空全部 + 完成）。页签支持方向键/Home/End，≤360px 为 2×2 网格；切换页签保留各字段选择与搜索词；当前字段“清空”只清该字段，底栏“清空全部”清所有字段；关闭方式与焦点规则同锚定气泡；≤640px 相对工具栏卡片两侧 8px，390/320 无横向溢出。
-- 到期条件兼容与 chip：`DOMAIN_COLUMN_FILTERS` 与窄屏分组不再含 `expiry`；URL/query 的 `expiry` 多值解析、列表/导出/统计过滤、facets 对其他字段的计数与客户端“仅看已选”到期窗口语义保持不变。概览“查看即将到期”进入 `/domains?expiry=30d` 时在工具栏下方显示“到期时间：30 天内”字段级 chip，可单独移除；“清空全部”与按清单勾选继续清空 `expiry`。`GET /api/v1/domains/facets` 响应仍保留 `expiry` 字段以兼容既有契约，但界面不再消费该分组的计数。
+- 窄屏（≤800px 卡片视图）：工具栏显示“筛选”按钮（有生效列筛选时显示 `筛选（N）` 计数；`expiry` 不计入该计数），点击打开锚定在按钮上的固定高度 380px 字段页签面板（`AnchoredPopover`，默认 `maxWidth=520`、可调 360–760px 并持久化，`<=640px` 隐藏宽度把手，不显示重复标题；顶部 4 个字段页签域名状态/账号状态/注册商/账号替代标题并带已选计数徽标，一次只显示当前字段的两列图标化操作栏 + 搜索 + 唯一滚动清单，底栏左下角“清除筛选”清所有字段、右侧“导出 N”（当前筛选结果总数，打开既有导出范围弹层）+ 主按钮“完成”，已选摘要为 `sr-only` `aria-live`）。页签支持方向键/Home/End，≤360px 为 2×2 网格；切换页签保留各字段选择与搜索词；关闭方式与焦点规则同锚定气泡；≤640px 相对工具栏卡片两侧 8px，390/320 无横向溢出。
+- 到期条件兼容与 chip：`DOMAIN_COLUMN_FILTERS` 与窄屏分组不再含 `expiry`；URL/query 的 `expiry` 多值解析、列表/导出/统计过滤、facets 对其他字段的计数与客户端“仅看已选”到期窗口语义保持不变。概览“查看即将到期”进入 `/domains?expiry=30d` 时在工具栏下方显示“到期时间：30 天内”字段级 chip，可单独移除；“清除筛选”与按清单勾选继续清空 `expiry`。`GET /api/v1/domains/facets` 响应仍保留 `expiry` 字段以兼容既有契约，但界面不再消费该分组的计数。
 - 列头隐藏的可选列（当前为“账号”）：列隐藏后不显示入口，已生效的 `accountId` 筛选与 chips 保留；通过 chip 或“清除全部”移除，或在显示选项中重新显示账号列后编辑。多账号筛选不显示单账号作用域条；仅恰选 1 个账号时保留现有账号作用域条（“查看全部域名”清空 `accountId`）。
 
 ### 多值 URL 与状态
@@ -115,4 +115,4 @@ flowchart TB
 - `pnpm openapi:generate` 更新快照；`pnpm check`（shared/server/desktop/web/ops/windows/electron 测试与 Biome/TypeScript）与 `pnpm build`（首屏预算）通过。
 - 共享/服务端测试覆盖单值与重复参数解析、去重/非法值、字段内 OR 与字段间 AND、多值导出过滤、facets 计数排除自身/遵循其他条件与分类设置、旧测试查询类型更新。
 - 前端单测覆盖筛选 URL 读写/规范化、chip 汇总、客户端 `matchesClientFilters` 多值 OR/到期窗口、选项搜索与“保留已选零计数”规则；构建设施无新增一次性表格样式。
-- 实际入口 `http://127.0.0.1:8765/` 重启加载最新构建后走查 1280+ 与 390：列头文案/排序/帮助/漏斗/列宽把手命中区互不重叠且文案不溢出；气泡锚定/上下翻转/抽屉避让/Esc/点外/回焦；多选即时更新 URL/列表/chips/计数与面板内保持；清空单列与清除全部；隐藏账号列、刷新与返回还原、导出当前筛选；窄屏分组面板与无横向溢出；列宽/列顺序/排序/右键菜单/批量条回归；实际查看截图并记录控制台与日志无错误。
+- 实际入口 `http://127.0.0.1:8765/` 重启加载最新构建后走查 1280+ 与 390：筛选弹窗宽度拖动/键盘/恢复与刷新持久化、底栏左下角清除筛选与右侧导出计数/完成单行、导出打开既有范围弹层预选筛选与 XLSX、列头文案/排序/帮助/漏斗/列宽把手命中区互不重叠且文案不溢出；气泡锚定/上下翻转/抽屉避让/Esc/点外/回焦；多选即时更新 URL/列表/chips/计数与面板内保持；清除当前字段与清除全部；隐藏账号列、刷新与返回还原、导出当前筛选；窄屏分组面板与无横向溢出；列宽/列顺序/排序/右键菜单/批量条回归；实际查看截图并记录控制台与日志无错误。

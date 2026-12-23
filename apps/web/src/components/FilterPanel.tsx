@@ -1,5 +1,14 @@
 import type { ReactNode } from "react";
+import type { PopoverWidthConfig } from "../lib/popover-width.js";
 import { AnchoredPopover, type PopoverDismissReason } from "./AnchoredPopover.js";
+
+const ACCOUNT_FILTER_RESIZE = {
+  storageKey: "domain-dashboard.filter-popover-width:account",
+  label: "调整筛选面板宽度",
+  defaultWidth: 520,
+  minWidth: 360,
+  maxWidth: 760,
+} satisfies PopoverWidthConfig;
 
 /** 工具栏筛选气泡：固定标题 + 可滚动字段区 + 固定底栏，复用共享气泡外壳。 */
 export function FilterPanel({
@@ -20,7 +29,8 @@ export function FilterPanel({
       className="filter-panel"
       label={title}
       anchorRef={anchorRef}
-      maxWidth={520}
+      maxWidth={ACCOUNT_FILTER_RESIZE.defaultWidth}
+      resize={ACCOUNT_FILTER_RESIZE}
       onDismiss={(reason) => onCancel(reason)}
     >
       <div className="panel-title">{title}</div>

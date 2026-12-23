@@ -1,4 +1,12 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  clampPopoverWidth,
+  clearPopoverWidth,
+  loadPopoverWidth,
+  type PopoverWidthConfig,
+  savePopoverWidth,
+} from "../lib/popover-width.js";
+import { PopoverResizeHandle } from "./PopoverResizeHandle.js";
 import { useAnchoredPopover } from "./useAnchoredPopover.js";
 
 type AnchoredTarget = { readonly current: HTMLElement | null };
@@ -10,6 +18,7 @@ export function AnchoredPopover({
   anchorRef,
   fallbackAnchorRef,
   maxWidth,
+  resize,
   className,
   label,
   onDismiss,
@@ -18,13 +27,44 @@ export function AnchoredPopover({
   anchorRef?: AnchoredTarget;
   fallbackAnchorRef?: AnchoredTarget;
   maxWidth: number;
+  resize?: PopoverWidthConfig;
   className?: string;
   label: string;
   onDismiss?: (reason: PopoverDismissReason) => void;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
-  useAnchoredPopover({ panelRef, anchorRef, fallbackAnchorRef, maxWidth });
+  const [resizedWidth, setResizedWidth] = useState(() =>
+    resize ? loadPopoverWidth(resize.storageKey, resize) : maxWidth,
+  );
+  const previewWidth = useCallback(
+    (next: number) => {
+      if (!resize) return;
+      setResizedWidth(clampPopoverWidth(next, resize));
+    },
+    [resize],
+  );
+  const commitWidth = useCallback(
+    (next: number) => {
+      if (!resize) return;
+      const clamped = clampPopoverWidth(next, resize);
+      setResizedWidth(clamped);
+      savePopoverWidth(resize.storageKey, clamped);
+    },
+    [resize],
+  );
+  const resetWidth = useCallback(() => {
+    if (!resize) return;
+    setResizedWidth(resize.defaultWidth);
+    clearPopoverWidth(resize.storageKey);
+  }, [resize]);
+  const activeMaxWidth = resize ? resizedWidth : maxWidth;
+  useAnchoredPopover({
+    panelRef,
+    anchorRef,
+    fallbackAnchorRef,
+    maxWidth: activeMaxWidth,
+  });
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
@@ -67,6 +107,15 @@ export function AnchoredPopover({
     >
       <span className="popover-arrow" aria-hidden="true" />
       {children}
+      {resize ? (
+        <PopoverResizeHandle
+          config={resize}
+          width={resizedWidth}
+          onPreview={previewWidth}
+          onCommit={commitWidth}
+          onReset={resetWidth}
+        />
+      ) : null}
     </div>
   );
 }

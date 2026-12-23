@@ -10,7 +10,7 @@
 | --- | --- |
 | 参考实现 | [`FilterOptionList.tsx`](../../apps/web/src/components/table/FilterOptionList.tsx) 的复选值清单、值搜索与加载/错误/空态；[`ColumnFilterPopover.tsx`](../../apps/web/src/components/table/ColumnFilterPopover.tsx) 与 [`DomainFilterPanel.tsx`](../../apps/web/src/components/DomainFilterPanel.tsx) 的锚定气泡三段式；[`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 的 URL 多值写入与 facets 刷新 |
 | 复用原语 | `AnchoredPopover`、`.column-filter-search*`、`.filter-option-list`/`.filter-option*`、`.panel-actions`、`.btn btn-secondary btn-sm`、`setDomainFilterParam`、`toggleOrderedFilterValue`、`useDomainFacets` 的 `placeholderData` |
-| 新增/扩展共享层 | `FilterOptionList` 移除 `searchableThreshold`，始终渲染搜索框；提供三态全选 checkbox、反选与 `onSelectionChange(ids)` 批量回调；`ColumnFilterPopover`/`DomainFilterGroup` 透传 `onSelectionChange`；`domain-filters.ts` 新增 `normalizeOrderedFilterValues` 供批量结果一次规范化写入。2026-12-23 布局增强将批量控件迁入固定图标化操作栏 `.filter-option-actions`，新增 `onClear`、行级“仅看此项”、窄屏字段页签与固定 380px 外框，详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md) |
+| 新增/扩展共享层 | `FilterOptionList` 移除 `searchableThreshold`，始终渲染搜索框；提供三态全选 checkbox、反选与 `onSelectionChange(ids)` 批量回调；`ColumnFilterPopover`/`DomainFilterGroup` 透传 `onSelectionChange`；`domain-filters.ts` 新增 `normalizeOrderedFilterValues` 供批量结果一次规范化写入。2026-12-23 布局增强将批量控件迁入固定图标化操作栏 `.filter-option-actions`，新增行级“仅看此项”、窄屏字段页签与固定 380px 外框，详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)；反馈修订又将操作栏收敛为“全选(N)/反选”两列，清除筛选移至共享底栏左下角（`FilterPopoverFooter`），并增加筛选弹窗宽度调整与导出计数入口 |
 | 与参考实现的差异 | 搜索框不再按候选数量决定显隐，所有列头筛选与窄屏分组筛选统一始终显示；全选/反选只操作当前搜索过滤后可见的选项，搜索外已选值保留；批量动作只触发一次 URL 更新，不影响原有单行勾选、清空、chips、facets 计数与关闭回焦语义 |
 
 ## 目标与用户结果
@@ -35,20 +35,20 @@
 
 ### 全选与反选
 
-- 顶部固定图标化操作栏 `.filter-option-actions`（搜索框上方，不随值清单滚动）：
-  - 左侧为三列等宽操作中的原生 checkbox + 文字 `全选(N)`：仅当当前可见选项（搜索过滤后）全部选中时为 `checked`，部分选中时为 `indeterminate`，无可见选项时为未选中并禁用；可访问名称与 `title` 说明作用于当前显示的选项（含字段名称与数量）。
-  - 中间为带 `swap` 图标的“反选”按钮，点击切换当前所有可见选项的选中状态；无可见选项时禁用，`title` 说明作用于当前显示的 N 项。
-  - 右侧为带 `trash` 图标的“清空”按钮，只清空当前字段已选值；无选择时禁用。
+- 顶部固定图标化操作栏 `.filter-option-actions`（搜索框上方，不随值清单滚动），两列等宽：
+  - 左侧为原生 checkbox + 文字 `全选(N)`：仅当当前可见选项（搜索过滤后）全部选中时为 `checked`，部分选中时为 `indeterminate`，无可见选项时为未选中并禁用；可访问名称与 `title` 说明作用于当前显示的选项（含字段名称与数量）。
+  - 右侧为带 `swap` 图标的“反选”按钮，点击切换当前所有可见选项的选中状态；无可见选项时禁用，`title` 说明作用于当前显示的 N 项。
+  - 清除动作不在此操作栏：统一由底栏左下角“清除筛选”提供（FilterPopoverFooter），列头清当前字段、窄屏清全部字段；无选择时禁用，点击后保持面板打开。原右侧 `trash`“清空”按钮已移除。
 - 作用域固定为“当前可见选项”（`visibleOptions`）：搜索词为空时等同于当前字段全部可选值；搜索有词时只影响匹配项，**搜索外已选值保持不变**。全选在部分选中时点击会选中全部可见项；全部已选时点击取消全部可见项（原生 checkbox 标准三态行为）。
-- 当首次加载中时操作栏仍占位并禁用，显示 `全选(…)`；查询无匹配时禁用全选/反选并显示“没有匹配的选项”；有选中值时“清空”仍可用。
+- 当首次加载中时操作栏仍占位并禁用，显示 `全选(…)`；查询无匹配时禁用全选/反选并显示“没有匹配的选项”；有选中值时底栏“清除筛选”仍可用。
 - 单行仍由 `onToggle(option.id)` 处理；批量动作在 `FilterOptionList` 内计算新的选中 ID 集合，调用 `onSelectionChange(ids)` 一次性提交。父页面 `DomainsPage` 用 `normalizeOrderedFilterValues(ids, columnFilterOptionOrder(key))` 规范化并在一次 `updateParams(..., { preservePopovers: true })` 中写入 URL（`replace`、`page=1`），避免逐项更新造成多次请求/闪烁。行悬停/键盘聚焦的“仅看此项”通过 `onSelectionChange([option.id])` 同样一次写入，只保留该字段该值。
-- 焦点与面板：点击全选/反选/清空/“仅看此项”后焦点留在原控件，面板保持打开；已选计数、漏斗 `aria-pressed`、chips、列表与 facets 计数同步更新；关闭/清空/回焦语义不变。
+- 焦点与面板：点击全选/反选/“仅看此项”或底栏“清除筛选”后焦点留在原控件（清除后焦点留在底栏按钮，清空使按钮禁用时按原生按钮禁用规则处理），面板保持打开；已选计数（`sr-only` 实时播报）、漏斗 `aria-pressed`、chips、列表与 facets 计数同步更新；关闭/清除/回焦语义不变。
 
 ### 状态与边界
 
 - URL/API 不变：字段内选中的多个值仍按重复查询参数输出、按固定顺序规范化；清空最后一个值删除参数；旧单值与 `expiry` 兼容逻辑不变。
 - facets 首次加载中：搜索框可见、操作栏禁用并显示 `全选(…)`、列表区显示加载提示；出错时保留错误提示与重试按钮及可勾选兜底清单，操作栏可继续操作；计数不伪造。搜索/操作栏/底栏固定在滚动区外，外框统一 380px 不跳动。
-- 窄屏面板：顶部 4 个字段页签替代标题，一次只显示当前字段的 `FilterOptionList`（固定操作栏 + 始终搜索 + 唯一滚动清单），当前字段“清空”只清该字段，底栏“清空全部/完成”固定；页签带已选计数徽标；390/320 无横向溢出，320 下页签为 2×2 网格。
+- 窄屏面板：顶部 4 个字段页签替代标题，一次只显示当前字段的 `FilterOptionList`（两列操作栏 + 始终搜索 + 唯一滚动清单），底栏左下角“清除筛选”清所有字段、右侧“导出 N”+ 主按钮“完成”固定；页签带已选计数徽标；390/320 无横向溢出，320 下页签为 2×2 网格；筛选弹窗宽度可调并持久化（360–760px，`<=640px` 隐藏把手）。
 
 ## 机制图
 
@@ -56,8 +56,8 @@
 flowchart TB
   U["用户打开列头筛选或窄屏分组筛选"] --> S["FilterOptionList 始终渲染搜索框<br/>不再按候选数决定是否显示"]
   S --> Q["输入搜索词：按 label / id 过滤 visibleOptions"]
-  Q --> B["固定图标化操作栏：全选(N) / 反选 / 清空<br/>全选三态，反选只作用于 visibleOptions"]
-  B -->|点击全选/反选/清空或仅看此项| N["计算新的选中 ID 集合<br/>搜索外已选值保留（仅看此项只保留该值）"]
+  Q --> B["固定图标化操作栏：全选(N) / 反选<br/>全选三态，反选只作用于 visibleOptions"]
+  B -->|点击全选/反选/仅看此项/底栏清除筛选| N["计算新的选中 ID 集合<br/>搜索外已选值保留（仅看此项只保留该值）"]
   N --> W["onSelectionChange(ids)<br/>normalizeOrderedFilterValues 后一次写入 URL（replace，page=1）"]
   W --> R["列表与 facets 重新请求（保留上一份计数）<br/>chips、漏斗状态、已选计数同步"]
   S --> C["单行 checkbox / 清空 / 关闭"]
@@ -80,4 +80,4 @@ flowchart TB
 ## 验收
 
 - `pnpm check`、`pnpm build`（首屏预算）通过；`normalizeOrderedFilterValues` 有单元测试。
-- 实际入口 `http://127.0.0.1:8765/` 走查 1280 与 390：4 个列头筛选（含候选很少的域名状态/账号状态）与窄屏 4 个分组始终显示搜索框；搜索过滤、无匹配禁用全选/反选、全选三态、取消全选、反选与搜索外已选保留；批量动作只更新一次 URL 且面板保持打开；清空/chips/关闭回焦回归；控制台与服务端日志无错误；用户验收。
+- 实际入口 `http://127.0.0.1:8765/` 走查 1280 与 390：4 个列头筛选（含候选很少的域名状态/账号状态）与窄屏 4 个分组始终显示搜索框；搜索过滤、无匹配禁用全选/反选、全选三态、取消全选、反选与搜索外已选保留；批量动作只更新一次 URL 且面板保持打开；底栏左下角清除筛选、右侧导出计数/完成与宽度调整持久化；关闭回焦回归；控制台与服务端日志无错误；用户验收。

@@ -1,6 +1,6 @@
 ## SPEC-0028：域名列表列头多选筛选
 
-- 状态：Implemented（2026-12-23 用户验收通过）
+- 状态：Implemented（2026-12-23 用户验收通过；2026-12-23 后续筛选器布局与底栏修订见 [SPEC-0031](0031-filter-popover-fixed-frame.md) R2：操作栏移除“清空”并由底栏左下角“清除筛选”承担，筛选弹窗支持宽度调整与导出计数入口）
 - 日期：2026-12-23
 - 关联：[设计说明（域名列表列头多选筛选）](../design/domain-column-filters.md)、[前端表格设计与开发规范](../design/frontend-table-design.md)、[锚定气泡面板与可复用三段式设计](../design/anchored-popover-panels.md)、[表格筛选与批量操作差距清单与方案](../design/table-filter-bulk-gap-inventory.md)、[API 契约](../design/api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
 

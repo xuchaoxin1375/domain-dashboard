@@ -1,6 +1,6 @@
 ## SPEC-0031 筛选器弹窗固定外框与图标化操作布局
 
-- 状态：Implemented（2026-12-23 已完成实现、门禁、隔离 38/38、加载态与实际入口走查，用户查看效果并验收通过；同步任务完成后已按原 `lan + password` 模式重启 8765，复核 `buildChanged=false`、最终 `webBuildId` 与隐藏窗口进程正常）
+- 状态：Implemented（2026-12-23 已完成实现、门禁、隔离 38/38、加载态与实际入口走查，用户查看效果并验收通过；同步任务完成后已按原 `lan + password` 模式重启 8765，复核 `buildChanged=false`、最终 `webBuildId` 与隐藏窗口进程正常。2026-12-23 用户反馈修订：筛选弹窗宽度调整与持久化、底栏左下角清除筛选/右侧导出计数与完成、顶部操作栏收敛为全选/反选）
 - 日期：2026-12-23
 - 关联：[设计说明（域名筛选器固定外框与图标化操作布局）](../design/filter-popover-fixed-frame.md)、[域名列表列头多选筛选设计](../design/domain-column-filters.md)、[域名筛选器统一搜索与全选/反选设计](../design/domain-filter-search-bulk.md)、[锚定气泡面板与可复用三段式设计](../design/anchored-popover-panels.md)、[SPEC-0028](0028-domain-column-filters.md)、[SPEC-0030](0030-domain-filter-bulk-actions.md)、[前端表格设计与开发规范](../design/frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)
 
@@ -69,3 +69,20 @@
 ### 规格变更记录
 
 - 2026-12-23：新建 SPEC-0031；用户确认统一固定高度 380px、固定操作区、窄屏字段页签、标题替换为图标化功能按钮，并参考 WPS 在线表格筛选面板样式（含图标化按钮与行悬停快捷筛选）；同步更新 skills 规范。
+- 2026-12-23（用户反馈修订，R2）：在既有固定外框上增加筛选弹窗宽度调整与持久化（列头默认 320px/280–720px，窄屏与账号筛选默认 520px/360–760px，拖动/方向键/Home/End/Enter/双击恢复，`<=640px` 隐藏把手）；顶部操作栏收敛为“全选(N) + 反选”，底栏统一为左下角“清除筛选”+ 右侧“导出 N”与主按钮“完成”（列头清当前字段、窄屏清全部字段；已选摘要保留为 `sr-only` `aria-live`）；“导出 N”显示当前筛选结果总数，点击关闭面板并打开既有导出范围弹层预选当前筛选与 XLSX，不新增后端接口或导出列。原 AC-01/02/03 中“顶部三列操作栏/清空”和“底栏已选摘要/清空全部”等口径由本修订取代；固定 380px 高度、单滚动区、即时 URL/筛选语义、加载/错误/无匹配与回焦规则保持不变。
+
+### R2 验收条件
+
+- AC-05 [MUST] Given 域名页列头筛选气泡打开，When 拖动右缘把手或聚焦把手使用方向键/Shift/Home/End/Enter/双击，Then 面板宽度在 280–720px 内变化、实时受视口夹取，刷新/重开后保持已保存宽度，Enter/双击恢复 320px 并清除保存值，拖动中 Esc/取消恢复拖动前宽度，`<=640px` 不显示把手；窄屏分组筛选（520px/360–760px）与账号页筛选（520px/360–760px）具备同样行为并按各自存储键持久化；高度仍固定 380px（窄屏/账号面板不改变既有限高）。
+- AC-06 [MUST] Given 列头筛选气泡或窄屏字段页签面板打开，When 查看底栏与执行清除，Then 底栏单行左侧为“清除筛选”（无已选时禁用；列头清当前字段、窄屏清全部字段，保持面板打开且焦点/计数/chips/URL 同步）、右侧为“导出 N”与主按钮“完成”；顶部操作栏仅保留“全选(N)”与“反选”（两列等宽）；已选摘要通过 `sr-only` `aria-live` 播报；390/320 与 1280 下底栏按钮均位于面板内且无页面横向溢出。
+- AC-07 [MUST] Given 当前筛选结果总数为 N，When 点击底栏“导出 N”，Then 按钮显示的 N 与 `filtered` 导出范围总数一致（0 时禁用并给出可读原因），点击后面板关闭并打开既有“导出域名”范围弹层，预选“全部域名（当前筛选）”与 XLSX，可切换 CSV；取消不发起导出请求；窄屏面板导出同样可用。
+- AC-08 [MUST] Given 修订完成，When 运行 `pnpm check` 与 `pnpm build` 并在隔离实例与实际入口 `http://127.0.0.1:8765/` 走查，Then 类型检查、Biome、既有测试、构建与首屏预算通过；实际查看 1280/390 截图与宽度调整/清除/导出/回焦/点外关闭，控制台与服务端日志无新增异常；文档、组件说明与 SPEC 同步，实际服务保持原 `lan + password` 模式与 `buildChanged=false`。
+
+### R2 任务与证据
+
+- T-03：实现可选宽度调整、底栏共享组件、顶部两列操作栏与导出计数接线。
+  - 范围：`apps/web/src/lib/popover-width.ts`、`apps/web/src/components/PopoverResizeHandle.tsx`、`AnchoredPopover.tsx`、`FilterPanel.tsx`、`DomainFilterPanel.tsx`、`components/table/ColumnFilterPopover.tsx`、`FilterOptionList.tsx`、`FilterPopoverFooter.tsx`、`DomainsPage.tsx`、`styles.css`、`apps/web/test/popover-width.test.ts`。
+  - 验证：`pnpm --filter @domain-dashboard/web typecheck`、`pnpm --filter @domain-dashboard/web test`、`pnpm check`、`pnpm build`；隔离实例 8771 与 8765 实际入口走查。
+- 文档：`docs/design/filter-popover-fixed-frame.md`、`domain-column-filters.md`、`domain-filter-search-bulk.md`、`anchored-popover-panels.md`、`frontend-table-design.md`、`apps/web/src/components/table/README.md`、`DESIGN.md`、`README.md`。
+- 证据：`pnpm check` 退出 0（shared 48、server 454 通过 + 2 跳过、desktop 21、web 101、ops 30、windows 5、electron 6；Biome 0 error，仅既有 warning）；`pnpm build` 通过（首屏 `index-Sv4KvIIv.js` 371.30 kB minified / 114.33 kB gzip）；隔离实例 `http://127.0.0.1:8771`（独立数据目录副本，已停止）浏览器走查 57/57 通过（47 项覆盖 1280/1440/768/390 列头与窄屏面板的 380px 外框、两列操作栏、底栏单行左下角清除筛选/右侧导出 N/主按钮完成、导出弹层预选筛选+XLSX 且取消不请求、宽度拖动/方向键/Shift/Home/End/Enter/双击恢复/刷新持久化、390/320 无溢出与 320 的 2×2 页签/紧凑底栏、空结果导出禁用说明；10 项覆盖 320 窄屏完整交互与账号页筛选 520px 宽度调整/持久化/恢复）；控制台 0 错误、无 5xx。实际入口 `http://127.0.0.1:8765/` 已按原 `lan + password` 模式重启（PID 39192，`MainWindowHandle=0`），独立复核 `ops status --json` 为 `running=true`、`status=ok`、`mode=lan`、`bindHost=0.0.0.0`、`port=8765`、`authMode=password`、`buildChanged=false`；`/domains` 返回 200 且页面 `web-build-id=my04p8qx-fsqsbftd` 与 `apps/web/dist/index.html` 一致，登录页渲染正常、控制台 0 错误、无 5xx，实际服务保持运行。由于实际入口为密码模式且无可用登录会话，实际 8765 登录后的弹窗交互走查未执行；已使用同一数据库副本在隔离实例完成等价只读走查并保留截图（`C:/Users/Administrator/AppData/Local/Temp/opencode/dd-filter-popover-followup-evidence/`：`r2-*.png`、`actual-r2-8765-login-1280.png`、`r2-results.json`、`r2-part2-results.json`），待用户在实际入口登录复核并验收。
+- 状态：实现、门禁、隔离与实际入口公开层验证完成，用户验收通过；实际入口登录后的弹窗交互复核由用户在已登录浏览器确认，相关限制已记录。

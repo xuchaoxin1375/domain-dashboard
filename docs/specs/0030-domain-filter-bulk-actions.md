@@ -1,6 +1,6 @@
 ## SPEC-0030：域名筛选器统一搜索与全选/反选
 
-- 状态：Implemented（2026-12-23 用户查看效果并验收通过）
+- 状态：Implemented（2026-12-23 用户查看效果并验收通过；2026-12-23 后续筛选器布局与底栏修订见 [SPEC-0031](0031-filter-popover-fixed-frame.md) R2：操作栏移除“清空”并由底栏左下角“清除筛选”承担，筛选弹窗支持宽度调整与导出计数入口）
 - 日期：2026-12-23
 - 关联：[设计说明（域名筛选器统一搜索与全选/反选）](../design/domain-filter-search-bulk.md)、[域名列表列头多选筛选设计](../design/domain-column-filters.md)、[SPEC-0028](0028-domain-column-filters.md)、[前端表格设计与开发规范](../design/frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)
 
@@ -69,4 +69,4 @@
 
 - 2026-12-23：新建 SPEC-0030；用户确认仅增强域名筛选器，搜索框统一始终显示（不按候选数量显隐），全选/反选作用于当前可见选项，账号页筛选保持不变。
 - 2026-12-23：实现完成并通过 `pnpm check`、`pnpm build`、隔离实例 24/24、实际入口 24/24；恢复 lan/password 模式；用户验收通过，状态更新为 Implemented。
-- 2026-12-23 布局增强：按 [SPEC-0031](0031-filter-popover-fixed-frame.md) 与 [域名筛选器固定外框与图标化操作布局设计](../design/filter-popover-fixed-frame.md) 将搜索/全选/反选/清空迁入固定 380px 外框与图标化操作栏，窄屏改为字段页签 + 单字段面板，新增行级“仅看此项”；本规格的搜索/批量语义与证据保持有效，布局与控件位置以 SPEC-0031 为准。
+- 2026-12-23 布局增强：按 [SPEC-0031](0031-filter-popover-fixed-frame.md) 与 [域名筛选器固定外框与图标化操作布局设计](../design/filter-popover-fixed-frame.md) 将搜索/全选/反选迁入固定 380px 外框与图标化操作栏，窄屏改为字段页签 + 单字段面板，新增行级“仅看此项”；2026-12-23 反馈修订（SPEC-0031 R2）将“清空”移至底栏左下角“清除筛选”，顶部操作栏收敛为全选/反选，并增加筛选弹窗宽度调整与底栏“导出 N”计数入口；本规格的搜索/批量语义与证据保持有效，布局与控件位置以 SPEC-0031 为准。

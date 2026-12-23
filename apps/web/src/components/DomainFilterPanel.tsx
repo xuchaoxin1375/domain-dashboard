@@ -1,7 +1,16 @@
 import { type KeyboardEvent, useId, useState } from "react";
-import { Icon } from "../lib/icons.js";
+import type { PopoverWidthConfig } from "../lib/popover-width.js";
 import { AnchoredPopover, type PopoverDismissReason } from "./AnchoredPopover.js";
 import { type ColumnFilterOption, FilterOptionList } from "./table/FilterOptionList.js";
+import { FilterPopoverFooter } from "./table/FilterPopoverFooter.js";
+
+const GROUP_FILTER_RESIZE = {
+  storageKey: "domain-dashboard.filter-popover-width:group",
+  label: "调整筛选面板宽度",
+  defaultWidth: 520,
+  minWidth: 360,
+  maxWidth: 760,
+} satisfies PopoverWidthConfig;
 
 export interface DomainFilterGroup {
   key: string;
@@ -10,7 +19,6 @@ export interface DomainFilterGroup {
   selected: readonly string[];
   onToggle: (id: string) => void;
   onSelectionChange: (ids: readonly string[]) => void;
-  onClear: () => void;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -25,11 +33,15 @@ export function DomainFilterPanel({
   groups,
   onClose,
   onClearAll,
+  exportCount,
+  onExport,
 }: {
   anchorRef: { readonly current: HTMLElement | null };
   groups: readonly DomainFilterGroup[];
   onClose: (reason?: PopoverDismissReason) => void;
   onClearAll: () => void;
+  exportCount: number;
+  onExport: () => void;
 }) {
   const baseId = useId();
   const [activeKey, setActiveKey] = useState(groups[0]?.key ?? "");
@@ -68,7 +80,8 @@ export function DomainFilterPanel({
       className="filter-panel domain-filter-panel"
       label="筛选域名"
       anchorRef={anchorRef}
-      maxWidth={520}
+      maxWidth={GROUP_FILTER_RESIZE.defaultWidth}
+      resize={GROUP_FILTER_RESIZE}
       onDismiss={(reason) => onClose(reason)}
     >
       <div className="import-tabs domain-filter-tabs" role="tablist" aria-label="筛选字段">
@@ -107,29 +120,21 @@ export function DomainFilterPanel({
             selected={group.selected}
             onToggle={group.onToggle}
             onSelectionChange={group.onSelectionChange}
-            onClear={group.onClear}
             loading={group.loading}
             error={group.error}
             onRetry={group.onRetry}
           />
         </div>
       ))}
-      <div className="panel-actions domain-filter-actions">
-        <span className="column-filter-selected" aria-live="polite">
-          {selectedCount > 0 ? `已选 ${selectedCount} 项` : "未选择值"}
-        </span>
-        <button
-          className="btn btn-ghost btn-sm"
-          type="button"
-          disabled={selectedCount === 0}
-          onClick={onClearAll}
-        >
-          <Icon name="trash" size={13} /> 清空全部
-        </button>
-        <button className="btn btn-secondary btn-sm" type="button" onClick={() => onClose()}>
-          <Icon name="check" size={13} /> 完成
-        </button>
-      </div>
+      <FilterPopoverFooter
+        className="domain-filter-actions"
+        clearDisabled={selectedCount === 0}
+        onClear={onClearAll}
+        summary={selectedCount > 0 ? `已选 ${selectedCount} 项` : "未选择值"}
+        exportCount={exportCount}
+        onExport={onExport}
+        onDone={() => onClose()}
+      />
     </AnchoredPopover>
   );
 }

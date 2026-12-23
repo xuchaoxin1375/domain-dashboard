@@ -517,10 +517,16 @@ export function DomainsPage() {
     ];
   }
 
-  function openExportDialog(format: DomainExportFormat) {
+  function openExportDialog(format: DomainExportFormat, scope?: "filtered" | "selected") {
     setExportFormat(format);
-    setExportScope(selectedOnly && selected.size > 0 ? "selected" : "filtered");
+    setExportScope(scope ?? (selectedOnly && selected.size > 0 ? "selected" : "filtered"));
     setExportOpen(true);
+  }
+
+  function exportFilteredFromPopover() {
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    openExportDialog("xlsx", "filtered");
   }
 
   async function doExport() {
@@ -755,7 +761,6 @@ export function DomainsPage() {
       selected: columnFilterValues(meta.key),
       onToggle: (id: string) => toggleColumnFilterValue(meta.key, id),
       onSelectionChange: (ids: readonly string[]) => setColumnFilterValues(meta.key, ids),
-      onClear: () => clearColumnFilter(meta.key, { preservePopovers: true }),
       loading: state.loading,
       error: state.error,
       onRetry: state.onRetry,
@@ -912,6 +917,8 @@ export function DomainsPage() {
           onSelectionChange={(ids) => setColumnFilterValues(columnFilter, ids)}
           onClear={() => clearColumnFilter(columnFilter, { preservePopovers: true })}
           onClose={(reason) => closeColumnFilter(columnFilter, reason)}
+          exportCount={total}
+          onExport={exportFilteredFromPopover}
           loading={activeColumnFilterState.loading}
           error={activeColumnFilterState.error}
           onRetry={activeColumnFilterState.onRetry}
@@ -1228,6 +1235,8 @@ export function DomainsPage() {
             groups={columnFilterGroups}
             onClose={closeFallbackFilter}
             onClearAll={clearAllColumnFilters}
+            exportCount={total}
+            onExport={exportFilteredFromPopover}
           />
         ) : null}
         {displayOpen ? (

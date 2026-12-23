@@ -9,8 +9,9 @@ export interface ColumnFilterOption {
 }
 
 /**
- * 列头/窄屏筛选共用的值清单：固定图标化操作栏（全选/反选/清空）与搜索框、唯一滚动的复选值清单。
+ * 列头/窄屏筛选共用的值清单：固定图标化操作栏（全选/反选）与搜索框、唯一滚动的复选值清单。
  * 全选/反选只作用于当前搜索可见选项；单行悬停或键盘聚焦时提供“仅看此项”快捷筛选。
+ * 清除筛选统一位于底栏左下角，由 FilterPopoverFooter 提供。
  */
 export function FilterOptionList({
   label,
@@ -18,7 +19,6 @@ export function FilterOptionList({
   selected,
   onToggle,
   onSelectionChange,
-  onClear,
   loading = false,
   error = null,
   onRetry,
@@ -28,7 +28,6 @@ export function FilterOptionList({
   selected: readonly string[];
   onToggle: (id: string) => void;
   onSelectionChange: (ids: readonly string[]) => void;
-  onClear: () => void;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -111,15 +110,6 @@ export function FilterOptionList({
           onClick={() => onSelectionChange(applyFilterSelection(selected, visibleIds, "invert"))}
         >
           <Icon name="swap" size={14} /> 反选
-        </button>
-        <button
-          className="filter-option-action filter-option-action-clear"
-          type="button"
-          disabled={showLoading || selected.length === 0}
-          title={`清空${label}筛选`}
-          onClick={onClear}
-        >
-          <Icon name="trash" size={14} /> 清空
         </button>
       </fieldset>
       <div className="column-filter-search">

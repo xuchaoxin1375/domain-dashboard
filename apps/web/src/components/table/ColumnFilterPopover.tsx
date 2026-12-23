@@ -1,12 +1,21 @@
-import { Icon } from "../../lib/icons.js";
+import type { PopoverWidthConfig } from "../../lib/popover-width.js";
 import { AnchoredPopover, type PopoverDismissReason } from "../AnchoredPopover.js";
 import { type ColumnFilterOption, FilterOptionList } from "./FilterOptionList.js";
+import { FilterPopoverFooter } from "./FilterPopoverFooter.js";
 
 export type { ColumnFilterOption } from "./FilterOptionList.js";
 
+const COLUMN_FILTER_RESIZE = {
+  storageKey: "domain-dashboard.filter-popover-width:column",
+  label: "调整筛选面板宽度",
+  defaultWidth: 320,
+  minWidth: 280,
+  maxWidth: 720,
+} satisfies PopoverWidthConfig;
+
 /**
- * 列头筛选气泡：无重复标题，头部直接是图标化快捷操作（全选/反选/清空），紧接固定搜索与
- * 唯一滚动的复选值清单，底栏显示已选摘要与“完成”。勾选即时生效。
+ * 列头筛选气泡：无重复标题，头部是图标化快捷操作（全选/反选），紧接固定搜索与
+ * 唯一滚动的复选值清单，底栏左侧清除筛选、右侧导出计数与“完成”。勾选即时生效。
  */
 export function ColumnFilterPopover({
   columnLabel,
@@ -17,6 +26,8 @@ export function ColumnFilterPopover({
   onSelectionChange,
   onClear,
   onClose,
+  exportCount,
+  onExport,
   loading = false,
   error = null,
   onRetry,
@@ -29,6 +40,8 @@ export function ColumnFilterPopover({
   onSelectionChange: (ids: readonly string[]) => void;
   onClear: () => void;
   onClose: (reason?: PopoverDismissReason) => void;
+  exportCount: number;
+  onExport: () => void;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -38,7 +51,8 @@ export function ColumnFilterPopover({
       className="column-filter-panel"
       label={`筛选${columnLabel}`}
       anchorRef={anchorRef}
-      maxWidth={320}
+      maxWidth={COLUMN_FILTER_RESIZE.defaultWidth}
+      resize={COLUMN_FILTER_RESIZE}
       onDismiss={(reason) => onClose(reason)}
     >
       <FilterOptionList
@@ -47,19 +61,19 @@ export function ColumnFilterPopover({
         selected={selected}
         onToggle={onToggle}
         onSelectionChange={onSelectionChange}
-        onClear={onClear}
         loading={loading}
         error={error}
         onRetry={onRetry}
       />
-      <div className="panel-actions column-filter-actions">
-        <span className="column-filter-selected" aria-live="polite">
-          {selected.length > 0 ? `已选 ${selected.length} 项` : "未选择值"}
-        </span>
-        <button className="btn btn-secondary btn-sm" type="button" onClick={() => onClose()}>
-          <Icon name="check" size={13} /> 完成
-        </button>
-      </div>
+      <FilterPopoverFooter
+        className="column-filter-actions"
+        clearDisabled={selected.length === 0}
+        onClear={onClear}
+        summary={selected.length > 0 ? `已选 ${selected.length} 项` : "未选择值"}
+        exportCount={exportCount}
+        onExport={onExport}
+        onDone={() => onClose()}
+      />
     </AnchoredPopover>
   );
 }
