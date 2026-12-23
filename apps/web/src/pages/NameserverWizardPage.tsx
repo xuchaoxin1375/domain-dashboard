@@ -33,6 +33,7 @@ import { StatusBadge } from "../components/StatusBadge.js";
 import { StatusHelpButton } from "../components/StatusHelpButton.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ColumnResizer } from "../components/table/ColumnResizer.js";
+import { TablePagination } from "../components/table/TablePagination.js";
 import {
   FillerBodyCell,
   FillerHeaderCell,
@@ -797,41 +798,12 @@ export function NameserverWizardPage() {
                         ))}
                       </select>
                     </label>
-                    <nav className="pagination" aria-label="候选域名分页">
-                      <button
-                        className="page-btn"
-                        type="button"
-                        aria-label="上一页"
-                        disabled={pickerPage <= 1}
-                        onClick={() => setCandidatePage(pickerPage - 1)}
-                      >
-                        <Icon name="chevronLeft" size={13} />
-                      </button>
-                      {Array.from({ length: Math.min(5, candidateTotalPages) }, (_, index) => {
-                        const candidate =
-                          Math.max(1, Math.min(candidateTotalPages - 4, pickerPage - 2)) + index;
-                        return candidate <= candidateTotalPages ? (
-                          <button
-                            className="page-btn"
-                            type="button"
-                            key={candidate}
-                            aria-current={candidate === pickerPage ? "page" : undefined}
-                            onClick={() => setCandidatePage(candidate)}
-                          >
-                            {candidate}
-                          </button>
-                        ) : null;
-                      })}
-                      <button
-                        className="page-btn"
-                        type="button"
-                        aria-label="下一页"
-                        disabled={pickerPage >= candidateTotalPages}
-                        onClick={() => setCandidatePage(pickerPage + 1)}
-                      >
-                        <Icon name="chevronRight" size={13} />
-                      </button>
-                    </nav>
+                    <TablePagination
+                      page={pickerPage}
+                      totalPages={candidateTotalPages}
+                      label="候选域名分页"
+                      onPageChange={setCandidatePage}
+                    />
                   </div>
                 </div>
                 {selectedCount > 0 ? (

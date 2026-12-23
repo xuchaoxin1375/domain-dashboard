@@ -38,6 +38,7 @@ import { useColumnWidths } from "../lib/use-column-widths.js";
 import { Dialog } from "./Dialog.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
+import { TablePagination } from "./table/TablePagination.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
 const INVOICE_ACTIONS_WIDTH = 76;
@@ -390,9 +391,6 @@ export function OpenproviderBillingDialog({
   const totalPages = Math.max(1, Math.ceil(currentTotal / currentPageSize));
   const start = currentTotal === 0 ? 0 : (currentView.page - 1) * currentPageSize + 1;
   const end = Math.min(currentView.page * currentPageSize, currentTotal);
-  const pageNumbers = Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-    return Math.max(1, Math.min(totalPages - 4, currentView.page - 2)) + index;
-  }).filter((candidate) => candidate <= totalPages);
   const busy = refreshing || listQuery.isFetching;
 
   useEffect(() => {
@@ -519,38 +517,13 @@ export function OpenproviderBillingDialog({
               ))}
             </select>
           </label>
-          <nav className="pagination" aria-label="账单记录分页">
-            <button
-              className="page-btn"
-              type="button"
-              aria-label="上一页"
-              disabled={busy || currentView.page <= 1}
-              onClick={() => changePage(currentView.page - 1)}
-            >
-              <Icon name="chevronLeft" size={13} />
-            </button>
-            {pageNumbers.map((candidate) => (
-              <button
-                className="page-btn"
-                type="button"
-                key={candidate}
-                aria-current={candidate === currentView.page ? "page" : undefined}
-                disabled={busy}
-                onClick={() => changePage(candidate)}
-              >
-                {candidate}
-              </button>
-            ))}
-            <button
-              className="page-btn"
-              type="button"
-              aria-label="下一页"
-              disabled={busy || currentView.page >= totalPages}
-              onClick={() => changePage(currentView.page + 1)}
-            >
-              <Icon name="chevronRight" size={13} />
-            </button>
-          </nav>
+          <TablePagination
+            page={currentView.page}
+            totalPages={totalPages}
+            label="账单记录分页"
+            disabled={busy}
+            onPageChange={changePage}
+          />
         </div>
       </div>
     );

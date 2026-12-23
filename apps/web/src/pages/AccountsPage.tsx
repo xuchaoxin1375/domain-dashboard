@@ -9,7 +9,7 @@ import {
   type SyncRunSkipReason,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError } from "../api/client.js";
 import {
@@ -40,6 +40,7 @@ import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ColumnResizer } from "../components/table/ColumnResizer.js";
+import { TablePagination } from "../components/table/TablePagination.js";
 import {
   FillerBodyCell,
   FillerHeaderCell,
@@ -83,6 +84,7 @@ import {
   type AccountColumnKey,
   useAccountTablePrefs,
 } from "../lib/table-prefs.js";
+import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 
 const ACCOUNT_ACTIONS_COLUMN_WIDTH = 280;
 const ACCOUNT_SELECT_COLUMN_WIDTH = 44;
@@ -179,6 +181,7 @@ export function AccountsPage() {
     getLabel: (key) => ACCOUNT_TABLE_COLUMNS.find((column) => column.key === key)?.label ?? key,
     onMove: prefs.moveColumnTo,
   });
+  const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
   const [displayOpen, setDisplayOpen] = useState(false);
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -631,8 +634,80 @@ export function AccountsPage() {
     }
   }
 
+  const bulkBar =
+    selectedAccounts.length > 0 ? (
+      <section className="bulk-bar" aria-label="账号批量操作">
+        <div>
+          <span className="bulk-count">已选 {selectedAccounts.length} 个账号</span>
+          {bulkSubParts.length > 0 ? (
+            <span className="bulk-sub"> · {bulkSubParts.join(" · ")}</span>
+          ) : null}
+        </div>
+        <div className="bulk-actions">
+          <div className="split-btn">
+            <button
+              className="btn btn-primary btn-sm split-btn-main"
+              type="button"
+              title={
+                bulkSyncDisabled
+                  ? bulkBusyReason || bulkMockHint || "当前不可刷新所选账号"
+                  : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
+              }
+              disabled={bulkSyncDisabled}
+              onClick={() => void refreshSelected()}
+            >
+              <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
+            </button>
+            <button
+              className="btn btn-secondary btn-sm split-btn-toggle"
+              type="button"
+              aria-label="强制刷新所选…"
+              title={
+                bulkSyncDisabled
+                  ? bulkBusyReason || bulkMockHint || "当前不可强制刷新所选账号"
+                  : "强制刷新所选…：忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
+              }
+              disabled={bulkSyncDisabled}
+              onClick={openForceConfirm}
+            >
+              <Icon name="alert" size={15} />
+            </button>
+          </div>
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            disabled={bulkSyncDisabled}
+            aria-busy={pausePending || undefined}
+            onClick={() => void updateSelectedPaused(true)}
+          >
+            跳过全量刷新（{selectedLiveCount}）
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            disabled={bulkSyncDisabled}
+            aria-busy={pausePending || undefined}
+            onClick={() => void updateSelectedPaused(false)}
+          >
+            恢复全量刷新（{selectedLiveCount}）
+          </button>
+          <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
+            <Icon name="x" size={12} /> 清除选择
+          </button>
+        </div>
+      </section>
+    ) : null;
+  const tableShown = accounts.length > 0 && pageAccounts.length > 0;
+
   return (
-    <div className={`page ${selectedAccounts.length > 0 ? "page-with-bulk" : ""}`}>
+    <div
+      className={`page ${selectedAccounts.length > 0 ? "page-with-bulk" : ""}`}
+      style={
+        stickyFooterHeight > 0
+          ? ({ "--sticky-footer-height": `${stickyFooterHeight}px` } as CSSProperties)
+          : undefined
+      }
+    >
       <PageHeader
         title="账号"
         description="Spaceship、Hostinger、OpenProvider、NameSilo、Wix 和 Ultahost 直连真实 API。凭据只存本地密文。"
@@ -1318,7 +1393,8 @@ export function AccountsPage() {
               </tbody>
             </table>
           </section>
-          <div className="table-footer accounts-table-footer">
+          {bulkBar}
+          <div className="table-footer accounts-table-footer" ref={setStickyFooterElement}>
             <span>
               第 {total === 0 ? 0 : start + 1}–{Math.min(start + filters.pageSize, total)} 条，共{" "}
               {total.toLocaleString("zh-CN")} 个账号
@@ -1338,40 +1414,12 @@ export function AccountsPage() {
                   ))}
                 </select>
               </label>
-              <nav className="pagination" aria-label="账号分页">
-                <button
-                  className="page-btn"
-                  type="button"
-                  aria-label="上一页"
-                  disabled={page <= 1}
-                  onClick={() => updateParams({ page: String(page - 1) })}
-                >
-                  <Icon name="chevronLeft" size={13} />
-                </button>
-                {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-                  const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
-                  return candidate <= totalPages ? (
-                    <button
-                      className="page-btn"
-                      type="button"
-                      key={candidate}
-                      aria-current={candidate === page ? "page" : undefined}
-                      onClick={() => updateParams({ page: String(candidate) })}
-                    >
-                      {candidate}
-                    </button>
-                  ) : null;
-                })}
-                <button
-                  className="page-btn"
-                  type="button"
-                  aria-label="下一页"
-                  disabled={page >= totalPages}
-                  onClick={() => updateParams({ page: String(page + 1) })}
-                >
-                  <Icon name="chevronRight" size={13} />
-                </button>
-              </nav>
+              <TablePagination
+                page={page}
+                totalPages={totalPages}
+                label="账号分页"
+                onPageChange={(next) => updateParams({ page: String(next) })}
+              />
             </div>
           </div>
         </div>
@@ -1382,68 +1430,7 @@ export function AccountsPage() {
         凭据不会出现在前端响应、日志或导出文件中；账号配置由配置目录 CSV 管理，在“账号配置”中编辑。
       </p>
 
-      {selectedAccounts.length > 0 ? (
-        <section className="bulk-bar" aria-label="账号批量操作">
-          <div>
-            <span className="bulk-count">已选 {selectedAccounts.length} 个账号</span>
-            {bulkSubParts.length > 0 ? (
-              <span className="bulk-sub"> · {bulkSubParts.join(" · ")}</span>
-            ) : null}
-          </div>
-          <div className="bulk-actions">
-            <div className="split-btn">
-              <button
-                className="btn btn-primary btn-sm split-btn-main"
-                type="button"
-                title={
-                  bulkSyncDisabled
-                    ? bulkBusyReason || bulkMockHint || "当前不可刷新所选账号"
-                    : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
-                }
-                disabled={bulkSyncDisabled}
-                onClick={() => void refreshSelected()}
-              >
-                <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
-              </button>
-              <button
-                className="btn btn-secondary btn-sm split-btn-toggle"
-                type="button"
-                aria-label="强制刷新所选…"
-                title={
-                  bulkSyncDisabled
-                    ? bulkBusyReason || bulkMockHint || "当前不可强制刷新所选账号"
-                    : "强制刷新所选…：忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
-                }
-                disabled={bulkSyncDisabled}
-                onClick={openForceConfirm}
-              >
-                <Icon name="alert" size={15} />
-              </button>
-            </div>
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              disabled={bulkSyncDisabled}
-              aria-busy={pausePending || undefined}
-              onClick={() => void updateSelectedPaused(true)}
-            >
-              跳过全量刷新（{selectedLiveCount}）
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              disabled={bulkSyncDisabled}
-              aria-busy={pausePending || undefined}
-              onClick={() => void updateSelectedPaused(false)}
-            >
-              恢复全量刷新（{selectedLiveCount}）
-            </button>
-            <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
-              <Icon name="x" size={12} /> 清除选择
-            </button>
-          </div>
-        </section>
-      ) : null}
+      {!tableShown ? bulkBar : null}
 
       <Dialog
         open={forceConfirmOpen}

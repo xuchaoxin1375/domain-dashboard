@@ -63,7 +63,7 @@
 ### 验收条件
 
 - AC-01 [MUST]：Given 账号页或域名页已加载，When 点击带 `aria-haspopup="dialog"` 的“筛选”按钮，Then 出现 `.filter-panel.popover-panel` 气泡（`role="dialog"`、`aria-label` 为“筛选账号/筛选域名”），以该按钮为锚点：桌面宽 520px、左缘对齐并视口夹取，`<=640px` 相对工具栏卡片两侧 8px；位于按钮下方间隔 12px，空间不足且上方更大时翻到上方间隔 12px；箭头可见、指向按钮中心并位于面板沿外；标题、字段正文、底栏“取消/应用筛选”为三段式，正文是唯一滚动区且可滚到全部字段，头尾固定；320px 不产生页面横向溢出。
-- AC-02 [MUST]：Given 打开筛选气泡，When 修改字段后取消或应用，Then 修改草稿不改变 URL/结果；取消丢弃草稿、关闭面板并回焦“筛选”触发按钮；应用写入 URL（重置第 1 页）、更新生效 chips/结果、关闭面板并回焦“筛选”触发按钮；重新打开时按已应用值重建草稿；账号页与域名页 5 个字段与既有标签保持；打开显示选项会关闭筛选气泡且反之互斥。
+- AC-02 [MUST]：Given 打开筛选气泡，When 修改字段后取消或应用，Then 修改草稿不改变 URL/结果；取消丢弃草稿、关闭面板并回焦“筛选”触发按钮；应用写入 URL（重置第 1 页）、更新生效 chips/结果、关闭面板并回焦“筛选”触发按钮；重新打开时按已应用值重建草稿；账号页字段与域名页既有字段标签保持（域名页列头筛选后续调整为 4 个字段，到期筛选入口已移除，见 [SPEC-0028](0028-domain-column-filters.md) 变更记录）；打开显示选项会关闭筛选气泡且反之互斥。
 - AC-03 [MUST]：Given 打开显示选项或筛选气泡，When 窗口缩放或触发按钮/工具栏卡片尺寸变化，Then 气泡按同一 `useAnchoredPopover` 逻辑重定位（宽度、水平夹取、上下翻转、最大高度、箭头位置），保持整块在视口内；短视口（如 1280×560）触发按钮靠近底部时两处气泡均翻到按钮上方，无锚点时隐藏箭头回退。
 - AC-04 [MUST]：Given 显示选项面板改造完成，When 执行原有三表显示选项功能与表格回归走查，Then 三页签默认“显示列”、固定三段式、底栏恢复按钮分组、320px 折行、显隐/列顺序/列宽恢复/全局恢复、持久化、键盘/`aria-live`/完成回焦与点外/Esc 不关闭全部保持通过；三张表表头/列宽/单元格协议量测保持现状（域名表既有 OpenProvider 徽标越界仍为基线例外并如实记录）。
 - AC-05 [MUST]：Given 交付前检查文档，When 查看开发指导与可复用设计，Then [anchored-popover-panels.md](../design/anchored-popover-panels.md) 记录气泡几何、三段式骨架、页签模式、参考实现/复用清单、机制图、决策/回滚与验证计划；[DESIGN.md](../../DESIGN.md) 组件规则、[frontend-table-design.md](../design/frontend-table-design.md)、[表格组件 README](../../apps/web/src/components/table/README.md)、[display-options-tabs.md](../design/display-options-tabs.md)、[account-sync-filters-bulk.md](../design/account-sync-filters-bulk.md)、[README.md](../../README.md) 文档索引与 [规格清单](README.md) 同步且相互一致。

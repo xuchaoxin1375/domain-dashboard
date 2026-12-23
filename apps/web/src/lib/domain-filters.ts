@@ -33,13 +33,6 @@ export const DOMAIN_COLUMN_FILTERS = [
     facetKey: "accountDisplayStatus",
   },
   {
-    key: "expiry",
-    param: "expiry",
-    columnLabel: "到期",
-    chipLabel: "到期时间",
-    facetKey: "expiry",
-  },
-  {
     key: "provider",
     param: "provider",
     columnLabel: "注册商",
@@ -65,7 +58,6 @@ const CHIP_ORDER: readonly DomainColumnFilterKey[] = [
   "account",
   "accountStatus",
   "status",
-  "expiry",
 ];
 
 export function isDomainColumnFilterKey(value: string): value is DomainColumnFilterKey {
@@ -288,17 +280,14 @@ export function hasActiveColumnFilters(
   );
 }
 
+/** 计数窄屏筛选入口的可编辑列筛选；`expiry` 已无界面入口，不在此计数（URL 过滤与 chip 仍保留）。 */
 export function countSelectedColumnFilterValues(
-  filters: Pick<
-    DomainListQuery,
-    "provider" | "accountId" | "accountDisplayStatus" | "status" | "expiry"
-  >,
+  filters: Pick<DomainListQuery, "provider" | "accountId" | "accountDisplayStatus" | "status">,
 ): number {
   return (
     (filters.provider?.length ?? 0) +
     (filters.accountId?.length ?? 0) +
     (filters.accountDisplayStatus?.length ?? 0) +
-    (filters.status?.length ?? 0) +
-    (filters.expiry?.length ?? 0)
+    (filters.status?.length ?? 0)
   );
 }

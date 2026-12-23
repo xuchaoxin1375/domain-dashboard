@@ -4,7 +4,6 @@ import {
   DOMAIN_ACCOUNT_STATUS_LABELS,
   DOMAIN_BUCKET_FILTERS,
   DOMAIN_BUCKET_LABELS,
-  DOMAIN_EXPIRY_FILTERS,
   type DomainBucketFilter,
   type DomainSort,
   type DomainSummary,
@@ -16,7 +15,7 @@ import {
   STATUS_LABELS,
   STATUS_ORDER,
 } from "@domain-dashboard/shared";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { DomainExportFormat } from "../api/client.js";
 import {
@@ -45,6 +44,7 @@ import {
   ColumnFilterPopover,
 } from "../components/table/ColumnFilterPopover.js";
 import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js";
+import { TablePagination } from "../components/table/TablePagination.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import {
   countSelectedColumnFilterValues,
@@ -65,6 +65,7 @@ import { Icon } from "../lib/icons.js";
 import { resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
+import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 
 const EXPORT_FORMAT_LABELS: Record<DomainExportFormat, string> = {
   xlsx: "XLSX",
@@ -127,6 +128,7 @@ export function DomainsPage() {
   const effectiveBucket: DomainBucketFilter = filters.bucket ?? defaultBucket;
 
   const [search, setSearch] = useState(filters.q ?? "");
+  const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainSummary>>(new Map());
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -233,8 +235,6 @@ export function DomainsPage() {
         return filters.status ?? [];
       case "accountStatus":
         return filters.accountDisplayStatus ?? [];
-      case "expiry":
-        return filters.expiry ?? [];
       case "provider":
         return filters.provider ?? [];
       case "account":
@@ -248,8 +248,6 @@ export function DomainsPage() {
         return NORMALIZED_STATUSES;
       case "accountStatus":
         return DOMAIN_ACCOUNT_DISPLAY_STATUSES;
-      case "expiry":
-        return DOMAIN_EXPIRY_FILTERS;
       case "provider":
         return PROVIDERS;
       case "account":
@@ -271,8 +269,6 @@ export function DomainsPage() {
         );
       case "status":
         return (filters.status ?? []).map((value) => STATUS_LABELS[value]);
-      case "expiry":
-        return (filters.expiry ?? []).map((value) => expiryLabel(value));
     }
   }
 
@@ -670,10 +666,12 @@ export function DomainsPage() {
   const filterValueCounts: Record<DomainColumnFilterKey, number> = {
     status: filters.status?.length ?? 0,
     accountStatus: filters.accountDisplayStatus?.length ?? 0,
-    expiry: filters.expiry?.length ?? 0,
     provider: filters.provider?.length ?? 0,
     account: filters.accountId?.length ?? 0,
   };
+  const expiryChipSummary = filters.expiry?.length
+    ? summarizeFilterValues(filters.expiry.map(expiryLabel))
+    : null;
 
   function facetCounts(facetKey: DomainFacetKey): Map<string, number> {
     const entries = facetsQuery.data?.[facetKey] ?? [];
@@ -709,8 +707,6 @@ export function DomainsPage() {
       entries = DOMAIN_ACCOUNT_DISPLAY_STATUSES.map(
         (value) => [value, DOMAIN_ACCOUNT_STATUS_LABELS[value]] as const,
       );
-    } else if (key === "expiry") {
-      entries = DOMAIN_EXPIRY_FILTERS.map((value) => [value, expiryLabel(value)] as const);
     } else if (key === "provider") {
       entries = PROVIDERS.map((value) => [value, PROVIDER_LABELS[value]] as const);
     }
@@ -756,6 +752,82 @@ export function DomainsPage() {
     };
   });
 
+  const bulkBar =
+    selected.size > 0 ? (
+      <section className="bulk-bar" aria-label="批量操作">
+        <div>
+          <span className="bulk-count">已选 {selected.size} 个域名</span>
+          {hiddenSelectedCount > 0 ? (
+            <span className="bulk-sub"> · 其中 {hiddenSelectedCount} 个不在当前结果</span>
+          ) : null}
+        </div>
+        <div className="bulk-actions">
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            aria-pressed={selectedOnly}
+            onClick={() => {
+              if (selectedOnly) {
+                setSelectedOnly(false);
+              } else {
+                setSelectedOnly(true);
+                updateParams({ page: "1" });
+              }
+            }}
+          >
+            <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
+            {selectedOnly ? "退出已选视图" : "仅看已选"}
+          </button>
+          <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
+            <Icon name="x" size={12} /> 清除选择
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            onClick={() => openWhoisQuery()}
+          >
+            <Icon name="search" size={13} /> 注册局查询（{selected.size}）
+          </button>
+          <button
+            className="btn btn-primary btn-sm"
+            type="button"
+            onClick={() => startWizard([...selected])}
+          >
+            <Icon name="network" size={13} /> 变更名称服务器
+          </button>
+          <SplitButton
+            buttonClassName="btn-secondary btn-sm"
+            menuPlacement="top"
+            label={exportMutation.isPending ? "正在导出…" : "导出已选 XLSX"}
+            icon="fileDown"
+            menuLabel="选择导出已选格式"
+            primaryTitle="导出全部已勾选域名，不受当前搜索、筛选或仅看已选视图影响"
+            disabled={exportMutation.isPending}
+            onPrimary={() => void exportSelectedNow("xlsx")}
+            items={[
+              {
+                id: "export-selected-xlsx",
+                label: "导出已选 XLSX",
+                description: "Excel 工作簿（默认）",
+                badge: "默认",
+                onSelect: () => void exportSelectedNow("xlsx"),
+              },
+              {
+                id: "export-selected-csv",
+                label: "导出已选 CSV",
+                description: "UTF-8 BOM，兼容表格工具",
+                onSelect: () => void exportSelectedNow("csv"),
+              },
+            ]}
+          />
+        </div>
+      </section>
+    ) : null;
+
+  const tableShown = selectedOnly
+    ? viewTotal > 0
+    : !query.isPending && !query.isError && items.length > 0;
+
   const tableCard = (
     <div className="domains-table-region">
       <div className="table-card domains-table-card">
@@ -785,7 +857,8 @@ export function DomainsPage() {
           onToggleFilter={toggleColumnFilter}
           onFilterButtonRef={registerFilterAnchor}
         />
-        <div className="table-footer domains-table-footer">
+        {bulkBar}
+        <div className="table-footer domains-table-footer" ref={setStickyFooterElement}>
           <span>
             第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}
             {viewTotal.toLocaleString("zh-CN")} 个{selectedOnly ? "已选域名" : "域名"}
@@ -805,40 +878,12 @@ export function DomainsPage() {
                 ))}
               </select>
             </label>
-            <nav className="pagination" aria-label="分页">
-              <button
-                className="page-btn"
-                type="button"
-                aria-label="上一页"
-                disabled={page <= 1}
-                onClick={() => updateParams({ page: String(page - 1) })}
-              >
-                <Icon name="chevronLeft" size={13} />
-              </button>
-              {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-                const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
-                return candidate <= totalPages ? (
-                  <button
-                    className="page-btn"
-                    type="button"
-                    key={candidate}
-                    aria-current={candidate === page ? "page" : undefined}
-                    onClick={() => updateParams({ page: String(candidate) })}
-                  >
-                    {candidate}
-                  </button>
-                ) : null;
-              })}
-              <button
-                className="page-btn"
-                type="button"
-                aria-label="下一页"
-                disabled={page >= totalPages}
-                onClick={() => updateParams({ page: String(page + 1) })}
-              >
-                <Icon name="chevronRight" size={13} />
-              </button>
-            </nav>
+            <TablePagination
+              page={page}
+              totalPages={totalPages}
+              label="分页"
+              onPageChange={(next) => updateParams({ page: String(next) })}
+            />
           </div>
         </div>
       </div>
@@ -861,7 +906,14 @@ export function DomainsPage() {
   );
 
   return (
-    <div className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}>
+    <div
+      className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}
+      style={
+        stickyFooterHeight > 0
+          ? ({ "--sticky-footer-height": `${stickyFooterHeight}px` } as CSSProperties)
+          : undefined
+      }
+    >
       <PageHeader
         title="域名"
         description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。默认只显示正常域名，可在工具栏切换分类查看账号认证失败、被停止解析或全部域名。单击行打开详情或编辑。"
@@ -1120,6 +1172,14 @@ export function DomainsPage() {
                 />
               );
             })}
+            {expiryChipSummary ? (
+              <Chip
+                label="到期时间"
+                value={expiryChipSummary.text}
+                title={expiryChipSummary.title}
+                onRemove={() => updateParams({ expiry: undefined, page: "1" })}
+              />
+            ) : null}
             {filters.attention ? (
               <Chip
                 label="视图"
@@ -1274,76 +1334,7 @@ export function DomainsPage() {
         tableCard
       )}
 
-      {selected.size > 0 ? (
-        <section className="bulk-bar" aria-label="批量操作">
-          <div>
-            <span className="bulk-count">已选 {selected.size} 个域名</span>
-            {hiddenSelectedCount > 0 ? (
-              <span className="bulk-sub"> · 其中 {hiddenSelectedCount} 个不在当前结果</span>
-            ) : null}
-          </div>
-          <div className="bulk-actions">
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              aria-pressed={selectedOnly}
-              onClick={() => {
-                if (selectedOnly) {
-                  setSelectedOnly(false);
-                } else {
-                  setSelectedOnly(true);
-                  updateParams({ page: "1" });
-                }
-              }}
-            >
-              <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
-              {selectedOnly ? "退出已选视图" : "仅看已选"}
-            </button>
-            <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
-              <Icon name="x" size={12} /> 清除选择
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              onClick={() => openWhoisQuery()}
-            >
-              <Icon name="search" size={13} /> 注册局查询（{selected.size}）
-            </button>
-            <button
-              className="btn btn-primary btn-sm"
-              type="button"
-              onClick={() => startWizard([...selected])}
-            >
-              <Icon name="network" size={13} /> 变更名称服务器
-            </button>
-            <SplitButton
-              buttonClassName="btn-secondary btn-sm"
-              menuPlacement="top"
-              label={exportMutation.isPending ? "正在导出…" : "导出已选 XLSX"}
-              icon="fileDown"
-              menuLabel="选择导出已选格式"
-              primaryTitle="导出全部已勾选域名，不受当前搜索、筛选或仅看已选视图影响"
-              disabled={exportMutation.isPending}
-              onPrimary={() => void exportSelectedNow("xlsx")}
-              items={[
-                {
-                  id: "export-selected-xlsx",
-                  label: "导出已选 XLSX",
-                  description: "Excel 工作簿（默认）",
-                  badge: "默认",
-                  onSelect: () => void exportSelectedNow("xlsx"),
-                },
-                {
-                  id: "export-selected-csv",
-                  label: "导出已选 CSV",
-                  description: "UTF-8 BOM，兼容表格工具",
-                  onSelect: () => void exportSelectedNow("csv"),
-                },
-              ]}
-            />
-          </div>
-        </section>
-      ) : null}
+      {!tableShown ? bulkBar : null}
 
       <DomainDrawer domainId={activeDomainId} onClose={closeDrawer} />
 

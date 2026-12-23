@@ -11,6 +11,7 @@ import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
+import { TablePagination } from "../components/table/TablePagination.js";
 import { formatClockTime, formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
@@ -399,40 +400,12 @@ export function NameserverBatchesPage() {
                   ))}
                 </select>
               </label>
-              <nav className="pagination" aria-label="批次历史分页">
-                <button
-                  className="page-btn"
-                  type="button"
-                  aria-label="上一页"
-                  disabled={page <= 1}
-                  onClick={() => updateParams({ page: String(page - 1) })}
-                >
-                  <Icon name="chevronLeft" size={13} />
-                </button>
-                {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-                  const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
-                  return candidate <= totalPages ? (
-                    <button
-                      className="page-btn"
-                      type="button"
-                      key={candidate}
-                      aria-current={candidate === page ? "page" : undefined}
-                      onClick={() => updateParams({ page: String(candidate) })}
-                    >
-                      {candidate}
-                    </button>
-                  ) : null;
-                })}
-                <button
-                  className="page-btn"
-                  type="button"
-                  aria-label="下一页"
-                  disabled={page >= totalPages}
-                  onClick={() => updateParams({ page: String(page + 1) })}
-                >
-                  <Icon name="chevronRight" size={13} />
-                </button>
-              </nav>
+              <TablePagination
+                page={page}
+                totalPages={totalPages}
+                label="批次历史分页"
+                onPageChange={(next) => updateParams({ page: String(next) })}
+              />
             </div>
           </div>
         </div>

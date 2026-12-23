@@ -30,6 +30,7 @@ import { Dialog } from "./Dialog.js";
 import { DisplayPanel } from "./DisplayPanel.js";
 import { EmptyState } from "./EmptyState.js";
 import { useToast } from "./ToastProvider.js";
+import { TablePagination } from "./table/TablePagination.js";
 import { WhoisDetailDrawer } from "./WhoisDetailDrawer.js";
 import { WhoisHistoryTable } from "./WhoisHistoryTable.js";
 import { WhoisJobProgress } from "./WhoisJobProgress.js";
@@ -424,40 +425,12 @@ export function WhoisHistoryPanel({
                     ))}
                   </select>
                 </label>
-                <nav className="pagination" aria-label="注册局查询历史分页">
-                  <button
-                    className="page-btn"
-                    type="button"
-                    aria-label="上一页"
-                    disabled={page <= 1}
-                    onClick={() => updateParams({ historyPage: String(page - 1) })}
-                  >
-                    <Icon name="chevronLeft" size={13} />
-                  </button>
-                  {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-                    const candidate = Math.max(1, Math.min(totalPages - 4, page - 2)) + index;
-                    return candidate <= totalPages ? (
-                      <button
-                        className="page-btn"
-                        type="button"
-                        key={candidate}
-                        aria-current={candidate === page ? "page" : undefined}
-                        onClick={() => updateParams({ historyPage: String(candidate) })}
-                      >
-                        {candidate}
-                      </button>
-                    ) : null;
-                  })}
-                  <button
-                    className="page-btn"
-                    type="button"
-                    aria-label="下一页"
-                    disabled={page >= totalPages}
-                    onClick={() => updateParams({ historyPage: String(page + 1) })}
-                  >
-                    <Icon name="chevronRight" size={13} />
-                  </button>
-                </nav>
+                <TablePagination
+                  page={page}
+                  totalPages={totalPages}
+                  label="注册局查询历史分页"
+                  onPageChange={(next) => updateParams({ historyPage: String(next) })}
+                />
               </div>
             </div>
           }

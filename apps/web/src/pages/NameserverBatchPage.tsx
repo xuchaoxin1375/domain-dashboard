@@ -21,6 +21,7 @@ import { Dialog } from "../components/Dialog.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
+import { TablePagination } from "../components/table/TablePagination.js";
 import { formatClockTime, formatDateTime, formatDuration } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
@@ -888,26 +889,12 @@ export function NameserverBatchPage() {
                   ))}
                 </select>
               </label>
-              <nav className="pagination" aria-label="逐域名结果分页">
-                <button
-                  className="page-btn"
-                  type="button"
-                  aria-label="上一页"
-                  disabled={resultPageSafe <= 1}
-                  onClick={() => setResultPage(resultPageSafe - 1)}
-                >
-                  <Icon name="chevronLeft" size={13} />
-                </button>
-                <button
-                  className="page-btn"
-                  type="button"
-                  aria-label="下一页"
-                  disabled={resultPageSafe >= resultTotalPages}
-                  onClick={() => setResultPage(resultPageSafe + 1)}
-                >
-                  <Icon name="chevronRight" size={13} />
-                </button>
-              </nav>
+              <TablePagination
+                page={resultPageSafe}
+                totalPages={resultTotalPages}
+                label="逐域名结果分页"
+                onPageChange={setResultPage}
+              />
             </div>
           </div>
         </div>

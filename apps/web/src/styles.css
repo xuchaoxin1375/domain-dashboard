@@ -2929,6 +2929,10 @@ body.sidebar-collapsed .main {
   overflow: hidden;
 }
 
+.domains-table-card {
+  overflow: clip;
+}
+
 .table-scroll {
   position: relative;
   width: 100%;
@@ -3530,7 +3534,65 @@ body.col-reordering * {
 .pagination {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
+}
+
+.pagination-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 28px;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  user-select: none;
+}
+
+.pagination-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.pagination-jump-label {
+  white-space: nowrap;
+}
+
+.page-jump-input {
+  width: 44px;
+  height: 28px;
+  padding: 0 4px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-xs);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.page-jump-input:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: -1px;
+}
+
+.page-jump-input[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pagination-total {
+  white-space: nowrap;
+}
+
+.page-jump-btn {
+  padding: 0 8px;
 }
 
 .page-btn {
@@ -3578,7 +3640,7 @@ body.col-reordering * {
 .bulk-bar {
   position: fixed;
   left: calc(50% + var(--sidebar-expanded) / 2);
-  bottom: 18px;
+  bottom: calc(18px + var(--sticky-footer-height, 0px));
   transform: translateX(-50%);
   z-index: 35;
   display: flex;
@@ -3678,11 +3740,6 @@ body.sidebar-collapsed .bulk-bar {
     box-shadow: 0 -8px 16px -14px rgba(16, 20, 24, 0.3);
   }
 
-  .page-with-bulk .domains-table-footer,
-  .page-with-bulk .accounts-table-footer {
-    bottom: 82px;
-  }
-
   body:has(.domains-table-footer) .toast-region,
   body:has(.accounts-table-footer) .toast-region {
     bottom: 66px;
@@ -3699,7 +3756,7 @@ body.sidebar-collapsed .bulk-bar {
   body.sidebar-collapsed .bulk-bar {
     left: 12px;
     right: 12px;
-    bottom: 12px;
+    bottom: calc(12px + var(--sticky-footer-height, 0px));
     transform: none;
     border-radius: var(--radius-md);
     flex-wrap: wrap;
@@ -6955,7 +7012,7 @@ dialog.modal.modal-import {
   body.sidebar-collapsed .bulk-bar {
     left: 12px;
     right: 12px;
-    bottom: 12px;
+    bottom: calc(12px + var(--sticky-footer-height, 0px));
     transform: none;
     border-radius: var(--radius-md);
     flex-wrap: wrap;
@@ -6968,13 +7025,48 @@ dialog.modal.modal-import {
   }
 
   .page-with-bulk {
-    padding-bottom: 180px;
+    padding-bottom: calc(180px + var(--sticky-footer-height, 0px));
   }
 }
 
 @media (max-width: 420px) {
   .page-with-bulk {
-    padding-bottom: 260px;
+    padding-bottom: calc(260px + var(--sticky-footer-height, 0px));
+  }
+}
+
+/* In-card bulk dock: part of the table card flow, sticky above the pagination footer. */
+.table-card .bulk-bar,
+body.sidebar-collapsed .table-card .bulk-bar {
+  position: sticky;
+  left: auto;
+  right: auto;
+  bottom: calc(var(--sticky-footer-height, 0px) + 12px);
+  z-index: 7;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 0 auto 8px;
+  transform: none;
+  animation: none;
+  flex-wrap: wrap;
+  white-space: normal;
+  box-sizing: border-box;
+}
+
+.page-with-bulk:has(.table-card .bulk-bar) {
+  padding-bottom: 0;
+}
+
+@media (max-width: 768px) {
+  .table-card .bulk-bar,
+  body.sidebar-collapsed .table-card .bulk-bar {
+    left: auto;
+    right: auto;
+    bottom: calc(var(--sticky-footer-height, 0px) + 12px);
+    width: calc(100% - 16px);
+    max-width: calc(100% - 16px);
+    transform: none;
+    animation: none;
   }
 }
 

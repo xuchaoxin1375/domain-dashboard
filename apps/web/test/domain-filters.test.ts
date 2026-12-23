@@ -2,6 +2,7 @@ import type { DomainListQuery, DomainSummary } from "@domain-dashboard/shared";
 import { describe, expect, it } from "vitest";
 import {
   countSelectedColumnFilterValues,
+  DOMAIN_COLUMN_FILTERS,
   hasActiveColumnFilters,
   matchesDomainClientFilters,
   readDomainFilters,
@@ -99,6 +100,15 @@ describe("domain filter URL state", () => {
     expect(
       countSelectedColumnFilterValues(filters({ status: ["active"], provider: ["spaceship"] })),
     ).toBe(2);
+    expect(DOMAIN_COLUMN_FILTERS.map((filter) => filter.key)).toEqual([
+      "status",
+      "accountStatus",
+      "provider",
+      "account",
+    ]);
+    expect(countSelectedColumnFilterValues(filters({ expiry: ["30d"], status: ["active"] }))).toBe(
+      1,
+    );
   });
 });
 
