@@ -1,12 +1,15 @@
 import {
   type AccountSummary,
+  accountDisplayStatus,
+  accountSkipPreview,
   type DomainAccountDisplayStatus,
   PROVIDERS,
   type ProviderId,
-  resolveDomainAccountDisplayStatus,
   type SyncRunCreateRequest,
   type SyncRunSkipReason,
 } from "@domain-dashboard/shared";
+
+export { accountDisplayStatus, accountSkipPreview };
 
 export interface ProviderAccountGroup {
   provider: ProviderId;
@@ -38,13 +41,6 @@ export const EMPTY_SYNC_SCOPE_FILTERS: SyncScopeFilters = {
 
 export function availableScopeProviders(accounts: AccountSummary[]): ProviderId[] {
   return groupLiveAccountsByProvider(accounts).map((group) => group.provider);
-}
-
-export function accountDisplayStatus(account: AccountSummary): DomainAccountDisplayStatus {
-  return resolveDomainAccountDisplayStatus(
-    account.status,
-    account.lastErrorCode === "PROVIDER_AUTH",
-  );
 }
 
 export function filterSyncScopeAccounts(
@@ -194,20 +190,6 @@ export function providerSelectionState(
   }
   if (selected === 0) return "none";
   return selected === accounts.length ? "all" : "partial";
-}
-
-export function accountSkipPreview(
-  account: AccountSummary,
-  skipFreshMinutes: number,
-  nowMs = Date.now(),
-): SyncRunSkipReason | null {
-  if (account.syncPaused) return "paused";
-  if (account.lastErrorCode === "PROVIDER_AUTH") return "auth_blocked";
-  if (skipFreshMinutes > 0 && account.status !== "error" && account.lastListSyncAt) {
-    const last = Date.parse(account.lastListSyncAt);
-    if (Number.isFinite(last) && nowMs - last < skipFreshMinutes * 60_000) return "fresh";
-  }
-  return null;
 }
 
 export function summarizeSyncScope(

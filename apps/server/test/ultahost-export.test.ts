@@ -37,6 +37,7 @@ function summary(overrides: Partial<DomainSummary> = {}): DomainSummary {
 function record(): DomainExportRecord {
   return {
     domain: summary(),
+    accountProfile: { loginName: null, email: null, name: null, externalId: null },
     flags: {
       registrationDate: "2026-12-18T00:00:00.000Z",
       isPremium: 1,

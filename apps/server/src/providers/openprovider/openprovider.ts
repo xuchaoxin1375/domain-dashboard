@@ -16,6 +16,7 @@ import {
   openProviderRequest,
 } from "./api.js";
 import { mapOpenProviderDnssecSnapshot, mapOpenProviderDomain } from "./map.js";
+import { getOpenProviderProfile } from "./profile.js";
 
 const PAGE_SIZE = 100;
 
@@ -53,6 +54,10 @@ function providerDomainId(domain: ProviderDomain): string | null {
 export class OpenProviderProvider implements ProviderAdapter {
   readonly provider = "openprovider" as const;
   readonly capabilities = OPENPROVIDER_CAPABILITIES;
+
+  async fetchAccountProfile(ctx: ProviderContext) {
+    return getOpenProviderProfile(ctx.credentials, ctx.accountId, { signal: ctx.signal });
+  }
 
   async testConnection(
     ctx: ProviderContext,

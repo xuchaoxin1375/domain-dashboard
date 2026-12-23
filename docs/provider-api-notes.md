@@ -2,7 +2,7 @@
 
 这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项，也记录已调研但未接入平台的契约与阻塞点。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
 
-最后更新：2026-12-21。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步，另提供只读账单查询（余额、交易、支付、发票）；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Wix 已按受限范围完成接入与 fixture 测试（外部域名清单 + 按域名读取/NS 写入，无全量列表、无到期/续费/锁/生命周期字段）；2026-12-18 补齐 `wix.csv` 域名与全权限 API Key 后，`registered-domains` 仍被 Wix 平台以 403 内部权限限制阻塞（同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；Wix Domains skills 文档声明用户上下文、不可用 API key），**真实只读同步与写入仍未验证**；Ultahost 已完成真实接入（单个 API Key、分页列表 + 逐域名详情、可写 NS 但无回读接口、专用 `ULTAHOST_PROXY` 应对 Cloudflare 挑战），验证结果见下文与 [Ultahost 真实接入](design/ultahost-live.md)；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
+最后更新：2026-12-23。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步，另提供只读账单查询（余额、交易、支付、发票）；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Wix 已按受限范围完成接入与 fixture 测试（外部域名清单 + 按域名读取/NS 写入，无全量列表、无到期/续费/锁/生命周期字段）；2026-12-18 补齐 `wix.csv` 域名与全权限 API Key 后，`registered-domains` 仍被 Wix 平台以 403 内部权限限制阻塞（同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；Wix Domains skills 文档声明用户上下文、不可用 API key），**真实只读同步与写入仍未验证**；Ultahost 已完成真实接入（单个 API Key、分页列表 + 逐域名详情、可写 NS 但无回读接口、专用 `ULTAHOST_PROXY` 应对 Cloudflare 挑战），验证结果见下文与 [Ultahost 真实接入](design/ultahost-live.md)；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
 
 ## 当前状态快照
 
@@ -48,6 +48,7 @@
 - Ultahost 使用**单个 API Key**：`apiKey` 存 key，`apiSecret` 为空字符串；请求头为 `x-api-key: <API_KEY>`（官方文档也接受 `Authorization: Bearer`，本接入使用 `x-api-key`）；`ultahost.csv` 的 `password` 忽略。表单字段显示“API Key”，并提示官方 API 不返回当前 NS/锁定、`ULTAHOST_PROXY` 用途。
 - 凭据用 AES-256-GCM 加密后写入 SQLite；依赖 `data/master.key`。丢失该文件后旧凭据无法解密，需要重新录入；备份数据库时同时备份 `master.key`。
 - API Key / Secret / Token 不进入前端响应、导出文件或应用日志。服务端连接测试和同步都使用数据库中的密文。Wix 联系人、TLD 特定税号/证件数据、待验证邮箱与 `subscriptionId` 也不入库、不写日志或不返回前端。Ultahost 的 `userid`/`orderid`/`subscriptionid`/`additionalnotes`/`reminders`、金额/支付方式与代理 URL 凭据也不入库、不写日志或不返回前端。
+- 账号资料只落库白名单四字段 `profile.loginName/email/name/externalId`（`loginName` 仅由配置 CSV 提供）；OpenProvider/Ultahost 在连接测试或同步成功后额外发起一次只读资料请求，API 只写非空字段并保留 `loginName`，失败不改变主结果、不写 `lastError*` 或旧资料，日志不输出资料值。地址、电话、税号、`uuid`/`credit` 等字段不保存、不返回、不导出；CSV 的 `email_password`/`password`/`address`/`phone` 等列也不进入资料。
 
 ## Spaceship API
 
@@ -158,6 +159,7 @@
 | 更新域名 / NS | `PUT /v1/domains/{id}`；写 `name_servers`；原域名使用 `ns_group` 时同时发送 `ns_group: ""` 清空分组，再回读详情 |
 | DNSSEC 读取 / 关闭 | 列表与详情已返回 `is_dnssec_enabled`、`dnssec`（`signedDelegation` / `unsigned`）与 `dnssec_keys[]`；关闭使用 `PUT /v1/domains/{id}` 提交 `{ is_dnssec_enabled: false, dnssec_keys: [] }` 并 `GET` 回读；超时/回读未确认不更新本地状态 |
 | 只读账单（已验证） | `GET /v1/resellers?with_settings=true`（`balance`/`reserved_balance`/`settings.currency`）；`GET /v1/transactions`、`/v1/payments`、`/v1/invoices` + `limit`/`offset` 分页；不发送 `order`/`order_by`（实测 `code=871`），`with_settings` 必须为 `true`（`1` 返回 `code=80`） |
+| 只读账号资料（刷新） | 连接测试或域名同步成功后复用同一 `GET /v1/resellers?with_settings=true`，只提取 `id` → `externalId`、`email` → `email`、`name.full_name`（回退 `first_name + last_name`，再回退 `company_name`）→ `name`；地址/电话/locale/settings 等不落库；失败仅记录安全告警，不改变主操作结果 |
 | 其他能力 | 注册、转入、续费、删除、DNS zone/record、SSL、billing、customers 等 |
 
 ### 限流
@@ -187,6 +189,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 - `autorenew`：`on` → 开启，`off` → 关闭；`default` 暂按关闭保存，`flags.autoRenewRaw` 保留原值。
 - 授权码 `auth_code`、`internal_auth_code`、`trade_auth_code` 在入库前剔除；不在日志、前端或 CSV 中出现。
 - 只读账单：`/resellers?with_settings=true` 返回 `balance`、`reserved_balance` 与 `settings.currency`；`transactions` 的 `total` 取 `total.reseller`（回退 `product`）；`payments` 的 `amount` 取 `amount.reseller`（回退 `product`）；`invoices` 当前账号为空，响应仅 `{ total: 0 }`（无 `results`），规范化为空列表；发票 `invoice_url`/`attachment_url` 仅保留 `http(s)` 链接；时间文本保留 `YYYY-MM-DD HH:mm:ss` 原文。账单结果不落库、不写日志值，响应 `Cache-Control: no-store`，不调用任何财务写操作。
+- 账号资料刷新：成功连接测试/同步时只发起 1 次只读 `/resellers?with_settings=true`，只把数字/数字字符串 `id`、非空 `email` 与姓名（`full_name` 优先，其次 `first_name + last_name`，最后 `company_name`）合入账号资料并保留 `loginName`；API 响应中的地址、电话、locale、settings 等不写入、不返回、不记录。资料请求失败不使测试/同步失败，不写 `lastError*` 或覆盖旧资料；账单摘要接口保持只返回余额/预留余额/币种/时间，不包含姓名/邮箱。
 - 实测 68 个域名：全部按单次分页列表同步；账单摘要 `USD` 余额/预留余额、15 条支付、73 条交易、0 条发票。
 
 ### 限制与未覆盖
@@ -340,6 +343,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 | 请求格式 | 读操作 `GET ?action=...`；写操作 `POST` JSON，`action` 在 body；`update_nameservers` 使用 `domainid` + `ns1..ns5` |
 | 列表 | `GET ?action=get_domains&limit=100&offset=0`；响应 `{status,message,meta,data[]}`；`meta.total_records/limit/current_offset/has_more/next_offset/prev_offset/total_pages` |
 | 详情 | `GET ?action=get_domain&domainid=<id>`（或 `domain=<name>`）；返回状态、日期、自动续费标记、隐私 addon、premium 等 |
+| 账号资料（刷新） | 连接测试或域名同步成功后 `GET ?action=get_profile`，只提取 `email` → `email`、`firstname + lastname`（回退 `companyname`）→ `name`；保留 `loginName` 且不改写 `externalId`；`id`/`uuid`/地址/电话/`tax_id`/币种/`credit` 等不落库 |
 | NS 写入 | `POST {action:"update_nameservers", domainid, ns1, ns2, ns3?, ns4?, ns5?}`；2–5 个 NS，`ns1`/`ns2` 必填；**无读取当前 NS 的端点** |
 | 锁/自动续费/EPP | `manage_domain_lock` 仅写且无读取字段；`toggle_autorenew` 仅写；`get_epp_code` 返回敏感 EPP 码，本接入均不调用 |
 | 限流 | 每个 API Key 60 次/分钟；超额 HTTP 429 + `Retry-After`/`retry_after`；本接入默认 1000ms 间隔、不自动重试 |
@@ -355,6 +359,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 - 隐私：`idprotection=1` → `privacy=true`；`0`/缺失 → `false`；`is_premium` 写入 `flags.isPremium` 并导出为 `is_premium`。
 - 名称服务器与锁定：`nameservers=[]`、`flags.nameserversKnown=false`、`locked=false` 且 `PROVIDER_LOCK_KNOWN.ultahost=false`；界面显示 `—`/未知说明，统计 `autoRenewOff` 计入、`lockOff` 不计入；导出 `locked`/`nameservers`/`ns_provider` 留空。
 - 脱敏：`raw` 仅保存 `id/domain/type/status/registrationdate/expirydate/nextduedate/nextinvoicedate/registrar/registrationperiod/donotrenew/idprotection/dnsmanagement/emailforwarding/is_premium`；`userid/orderid/subscriptionid/additionalnotes/reminders`、金额/支付方式、`created_at/updated_at` 不入库、不返回前端或导出。
+- 账号资料刷新：成功连接测试/同步时额外调用 1 次只读 `get_profile`，只提取非空 `email` 与 `firstname + lastname`（回退 `companyname`）合入账号资料；不写入 `externalId`，保留 `loginName`，`id`/`uuid`/地址/城市/邮编/国家/电话/`tax_id`/币种/`credit`/账户状态等不保存、不返回、不记录。API 失败（认证/限流/挑战/畸形响应等）只记录不含资料/凭据的安全告警，不改变主操作成功结果、不写 `lastError*`、不覆盖旧资料；主操作失败或取消时不请求资料端点。
 - 2026-12-18 实测（真实 Key、浏览器 / 代理路线）：`get_domains` 返回 1 个域名 `entryhardware24us.com`（id `117404`，`Active`，`registrationdate=2026-12-18`，`expirydate=nextduedate=2027-12-18`，`registrar=gransy`，`donotrenew=0`，`idprotection=0`，`is_premium=0`），`get_domain` 响应不含名称服务器/锁定字段。实际入口 `http://192.168.1.22:8765/` 配置 `ULTAHOST_PROXY=http://127.0.0.1:7897` 后完成连接测试（域名总数 1）、真实同步（写入 1 个域名，约 4 秒）与导出验证；域名表显示自动续费“开启”、NS/锁定 `—`，详情抽屉显示限制信息与 NS 预览未知风险。
 
 ### NS 写入与未知结果
@@ -491,7 +496,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **连接测试必须用保存的密文**：`POST /accounts/:id/test` 解密数据库凭据；不要退回空凭据测试，否则真实账号会误报失败。
 - **IPv6 优先导致超时**：部分 Windows 网络会返回不可达 IPv6 地址，Node/undici 默认按系统顺序连接会超时；服务端入口统一设置 `dns.setDefaultResultOrder("ipv4first")`，有 A 记录时优先 IPv4，只有 AAAA 时仍回退 IPv6。
 - **Mock 账号同步**：`POST /accounts/:id/sync` 对 `kind=mock` 返回 `SYNC_NOT_SUPPORTED`，不重新生成域名。
-- **目录导入**：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖默认目录，也可在导入弹窗“更改目录”中由用户指定并持久化覆盖；按文件名或 `provider` 列识别注册商，支持 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost。账号凭据目录是唯一配置真源，不提供单文件或内置凭据配置入口。导入仅本地保存或更新账号与凭据，不调用注册商接口、不测试、不同步；缺少 `label` 列时以 `account` 隐式生成账号标签，不同注册商允许同名标签（按注册商 + 标签区分），同注册商同名 live 账号更新凭据后标记为未测试并保留已有域名与上次同步时间，后续由用户在账号页手动测试或同步；同注册商同名 Mock 或重复标签标记冲突。
+- **目录导入**：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖默认目录，也可在导入弹窗“更改目录”中由用户指定并持久化覆盖；按文件名或 `provider` 列识别注册商，支持 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost。账号凭据目录是唯一配置真源，不提供单文件或内置凭据配置入口。导入仅本地保存或更新账号与凭据，不调用注册商接口、不测试、不同步；缺少 `label` 列时以 `account` 隐式生成账号标签，不同注册商允许同名标签（按注册商 + 标签区分），同注册商同名 live 账号更新凭据后标记为未测试并保留已有域名与上次同步时间，后续由用户在账号页手动测试或同步；同注册商同名 Mock 或重复标签标记冲突。CSV 附加资料列只按白名单解析：`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配、`email` 只取显式 `email`、`name` 取 `name`、`externalId` 取 `account_id`；空白归一 `null` 并截断 320 字符，缺失列保留旧值；`email_password`/`password`/`address`/`phone` 等不进入资料。仅资料变化仍为 `update`，应用时只更新资料并保留连接状态、同步时间与错误记录。
 
 ## 导入与运维注意事项
 

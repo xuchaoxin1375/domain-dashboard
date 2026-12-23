@@ -198,6 +198,40 @@ export function resolveDomainDisplayStatus(
 export const ACCOUNT_STATUSES = ["connected", "error", "unknown"] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
+export const ACCOUNT_STATUS_FILTER_VALUES = [
+  "normal",
+  "auth_failed",
+  "error",
+  "unknown",
+  "attention",
+] as const;
+export type AccountStatusFilter = (typeof ACCOUNT_STATUS_FILTER_VALUES)[number];
+
+export const ACCOUNT_KIND_FILTER_VALUES = ["live", "mock"] as const;
+export type AccountKindFilter = (typeof ACCOUNT_KIND_FILTER_VALUES)[number];
+
+export const ACCOUNT_SYNC_FILTER_VALUES = [
+  "participating",
+  "paused",
+  "auth_blocked",
+  "fresh",
+] as const;
+export type AccountSyncFilter = (typeof ACCOUNT_SYNC_FILTER_VALUES)[number];
+
+export const ACCOUNT_SORTS = [
+  "account",
+  "loginName",
+  "email",
+  "name",
+  "externalId",
+  "provider",
+  "status",
+  "domainCount",
+  "lastSync",
+  "skipSync",
+] as const;
+export type AccountSort = (typeof ACCOUNT_SORTS)[number];
+
 export const DOMAIN_ACCOUNT_DISPLAY_STATUSES = [
   "normal",
   "auth_failed",

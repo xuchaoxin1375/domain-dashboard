@@ -1,4 +1,5 @@
 import type {
+  AccountExportQuery,
   AccountSummary,
   AccountSyncPausedBatchRequest,
   AccountTestRequest,
@@ -17,6 +18,7 @@ import type {
 } from "@domain-dashboard/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type AccountExportFormat,
   advanceNameserverBatch,
   applyNameservers,
   clearWhoisHistory,
@@ -26,6 +28,7 @@ import {
   deleteWhoisHistory,
   deleteWhoisHistoryBatch,
   disableDomainDnssec,
+  exportAccounts,
   exportDomains,
   exportWhoisHistoryCsv,
   exportWhoisJobCsv,
@@ -483,6 +486,16 @@ export function useOperation(id: string | null) {
         ? false
         : 1000;
     },
+  });
+}
+
+export function useExportAccounts() {
+  return useMutation({
+    mutationFn: (
+      input: Partial<AccountExportQuery> & {
+        format?: AccountExportFormat;
+      },
+    ) => exportAccounts(input),
   });
 }
 

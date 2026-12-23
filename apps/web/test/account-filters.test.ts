@@ -21,6 +21,7 @@ function account(
     provider,
     label,
     kind: "live",
+    profile: { loginName: null, email: null, name: null, externalId: null },
     status: "connected",
     capabilities: {
       listDomains: true,
@@ -133,5 +134,24 @@ describe("account filter helpers", () => {
       "h-auth",
     ]);
     expect(ids({ kind: "live", provider: "namesilo" })).toEqual(["n-fresh"]);
+
+    const profiled = [
+      account({
+        id: "profile-match",
+        provider: "spaceship",
+        label: "Profile Row",
+        profile: {
+          loginName: "de-zhe",
+          email: "owner@example.com",
+          name: "Example Studio",
+          externalId: "ext-42",
+        },
+      }),
+    ];
+    for (const q of ["de-zhe", "owner@example.com", "example studio", "ext-42"]) {
+      expect(
+        filterAccounts(profiled, { ...EMPTY_ACCOUNT_FILTERS, q }, 60, NOW).map((item) => item.id),
+      ).toEqual(["profile-match"]);
+    }
   });
 });

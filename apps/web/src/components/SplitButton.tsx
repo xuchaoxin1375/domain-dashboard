@@ -23,6 +23,7 @@ export type SplitButtonProps = {
   onPrimary: () => void;
   items: readonly SplitButtonMenuItem[];
   menuLabel: string;
+  menuTitle?: string;
   menuPlacement?: "top" | "bottom";
   className?: string;
   buttonClassName?: string;
@@ -36,6 +37,7 @@ export function SplitButton({
   onPrimary,
   items,
   menuLabel,
+  menuTitle,
   menuPlacement = "bottom",
   className,
   buttonClassName = "btn-secondary",
@@ -168,7 +170,7 @@ export function SplitButton({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        title={menuLabel}
+        title={menuTitle ?? menuLabel}
         disabled={disabled}
         onClick={handleToggleClick}
         onKeyDown={handleToggleKeyDown}

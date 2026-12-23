@@ -29,6 +29,7 @@ function existing(overrides: Partial<ExistingImportAccount> = {}): ExistingImpor
     kind: "live",
     label: "demo",
     credentials: { apiKey: "sk_live_test_key", apiSecret: "" },
+    profile: { loginName: "demo", email: null, name: null, externalId: null },
     ...overrides,
   };
 }

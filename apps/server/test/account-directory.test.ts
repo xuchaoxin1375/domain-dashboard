@@ -4,12 +4,14 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AccountImportError,
+  buildColumns,
   directoryFingerprint,
   type ExistingImportAccount,
   findRemovedAccounts,
   freshImportPreview,
   type ParsedImportFile,
   type ParsedImportRow,
+  parseProfileFields,
   publicImportFile,
   type RemovableAccountRow,
   readImportDirectory,
@@ -232,6 +234,7 @@ describe("account directory import", () => {
       providerId: "spaceship",
       label: "Alpha",
       credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+      profile: { loginName: "a", email: null, name: null, externalId: null },
     });
     const unchanged = rowAt(fileAt(readImportDirectory(directory, [alpha])));
     expect(unchanged.action).toBe("unchanged");
@@ -346,10 +349,94 @@ describe("account directory import", () => {
           providerId: "spaceship",
           label: "Existing",
           credentials: { apiKey: "key", apiSecret: "secret" },
+          profile: { loginName: "Existing", email: null, name: null, externalId: null },
         }),
       ]),
     );
     expect(row.action).toBe("unchanged");
+  });
+
+  it("parses whitelisted profile columns, trims, truncates and reports only profile changes", () => {
+    write(
+      "spaceship.csv",
+      "label,account,email,email_password,name,account_id,password,address,phone,api_key,api_secret\n" +
+        "Alpha,  login-user  , owner@example.com ,mail-secret, Example Studio , ext-001 ,login-secret,1 Road,12345,key-a,secret-a\n",
+    );
+    const files = readImportDirectory(directory, [
+      existing({
+        id: "s1",
+        providerId: "spaceship",
+        label: "Alpha",
+        credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+      }),
+    ]);
+    const file = fileAt(files);
+    const row = rowAt(file);
+    expect(row.profile).toEqual({
+      loginName: "login-user",
+      email: "owner@example.com",
+      name: "Example Studio",
+      externalId: "ext-001",
+    });
+    expect(row.profileOnly).toBe(true);
+    expect(row.action).toBe("update");
+    expect(row.message).toContain("仅账号资料变化");
+    const publicFile = publicImportFile(file);
+    expect(publicFile.rows[0]).not.toHaveProperty("profile");
+    expect(publicFile.rows[0]).not.toHaveProperty("profileOnly");
+    const serialized = JSON.stringify(publicFile);
+    expect(serialized).not.toContain("mail-secret");
+    expect(serialized).not.toContain("login-secret");
+    expect(serialized).not.toContain("key-a");
+    expect(serialized).not.toContain("secret-a");
+    expect(file.preview.columns).toEqual([
+      "label",
+      "account",
+      "email",
+      "email_password",
+      "name",
+      "account_id",
+      "password",
+      "address",
+      "phone",
+      "api_key",
+      "api_secret",
+    ]);
+    expect(file.preview.maskedColumns).toEqual([3, 6, 9, 10]);
+
+    expect(
+      parseProfileFields(
+        [" login@example.com ", "mail-secret", "  Display Name  ", "  ", "  x  "],
+        buildColumns(["email", "email_password", "name", "account_id", "max_value"]),
+      ),
+    ).toEqual({
+      loginName: "login@example.com",
+      email: "login@example.com",
+      name: "Display Name",
+      externalId: null,
+    });
+    expect(
+      parseProfileFields(
+        ["login-name", "mail-secret", "fallback@example.com", "", "ext-2", "ignored"],
+        buildColumns(["username", "email_password", "email", "name", "account_id", "max_value"]),
+      ),
+    ).toEqual({
+      loginName: "login-name",
+      email: "fallback@example.com",
+      name: null,
+      externalId: "ext-2",
+    });
+    expect(parseProfileFields(["secret"], buildColumns(["password"]))).toEqual({});
+
+    const longValue = `${"a".repeat(320)}tail`;
+    write(
+      "spaceship.csv",
+      `account,name,api_key,api_secret\n${longValue},${longValue},key,secret\n`,
+    );
+    const truncated = firstRow(readImportDirectory(directory, [])).profile;
+    expect(truncated.loginName).toHaveLength(320);
+    expect(truncated.name).toHaveLength(320);
+    expect(truncated).not.toHaveProperty("email");
   });
 
   it("reports unknown provider files and rejects path traversal", () => {

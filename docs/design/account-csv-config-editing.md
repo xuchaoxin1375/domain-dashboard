@@ -1,8 +1,8 @@
 # 账号 CSV 配置编辑与移除读写模式设计
 
-- 状态：Accepted（2026-12-21 用户确认并已实现；自动化与隔离实例验证完成，实际入口登录态走查待用户验收，追踪见 SPEC-0024）；2026-12-21 部分被 [SPEC-0027](../specs/0027-account-config-direct-import.md) 取代（移除“未纳入 CSV”与 adopt 接口，编辑/新增配置行改为保存并导入直接更新本地账号）
-- 日期：2026-12-21
-- 关联：[SPEC-0024：账号 CSV 配置编辑与移除读写模式](../specs/0024-account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)、[SPEC-0027](../specs/0027-account-config-direct-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号目录导入与批量同步](account-directory-import.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md)、[API 契约](api-contract.md)、[前端表格设计与开发规范](frontend-table-design.md)、[设计令牌与组件规则](../../DESIGN.md)
+- 状态：Accepted（2026-12-21 用户确认并已实现；自动化与隔离实例验证完成，实际入口登录态走查待用户验收，追踪见 SPEC-0024）；2026-12-21 部分被 [SPEC-0027](../specs/0027-account-config-direct-import.md) 取代（移除“未纳入 CSV”与 adopt 接口，编辑/新增配置行改为保存并导入直接更新本地账号）；2026-12-23 按 [SPEC-0032](../specs/0032-account-profile-and-export.md) 增加 CSV 白名单账号资料列与仅资料更新
+- 日期：2026-12-21（2026-12-23 更新）
+- 关联：[SPEC-0024：账号 CSV 配置编辑与移除读写模式](../specs/0024-account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)、[账号资料字段与账号列表/导出设计](account-profile-and-export.md)、[SPEC-0027](../specs/0027-account-config-direct-import.md)、[SPEC-0032](../specs/0032-account-profile-and-export.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号目录导入与批量同步](account-directory-import.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md)、[API 契约](api-contract.md)、[前端表格设计与开发规范](frontend-table-design.md)、[设计令牌与组件规则](../../DESIGN.md)
 
 ## 背景与问题
 
@@ -54,6 +54,7 @@
   - 写入采用同目录临时文件 + 重新校验原文哈希后的原子替换；失败清理临时文件并返回 `500 CONFIG_WRITE_FAILED`，原文件不变。
   - 写回后重新解析目录定位保存行：`create`/`update` 立即创建或更新本地 live 账号（改名保留 ID、域名缓存与上次同步时间），`unchanged` 保留 CSV 不写库；冲突/缺少凭据回滚 CSV 并返回 `422 IMPORT_ROW_NOT_IMPORTABLE`，数据库写入失败尝试回滚 CSV，回滚前校验当前文件等于写入后文本，回滚失败只记录文件、行号与错误日志。
 - 保存成功后返回 `AccountImportRowSaveResult`（`{ list, saved: { file, row, action, accountId } }`）；弹窗刷新预览并切回该文件标签页，高亮/定位保存的行（新增行为末尾新行），提示已保存并导入或已保存（未变化）；`created` 时显示“同步新增账号域名（N）”提示。CSV 文件哈希变化后旧选择/行状态自动失效。详见 [账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)。
+- 保存并导入沿用 CSV 白名单资料列解析（`loginName`/`email`/`name`/`externalId`，详见 [账号资料字段与账号列表/导出设计](account-profile-and-export.md)）：新建与常规更新写入本行存在的资料列；凭据、标签与 Wix 域名清单一致而仅资料列变化时，只更新资料列与 `updatedAt`，保留连接状态、错误记录、同步时间、标签、凭据密文与域名清单。响应仍为 `AccountImportRowSaveResult`，公开预览不返回内部 `profile`/`profileOnly`。
 - 保存并导入不调用注册商、不测试连接、不同步域名；账号页“测试连接”仍是可选动作。
 
 ### 未匹配 CSV 的 live 账号与移除（SPEC-0027 更新）

@@ -6,6 +6,20 @@ function isRecord(value: unknown): value is UnknownRecord {
 
 const BINARY_RESPONSES = [
   {
+    path: "/api/v1/export/accounts.csv",
+    methods: ["get"],
+    contentType: "text/csv",
+    binary: false,
+    description: "账号清单 CSV 导出（text/csv; charset=utf-8，带 UTF-8 BOM）。",
+  },
+  {
+    path: "/api/v1/export/accounts.xlsx",
+    methods: ["get"],
+    contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    binary: true,
+    description: "账号清单 XLSX 工作簿导出（二进制响应）。",
+  },
+  {
     path: "/api/v1/export/domains.csv",
     methods: ["get", "post"],
     contentType: "text/csv",

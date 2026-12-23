@@ -1,5 +1,6 @@
 import type {
   AccountDirectoryValidation,
+  AccountExportQuery,
   AccountImportApplyResult,
   AccountImportList,
   AccountImportResetResult,
@@ -534,6 +535,42 @@ export async function exportDomains(
   const disposition = response.headers.get("content-disposition") ?? "";
   const match = /filename="([^"]+)"/.exec(disposition);
   const filename = match?.[1] ?? `domain-dashboard_domains_${Date.now()}.${format}`;
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { filename };
+}
+
+export type AccountExportFormat = "xlsx" | "csv";
+
+export async function exportAccounts(
+  input: Partial<AccountExportQuery> & { format?: AccountExportFormat },
+): Promise<{ filename: string }> {
+  const { format = "xlsx", ...filters } = input;
+  const response = await fetch(`/api/v1/export/accounts.${format}?${queryString(filters)}`, {
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    let payload: { error?: { code?: string; message?: string } } = {};
+    try {
+      payload = (await response.json()) as typeof payload;
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(
+      payload.error?.code ?? "HTTP_ERROR",
+      payload.error?.message ?? "Export failed.",
+    );
+  }
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename = match?.[1] ?? `domain-dashboard_accounts_${Date.now()}.${format}`;
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

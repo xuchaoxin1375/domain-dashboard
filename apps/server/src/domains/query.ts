@@ -1,4 +1,5 @@
 import {
+  type AccountProfile,
   type AccountStatus,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
   DOMAIN_EXPIRY_FILTERS,
@@ -38,6 +39,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { profileFromColumns } from "../accounts/profile.js";
 import type { AppDatabase } from "../db/client.js";
 import { domains, operationItems, operations, providerAccounts } from "../db/schema.js";
 import { readIgnoreAuthFailedAccounts } from "../settings/service.js";
@@ -248,6 +250,7 @@ type DomainRow = {
 
 export interface DomainExportRecord {
   domain: DomainSummary;
+  accountProfile: AccountProfile;
   flags: Record<string, unknown>;
   raw: Record<string, unknown>;
 }
@@ -325,11 +328,31 @@ export function listDomainsByIds(database: AppDatabase, ids: string[]): DomainSu
   return rows.map(toSummary);
 }
 
-type DomainExportRow = DomainRow & { flagsJson: string; rawJson: string };
+const selectExportAccountProfile = {
+  accountLoginName: providerAccounts.loginName,
+  accountProfileEmail: providerAccounts.profileEmail,
+  accountProfileName: providerAccounts.profileName,
+  accountExternalId: providerAccounts.externalId,
+};
+
+type DomainExportRow = DomainRow & {
+  flagsJson: string;
+  rawJson: string;
+  accountLoginName: string | null;
+  accountProfileEmail: string | null;
+  accountProfileName: string | null;
+  accountExternalId: string | null;
+};
 
 function toExportRecord(row: DomainExportRow): DomainExportRecord {
   return {
     domain: toSummary(row),
+    accountProfile: profileFromColumns({
+      loginName: row.accountLoginName,
+      profileEmail: row.accountProfileEmail,
+      profileName: row.accountProfileName,
+      externalId: row.accountExternalId,
+    }),
     flags: parseRecord(row.flagsJson),
     raw: parseRecord(row.rawJson),
   };
@@ -342,7 +365,12 @@ export function listAllDomainsForExport(
   const ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database);
   const where = domainWhere(query, ignoreAuthFailedAccounts);
   const base = database.db
-    .select({ ...selectDomain, flagsJson: domains.flagsJson, rawJson: domains.rawJson })
+    .select({
+      ...selectDomain,
+      ...selectExportAccountProfile,
+      flagsJson: domains.flagsJson,
+      rawJson: domains.rawJson,
+    })
     .from(domains)
     .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id));
   const rows = (where ? base.where(where) : base)
@@ -357,7 +385,12 @@ export function listDomainsByIdsForExport(
 ): DomainExportRecord[] {
   if (ids.length === 0) return [];
   const rows = database.db
-    .select({ ...selectDomain, flagsJson: domains.flagsJson, rawJson: domains.rawJson })
+    .select({
+      ...selectDomain,
+      ...selectExportAccountProfile,
+      flagsJson: domains.flagsJson,
+      rawJson: domains.rawJson,
+    })
     .from(domains)
     .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id))
     .where(inArray(domains.id, ids))

@@ -24,6 +24,7 @@ import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { accountSummary } from "../accounts/live.js";
+import { refreshAccountProfile } from "../accounts/profile-refresh.js";
 import { removeAccount } from "../accounts/remove.js";
 import {
   accountCredentials,
@@ -587,13 +588,26 @@ export function registerAccountRoutes(
       } catch {
         throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
       }
-      const result = await adapter.testConnection({
+      const ctx = {
         accountId: row.id,
         provider,
         credentials,
         ...(domainInventory ? { domainInventory } : {}),
         now: new Date(),
-      });
+      };
+      const result = await adapter.testConnection(ctx);
+      const latencyMs = Date.now() - started;
+      if (result.ok) {
+        await refreshAccountProfile({
+          database,
+          accountId: id,
+          provider,
+          adapter,
+          ctx,
+          onFailure: (failure) =>
+            request.log.warn(failure, "Account profile refresh failed after connection test"),
+        });
+      }
       const checkedAt = new Date();
       database.db
         .update(providerAccounts)
@@ -605,7 +619,7 @@ export function registerAccountRoutes(
         })
         .where(eq(providerAccounts.id, id))
         .run();
-      return testResult(result.ok, Date.now() - started, result.message);
+      return testResult(result.ok, latencyMs, result.message);
     },
   );
 

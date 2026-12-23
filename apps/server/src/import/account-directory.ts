@@ -7,6 +7,7 @@ import {
   type AccountImportFile,
   type AccountImportPreview,
   type AccountImportRow,
+  type AccountProfile,
   type AccountRemovalCandidate,
   type AccountStatus,
   type ApiErrorCode,
@@ -14,6 +15,7 @@ import {
   PROVIDER_LABELS,
   type ProviderId,
 } from "@domain-dashboard/shared";
+import { normalizeProfileValue, profileDiffers, profileFromColumns } from "../accounts/profile.js";
 import { type Credentials, decryptCredentials } from "../security/credentials.js";
 import {
   appendCsvDataRow,
@@ -30,6 +32,7 @@ export interface ExistingImportAccount {
   label: string;
   credentials?: Credentials | null;
   domainInventory?: string[];
+  profile?: AccountProfile;
 }
 
 export interface ExistingImportAccountSource {
@@ -39,6 +42,10 @@ export interface ExistingImportAccountSource {
   label: string;
   credentialsCiphertext: string;
   domainInventoryJson?: string;
+  loginName?: string | null;
+  profileEmail?: string | null;
+  profileName?: string | null;
+  externalId?: string | null;
 }
 
 function parseInventoryJson(value: string | undefined): string[] {
@@ -64,12 +71,17 @@ export function existingImportAccountsFromRows(
     label: row.label,
     credentials: decryptCredentials(row.credentialsCiphertext, masterKey),
     domainInventory: parseInventoryJson(row.domainInventoryJson),
+    profile: profileFromColumns(row),
   }));
 }
 
 export interface ParsedImportRow extends AccountImportRow {
   credentials: Credentials | null;
   domainInventory: string[];
+  /** 仅包含本行 CSV 表头存在的资料键；值为归一后的文本或 null。 */
+  profile: Partial<AccountProfile>;
+  /** 仅资料变化：应用时只更新资料列，保留连接状态、同步时间与错误记录。 */
+  profileOnly: boolean;
 }
 
 export interface ParsedImportFile {
@@ -151,6 +163,21 @@ export function column(columns: Columns, ...names: string[]): number {
 
 export function cell(values: string[], index: number): string {
   return index >= 0 ? (values[index] ?? "").trim() : "";
+}
+
+export function parseProfileFields(values: string[], columns: Columns): Partial<AccountProfile> {
+  const profile: Partial<AccountProfile> = {};
+  const loginIndex = column(columns, "account", "username", "user", "login", "email");
+  if (loginIndex >= 0) profile.loginName = normalizeProfileValue(cell(values, loginIndex));
+  const emailIndex = column(columns, "email");
+  if (emailIndex >= 0) profile.email = normalizeProfileValue(cell(values, emailIndex));
+  const nameIndex = column(columns, "name");
+  if (nameIndex >= 0) profile.name = normalizeProfileValue(cell(values, nameIndex));
+  const externalIdIndex = column(columns, "account_id");
+  if (externalIdIndex >= 0) {
+    profile.externalId = normalizeProfileValue(cell(values, externalIdIndex));
+  }
+  return profile;
 }
 
 function openProviderBase(raw: string): { base: string | null; error: string | null } {
@@ -490,6 +517,7 @@ function parseFile(
     rowNumber: number;
     provider: ProviderId;
     credentials: CredentialResult;
+    profile: Partial<AccountProfile>;
   }> = [];
   for (const [index, values] of dataRows.entries()) {
     const provider =
@@ -510,6 +538,7 @@ function parseFile(
       rowNumber: index + 1,
       provider,
       credentials: credentialsFor(provider, values, columns),
+      profile: parseProfileFields(values, columns),
     });
   }
 
@@ -536,7 +565,7 @@ function parseFile(
       ? existingAccounts.find((account) => account.id === target.existingAccountId)
       : null;
     const missing = item.credentials.credentials === null;
-    const unchanged =
+    const credentialsUnchanged =
       !missing &&
       target.action === "update" &&
       live != null &&
@@ -552,11 +581,25 @@ function parseFile(
         live.domainInventory ?? [],
         item.credentials.domainInventory,
       );
-    const action = missing ? "missing" : unchanged ? "unchanged" : target.action;
+    const profileKeys = Object.keys(item.profile) as Array<keyof AccountProfile>;
+    const profileChanged =
+      credentialsUnchanged &&
+      live != null &&
+      profileDiffers(live.profile ?? profileFromColumns({}), item.profile, profileKeys);
+    const unchanged = credentialsUnchanged && !profileChanged;
+    const profileOnly = profileChanged && !missing;
+    const action = missing
+      ? "missing"
+      : unchanged
+        ? "unchanged"
+        : profileOnly
+          ? "update"
+          : target.action;
     const messages = [
       target.message,
       missing ? item.credentials.message : null,
       unchanged ? "配置与本地账号一致，无需导入。" : null,
+      profileOnly ? "仅账号资料变化：保存后只更新资料并保留连接状态、同步时间与错误记录。" : null,
     ].filter((message): message is string => Boolean(message));
 
     publicRows.push({
@@ -573,6 +616,8 @@ function parseFile(
       message: messages.length > 0 ? messages.join(" ") : null,
       credentials: item.credentials.credentials,
       domainInventory: item.credentials.domainInventory,
+      profile: item.profile,
+      profileOnly,
     });
   }
 
@@ -764,7 +809,13 @@ export function publicImportFile(file: ParsedImportFile): AccountImportFile {
     error: file.error,
     preview: file.preview,
     rows: file.rows.map((row) => {
-      const { credentials: _credentials, domainInventory: _domainInventory, ...publicRow } = row;
+      const {
+        credentials: _credentials,
+        domainInventory: _domainInventory,
+        profile: _profile,
+        profileOnly: _profileOnly,
+        ...publicRow
+      } = row;
       return publicRow;
     }),
   };

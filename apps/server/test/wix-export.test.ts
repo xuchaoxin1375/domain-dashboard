@@ -40,6 +40,7 @@ function summary(overrides: Partial<DomainSummary> = {}): DomainSummary {
 function record(): DomainExportRecord {
   return {
     domain: summary(),
+    accountProfile: { loginName: null, email: null, name: null, externalId: null },
     flags: {
       icannVerificationStatus: "VERIFIED",
       registrationDate: "2026-12-15T10:20:30.000Z",

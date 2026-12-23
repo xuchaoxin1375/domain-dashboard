@@ -10,6 +10,7 @@ import type { AppDatabase } from "../db/client.js";
 import { providerAccounts } from "../db/schema.js";
 import { countDomainsByAccount } from "../domains/query.js";
 import { type Credentials, decryptCredentials } from "../security/credentials.js";
+import { profileFromColumns } from "./profile.js";
 
 export type AccountRow = typeof providerAccounts.$inferSelect;
 
@@ -57,6 +58,7 @@ export function toAccountSummary(row: AccountRow, domainCount: number): AccountS
     provider: row.providerId as ProviderId,
     kind: row.kind as AccountSummary["kind"],
     label: row.label,
+    profile: profileFromColumns(row),
     status: row.status as AccountStatus,
     capabilities: parseCapabilities(row.capabilitiesJson),
     domainCount,

@@ -1,5 +1,4 @@
 import {
-  ACCOUNT_STATUSES,
   type AccountSummary,
   LIST_PAGE_SIZE_OPTIONS,
   type ListPageSize,
@@ -7,13 +6,15 @@ import {
   PROVIDERS,
   type SyncRunCreateRequest,
   type SyncRunSkipReason,
+  sortAccounts,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ApiError } from "../api/client.js";
+import { type AccountExportFormat, ApiError } from "../api/client.js";
 import {
   useAccounts,
+  useExportAccounts,
   useRemoveAccount,
   useSetAccountsSyncPaused,
   useSettings,
@@ -34,6 +35,7 @@ import { OpenproviderBillingDialog } from "../components/OpenproviderBillingDial
 import { PageHeader } from "../components/PageHeader.js";
 import { PendingInitialSyncNotice } from "../components/PendingInitialSyncNotice.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
+import { SplitButton } from "../components/SplitButton.js";
 import { SyncActions } from "../components/SyncActions.js";
 import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
@@ -117,61 +119,13 @@ function readAccountFilters(
   };
 }
 
-function accountSkipRank(account: AccountSummary): number {
-  if (account.lastErrorCode === "PROVIDER_AUTH") return 2;
-  if (account.syncPaused) return 1;
-  return 0;
-}
-
-function compareAccountIdentity(a: AccountSummary, b: AccountSummary): number {
-  return (
-    a.label.localeCompare(b.label, "zh-CN", { numeric: true, sensitivity: "base" }) ||
-    a.id.localeCompare(b.id)
-  );
-}
-
-function compareAccountField(a: AccountSummary, b: AccountSummary, sort: AccountColumnKey): number {
-  switch (sort) {
-    case "account":
-      return a.label.localeCompare(b.label, "zh-CN", {
-        numeric: true,
-        sensitivity: "base",
-      });
-    case "provider":
-      return a.provider.localeCompare(b.provider);
-    case "status":
-      return ACCOUNT_STATUSES.indexOf(a.status) - ACCOUNT_STATUSES.indexOf(b.status);
-    case "domainCount":
-      return a.domainCount - b.domainCount;
-    case "lastSync": {
-      const aTime = a.lastListSyncAt ? Date.parse(a.lastListSyncAt) : 0;
-      const bTime = b.lastListSyncAt ? Date.parse(b.lastListSyncAt) : 0;
-      return aTime - bTime;
-    }
-    case "skipSync":
-      return accountSkipRank(a) - accountSkipRank(b);
-  }
-}
-
-function sortAccounts(
-  accounts: AccountSummary[],
-  sort: AccountColumnKey,
-  order: AccountSortOrder,
-): AccountSummary[] {
-  const direction = order === "desc" ? -1 : 1;
-  return [...accounts].sort((a, b) => {
-    const primary = compareAccountField(a, b, sort);
-    if (primary !== 0) return primary * direction;
-    return compareAccountIdentity(a, b);
-  });
-}
-
 export function AccountsPage() {
   const accountsQuery = useAccounts();
   const statsQuery = useStats({});
   const removeAccount = useRemoveAccount();
   const testAccount = useTestAccount();
   const setSyncPaused = useSetAccountsSyncPaused();
+  const exportAccountsMutation = useExportAccounts();
   const settingsQuery = useSettings();
   const skipFreshMinutes = settingsQuery.data?.sync.skipFreshMinutes ?? 0;
   const { run, starting, start: startSync } = useSyncRunContext();
@@ -582,6 +536,29 @@ export function AccountsPage() {
     updateParams({ sort: key, order: nextOrder, page: "1" });
   }
 
+  async function exportAccountsNow(format: AccountExportFormat = "xlsx") {
+    if (filteredAccounts.length === 0 || exportAccountsMutation.isPending) return;
+    try {
+      const result = await exportAccountsMutation.mutateAsync({
+        q: filters.q || undefined,
+        provider: filters.provider || undefined,
+        kind: filters.kind || undefined,
+        status: filters.status || undefined,
+        sync: filters.sync || undefined,
+        sort: filters.sort,
+        order: filters.order,
+        format,
+      });
+      notify(
+        "ok",
+        `已导出 ${filteredAccounts.length} 个账号（${format === "xlsx" ? "XLSX" : "CSV"}）`,
+        result.filename,
+      );
+    } catch (error) {
+      notify("bad", "导出账号失败", error instanceof Error ? error.message : "请稍后重试。");
+    }
+  }
+
   function openImport() {
     setImportFocusId(null);
     setImportOpen(true);
@@ -797,7 +774,7 @@ export function AccountsPage() {
             <Icon name="search" size={15} />
             <input
               type="search"
-              placeholder="搜索账号标签、ID 或注册商"
+              placeholder="搜索账号标签、资料、ID 或注册商"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -847,6 +824,45 @@ export function AccountsPage() {
               : `全选当前筛选（${filteredAccounts.length}）`}
           </button>
           <div className="toolbar-spacer" />
+          <SplitButton
+            buttonClassName="btn-secondary"
+            label={exportAccountsMutation.isPending ? "正在导出…" : "导出账号 XLSX"}
+            icon="fileDown"
+            menuLabel="选择导出账号格式"
+            primaryTitle={
+              exportAccountsMutation.isPending
+                ? "正在导出，请稍候"
+                : filteredAccounts.length === 0
+                  ? accounts.length === 0
+                    ? "还没有可导出的账号"
+                    : "当前筛选结果没有可导出的账号"
+                  : `导出当前筛选与排序的全部 ${filteredAccounts.length} 个账号（XLSX，不受分页/已选/隐藏列影响）`
+            }
+            menuTitle={
+              exportAccountsMutation.isPending
+                ? "正在导出，请稍候"
+                : filteredAccounts.length === 0
+                  ? "当前筛选结果没有可导出的账号"
+                  : "选择导出账号格式（默认 XLSX）"
+            }
+            disabled={filteredAccounts.length === 0 || exportAccountsMutation.isPending}
+            onPrimary={() => void exportAccountsNow("xlsx")}
+            items={[
+              {
+                id: "export-accounts-xlsx",
+                label: "导出账号 XLSX",
+                description: `Excel 工作簿（全部 ${filteredAccounts.length} 个匹配账号，默认）`,
+                badge: "默认",
+                onSelect: () => void exportAccountsNow("xlsx"),
+              },
+              {
+                id: "export-accounts-csv",
+                label: "导出账号 CSV",
+                description: `UTF-8 BOM（全部 ${filteredAccounts.length} 个匹配账号）`,
+                onSelect: () => void exportAccountsNow("csv"),
+              },
+            ]}
+          />
           <span className="toolbar-count">
             共 {total.toLocaleString("zh-CN")} 个账号
             {hasFilters ? `（全部 ${accounts.length} 个）` : ""}
@@ -1212,6 +1228,23 @@ export function AccountsPage() {
                                 </div>
                               </td>
                             );
+                          case "loginName":
+                          case "email":
+                          case "name":
+                          case "externalId": {
+                            const value = account.profile[column.key];
+                            return (
+                              <td
+                                key={column.key}
+                                className={
+                                  column.key === "externalId" ? "truncate mono" : "truncate"
+                                }
+                                title={value ?? undefined}
+                              >
+                                {value ?? "—"}
+                              </td>
+                            );
+                          }
                           case "provider":
                             return (
                               <td key={column.key}>

@@ -2,7 +2,11 @@ import { z } from "zod";
 import { DOMAIN_DNSSEC_STATUSES } from "./dnssec.js";
 import { MAX_DOMAIN_MATCH } from "./domains.js";
 import {
+  ACCOUNT_KIND_FILTER_VALUES,
+  ACCOUNT_SORTS,
+  ACCOUNT_STATUS_FILTER_VALUES,
   ACCOUNT_STATUSES,
+  ACCOUNT_SYNC_FILTER_VALUES,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
   DOMAIN_BUCKET_FILTERS,
   DOMAIN_EXPIRY_FILTERS,
@@ -39,11 +43,20 @@ export const providerCapabilitiesSchema = z.object({
 });
 export type ProviderCapabilitiesDto = z.infer<typeof providerCapabilitiesSchema>;
 
+export const accountProfileSchema = z.object({
+  loginName: z.string().min(1).max(320).nullable(),
+  email: z.string().min(1).max(320).nullable(),
+  name: z.string().min(1).max(320).nullable(),
+  externalId: z.string().min(1).max(320).nullable(),
+});
+export type AccountProfile = z.infer<typeof accountProfileSchema>;
+
 export const accountSummarySchema = z.object({
   id,
   provider: z.enum(PROVIDERS),
   kind: z.enum(["mock", "live"]),
   label: z.string().min(1).max(80),
+  profile: accountProfileSchema,
   status: z.enum(ACCOUNT_STATUSES),
   capabilities: providerCapabilitiesSchema,
   domainCount: z.number().int().nonnegative(),
@@ -276,6 +289,17 @@ export const exportQuerySchema = domainListQuerySchema.omit({ page: true, pageSi
   ids: z.string().max(20_000).optional(),
 });
 export type ExportQuery = z.infer<typeof exportQuerySchema>;
+
+export const accountExportQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  provider: z.union([z.enum(PROVIDERS), z.literal("")]).optional(),
+  kind: z.union([z.enum(ACCOUNT_KIND_FILTER_VALUES), z.literal("")]).optional(),
+  status: z.union([z.enum(ACCOUNT_STATUS_FILTER_VALUES), z.literal("")]).optional(),
+  sync: z.union([z.enum(ACCOUNT_SYNC_FILTER_VALUES), z.literal("")]).optional(),
+  sort: z.union([z.enum(ACCOUNT_SORTS), z.literal("")]).default("provider"),
+  order: z.union([z.enum(SORT_ORDERS), z.literal("")]).default("asc"),
+});
+export type AccountExportQuery = z.infer<typeof accountExportQuerySchema>;
 
 export const exportSelectedRequestSchema = z.object({
   ids: z.array(id).min(1).max(1000),

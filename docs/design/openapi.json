@@ -466,6 +466,66 @@
                             "minLength": 1,
                             "maxLength": 80
                           },
+                          "profile": {
+                            "type": "object",
+                            "properties": {
+                              "loginName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 320
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "email": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 320
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 320
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "externalId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 320
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "loginName",
+                              "email",
+                              "name",
+                              "externalId"
+                            ],
+                            "additionalProperties": false
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -581,6 +641,7 @@
                           "provider",
                           "kind",
                           "label",
+                          "profile",
                           "status",
                           "capabilities",
                           "domainCount",
@@ -1484,6 +1545,66 @@
                             "minLength": 1,
                             "maxLength": 80
                           },
+                          "profile": {
+                            "type": "object",
+                            "properties": {
+                              "loginName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 320
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "email": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 320
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 320
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "externalId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 320
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "loginName",
+                              "email",
+                              "name",
+                              "externalId"
+                            ],
+                            "additionalProperties": false
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -1599,6 +1720,7 @@
                           "provider",
                           "kind",
                           "label",
+                          "profile",
                           "status",
                           "capabilities",
                           "domainCount",
@@ -1884,6 +2006,66 @@
                       "minLength": 1,
                       "maxLength": 80
                     },
+                    "profile": {
+                      "type": "object",
+                      "properties": {
+                        "loginName": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 320
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "email": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 320
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "name": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 320
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "externalId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 320
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "loginName",
+                        "email",
+                        "name",
+                        "externalId"
+                      ],
+                      "additionalProperties": false
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -1999,6 +2181,7 @@
                     "provider",
                     "kind",
                     "label",
+                    "profile",
                     "status",
                     "capabilities",
                     "domainCount",
@@ -3471,6 +3654,66 @@
                           "minLength": 1,
                           "maxLength": 80
                         },
+                        "profile": {
+                          "type": "object",
+                          "properties": {
+                            "loginName": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 320
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "email": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 320
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "name": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 320
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "externalId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 320
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "loginName",
+                            "email",
+                            "name",
+                            "externalId"
+                          ],
+                          "additionalProperties": false
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -3586,6 +3829,7 @@
                         "provider",
                         "kind",
                         "label",
+                        "profile",
                         "status",
                         "capabilities",
                         "domainCount",
@@ -3658,6 +3902,66 @@
                           "minLength": 1,
                           "maxLength": 80
                         },
+                        "profile": {
+                          "type": "object",
+                          "properties": {
+                            "loginName": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 320
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "email": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 320
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "name": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 320
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "externalId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 320
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "loginName",
+                            "email",
+                            "name",
+                            "externalId"
+                          ],
+                          "additionalProperties": false
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -3773,6 +4077,7 @@
                         "provider",
                         "kind",
                         "label",
+                        "profile",
                         "status",
                         "capabilities",
                         "domainCount",
@@ -6628,6 +6933,376 @@
                     "generatedAt"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/export/accounts.csv": {
+      "get": {
+        "tags": [
+          "export"
+        ],
+        "description": "按当前账号筛选/排序条件导出账号清单 CSV（text/csv; charset=utf-8，带 UTF-8 BOM）。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "spaceship",
+                    "hostinger",
+                    "openprovider",
+                    "namesilo",
+                    "wix",
+                    "ultahost",
+                    "westcn",
+                    "truehost"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "provider",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "live",
+                    "mock"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "kind",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "normal",
+                    "auth_failed",
+                    "error",
+                    "unknown",
+                    "attention"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "participating",
+                    "paused",
+                    "auth_blocked",
+                    "fresh"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "sync",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": "provider",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "account",
+                    "loginName",
+                    "email",
+                    "name",
+                    "externalId",
+                    "provider",
+                    "status",
+                    "domainCount",
+                    "lastSync",
+                    "skipSync"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "sort",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": "asc",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "order",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "账号清单 CSV 导出（text/csv; charset=utf-8，带 UTF-8 BOM）。",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "description": "UTF-8 文本（含 BOM）。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/export/accounts.xlsx": {
+      "get": {
+        "tags": [
+          "export"
+        ],
+        "description": "按当前账号筛选/排序条件导出账号清单 XLSX 工作簿（二进制响应）。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "spaceship",
+                    "hostinger",
+                    "openprovider",
+                    "namesilo",
+                    "wix",
+                    "ultahost",
+                    "westcn",
+                    "truehost"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "provider",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "live",
+                    "mock"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "kind",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "normal",
+                    "auth_failed",
+                    "error",
+                    "unknown",
+                    "attention"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "participating",
+                    "paused",
+                    "auth_blocked",
+                    "fresh"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "sync",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": "provider",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "account",
+                    "loginName",
+                    "email",
+                    "name",
+                    "externalId",
+                    "provider",
+                    "status",
+                    "domainCount",
+                    "lastSync",
+                    "skipSync"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "sort",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": "asc",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    ""
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "order",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "账号清单 XLSX 工作簿导出（二进制响应）。",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }

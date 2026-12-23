@@ -9,6 +9,7 @@ import {
 } from "../types.js";
 import {
   getUltahostDomain,
+  getUltahostProfile,
   listUltahostDomains,
   UltahostApiError,
   type UltahostDomainListItem,
@@ -115,6 +116,10 @@ function echoedNameserversMatch(
 export class UltahostProvider implements ProviderAdapter {
   readonly provider = "ultahost" as const;
   readonly capabilities = ULTAHOST_CAPABILITIES;
+
+  async fetchAccountProfile(ctx: ProviderContext) {
+    return getUltahostProfile(ctx.credentials, { signal: ctx.signal });
+  }
 
   async testConnection(
     ctx: ProviderContext,

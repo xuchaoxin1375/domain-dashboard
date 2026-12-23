@@ -1,3 +1,4 @@
+export * from "./accounts.js";
 export * from "./directory.js";
 export * from "./dnssec.js";
 export * from "./domains.js";

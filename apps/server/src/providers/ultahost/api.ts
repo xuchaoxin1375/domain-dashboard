@@ -1,5 +1,6 @@
 import { ProxyAgent, fetch as undiciFetch } from "undici";
 import type { Credentials } from "../../security/credentials.js";
+import type { ProviderAccountProfile } from "../types.js";
 
 const DEFAULT_BASE_URL = "https://bill.ultahost.com/client-api/v1";
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -412,4 +413,35 @@ export async function updateUltahostNameservers(
     },
   );
   return asObject(payload.data);
+}
+
+function profileText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+/** 账号资料只读请求：仅提取邮箱与姓名/公司名，不返回 id、地址、电话或税号。 */
+export async function getUltahostProfile(
+  credentials: Credentials,
+  init: RequestInit = {},
+): Promise<ProviderAccountProfile> {
+  const payload = await ultahostRequest<Record<string, unknown>>(
+    credentials,
+    "GET",
+    { action: "get_profile" },
+    requestOptions(init),
+  );
+  const data = payload.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new UltahostApiError("PROVIDER_ERROR", 200, "Ultahost API 响应缺少账号资料。");
+  }
+  const record = data as Record<string, unknown>;
+  const first = profileText(record.firstname);
+  const last = profileText(record.lastname);
+  const combined = [first, last].filter((part): part is string => Boolean(part)).join(" ");
+  return {
+    email: profileText(record.email),
+    name: combined || profileText(record.companyname),
+  };
 }

@@ -1,7 +1,7 @@
 # 账号目录导入与批量同步
 
-- 状态：Accepted，2026-12-14 已实现并在实际入口验证；2026-12-21 更新：同步弹窗开放 CSV 行编辑/新增，移除添加/编辑弹窗与只读/可写模式；同日按 [SPEC-0027](../specs/0027-account-config-direct-import.md) 移除“未纳入 CSV”与手动来源分支，编辑/新增配置行保存即导入本地账号
-- 关联：[OpenProvider 真实接入](openprovider-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)、[SPEC-0027](../specs/0027-account-config-direct-import.md)
+- 状态：Accepted，2026-12-14 已实现并在实际入口验证；2026-12-21 更新：同步弹窗开放 CSV 行编辑/新增，移除添加/编辑弹窗与只读/可写模式；同日按 [SPEC-0027](../specs/0027-account-config-direct-import.md) 移除“未纳入 CSV”与手动来源分支，编辑/新增配置行保存即导入本地账号；2026-12-23 按 [SPEC-0032](../specs/0032-account-profile-and-export.md) 增加 CSV 白名单账号资料列解析与“仅资料更新”
+- 关联：[OpenProvider 真实接入](openprovider-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)、[账号资料字段与账号列表/导出设计](account-profile-and-export.md)、[SPEC-0027](../specs/0027-account-config-direct-import.md)、[SPEC-0032](../specs/0032-account-profile-and-export.md)
 
 ## 目标
 
@@ -10,7 +10,7 @@
 - 配置文件目录是账号凭据的唯一真源；默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，不保留单文件或内置账号配置副本。
 - 每个文件可代表一个注册商；也允许用 `provider` 列在一个文件里混合多家。
 - 支持 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；按列名映射各自的凭据与 Wix 域名清单。
-- 同名 live 账号仅本地更新凭据或标签改名并标记为未测试，保留账号 ID、已有域名和上次同步时间；凭据与标签均一致的既有账号标记为 `unchanged`（未变化），不进入待导入范围；导入不测试、不同步，由用户自行在账号页测试连接或同步。
+- 同名 live 账号仅本地更新凭据或标签改名并标记为未测试，保留账号 ID、已有域名和上次同步时间；仅 CSV 白名单账号资料列变化时只更新资料并保留连接状态、同步时间与错误记录；凭据、标签与本行存在的资料列均一致的既有账号标记为 `unchanged`（未变化），不进入待导入范围；导入不测试、不同步，由用户自行在账号页测试连接或同步。
 - 账号页提供“同步全部”，由服务端同步任务批量拉取并显示进度。
 - 配置文件中已不存在的本地 live 账号在同步弹窗中列为待移除，确认后移除本地账号与域名缓存；弹窗可一次确认按“先导入、后移除”应用配置变更，也可切换“全新导入”模式清空全部本地账号与域名缓存后按配置重建；面板移除 live 账号时可同时删除对应 CSV 行，细节见[账号配置同步与移除账号设计](account-config-sync.md)。
 
@@ -45,7 +45,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 
 | 注册商 | 使用列 | 说明 |
 |---|---|---|
-| Spaceship | `account`、`api_key`、`api_secret` | `account` 是账号标签；`email`、`password` 等附加列忽略 |
+| Spaceship | `account`、`api_key`、`api_secret` | `account` 是账号标签与登录名来源；`email`/`name`/`account_id` 按资料白名单解析；`email_password`、`password`、`address`、`phone` 等列忽略 |
 | Hostinger | `account` 或 `label`、`api_token` | `api_token` 也接受 `token`/`access_token`；`password` 是登录密码，不用于 API |
 | OpenProvider | `account`、`password`，可选 `endpoint` | `account` 是登录邮箱/用户名；也接受 `username`/`email`；`endpoint` 只允许 `api.openprovider.eu` 或 `api.sandbox.openprovider.nl` |
 | NameSilo | `account` 或 `label`、`api_key` | `account` 仅作账号标签；`api_key` 也接受 `apiKey`/`key`/`api`（归一列名后匹配）；`password` 是登录密码，不进入凭据 |
@@ -54,6 +54,22 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 
 - OpenProvider 也接受 `api_token`/`token` 列；如果同时有 `password`，优先用户名/密码。
 - `mode` 列已废弃并被忽略；所有账号统一按可写处理。
+
+### 账号资料白名单列
+
+CSV 可附带以下可选列，仅映射到 `AccountSummary.profile` 四个字段；其他列不进入资料、不落库、不返回、不导出：
+
+| 资料字段 | CSV 列匹配顺序 | 规则 |
+|---|---|---|
+| `loginName` | `account`、`username`、`user`、`login`、`email` 首个匹配列 | 按归一列名匹配；`label` 只决定账号标签 |
+| `email` | 显式 `email` 列 | 不从 `email_password` 或登录标识自动推断 |
+| `name` | `name` 列 | 账号名称/联系人姓名/公司名 |
+| `externalId` | `account_id` 列 | Wix Account ID 或其他外部 ID |
+
+- 解析时去除首尾空白、空串归一为 `null`、超过 320 字符截断到 320 字符；CSV 原文件不被修改。`email` 不做格式校验。
+- 只比较/写入本行表头存在的资料列：列存在但为空写 `null`；列不存在保留本地旧值（例如 API 已拉取的资料不会因 CSV 缺列被清空）。
+- 公开导入预览不新增内部 `profile`/`profileOnly` 字段；仅资料变化仍返回 `action=update`，`message` 提示“仅账号资料变化”，应用时只更新资料列与 `updatedAt`，保留状态、错误记录、同步时间、标签、凭据与域名清单；再次读取变为 `unchanged`。
+- 全新导入、常规新建/更新与编辑/新增行“保存并导入”同样写入资料列。
 - 现有文件无需改表头：
   - `hostiginer.csv` 的 `account,password,api_token` 映射为 Hostinger 账号 + API Token。
   - `openprovider.csv` 的 `account,password,endpoint` 映射为 OpenProvider 用户名/密码，`endpoint` 归一为 `https://<host>/v1`。
@@ -83,7 +99,8 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 
 | 情况 | 动作 |
 |---|---|
-| 同 provider、同标签 live 账号 | `update`：仅本地更新密文/域名清单/可选标签，标记未测试并保留已有域名和上次同步时间 |
+| 同 provider、同标签 live 账号（凭据/标签/域名清单有变化） | `update`：更新密文/域名清单/可选标签与本行存在的资料列，标记未测试并保留已有域名和上次同步时间 |
+| 同 provider、同标签 live 账号（仅本行存在的资料列不同） | `update`：内部 `profileOnly`，只更新资料列与 `updatedAt`，保留状态、错误记录、同步时间、标签、凭据密文与域名清单 |
 | 不同 provider、同标签 live 账号 | 不冲突：按“注册商 + 标签”独立判定，可 `create` 或更新各自 provider 的账号 |
 | 同 provider、同标签 Mock 账号 | `conflict`：不覆盖 |
 | 无同 provider 同标签账号 | `create`：仅本地创建 live 账号，状态为未检查/未同步 |
@@ -110,10 +127,12 @@ sequenceDiagram
     S-->>W: 文件/行 + create/update/unchanged/conflict/missing
     U->>W: 勾选行并点击“导入”/“导入全部”/“导入所选”或编辑/新增行点击“保存并导入”
     W->>S: POST /import/accounts/apply（编辑/新增行为 POST/PATCH /import/accounts/rows）
-    alt 同名 live 账号
-        S->>DB: 更新 AES-256-GCM 密文；状态置为 unknown，清空上次检查/错误，保留域名和上次同步时间
+    alt 同名 live 账号仅资料变化
+        S->>DB: 只更新本行存在的资料列与 updatedAt，保留状态/错误/同步时间/凭据/域名清单
+    else 同名 live 账号其他变化
+        S->>DB: 更新 AES-256-GCM 密文与资料列；状态置为 unknown，清空上次检查/错误，保留域名和上次同步时间
     else 新建
-        S->>DB: 创建状态为 unknown 的 live 账号
+        S->>DB: 创建状态为 unknown 的 live 账号并写入资料列
     end
     S-->>W: 逐行 account + action / 行保存 { list, saved }（不测试、不同步）
 ```
@@ -148,7 +167,7 @@ sequenceDiagram
 - CSV 预览：设置页与导入弹窗按文件标签渲染原始 CSV 列，凭据列显示掩码且响应中不含明文凭据。
 - 导入行为：服务端集成测试验证导入不调用注册商接口（fetch 无调用）、不测试、不同步；新建账号 `status=unknown` 且无同步时间，更新凭据保留账号 ID、已有域名和上次同步时间。导入弹窗仅保留选择与导入操作，无测试入口或测试状态列。
 - 账号同步任务：服务端集成测试与真实入口走查见 [账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)。
-- `pnpm check` 通过。
+- 账号资料：`account-profile.test.ts`、`account-directory.test.ts` 覆盖白名单映射、trim/320 截断、空白/缺列、公开预览剥离内部字段、新建/常规更新/全新导入/行保存写入资料与仅资料更新保留状态/错误/同步时间；`pnpm check` 通过。
 
 ## 已知限制
 

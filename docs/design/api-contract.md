@@ -197,6 +197,12 @@ interface Account {
   provider: ProviderId;
   kind: "live" | "mock";
   label: string;
+  profile: {
+    loginName: string | null;
+    email: string | null;
+    name: string | null;
+    externalId: string | null;
+  };
   status: AccountStatus;
   capabilities: ProviderCapabilities;
   domainCount: number;
@@ -214,6 +220,7 @@ interface Account {
 
 凭据、密文、密钥 ID 永远不出现在响应中。
 
+- `profile`：账号身份资料，四个键始终存在，缺失为 `null`；文本去除首尾空白、空串归一为 `null` 并截断到 320 字符，`email` 不做格式校验。资料来自配置目录 CSV 白名单列（`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配，`email` 仅取显式 `email`，`name` 取 `name`，`externalId` 取 `account_id`）以及 OpenProvider/Ultahost 成功连接测试或同步后的只读 API 刷新（API 只写非空字段且不改 `loginName`）；地址、电话、税号、凭据与其他列不进入资料。[账号资料字段与账号列表/导出设计](account-profile-and-export.md)
 - `domainInventory`：外部提供的域名清单（规范化、去重后）；当前仅 Wix 使用，其他注册商与 Mock 账号为空数组。Wix 无全量域名列表端点，同步按该清单逐域名读取。
 - `syncPaused`：用户勾选的“跳过全量刷新”；不影响单账号同步。
 - 账号来源与读写模式不再对外返回：本地 live 账号统一按 CSV 作为唯一配置源匹配，未匹配任何 CSV 行的 live 账号进入待移除账号，Mock 账号不参与 CSV 匹配与待移除推断；SQLite `origin` 与 `mode` 仅作为遗留列保留，业务逻辑不读取，所有账号统一按可写处理。
@@ -480,6 +487,12 @@ interface StatsSummary {
       "provider": "spaceship",
       "kind": "live",
       "label": "个人主账号",
+      "profile": {
+        "loginName": "dezhe",
+        "email": "owner@example.com",
+        "name": "Example Studio",
+        "externalId": null
+      },
       "status": "connected",
       "capabilities": { "listDomains": true, "getDomain": true, "readNameservers": true, "updateNameservers": true, "dnsRecords": false, "renew": false },
       "domainCount": 420,
@@ -549,7 +562,7 @@ interface StatsSummary {
 }
 ```
 
-测试连接更新账号的 `status`、`lastCheckedAt`，不修改域名。`POST /accounts/:id/test` 使用已保存的密文凭据，不接受请求体中的凭据。
+测试连接更新账号的 `status`、`lastCheckedAt`，不修改域名。`POST /accounts/:id/test` 使用已保存的密文凭据，不接受请求体中的凭据。测试成功时，OpenProvider 与 Ultahost 账号额外发起一次只读资料刷新，只合并 API 返回的非空白名单字段并保留 `loginName`；资料请求失败不改变连接测试成功结果、不写入 `lastError*`，也不丢失旧资料；测试失败或 Mock/无资料能力的注册商不请求资料端点。
 
 ### `POST /accounts/:id/sync`
 
@@ -559,6 +572,7 @@ interface StatsSummary {
 - 同步会删除该账号下已不在注册商列表中的域名，并清理同名的 Mock 域名，避免重复。
 - Mock 账号返回 `400 SYNC_NOT_SUPPORTED`。
 - 注册商失败或限流返回 `502 SYNC_FAILED`，账号状态置为 `error`。
+- 同步成功时，OpenProvider 与 Ultahost 账号额外发起一次只读资料刷新，只合并非空白名单字段并保留 `loginName`；资料刷新失败不影响同步成功结果、不写入 `lastError*` 或旧资料，仅记录不含资料/凭据的安全告警。同步失败或取消时不请求资料端点。
 - 执行 NS 变更不需要先同步；同步只刷新域名基础字段。
 
 ### `POST /accounts/:id/remove`
@@ -711,7 +725,7 @@ interface OpenproviderBillingList<T> {
 
 ### `GET /accounts/:id/billing/openprovider`
 
-调用 `GET /resellers?with_settings=true`，返回 `OpenproviderBillingSummary`；不返回名称、地址、联系方式等账户资料。
+调用 `GET /resellers?with_settings=true`，返回 `OpenproviderBillingSummary`；不返回名称、地址、联系方式等账户资料；账号资料刷新走独立只读步骤，只写入 `AccountSummary.profile` 白名单字段。
 
 - 账号不存在：`404 NOT_FOUND`。
 - `kind=mock` 或非 OpenProvider 账号：`422 BILLING_UNSUPPORTED`。
@@ -956,7 +970,7 @@ interface OpenproviderBillingList<T> {
 
 响应包含文件名、注册商、解析动作、原始 CSV 预览、冲突信息、配置指纹、全新导入预览、本地账号统计，以及配置中已消失的待移除账号；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
 
-解析动作 `action` 取值：`create`（新建）、`update`（更新凭据或标签改名）、`unchanged`（凭据与标签均与既有 live 账号一致）、`conflict`（同注册商同名 Mock 或同注册商重复标签）、`missing`（缺少凭据或 endpoint 非法）；CSV 中的 `mode` 列被忽略，所有账号统一按可写处理。不同注册商允许同名标签（账号身份按注册商 + 标签区分）；缺少 `label` 列时导入以 `account`/`username`/`email` 隐式生成标签。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为未匹配 live 账号的更新（不再区分历史 `origin`），其余情况按新增 + 待移除处理。
+解析动作 `action` 取值：`create`（新建）、`update`（更新凭据、标签改名或仅账号资料变化）、`unchanged`（凭据、标签与既有 live 账号的 CSV 资料列均一致）、`conflict`（同注册商同名 Mock 或同注册商重复标签）、`missing`（缺少凭据或 endpoint 非法）；CSV 中的 `mode` 列被忽略，所有账号统一按可写处理。账号资料白名单列映射：`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配列，`email` 只取显式 `email` 列，`name` 取 `name`，`externalId` 取 `account_id`；只比较/写入本行存在的列，空值写 `null`，列缺失保留本地值，`email_password`/`password`/`address`/`phone` 等不进入资料。公开预览响应不新增内部 `profile`/`profileOnly` 字段；仅资料变化仍返回 `action=update`，`message` 提示“仅账号资料变化”并保留连接状态、同步时间与错误记录。不同注册商允许同名标签（账号身份按注册商 + 标签区分）；缺少 `label` 列时导入以 `account`/`username`/`email` 隐式生成标签。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为未匹配 live 账号的更新（不再区分历史 `origin`），其余情况按新增 + 待移除处理。
 
 `removedAccounts` 包含本地所有 `kind=live` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号（无论历史 `origin` 列值）；Mock 账号不参与匹配也不出现在待移除列表。不再返回 `unmanagedAccounts` 字段。每个文件项返回 `fileHash`（原 `contentHash`）。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。`fingerprint` 由配置目录解析结果生成，文件增删或内容变化都会变化；`resetPreview` 返回按当前配置全部重建时的可导入/跳过行数与阻断原因；`localSummary` 返回本地账号总数、`configAccounts`（全部 live 账号数）、`mockAccounts` 与本地域名缓存总数。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
 
@@ -1138,7 +1152,7 @@ interface OpenproviderBillingList<T> {
 { "file": "openprovider.csv", "fileHash": "a1b2c3d4e5f60718", "row": 1 }
 ```
 
-服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文与域名清单（标签改名行同时把标签更新为新标签）；标签改名行同时保留原账号 ID、已有域名与 `lastListSyncAt`，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，返回 `action=updated`；没有同名账号时创建 live 账号，状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。`unchanged` 行不可导入，提交返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
+服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文、域名清单与资料列（标签改名行同时把标签更新为新标签）；标签改名行同时保留原账号 ID、已有域名与 `lastListSyncAt`，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，返回 `action=updated`；仅账号资料列变化时仍返回 `action=updated`，但只更新本行存在的资料列与 `updatedAt`，保留标签、凭据密文、域名清单、`status`、`lastCheckedAt`、`lastErrorCode`/`lastErrorMessage`/`lastErrorAt` 与 `lastListSyncAt`；没有同名账号时创建 live 账号并写入本行资料列，状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。`unchanged` 行不可导入，提交返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
 
 ```json
 {
@@ -1339,7 +1353,7 @@ interface OpenproviderBillingList<T> {
 - `200`，`Content-Type: text/csv; charset=utf-8`
 - `Content-Disposition: attachment; filename="domain-dashboard_domains_2026-12-13_1130.csv"`
 - UTF-8 BOM 开头，Excel 直接打开不乱码
-- 列（共 26 列，前 15 列顺序与值口径保持兼容，后 11 列追加）：`name,unicode_name,provider,account,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at,suspension_reasons,epp_statuses,verification_status,registration_date,is_premium,privacy_level,ns_provider,is_expired,days_until_expiry,problems,exported_at`
+- 列（共 30 列）：`name,unicode_name,provider,account,account_login,account_email,account_name,account_external_id,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at,suspension_reasons,epp_statuses,verification_status,registration_date,is_premium,privacy_level,ns_provider,is_expired,days_until_expiry,problems,exported_at`。在 `account` 后插入 4 个账号资料文本列（对应账号 `profile.loginName/email/name/externalId`，空资料留空）；原 26 列名称、值口径与类型保持兼容，位置自 `account_blocked` 起整体后移 4 列
 - `account_blocked`、`stopped`、`locked`、`privacy`、`is_expired` 为 `true`/`false`；`is_premium` 仅注册商支持时输出 `true`/`false`，否则留空；筛选导出省略 `bucket` 时按设置 `domains.ignoreAuthFailedAccounts` 解析默认口径(开启为 `active`，关闭为 `all`)；需要导出全部域名时显式传 `bucket=all`；`bucket=account_blocked` 包含其中 `stopped=true` 的域名；`scope=selected` 仅按 ID 导出，不受 `bucket` 影响
 - `registration_date` 为 `yyyy-mm-dd`，空值留空；`days_until_expiry` 为整数或留空；`suspension_reasons`、`epp_statuses`、`ns_provider` 去重保序用 `;` 连接；`problems` 按 `suspended`、`expired` 顺序用 `;` 连接，无则留空；`exported_at` 为同一次导出共用的 ISO 8601 UTC 完整时间；字段来源、可用性矩阵与派生规则见 [SPEC-0003](../specs/0003-domain-export-detail-fields.md)
 - 字段按 RFC 4180 转义；既有 `nameservers` 仍用 `; ` 连接
@@ -1369,15 +1383,36 @@ interface OpenproviderBillingList<T> {
 
 - `200`，`Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
 - `Content-Disposition: attachment; filename="domain-dashboard_domains_2026-12-13_1130.xlsx"`
-- 工作簿包含单个工作表 `domains`，列头与 CSV 相同的 26 列（前 15 列不变，后 11 列追加）：`name,unicode_name,provider,account,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at,suspension_reasons,epp_statuses,verification_status,registration_date,is_premium,privacy_level,ns_provider,is_expired,days_until_expiry,problems,exported_at`
+- 工作簿包含单个工作表 `domains`，列头与 CSV 相同的 30 列（`account` 后依次插入 `account_login,account_email,account_name,account_external_id`，其余 26 列顺序整体后移）：`name,unicode_name,provider,account,account_login,account_email,account_name,account_external_id,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at,suspension_reasons,epp_statuses,verification_status,registration_date,is_premium,privacy_level,ns_provider,is_expired,days_until_expiry,problems,exported_at`
 - `account_blocked`、`stopped`、`locked`、`privacy`、`is_expired` 为布尔单元格；`auto_renew` 在注册商支持该字段时为布尔，否则留空；`is_premium` 在支持注册商有值时布尔，否则为空单元格；`expires_at`、`renewal_at`、`registration_date` 为日期单元格（`yyyy-mm-dd`），空值留空；`days_until_expiry` 为数值单元格，空值留空；`nameservers` 用 `; ` 连接，`suspension_reasons`、`epp_statuses`、`ns_provider` 用 `;` 连接；`last_synced_at` 与 `exported_at` 保留完整 ISO 时间文本
-- 文本单元格使用内联字符串而非公式；表头加粗并浅灰填充，冻结首行，启用覆盖完整数据区域（到 `Z` 列）的自动筛选，按内容设置列宽；字段来源与派生口径见 [SPEC-0003](../specs/0003-domain-export-detail-fields.md)
-- 空结果返回只含 26 列表头的 `200` 工作簿（`autoFilter` 为 `A1:Z1`），不返回 404
+- 文本单元格使用内联字符串而非公式；表头加粗并浅灰填充，冻结首行，启用覆盖完整数据区域（到 `AD` 列）的自动筛选，按内容设置列宽；字段来源与派生口径见 [SPEC-0003](../specs/0003-domain-export-detail-fields.md) 与 [SPEC-0032](../specs/0032-account-profile-and-export.md)
+- 空结果返回只含 30 列表头的 `200` 工作簿（`autoFilter` 为 `A1:AD1`），不返回 404
 - `scope=selected` 缺少 `ids` 返回 `400 VALIDATION_ERROR`
 
 ### `POST /export/domains.xlsx`
 
 用于已选域名导出 XLSX，请求体、`ids` 数量限制（1–1,000）、CSRF 与错误规则与 `POST /export/domains.csv` 相同；响应与 `GET /export/domains.xlsx?scope=selected` 相同。
+
+## 账号导出
+
+### `GET /export/accounts.csv` 与 `GET /export/accounts.xlsx`
+
+按账号页当前筛选与排序导出全部匹配账号（忽略分页、已选账号与表格列显隐），不调用注册商 API。
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `q` | string | 关键词，匹配账号标签/ID/注册商及四个资料字段 |
+| `provider` | ProviderId | 注册商；空值等同省略 |
+| `kind` | `live\|mock` | 账号类型；空值等同省略 |
+| `status` | `normal\|auth_failed\|error\|unknown\|attention` | 账号展示状态（`attention` 为认证失败或需要处理）；空值等同省略 |
+| `sync` | `participating\|paused\|auth_blocked\|fresh` | 下次全量刷新是否跳过；`fresh` 读取服务端 `sync.skipFreshMinutes` 设置计算；空值等同省略 |
+| `sort` | `AccountSort` | 排序键（同账号表列 key），默认 `provider` |
+| `order` | `asc\|desc` | 默认 `asc` |
+
+- 响应 `200`：CSV 为 `Content-Type: text/csv; charset=utf-8`、UTF-8 BOM；XLSX 为 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`；两者均为 `Cache-Control: no-store`，`Content-Disposition: attachment; filename="domain-dashboard_accounts_YYYY-MM-DD_HHmm.csv|xlsx"`。
+- 列（共 16 列）：`id,account,login_name,email,name,external_id,provider,kind,status,account_blocked,sync_paused,domain_count,last_checked_at,last_list_sync_at,last_error_code,exported_at`；`account_blocked` 为 `status=error && lastErrorCode=PROVIDER_AUTH`，`sync_paused` 与 `account_blocked` 为布尔、`domain_count` 为数值，其余为文本/空值；`exported_at` 为同一次导出共用的 ISO 8601 UTC 时间。不导出凭据、地址、电话、税号、内部用户/订单/订阅 ID 或 `lastErrorMessage` 自由文本。
+- XLSX 工作表名 `accounts`，首行加粗冻结，`autoFilter` 覆盖 `A1:P{最后一行}`（空结果 `A1:P1`），文本不写公式；空结果 CSV/XLSX 均返回仅表头 `200`。
+- 非法枚举/排序返回 `400 VALIDATION_ERROR`；筛选/排序复用共享账号列表纯函数，与账号页 `filteredAccounts` 结果一致（详见 [账号资料字段与账号列表/导出设计](account-profile-and-export.md)）。
 
 ## 名称服务器变更
 

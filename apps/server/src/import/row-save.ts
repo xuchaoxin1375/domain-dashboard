@@ -2,6 +2,7 @@ import type { AccountImportRowSaveResult, AccountSummary } from "@domain-dashboa
 import {
   createImportedLiveAccount,
   updateImportedLiveAccountCredentials,
+  updateImportedLiveAccountProfile,
 } from "../accounts/live.js";
 import { listAccountRows } from "../accounts/repository.js";
 import type { AppConfig } from "../config.js";
@@ -34,14 +35,17 @@ export function applyParsedImportRow(
   }
 
   if (row.action === "update" && row.existingAccountId) {
-    const account = updateImportedLiveAccountCredentials(
-      database,
-      config,
-      row.existingAccountId,
-      credentials,
-      row.renamedFrom ? row.label : undefined,
-      row.domainInventory,
-    );
+    const account = row.profileOnly
+      ? updateImportedLiveAccountProfile(database, row.existingAccountId, row.profile)
+      : updateImportedLiveAccountCredentials(
+          database,
+          config,
+          row.existingAccountId,
+          credentials,
+          row.renamedFrom ? row.label : undefined,
+          row.domainInventory,
+          row.profile,
+        );
     return { account, action: "updated" };
   }
 
@@ -50,6 +54,7 @@ export function applyParsedImportRow(
     label: row.label,
     credentials,
     domainInventory: row.domainInventory,
+    profile: row.profile,
   });
   return { account, action: "created" };
 }

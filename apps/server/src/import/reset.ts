@@ -104,6 +104,7 @@ export function resetAccountsFromConfig(
         label: row.label,
         credentials: row.credentials,
         domainInventory: row.domainInventory,
+        profile: row.profile,
       });
       importedCount += 1;
     }

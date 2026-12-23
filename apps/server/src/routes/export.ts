@@ -1,6 +1,14 @@
-import { exportQuerySchema, exportSelectedRequestSchema } from "@domain-dashboard/shared";
+import {
+  type AccountSummary,
+  accountExportQuerySchema,
+  exportQuerySchema,
+  exportSelectedRequestSchema,
+  filterAccounts,
+  sortAccounts,
+} from "@domain-dashboard/shared";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { listAccountSummaries } from "../accounts/repository.js";
 import type { AppDatabase } from "../db/client.js";
 import {
   type DomainExportRecord,
@@ -8,12 +16,19 @@ import {
   listDomainsByIdsForExport,
 } from "../domains/query.js";
 import {
+  type AccountExportFormat,
+  accountExportFilename,
+  renderAccountExportCsv,
+  renderAccountExportXlsx,
+} from "../export/account-export.js";
+import {
   type DomainExportFormat,
   domainExportFilename,
   renderDomainExportCsv,
   renderDomainExportXlsx,
 } from "../export/domain-export.js";
 import { HttpError } from "../http/errors.js";
+import { readSkipFreshMinutes } from "../settings/service.js";
 
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -56,18 +71,93 @@ function sendExport(
   const options = { exportedAt };
   if (format === "xlsx") {
     return reply
+      .header("cache-control", "no-store")
       .header("content-type", XLSX_CONTENT_TYPE)
       .header("content-disposition", `attachment; filename="${filename}"`)
       .send(renderDomainExportXlsx(rows, options));
   }
   return reply
+    .header("cache-control", "no-store")
     .header("content-type", "text/csv; charset=utf-8")
     .header("content-disposition", `attachment; filename="${filename}"`)
     .send(renderDomainExportCsv(rows, options));
 }
 
+function accountsForQuery(
+  database: AppDatabase,
+  query: ReturnType<typeof accountExportQuerySchema.parse>,
+): AccountSummary[] {
+  const accounts = listAccountSummaries(database);
+  const skipFreshMinutes = readSkipFreshMinutes(database);
+  const filtered = filterAccounts(
+    accounts,
+    {
+      q: query.q ?? "",
+      provider: query.provider ?? "",
+      kind: query.kind ?? "",
+      status: query.status ?? "",
+      sync: query.sync ?? "",
+    },
+    skipFreshMinutes,
+  );
+  return sortAccounts(
+    filtered,
+    query.sort === "" ? "provider" : query.sort,
+    query.order === "" ? "asc" : query.order,
+  );
+}
+
+function sendAccountExport(
+  reply: FastifyReply,
+  format: AccountExportFormat,
+  accounts: AccountSummary[],
+): FastifyReply {
+  const exportedAt = new Date();
+  const filename = accountExportFilename(format, exportedAt);
+  const options = { exportedAt };
+  if (format === "xlsx") {
+    return reply
+      .header("cache-control", "no-store")
+      .header("content-type", XLSX_CONTENT_TYPE)
+      .header("content-disposition", `attachment; filename="${filename}"`)
+      .send(renderAccountExportXlsx(accounts, options));
+  }
+  return reply
+    .header("cache-control", "no-store")
+    .header("content-type", "text/csv; charset=utf-8")
+    .header("content-disposition", `attachment; filename="${filename}"`)
+    .send(renderAccountExportCsv(accounts, options));
+}
+
 export function registerExportRoutes(app: FastifyInstance, database: AppDatabase): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
+
+  typed.get(
+    "/accounts.csv",
+    {
+      schema: {
+        tags: ["export"],
+        description:
+          "按当前账号筛选/排序条件导出账号清单 CSV（text/csv; charset=utf-8，带 UTF-8 BOM）。",
+        querystring: accountExportQuerySchema,
+      },
+    },
+    async (request, reply) =>
+      sendAccountExport(reply, "csv", accountsForQuery(database, request.query)),
+  );
+
+  typed.get(
+    "/accounts.xlsx",
+    {
+      schema: {
+        tags: ["export"],
+        description: "按当前账号筛选/排序条件导出账号清单 XLSX 工作簿（二进制响应）。",
+        querystring: accountExportQuerySchema,
+      },
+    },
+    async (request, reply) =>
+      sendAccountExport(reply, "xlsx", accountsForQuery(database, request.query)),
+  );
 
   typed.get(
     "/domains.csv",

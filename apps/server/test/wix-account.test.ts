@@ -292,11 +292,16 @@ describe("Wix account integration", () => {
     expect(list.statusCode).toBe(200);
     const file = (
       list.json() as {
-        files: Array<{ name: string; fileHash: string; rows: Array<{ action: string }> }>;
+        files: Array<{
+          name: string;
+          fileHash: string;
+          rows: Array<{ action: string; message: string | null }>;
+        }>;
       }
     ).files.find((item) => item.name === "wix.csv");
     if (!file) throw new Error("wix.csv missing");
-    expect(file.rows[0]?.action).toBe("unchanged");
+    expect(file.rows[0]?.action).toBe("update");
+    expect(file.rows[0]?.message).toContain("仅账号资料变化");
 
     const invalid = await app.inject({
       method: "PATCH",

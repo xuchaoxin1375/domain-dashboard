@@ -1,3 +1,4 @@
+import type { AccountSort } from "@domain-dashboard/shared";
 import { useEffect, useMemo, useState } from "react";
 import { clampColumnWidth, defaultColumnWidths } from "./table-geometry.js";
 
@@ -91,15 +92,19 @@ export const OPTIONAL_COLUMNS: OptionalColumnKey[] = [
   "lastSync",
 ];
 
-export type AccountColumnKey =
-  "account" | "provider" | "status" | "domainCount" | "lastSync" | "skipSync";
+export type AccountColumnKey = AccountSort;
 
-export type AccountOptionalColumnKey = "domainCount" | "lastSync" | "skipSync";
+export type AccountOptionalColumnKey =
+  "loginName" | "email" | "name" | "externalId" | "domainCount" | "lastSync" | "skipSync";
 
 export interface AccountColumnConfig extends BaseColumnConfig<AccountColumnKey> {}
 
 export const ACCOUNT_TABLE_COLUMNS: AccountColumnConfig[] = [
   { key: "account", label: "账号", width: 200, min: 180, max: 360, required: true },
+  { key: "loginName", label: "登录名", width: 160, min: 140, max: 260 },
+  { key: "email", label: "注册邮箱", width: 220, min: 184, max: 320 },
+  { key: "name", label: "账号名称", width: 152, min: 128, max: 260 },
+  { key: "externalId", label: "外部 ID", width: 140, min: 120, max: 260 },
   { key: "provider", label: "注册商", width: 130, min: 120, max: 220, required: true },
   { key: "status", label: "连接状态", width: 120, min: 108, max: 180, required: true },
   { key: "domainCount", label: "域名数", width: 100, min: 96, max: 140 },
@@ -108,6 +113,10 @@ export const ACCOUNT_TABLE_COLUMNS: AccountColumnConfig[] = [
 ];
 
 export const ACCOUNT_OPTIONAL_COLUMNS: AccountOptionalColumnKey[] = [
+  "loginName",
+  "email",
+  "name",
+  "externalId",
   "domainCount",
   "lastSync",
   "skipSync",

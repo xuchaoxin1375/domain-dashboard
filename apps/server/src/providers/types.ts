@@ -85,6 +85,13 @@ export interface ProviderDnssecWriteResult {
   errorMessage?: string;
 }
 
+/** 账号资料白名单字段；缺失或空白字段不覆盖本地值。 */
+export interface ProviderAccountProfile {
+  email?: string | null;
+  name?: string | null;
+  externalId?: string | null;
+}
+
 export interface ProviderAdapter {
   readonly provider: ProviderId;
   readonly capabilities: ProviderCapabilities;
@@ -101,4 +108,5 @@ export interface ProviderAdapter {
   ): Promise<WriteResult>;
   readDnssec?(ctx: ProviderContext, domain: ProviderDomain): Promise<ProviderDnssecSnapshot>;
   disableDnssec?(ctx: ProviderContext, domain: ProviderDomain): Promise<ProviderDnssecWriteResult>;
+  fetchAccountProfile?(ctx: ProviderContext): Promise<ProviderAccountProfile>;
 }

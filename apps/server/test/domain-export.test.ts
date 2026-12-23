@@ -25,6 +25,10 @@ const EXPECTED_HEADER = [
   "unicode_name",
   "provider",
   "account",
+  "account_login",
+  "account_email",
+  "account_name",
+  "account_external_id",
   "account_blocked",
   "stopped",
   "status",
@@ -86,7 +90,12 @@ function record(
   flags: Record<string, unknown> = {},
   raw: Record<string, unknown> = {},
 ): DomainExportRecord {
-  return { domain: summary(domainOverrides), flags, raw };
+  return {
+    domain: summary(domainOverrides),
+    accountProfile: { loginName: null, email: null, name: null, externalId: null },
+    flags,
+    raw,
+  };
 }
 
 function parseCsv(text: string): string[][] {
@@ -144,7 +153,7 @@ function cell(rows: string[][], rowIndex: number, header: string): string {
 }
 
 describe("domain export mapping", () => {
-  it("exports the 26-column contract with Spaceship detail fields", () => {
+  it("exports the 30-column contract with Spaceship detail fields", () => {
     const rows = parseCsv(
       renderDomainExportCsv(
         [
@@ -189,6 +198,54 @@ describe("domain export mapping", () => {
     expect(cell(rows, 1, "days_until_expiry")).toBe("30");
     expect(cell(rows, 1, "problems")).toBe("suspended");
     expect(cell(rows, 1, "exported_at")).toBe(EXPORTED_AT.toISOString());
+  });
+
+  it("exports account profile columns and writes empty fields when missing", () => {
+    const profiled: DomainExportRecord = {
+      ...record({ name: "profiled.example" }),
+      accountProfile: {
+        loginName: "dezhe",
+        email: "owner@example.com",
+        name: "Example Studio",
+        externalId: "reseller-42",
+      },
+    };
+    const blank: DomainExportRecord = {
+      ...record({ name: "blank.example" }),
+      accountProfile: { loginName: null, email: null, name: null, externalId: null },
+    };
+    const rows = parseCsv(renderDomainExportCsv([profiled, blank], { exportedAt: EXPORTED_AT }));
+    expect(rows[0]?.slice(4, 8)).toEqual([
+      "account_login",
+      "account_email",
+      "account_name",
+      "account_external_id",
+    ]);
+    expect(cell(rows, 1, "account_login")).toBe("dezhe");
+    expect(cell(rows, 1, "account_email")).toBe("owner@example.com");
+    expect(cell(rows, 1, "account_name")).toBe("Example Studio");
+    expect(cell(rows, 1, "account_external_id")).toBe("reseller-42");
+    expect(cell(rows, 2, "account_login")).toBe("");
+    expect(cell(rows, 2, "account_email")).toBe("");
+    expect(cell(rows, 2, "account_name")).toBe("");
+    expect(cell(rows, 2, "account_external_id")).toBe("");
+    expect(rows[2]).toHaveLength(30);
+
+    const sheet = sheetXml(renderDomainExportXlsx([profiled, blank], { exportedAt: EXPORTED_AT }));
+    expect(sheet).toContain(
+      '<c r="E2" t="inlineStr"><is><t xml:space="preserve">dezhe</t></is></c>',
+    );
+    expect(sheet).toContain(
+      '<c r="F2" t="inlineStr"><is><t xml:space="preserve">owner@example.com</t></is></c>',
+    );
+    expect(sheet).toContain(
+      '<c r="G2" t="inlineStr"><is><t xml:space="preserve">Example Studio</t></is></c>',
+    );
+    expect(sheet).toContain(
+      '<c r="H2" t="inlineStr"><is><t xml:space="preserve">reseller-42</t></is></c>',
+    );
+    expect(sheet).not.toContain('r="E3"');
+    expect(sheet).not.toContain('r="H3"');
   });
 
   it("computes shared-snapshot expiry and problem fields at boundaries", () => {
@@ -301,12 +358,12 @@ describe("domain export mapping", () => {
         { exportedAt: EXPORTED_AT },
       ),
     );
-    for (const ref of ['r="P2"', 'r="Q2"', 'r="R2"', 'r="S2"', 'r="T2"', 'r="U2"', 'r="Y2"']) {
+    for (const ref of ['r="T2"', 'r="U2"', 'r="V2"', 'r="W2"', 'r="X2"', 'r="Y2"', 'r="AC2"']) {
       expect(sheet).not.toContain(ref);
     }
     expect(sheet).toContain("ns_provider");
-    expect(sheet).toContain('<c r="W2" t="b"><v>0</v></c>');
-    expect(sheet).toContain('<c r="X2"><v>30</v></c>');
+    expect(sheet).toContain('<c r="AA2" t="b"><v>0</v></c>');
+    expect(sheet).toContain('<c r="AB2"><v>30</v></c>');
   });
 
   it("uses provider registration-date flags and falls back to whitelisted raw fields", () => {
@@ -442,19 +499,19 @@ describe("domain export mapping", () => {
       (Date.UTC(2020, 0, 1) - Date.UTC(1899, 11, 30)) / 86_400_000,
     );
 
-    expect(sheet).toContain('<autoFilter ref="A1:Z2"/>');
-    expect(sheet).toContain(`<c r="S2" s="2"><v>${registrationSerial}</v></c>`);
-    expect(sheet).toContain('<c r="T2" t="b"><v>1</v></c>');
-    expect(sheet).toContain('<c r="W2" t="b"><v>0</v></c>');
-    expect(sheet).toContain('<c r="X2"><v>30</v></c>');
+    expect(sheet).toContain('<autoFilter ref="A1:AD2"/>');
+    expect(sheet).toContain(`<c r="W2" s="2"><v>${registrationSerial}</v></c>`);
+    expect(sheet).toContain('<c r="X2" t="b"><v>1</v></c>');
+    expect(sheet).toContain('<c r="AA2" t="b"><v>0</v></c>');
+    expect(sheet).toContain('<c r="AB2"><v>30</v></c>');
     expect(sheet).toContain(
-      `<c r="Z2" t="inlineStr"><is><t xml:space="preserve">${EXPORTED_AT.toISOString()}</t></is></c>`,
+      `<c r="AD2" t="inlineStr"><is><t xml:space="preserve">${EXPORTED_AT.toISOString()}</t></is></c>`,
     );
     expect(sheet).not.toContain("<f>");
 
     const emptySheet = sheetXml(renderDomainExportXlsx([], { exportedAt: EXPORTED_AT }));
-    expect(emptySheet).toContain('<dimension ref="A1:Z1"/>');
-    expect(emptySheet).toContain('<autoFilter ref="A1:Z1"/>');
+    expect(emptySheet).toContain('<dimension ref="A1:AD1"/>');
+    expect(emptySheet).toContain('<autoFilter ref="A1:AD1"/>');
     expect(emptySheet.match(/<row r="/g) ?? []).toHaveLength(1);
   });
 });

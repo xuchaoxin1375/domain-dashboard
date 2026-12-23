@@ -40,7 +40,7 @@ export function readAccountsDirectory(database: AppDatabase, defaultDirectory: s
   return normalizeAccountsDirectory(saved || defaultDirectory);
 }
 
-function readSkipFreshMinutes(database: AppDatabase): number {
+export function readSkipFreshMinutes(database: AppDatabase): number {
   const raw = getSetting(database, SETTING_KEYS.syncSkipFreshMinutes);
   if (raw === null) return DEFAULT_SKIP_FRESH_MINUTES;
   const value = Number(raw);

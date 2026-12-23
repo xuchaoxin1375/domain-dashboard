@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ProviderId } from "@domain-dashboard/shared";
 import { eq } from "drizzle-orm";
+import { refreshAccountProfile } from "../accounts/profile-refresh.js";
 import {
   accountCredentials,
   accountDomainInventory,
@@ -238,6 +239,22 @@ export async function syncAccountDomains(
       })
       .where(eq(providerAccounts.id, account.id))
       .run();
+
+    if (!options.signal?.aborted) {
+      await refreshAccountProfile({
+        database,
+        accountId: account.id,
+        provider,
+        adapter,
+        ctx,
+        onFailure: () => {
+          options.onEvent?.({
+            level: "warn",
+            message: "账号资料刷新失败，保留已有资料。",
+          });
+        },
+      });
+    }
 
     return { domainCount: rows.length, removed };
   } catch (error) {
