@@ -1,6 +1,6 @@
 # 账号资料字段与账号列表/导出设计
 
-- 状态：Accepted（2026-12-23 用户确认按规格实现并验收通过；自动化门禁、实际入口加载最新构建与 133/133 UI/导出检查完成）
+- 状态：Accepted（2026-12-23 用户确认按规格实现并验收通过；自动化门禁、实际入口加载最新构建与 133/133 UI/导出检查完成；2026-12-23 按 [SPEC-0033](../specs/0033-account-profile-config-prefill.md) 扩展配置预填充与逐字段来源，详见[账号资料配置预填充与来源标记设计](account-profile-config-prefill.md)）
 - 日期：2026-12-23
 - 关联：[SPEC-0032：账号资料字段、列表列与导出](../specs/0032-account-profile-and-export.md)、[账号目录导入与批量同步](account-directory-import.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)、[API 契约](api-contract.md)、[注册商 API 接入状态与限制](../provider-api-notes.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)
 
@@ -49,7 +49,7 @@ export type AccountProfile = z.infer<typeof accountProfileSchema>;
 
 - `accountSummarySchema` 增加必填字段 `profile: accountProfileSchema`；所有账号（含 Mock、未导入资料的历史账号）始终返回四个键，值缺失时为 `null`，不省略字段。
 - 解析时去除首尾空白，空字符串归一为 `null`；超过 320 字符的文本在解析/刷新时截断到 320 字符，保留原始 CSV 文件不变。`email` 不做格式校验（CSV 兼容优先，只做字符串展示与导出）。
-- 不增加 `profileSource`、`profileUpdatedAt` 或逐字段来源字段；多来源以“最近一次成功写入”为准（见数据来源与合并）。
+- SPEC-0032 初版不记录来源；SPEC-0033 已新增逐字段来源（`profileSources`: `config`/`api`/历史 `null`）与迁移 `0010_account_profile_sources.sql`，配置 CSV 写入来源 `config`、OpenProvider/Ultahost API 刷新写入来源 `api`（同值也更新来源），账号表按来源浅色/正常色展示，导出不增加来源列。详见[账号资料配置预填充与来源标记设计](account-profile-config-prefill.md)。
 - 资料字段不进入日志；账号列表返回、账号导出与域名导出按本设计输出。
 
 ### SQLite 与仓库层
@@ -80,7 +80,7 @@ export type AccountProfile = z.infer<typeof accountProfileSchema>;
   - 只有本行存在的资料列不同 → 保持 `update`，内部标记 `profileOnly`，`message` 说明“仅账号资料变化，保存后只更新资料并保留连接状态、同步时间与错误记录”。
   - `profileOnly` 行应用时只更新四个资料列对应的本行存在列与 `updatedAt`，不重新加密/替换凭据，不重置 `status`、`lastCheckedAt`、`lastErrorCode`、`lastErrorMessage`、`lastErrorAt`、`lastListSyncAt`、标签或域名清单；逐行保存、导入全部、导入所选与统一应用走同一路径。
   - 凭据或标签变化、改名识别、常规 `update` 与 `create` 仍按既有规则处理，同时写入本行存在资料列。
-- 升级后首次打开“账号配置”：既有账号的 `loginName`（以及 CSV 中已有的 `email`/`name`/`account_id`）与本地 `null` 不同，相关行显示为 `update`（仅资料变化）；应用一次后资料落库且状态不变，再次读取恢复 `unchanged`。用户不应用也不会自动改数据库。
+- 升级后首次打开“账号配置”：既有账号的 `loginName`（以及 CSV 中已有的 `email`/`name`/`account_id`）与本地 `null` 不同，相关行显示为 `update`（仅资料变化）；应用一次后资料落库且状态不变，再次读取恢复 `unchanged`。SPEC-0033 起，默认开启的 `accounts.prefillMissingProfileFromConfig` 会在打开账号页或导出前自动尝试从配置 CSV 补全仍为 `null` 的字段并记来源 `config`；手动“账号配置”应用仍可覆盖资料值。
 
 ### 注册商 API 资料刷新
 

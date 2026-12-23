@@ -8,7 +8,11 @@ import type {
 } from "../providers/types.js";
 import {
   type AccountProfileColumns,
+  type AccountProfileSourceColumns,
+  normalizeProfileSource,
   normalizeProfileValue,
+  PROFILE_SOURCE_COLUMN,
+  PROFILE_VALUE_COLUMN,
   profileFromColumns,
 } from "./profile.js";
 import { getAccountRow } from "./repository.js";
@@ -54,20 +58,22 @@ export async function refreshAccountProfile(params: {
   const row = getAccountRow(params.database, params.accountId);
   if (!row) return false;
   const current = profileFromColumns(row);
-  const candidates = [
-    ["profileEmail", normalizeProfileValue(profile.email), current.email],
-    ["profileName", normalizeProfileValue(profile.name), current.name],
-    ["externalId", normalizeProfileValue(profile.externalId), current.externalId],
-  ] as const;
-  const changed: Partial<AccountProfileColumns> = {};
-  for (const [column, value, existing] of candidates) {
-    if (value === null || value === existing) continue;
-    changed[column] = value;
+  const changes: Partial<AccountProfileColumns & AccountProfileSourceColumns> = {};
+  for (const key of ["email", "name", "externalId"] as const) {
+    const value = normalizeProfileValue(profile[key]);
+    if (value === null) continue;
+    const valueColumn = PROFILE_VALUE_COLUMN[key];
+    const sourceColumn = PROFILE_SOURCE_COLUMN[key];
+    const sameValue = current[key] === value;
+    const sameSource = normalizeProfileSource(row[sourceColumn]) === "api";
+    if (sameValue && sameSource) continue;
+    changes[valueColumn] = value;
+    changes[sourceColumn] = "api";
   }
-  if (Object.keys(changed).length === 0) return true;
+  if (Object.keys(changes).length === 0) return true;
   params.database.db
     .update(providerAccounts)
-    .set({ ...changed, updatedAt: new Date() })
+    .set({ ...changes, updatedAt: new Date() })
     .where(eq(providerAccounts.id, params.accountId))
     .run();
   return true;

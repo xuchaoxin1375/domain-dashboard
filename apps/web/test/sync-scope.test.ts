@@ -30,6 +30,7 @@ function account(
     label,
     kind: "live",
     profile: { loginName: null, email: null, name: null, externalId: null },
+    profileSources: { loginName: null, email: null, name: null, externalId: null },
     status: "connected",
     capabilities: {
       listDomains: true,

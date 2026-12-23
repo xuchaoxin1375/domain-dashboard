@@ -51,12 +51,24 @@ export const accountProfileSchema = z.object({
 });
 export type AccountProfile = z.infer<typeof accountProfileSchema>;
 
+export const accountProfileSourceSchema = z.enum(["config", "api"]);
+export type AccountProfileSource = z.infer<typeof accountProfileSourceSchema>;
+
+export const accountProfileSourcesSchema = z.object({
+  loginName: accountProfileSourceSchema.nullable(),
+  email: accountProfileSourceSchema.nullable(),
+  name: accountProfileSourceSchema.nullable(),
+  externalId: accountProfileSourceSchema.nullable(),
+});
+export type AccountProfileSources = z.infer<typeof accountProfileSourcesSchema>;
+
 export const accountSummarySchema = z.object({
   id,
   provider: z.enum(PROVIDERS),
   kind: z.enum(["mock", "live"]),
   label: z.string().min(1).max(80),
   profile: accountProfileSchema,
+  profileSources: accountProfileSourcesSchema,
   status: z.enum(ACCOUNT_STATUSES),
   capabilities: providerCapabilitiesSchema,
   domainCount: z.number().int().nonnegative(),

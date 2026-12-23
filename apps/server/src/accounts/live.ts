@@ -9,7 +9,7 @@ import { HttpError } from "../http/errors.js";
 import { providerCapabilities } from "../providers/index.js";
 import type { Credentials } from "../security/credentials.js";
 import { encryptCredentials } from "../security/credentials.js";
-import { PROFILE_KEYS, profileColumnValues } from "./profile.js";
+import { PROFILE_KEYS, profileWriteColumns } from "./profile.js";
 import { getAccountRow, toAccountSummary } from "./repository.js";
 
 export interface LiveAccountInput {
@@ -44,7 +44,7 @@ export function createImportedLiveAccount(
       // 遗留列：业务统一按 kind=live + CSV 配置源管理，不再读取 origin。
       origin: "config",
       label: input.label,
-      ...profileColumnValues(input.profile ?? {}, PROFILE_KEYS),
+      ...profileWriteColumns(input.profile ?? {}, PROFILE_KEYS, "config"),
       // 遗留列：只读/可写模式已移除，所有账号统一按可写处理。
       mode: "read_write",
       credentialsCiphertext: encryptCredentials(input.credentials, config.masterKey),
@@ -79,7 +79,7 @@ export function updateImportedLiveAccountCredentials(
   database.db
     .update(providerAccounts)
     .set({
-      ...profileColumnValues(profile ?? {}, PROFILE_KEYS),
+      ...profileWriteColumns(profile ?? {}, PROFILE_KEYS, "config"),
       credentialsCiphertext: encryptCredentials(credentials, config.masterKey),
       status: "unknown",
       lastCheckedAt: null,
@@ -107,7 +107,7 @@ export function updateImportedLiveAccountProfile(
   if (row.kind !== "live") {
     throw new HttpError(400, "INVALID_ACCOUNT", "Only live accounts can update profile.");
   }
-  const values = profileColumnValues(profile, PROFILE_KEYS);
+  const values = profileWriteColumns(profile, PROFILE_KEYS, "config");
   if (Object.keys(values).length > 0) {
     database.db
       .update(providerAccounts)

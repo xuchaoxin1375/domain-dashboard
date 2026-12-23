@@ -4,6 +4,7 @@ import { whoisConcurrencySchema } from "./whois.js";
 export const DEFAULT_SKIP_FRESH_MINUTES = 0;
 export const MAX_SKIP_FRESH_MINUTES = 1440;
 export const DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS = true;
+export const DEFAULT_PREFILL_MISSING_PROFILE_FROM_CONFIG = true;
 export const LIST_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
 export type ListPageSize = (typeof LIST_PAGE_SIZE_OPTIONS)[number];
 export const DEFAULT_LIST_PAGE_SIZE: ListPageSize = 50;
@@ -42,6 +43,7 @@ export const settingsSchema = z
     accounts: z
       .object({
         directory: accountsDirectorySchema,
+        prefillMissingProfileFromConfig: z.boolean(),
       })
       .strict(),
   })
@@ -77,6 +79,7 @@ export const settingsUpdateSchema = z
     accounts: z
       .object({
         directory: accountsDirectorySchema.optional(),
+        prefillMissingProfileFromConfig: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -88,7 +91,8 @@ export const settingsUpdateSchema = z
       value.domains?.ignoreAuthFailedAccounts !== undefined ||
       value.lists?.defaultPageSize !== undefined ||
       value.whois?.concurrency !== undefined ||
-      value.accounts?.directory !== undefined,
+      value.accounts?.directory !== undefined ||
+      value.accounts?.prefillMissingProfileFromConfig !== undefined,
     {
       message: "At least one setting field is required.",
     },

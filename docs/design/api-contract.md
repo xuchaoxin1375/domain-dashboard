@@ -203,6 +203,12 @@ interface Account {
     name: string | null;
     externalId: string | null;
   };
+  profileSources: {
+    loginName: "config" | "api" | null;
+    email: "config" | "api" | null;
+    name: "config" | "api" | null;
+    externalId: "config" | "api" | null;
+  };
   status: AccountStatus;
   capabilities: ProviderCapabilities;
   domainCount: number;
@@ -220,7 +226,8 @@ interface Account {
 
 凭据、密文、密钥 ID 永远不出现在响应中。
 
-- `profile`：账号身份资料，四个键始终存在，缺失为 `null`；文本去除首尾空白、空串归一为 `null` 并截断到 320 字符，`email` 不做格式校验。资料来自配置目录 CSV 白名单列（`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配，`email` 仅取显式 `email`，`name` 取 `name`，`externalId` 取 `account_id`）以及 OpenProvider/Ultahost 成功连接测试或同步后的只读 API 刷新（API 只写非空字段且不改 `loginName`）；地址、电话、税号、凭据与其他列不进入资料。[账号资料字段与账号列表/导出设计](account-profile-and-export.md)
+- `profile`：账号身份资料，四个键始终存在，缺失为 `null`；文本去除首尾空白、空串归一为 `null` 并截断到 320 字符，`email` 不做格式校验。资料来自配置目录 CSV 白名单列（`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配，`email` 仅取显式 `email`，`name` 取 `name`，`externalId` 取 `account_id`）、读取/导出前按开关从配置 CSV 预填充缺失字段，以及 OpenProvider/Ultahost 成功连接测试或同步后的只读 API 刷新（API 只写非空字段且不改 `loginName`）；地址、电话、税号、凭据与其他列不进入资料。[账号资料字段与账号列表/导出设计](account-profile-and-export.md)、[账号资料配置预填充与来源标记设计](account-profile-config-prefill.md)
+- `profileSources`：四个资料字段的来源，四个键始终存在；`"config"` 表示来自配置 CSV 导入或自动预填充（账号表以浅色显示），`"api"` 表示由 OpenProvider/Ultahost API 刷新写入（正常色），`null` 表示缺失或历史数据（按正常色）。API 非空返回即使值与现值相同也会把来源更新为 `"api"`；`loginName` 始终保留其来源。来源不进入导出文件。
 - `domainInventory`：外部提供的域名清单（规范化、去重后）；当前仅 Wix 使用，其他注册商与 Mock 账号为空数组。Wix 无全量域名列表端点，同步按该清单逐域名读取。
 - `syncPaused`：用户勾选的“跳过全量刷新”；不影响单账号同步。
 - 账号来源与读写模式不再对外返回：本地 live 账号统一按 CSV 作为唯一配置源匹配，未匹配任何 CSV 行的 live 账号进入待移除账号，Mock 账号不参与 CSV 匹配与待移除推断；SQLite `origin` 与 `mode` 仅作为遗留列保留，业务逻辑不读取，所有账号统一按可写处理。
@@ -493,6 +500,12 @@ interface StatsSummary {
         "name": "Example Studio",
         "externalId": null
       },
+      "profileSources": {
+        "loginName": "config",
+        "email": "api",
+        "name": "config",
+        "externalId": null
+      },
       "status": "connected",
       "capabilities": { "listDomains": true, "getDomain": true, "readNameservers": true, "updateNameservers": true, "dnsRecords": false, "renew": false },
       "domainCount": 420,
@@ -509,6 +522,8 @@ interface StatsSummary {
   ]
 }
 ```
+
+- 读取前预填充：当设置 `accounts.prefillMissingProfileFromConfig` 为 `true`（默认）时，`GET /accounts` 与账号/域名导出入口会在读取数据前尝试按配置目录 CSV 匹配 live 账号（沿用导入的 provider + 标签与白名单列语义），仅补本地为 `null` 的非空白资料字段并把来源记为 `config`、更新 `updatedAt`；不覆盖已有非空值，不改变凭据、状态、错误记录、同步时间、域名清单或 CSV 文件，Mock 不参与。开关关闭时跳过读取与写入；配置目录不存在/不可读或 CSV 解析失败时安全跳过，不使接口失败、不写 `lastError*`。
 
 ### 已移除的手动新建/编辑账号接口
 
@@ -766,7 +781,8 @@ interface OpenproviderBillingList<T> {
     "concurrency": 2
   },
   "accounts": {
-    "directory": "C:/Users/…/deploy_configs/domain_accounts"
+    "directory": "C:/Users/…/deploy_configs/domain_accounts",
+    "prefillMissingProfileFromConfig": true
   }
 }
 ```
@@ -776,8 +792,9 @@ interface OpenproviderBillingList<T> {
 - `lists.defaultPageSize`：WebUI 所有分页列表的默认每页条数，仅接受整数 `10`、`20`、`50`、`100`，默认 `50`。作用于域名、账号、批次历史、批次逐域名结果、NS 候选域名、注册局查询历史与 OpenProvider 账单弹窗；单次在列表底部切换“每页”或 URL 显式 `pageSize` 只覆盖当次查看，不修改该设置。直接调用列表 API 且完全省略 `pageSize` 时的默认值仍按各接口契约执行（如 `GET /domains` 默认 25、最大 200；批次历史与注册局查询历史默认 20、最大 100）。
 - `whois.concurrency`：注册局批量查询全局并发数，仅接受 `1–32` 的整数，默认 `2`。新建批量查询任务时读取一次并固化到任务快照 `WhoisJob.concurrency`；运行中任务、重试与历史记录沿用任务创建时的并发数，之后修改设置只影响新建任务。
 - `accounts.directory`：账号凭据配置文件目录，字符串（1–4096 字符）。未保存时返回 `DD_ACCOUNTS_DIR` 或默认目录；保存值优先，相对路径按仓库根目录解析，支持 `~` 展开。
-- 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync`/`domains`/`lists`/`whois` 回退默认值（`lists` 回退 `50`、`whois.concurrency` 回退 `2`），`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
-- 持久化键为 `sync.skipFreshMinutes`、`domains.ignoreAuthFailedAccounts`、`lists.defaultPageSize`、`whois.concurrency` 与 `accounts.directory`，与 `auth.password_hash` 等内部键隔离。
+- `accounts.prefillMissingProfileFromConfig`：读取账号列表、账号导出或域名导出前是否尝试从配置目录 CSV 补全缺失（`null`）的资料字段，布尔值，默认 `true`。关闭后不再读取配置补全，已保存资料与来源保留；重新开启后下一次读取补全仍缺失字段。详见[账号资料配置预填充与来源标记设计](account-profile-config-prefill.md)。
+- 未保存过对应键时返回默认值，不写库；已存储值损坏时 `sync`/`domains`/`lists`/`whois` 与 `accounts.prefillMissingProfileFromConfig` 回退默认值（`lists` 回退 `50`、`whois.concurrency` 回退 `2`、预填充回退 `true`），`accounts.directory` 为空时回退默认目录并在下次保存覆盖为合法值。
+- 持久化键为 `sync.skipFreshMinutes`、`domains.ignoreAuthFailedAccounts`、`lists.defaultPageSize`、`whois.concurrency`、`accounts.directory` 与 `accounts.prefillMissingProfileFromConfig`，与 `auth.password_hash` 等内部键隔离。
 
 ### `POST /settings/accounts-directory/validate`
 
@@ -825,7 +842,8 @@ interface OpenproviderBillingList<T> {
     "concurrency": 4
   },
   "accounts": {
-    "directory": "D:/deploy_configs/domain_accounts"
+    "directory": "D:/deploy_configs/domain_accounts",
+    "prefillMissingProfileFromConfig": false
   }
 }
 ```
@@ -835,8 +853,9 @@ interface OpenproviderBillingList<T> {
 - `lists.defaultPageSize` 仅接受整数 `10`、`20`、`50`、`100`；其他整数（如 `25`、`200`）、小数、字符串数字返回 `400 VALIDATION_ERROR`。
 - `whois.concurrency` 仅接受 `1–32` 的整数；`0`、负数、超过 `32`、小数、字符串数字、空 `whois` 分组或未知字段返回 `400 VALIDATION_ERROR`。
 - `accounts.directory` 保存前校验必须为存在且可读取的目录，否则返回 `404 CONFIG_NOT_FOUND`（`账号配置目录不存在：…`、`账号配置路径不是目录：…` 或 `账号配置目录无法读取（权限不足或不可访问）：…`）且不覆盖已保存目录；合法路径规范化后返回绝对路径。
+- `accounts.prefillMissingProfileFromConfig` 仅接受布尔值；缺失、非布尔或与未知字段并存返回 `400 VALIDATION_ERROR`。
 - 非整数、负数、超过 `1440`、非允许的列表每页条数、非 `1–32` 的并发数、字符串数字、非布尔值、空目录字符串、超长路径、空分组、空更新、未知分组或未知字段返回 `400 VALIDATION_ERROR`，不静默截断或取整。
-- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`domains.ignoreAuthFailedAccounts` 对后续列表、统计、默认导出与 NS 候选查询立即生效；`lists.defaultPageSize` 对无显式每页覆盖的后续列表查询与分页展示立即生效；`whois.concurrency` 对后续新建批量查询任务生效，运行中任务与重试沿用任务创建值；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；不修改已保存的账号或域名数据。
+- 保存后对本实例所有设备生效；运行中的 `SyncRun` 保持启动时捕获的阈值，下一次全量刷新使用新值；`domains.ignoreAuthFailedAccounts` 对后续列表、统计、默认导出与 NS 候选查询立即生效；`lists.defaultPageSize` 对无显式每页覆盖的后续列表查询与分页展示立即生效；`whois.concurrency` 对后续新建批量查询任务生效，运行中任务与重试沿用任务创建值；`accounts.directory` 对导入弹窗与设置页 CSV 预览立即生效；`accounts.prefillMissingProfileFromConfig` 对后续账号列表与导出读取预填充立即生效；修改这些设置的保存操作本身不修改已保存的账号或域名数据。
 
 ## 账号同步任务
 
@@ -1354,6 +1373,7 @@ interface OpenproviderBillingList<T> {
 - `Content-Disposition: attachment; filename="domain-dashboard_domains_2026-12-13_1130.csv"`
 - UTF-8 BOM 开头，Excel 直接打开不乱码
 - 列（共 30 列）：`name,unicode_name,provider,account,account_login,account_email,account_name,account_external_id,account_blocked,stopped,status,status_raw,expires_at,renewal_at,auto_renew,locked,privacy,nameservers,last_synced_at,suspension_reasons,epp_statuses,verification_status,registration_date,is_premium,privacy_level,ns_provider,is_expired,days_until_expiry,problems,exported_at`。在 `account` 后插入 4 个账号资料文本列（对应账号 `profile.loginName/email/name/externalId`，空资料留空）；原 26 列名称、值口径与类型保持兼容，位置自 `account_blocked` 起整体后移 4 列
+- 设置 `accounts.prefillMissingProfileFromConfig` 开启时，查询前先尝试从配置目录补全缺失资料字段并落库；导出只输出资料值，不包含来源列
 - `account_blocked`、`stopped`、`locked`、`privacy`、`is_expired` 为 `true`/`false`；`is_premium` 仅注册商支持时输出 `true`/`false`，否则留空；筛选导出省略 `bucket` 时按设置 `domains.ignoreAuthFailedAccounts` 解析默认口径(开启为 `active`，关闭为 `all`)；需要导出全部域名时显式传 `bucket=all`；`bucket=account_blocked` 包含其中 `stopped=true` 的域名；`scope=selected` 仅按 ID 导出，不受 `bucket` 影响
 - `registration_date` 为 `yyyy-mm-dd`，空值留空；`days_until_expiry` 为整数或留空；`suspension_reasons`、`epp_statuses`、`ns_provider` 去重保序用 `;` 连接；`problems` 按 `suspended`、`expired` 顺序用 `;` 连接，无则留空；`exported_at` 为同一次导出共用的 ISO 8601 UTC 完整时间；字段来源、可用性矩阵与派生规则见 [SPEC-0003](../specs/0003-domain-export-detail-fields.md)
 - 字段按 RFC 4180 转义；既有 `nameservers` 仍用 `; ` 连接
@@ -1397,7 +1417,7 @@ interface OpenproviderBillingList<T> {
 
 ### `GET /export/accounts.csv` 与 `GET /export/accounts.xlsx`
 
-按账号页当前筛选与排序导出全部匹配账号（忽略分页、已选账号与表格列显隐），不调用注册商 API。
+按账号页当前筛选与排序导出全部匹配账号（忽略分页、已选账号与表格列显隐），不调用注册商 API。设置 `accounts.prefillMissingProfileFromConfig` 开启时，查询前先尝试从配置目录补全缺失资料字段并落库；导出只输出资料值，不包含来源列。
 
 | 参数 | 类型 | 说明 |
 |---|---|---|

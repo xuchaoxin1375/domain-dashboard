@@ -3307,6 +3307,10 @@ body.col-reordering * {
   background: var(--c-surface);
 }
 
+.data-table tbody td.subtle {
+  color: var(--c-text-3);
+}
+
 .data-table tbody tr.is-clickable {
   cursor: pointer;
 }

@@ -48,7 +48,7 @@
 - Ultahost 使用**单个 API Key**：`apiKey` 存 key，`apiSecret` 为空字符串；请求头为 `x-api-key: <API_KEY>`（官方文档也接受 `Authorization: Bearer`，本接入使用 `x-api-key`）；`ultahost.csv` 的 `password` 忽略。表单字段显示“API Key”，并提示官方 API 不返回当前 NS/锁定、`ULTAHOST_PROXY` 用途。
 - 凭据用 AES-256-GCM 加密后写入 SQLite；依赖 `data/master.key`。丢失该文件后旧凭据无法解密，需要重新录入；备份数据库时同时备份 `master.key`。
 - API Key / Secret / Token 不进入前端响应、导出文件或应用日志。服务端连接测试和同步都使用数据库中的密文。Wix 联系人、TLD 特定税号/证件数据、待验证邮箱与 `subscriptionId` 也不入库、不写日志或不返回前端。Ultahost 的 `userid`/`orderid`/`subscriptionid`/`additionalnotes`/`reminders`、金额/支付方式与代理 URL 凭据也不入库、不写日志或不返回前端。
-- 账号资料只落库白名单四字段 `profile.loginName/email/name/externalId`（`loginName` 仅由配置 CSV 提供）；OpenProvider/Ultahost 在连接测试或同步成功后额外发起一次只读资料请求，API 只写非空字段并保留 `loginName`，失败不改变主结果、不写 `lastError*` 或旧资料，日志不输出资料值。地址、电话、税号、`uuid`/`credit` 等字段不保存、不返回、不导出；CSV 的 `email_password`/`password`/`address`/`phone` 等列也不进入资料。
+- 账号资料只落库白名单四字段 `profile.loginName/email/name/externalId`（`loginName` 仅由配置 CSV 提供）及逐字段来源 `profileSources`（`config`/`api`，历史值 `null`）；OpenProvider/Ultahost 在连接测试或同步成功后额外发起一次只读资料请求，API 只写非空字段（同值也把来源更新为 `api`）并保留 `loginName`，失败不改变主结果、不写 `lastError*` 或旧资料，日志不输出资料值。地址、电话、税号、`uuid`/`credit` 等字段不保存、不返回、不导出；CSV 的 `email_password`/`password`/`address`/`phone` 等列也不进入资料。无资料端点的注册商（Spaceship/Hostinger/NameSilo/Wix）可在 `accounts.prefillMissingProfileFromConfig` 开启（默认）时由账号列表/导出读取前按配置 CSV 补全缺失字段，来源记 `config`（见 [SPEC-0033](specs/0033-account-profile-config-prefill.md)）。
 
 ## Spaceship API
 

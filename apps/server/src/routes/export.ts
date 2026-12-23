@@ -8,7 +8,9 @@ import {
 } from "@domain-dashboard/shared";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { prefillMissingProfilesFromConfig } from "../accounts/profile-prefill.js";
 import { listAccountSummaries } from "../accounts/repository.js";
+import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import {
   type DomainExportRecord,
@@ -36,7 +38,12 @@ function normalizeIds(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
-function rowsForQuery(database: AppDatabase, query: ReturnType<typeof exportQuerySchema.parse>) {
+function rowsForQuery(
+  database: AppDatabase,
+  config: AppConfig,
+  query: ReturnType<typeof exportQuerySchema.parse>,
+) {
+  prefillMissingProfilesFromConfig(database, config.accountsDirectory);
   if (query.scope === "selected") {
     const ids = normalizeIds((query.ids ?? "").split(","));
     if (ids.length === 0) {
@@ -53,7 +60,12 @@ function rowsForQuery(database: AppDatabase, query: ReturnType<typeof exportQuer
   });
 }
 
-function rowsForSelection(database: AppDatabase, input: { ids: string[] }): DomainExportRecord[] {
+function rowsForSelection(
+  database: AppDatabase,
+  config: AppConfig,
+  input: { ids: string[] },
+): DomainExportRecord[] {
+  prefillMissingProfilesFromConfig(database, config.accountsDirectory);
   const ids = normalizeIds(input.ids);
   if (ids.length === 0) {
     throw new HttpError(400, "VALIDATION_ERROR", "ids is required when scope=selected.");
@@ -85,8 +97,10 @@ function sendExport(
 
 function accountsForQuery(
   database: AppDatabase,
+  config: AppConfig,
   query: ReturnType<typeof accountExportQuerySchema.parse>,
 ): AccountSummary[] {
+  prefillMissingProfilesFromConfig(database, config.accountsDirectory);
   const accounts = listAccountSummaries(database);
   const skipFreshMinutes = readSkipFreshMinutes(database);
   const filtered = filterAccounts(
@@ -129,7 +143,11 @@ function sendAccountExport(
     .send(renderAccountExportCsv(accounts, options));
 }
 
-export function registerExportRoutes(app: FastifyInstance, database: AppDatabase): void {
+export function registerExportRoutes(
+  app: FastifyInstance,
+  database: AppDatabase,
+  config: AppConfig,
+): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
   typed.get(
@@ -143,7 +161,7 @@ export function registerExportRoutes(app: FastifyInstance, database: AppDatabase
       },
     },
     async (request, reply) =>
-      sendAccountExport(reply, "csv", accountsForQuery(database, request.query)),
+      sendAccountExport(reply, "csv", accountsForQuery(database, config, request.query)),
   );
 
   typed.get(
@@ -156,7 +174,7 @@ export function registerExportRoutes(app: FastifyInstance, database: AppDatabase
       },
     },
     async (request, reply) =>
-      sendAccountExport(reply, "xlsx", accountsForQuery(database, request.query)),
+      sendAccountExport(reply, "xlsx", accountsForQuery(database, config, request.query)),
   );
 
   typed.get(
@@ -168,7 +186,8 @@ export function registerExportRoutes(app: FastifyInstance, database: AppDatabase
         querystring: exportQuerySchema,
       },
     },
-    async (request, reply) => sendExport(reply, "csv", rowsForQuery(database, request.query)),
+    async (request, reply) =>
+      sendExport(reply, "csv", rowsForQuery(database, config, request.query)),
   );
 
   // POST keeps large selections (up to 500 IDs) out of the request line; a GET
@@ -182,7 +201,8 @@ export function registerExportRoutes(app: FastifyInstance, database: AppDatabase
         body: exportSelectedRequestSchema,
       },
     },
-    async (request, reply) => sendExport(reply, "csv", rowsForSelection(database, request.body)),
+    async (request, reply) =>
+      sendExport(reply, "csv", rowsForSelection(database, config, request.body)),
   );
 
   typed.get(
@@ -194,7 +214,8 @@ export function registerExportRoutes(app: FastifyInstance, database: AppDatabase
         querystring: exportQuerySchema,
       },
     },
-    async (request, reply) => sendExport(reply, "xlsx", rowsForQuery(database, request.query)),
+    async (request, reply) =>
+      sendExport(reply, "xlsx", rowsForQuery(database, config, request.query)),
   );
 
   typed.post(
@@ -206,6 +227,7 @@ export function registerExportRoutes(app: FastifyInstance, database: AppDatabase
         body: exportSelectedRequestSchema,
       },
     },
-    async (request, reply) => sendExport(reply, "xlsx", rowsForSelection(database, request.body)),
+    async (request, reply) =>
+      sendExport(reply, "xlsx", rowsForSelection(database, config, request.body)),
   );
 }

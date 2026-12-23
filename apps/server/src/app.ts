@@ -342,7 +342,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerExportRoutes(instance, database);
+      registerExportRoutes(instance, database, options.config);
     },
     { prefix: "/api/v1/export" },
   );

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_LIST_PAGE_SIZE,
+  DEFAULT_PREFILL_MISSING_PROFILE_FROM_CONFIG,
   LIST_PAGE_SIZE_OPTIONS,
   listPageSizeSchema,
   settingsSchema,
@@ -14,6 +15,7 @@ describe("shared settings contract", () => {
   it("validates settings and updates within bounds", () => {
     expect(DEFAULT_LIST_PAGE_SIZE).toBe(50);
     expect(DEFAULT_WHOIS_CONCURRENCY).toBe(2);
+    expect(DEFAULT_PREFILL_MISSING_PROFILE_FROM_CONFIG).toBe(true);
     expect(LIST_PAGE_SIZE_OPTIONS).toEqual([10, 20, 50, 100]);
     for (const size of LIST_PAGE_SIZE_OPTIONS) {
       expect(listPageSizeSchema.parse(size)).toBe(size);
@@ -24,14 +26,14 @@ describe("shared settings contract", () => {
         domains: { ignoreAuthFailedAccounts: true },
         lists: { defaultPageSize: 50 },
         whois: { concurrency: 2 },
-        accounts: { directory: "/data/accounts" },
+        accounts: { directory: "/data/accounts", prefillMissingProfileFromConfig: true },
       }),
     ).toEqual({
       sync: { skipFreshMinutes: 0 },
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
       whois: { concurrency: 2 },
-      accounts: { directory: "/data/accounts" },
+      accounts: { directory: "/data/accounts", prefillMissingProfileFromConfig: true },
     });
     expect(
       settingsSchema.parse({
@@ -39,14 +41,20 @@ describe("shared settings contract", () => {
         domains: { ignoreAuthFailedAccounts: false },
         lists: { defaultPageSize: 100 },
         whois: { concurrency: 32 },
-        accounts: { directory: "~/deploy_configs/domain_accounts" },
+        accounts: {
+          directory: "~/deploy_configs/domain_accounts",
+          prefillMissingProfileFromConfig: false,
+        },
       }),
     ).toEqual({
       sync: { skipFreshMinutes: 1440 },
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 100 },
       whois: { concurrency: 32 },
-      accounts: { directory: "~/deploy_configs/domain_accounts" },
+      accounts: {
+        directory: "~/deploy_configs/domain_accounts",
+        prefillMissingProfileFromConfig: false,
+      },
     });
     expect(settingsUpdateSchema.parse({ sync: { skipFreshMinutes: 60 } })).toEqual({
       sync: { skipFreshMinutes: 60 },
@@ -61,19 +69,24 @@ describe("shared settings contract", () => {
       whois: { concurrency: 4 },
     });
     expect(
+      settingsUpdateSchema.parse({ accounts: { prefillMissingProfileFromConfig: false } }),
+    ).toEqual({
+      accounts: { prefillMissingProfileFromConfig: false },
+    });
+    expect(
       settingsUpdateSchema.parse({
         sync: { skipFreshMinutes: 60 },
         domains: { ignoreAuthFailedAccounts: true },
         lists: { defaultPageSize: 10 },
         whois: { concurrency: 8 },
-        accounts: { directory: "/data/accounts" },
+        accounts: { directory: "/data/accounts", prefillMissingProfileFromConfig: true },
       }),
     ).toEqual({
       sync: { skipFreshMinutes: 60 },
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 10 },
       whois: { concurrency: 8 },
-      accounts: { directory: "/data/accounts" },
+      accounts: { directory: "/data/accounts", prefillMissingProfileFromConfig: true },
     });
     for (const payload of [
       { sync: { skipFreshMinutes: -1 } },
@@ -100,6 +113,8 @@ describe("shared settings contract", () => {
       { accounts: { directory: "" } },
       { accounts: { directory: "x".repeat(4097) } },
       { accounts: { directory: 123 } },
+      { accounts: { prefillMissingProfileFromConfig: "true" } },
+      { accounts: { prefillMissingProfileFromConfig: 1 } },
       {},
       { sync: { skipFreshMinutes: 60, unknown: true } },
       { domains: { ignoreAuthFailedAccounts: true, unknown: true } },

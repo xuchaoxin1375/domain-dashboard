@@ -99,7 +99,7 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
       whois: { concurrency: 2 },
-      accounts: { directory: config.accountsDirectory },
+      accounts: { directory: config.accountsDirectory, prefillMissingProfileFromConfig: true },
     });
 
     for (const payload of [
@@ -127,6 +127,8 @@ describe("settings API", () => {
       { accounts: { directory: "" } },
       { accounts: { directory: "x".repeat(4097) } },
       { accounts: { directory: 123 } },
+      { accounts: { prefillMissingProfileFromConfig: "false" } },
+      { accounts: { prefillMissingProfileFromConfig: 1 } },
       {},
       { sync: { skipFreshMinutes: 60, extra: true } },
       { domains: { ignoreAuthFailedAccounts: true, extra: true } },
@@ -153,7 +155,7 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
       whois: { concurrency: 2 },
-      accounts: { directory: config.accountsDirectory },
+      accounts: { directory: config.accountsDirectory, prefillMissingProfileFromConfig: true },
     });
 
     const updated = await app.inject({
@@ -168,7 +170,7 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
       whois: { concurrency: 2 },
-      accounts: { directory: config.accountsDirectory },
+      accounts: { directory: config.accountsDirectory, prefillMissingProfileFromConfig: true },
     });
 
     const domainScopeUpdated = await app.inject({
@@ -183,7 +185,7 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 50 },
       whois: { concurrency: 2 },
-      accounts: { directory: config.accountsDirectory },
+      accounts: { directory: config.accountsDirectory, prefillMissingProfileFromConfig: true },
     });
 
     const listsUpdated = await app.inject({
@@ -198,7 +200,7 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 20 },
       whois: { concurrency: 2 },
-      accounts: { directory: config.accountsDirectory },
+      accounts: { directory: config.accountsDirectory, prefillMissingProfileFromConfig: true },
     });
 
     const whoisUpdated = await app.inject({
@@ -213,7 +215,7 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 20 },
       whois: { concurrency: 5 },
-      accounts: { directory: config.accountsDirectory },
+      accounts: { directory: config.accountsDirectory, prefillMissingProfileFromConfig: true },
     });
 
     const accountsUpdated = await app.inject({
@@ -228,8 +230,28 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 20 },
       whois: { concurrency: 5 },
-      accounts: { directory: path.resolve(customDirectory) },
+      accounts: { directory: path.resolve(customDirectory), prefillMissingProfileFromConfig: true },
     });
+
+    const prefillOff = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { accounts: { prefillMissingProfileFromConfig: false } },
+    });
+    expect(prefillOff.statusCode).toBe(200);
+    expect(prefillOff.json().accounts).toEqual({
+      directory: path.resolve(customDirectory),
+      prefillMissingProfileFromConfig: false,
+    });
+    const prefillOn = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { accounts: { prefillMissingProfileFromConfig: true } },
+    });
+    expect(prefillOn.statusCode).toBe(200);
+    expect(prefillOn.json().accounts.prefillMissingProfileFromConfig).toBe(true);
 
     const invalidDirectory = await app.inject({
       method: "PATCH",
@@ -250,7 +272,7 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 20 },
       whois: { concurrency: 5 },
-      accounts: { directory: path.resolve(customDirectory) },
+      accounts: { directory: path.resolve(customDirectory), prefillMissingProfileFromConfig: true },
     });
 
     await app.close();
@@ -275,7 +297,7 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 20 },
       whois: { concurrency: 5 },
-      accounts: { directory: path.resolve(customDirectory) },
+      accounts: { directory: path.resolve(customDirectory), prefillMissingProfileFromConfig: true },
     });
   });
 
@@ -287,6 +309,7 @@ describe("settings API", () => {
     setSetting(database, "lists.defaultPageSize", "25");
     setSetting(database, "whois.concurrency", "99");
     setSetting(database, "accounts.directory", "");
+    setSetting(database, "accounts.prefillMissingProfileFromConfig", "not-a-boolean");
     closeDatabase(database);
 
     app = await buildApp({ config, seed: false, staticRoot: null });
@@ -302,8 +325,16 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
       whois: { concurrency: 2 },
-      accounts: { directory: config.accountsDirectory },
+      accounts: { directory: config.accountsDirectory, prefillMissingProfileFromConfig: true },
     });
+    const prefillRepaired = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      headers: writeHeaders(),
+      payload: { accounts: { prefillMissingProfileFromConfig: false } },
+    });
+    expect(prefillRepaired.statusCode).toBe(200);
+    expect(prefillRepaired.json().accounts.prefillMissingProfileFromConfig).toBe(false);
 
     const repaired = await app.inject({
       method: "PATCH",
@@ -314,7 +345,7 @@ describe("settings API", () => {
         domains: { ignoreAuthFailedAccounts: false },
         lists: { defaultPageSize: 100 },
         whois: { concurrency: 32 },
-        accounts: { directory: config.accountsDirectory },
+        accounts: { directory: config.accountsDirectory, prefillMissingProfileFromConfig: true },
       },
     });
     expect(repaired.statusCode).toBe(200);
@@ -323,7 +354,7 @@ describe("settings API", () => {
       domains: { ignoreAuthFailedAccounts: false },
       lists: { defaultPageSize: 100 },
       whois: { concurrency: 32 },
-      accounts: { directory: config.accountsDirectory },
+      accounts: { directory: config.accountsDirectory, prefillMissingProfileFromConfig: true },
     });
   });
 });

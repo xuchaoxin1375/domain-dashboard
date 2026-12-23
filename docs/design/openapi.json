@@ -526,6 +526,74 @@
                             ],
                             "additionalProperties": false
                           },
+                          "profileSources": {
+                            "type": "object",
+                            "properties": {
+                              "loginName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "config",
+                                      "api"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "email": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "config",
+                                      "api"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "config",
+                                      "api"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "externalId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "config",
+                                      "api"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "loginName",
+                              "email",
+                              "name",
+                              "externalId"
+                            ],
+                            "additionalProperties": false
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -642,6 +710,7 @@
                           "kind",
                           "label",
                           "profile",
+                          "profileSources",
                           "status",
                           "capabilities",
                           "domainCount",
@@ -1605,6 +1674,74 @@
                             ],
                             "additionalProperties": false
                           },
+                          "profileSources": {
+                            "type": "object",
+                            "properties": {
+                              "loginName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "config",
+                                      "api"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "email": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "config",
+                                      "api"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "config",
+                                      "api"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "externalId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "config",
+                                      "api"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "loginName",
+                              "email",
+                              "name",
+                              "externalId"
+                            ],
+                            "additionalProperties": false
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -1721,6 +1858,7 @@
                           "kind",
                           "label",
                           "profile",
+                          "profileSources",
                           "status",
                           "capabilities",
                           "domainCount",
@@ -2066,6 +2204,74 @@
                       ],
                       "additionalProperties": false
                     },
+                    "profileSources": {
+                      "type": "object",
+                      "properties": {
+                        "loginName": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "config",
+                                "api"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "email": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "config",
+                                "api"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "name": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "config",
+                                "api"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "externalId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "config",
+                                "api"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "loginName",
+                        "email",
+                        "name",
+                        "externalId"
+                      ],
+                      "additionalProperties": false
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -2182,6 +2388,7 @@
                     "kind",
                     "label",
                     "profile",
+                    "profileSources",
                     "status",
                     "capabilities",
                     "domainCount",
@@ -3714,6 +3921,74 @@
                           ],
                           "additionalProperties": false
                         },
+                        "profileSources": {
+                          "type": "object",
+                          "properties": {
+                            "loginName": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "config",
+                                    "api"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "email": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "config",
+                                    "api"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "name": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "config",
+                                    "api"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "externalId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "config",
+                                    "api"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "loginName",
+                            "email",
+                            "name",
+                            "externalId"
+                          ],
+                          "additionalProperties": false
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -3830,6 +4105,7 @@
                         "kind",
                         "label",
                         "profile",
+                        "profileSources",
                         "status",
                         "capabilities",
                         "domainCount",
@@ -3962,6 +4238,74 @@
                           ],
                           "additionalProperties": false
                         },
+                        "profileSources": {
+                          "type": "object",
+                          "properties": {
+                            "loginName": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "config",
+                                    "api"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "email": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "config",
+                                    "api"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "name": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "config",
+                                    "api"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "externalId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "config",
+                                    "api"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "loginName",
+                            "email",
+                            "name",
+                            "externalId"
+                          ],
+                          "additionalProperties": false
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -4078,6 +4422,7 @@
                         "kind",
                         "label",
                         "profile",
+                        "profileSources",
                         "status",
                         "capabilities",
                         "domainCount",
@@ -8049,10 +8394,14 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 4096
+                        },
+                        "prefillMissingProfileFromConfig": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
-                        "directory"
+                        "directory",
+                        "prefillMissingProfileFromConfig"
                       ],
                       "additionalProperties": false
                     }
@@ -8154,6 +8503,9 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 4096
+                      },
+                      "prefillMissingProfileFromConfig": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -8256,10 +8608,14 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 4096
+                        },
+                        "prefillMissingProfileFromConfig": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
-                        "directory"
+                        "directory",
+                        "prefillMissingProfileFromConfig"
                       ],
                       "additionalProperties": false
                     }

@@ -230,6 +230,7 @@ describe("account export renderer", () => {
         name: 'Studio "One"',
         externalId: null,
       },
+      profileSources: { loginName: "config", email: "api", name: "config", externalId: null },
       status: "connected",
       capabilities: {
         listDomains: true,

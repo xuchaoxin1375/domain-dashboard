@@ -196,6 +196,7 @@ async function accountById(id: string) {
     id: string;
     status: string;
     profile: Record<string, string | null>;
+    profileSources: Record<string, string | null>;
     lastErrorCode: string | null;
     lastErrorMessage: string | null;
     lastErrorAt: string | null;
@@ -312,6 +313,12 @@ describe("OpenProvider profile refresh", () => {
         name: "Open Provider Owner",
         externalId: "332115",
       },
+      profileSources: {
+        loginName: "config",
+        email: "api",
+        name: "api",
+        externalId: "api",
+      },
     });
     const afterTest = await accountById(account.id);
     const serialized = JSON.stringify(afterTest);
@@ -345,6 +352,47 @@ describe("OpenProvider profile refresh", () => {
       },
     });
     expect(state.opResellerCalls).toBe(2);
+  });
+
+  it("marks fields as api even when API returns the same values as config prefill", async () => {
+    const account = createImportedLiveAccount(database, config, {
+      provider: "openprovider",
+      label: "OP Same Values",
+      credentials: { apiKey: "op-user@example.com", apiSecret: "op-pass" },
+      profile: {
+        loginName: "op-login",
+        email: "op-owner@example.com",
+        name: "Open Provider Owner",
+        externalId: "332115",
+      },
+    });
+    expect(account.profileSources).toEqual({
+      loginName: "config",
+      email: "config",
+      name: "config",
+      externalId: "config",
+    });
+    const tested = await app.inject({
+      method: "POST",
+      url: `/api/v1/accounts/${account.id}/test`,
+      headers,
+      payload: {},
+    });
+    expect(tested.statusCode).toBe(200);
+    expect(tested.json()).toMatchObject({ ok: true, status: "connected" });
+    const after = await accountById(account.id);
+    expect(after.profile).toEqual({
+      loginName: "op-login",
+      email: "op-owner@example.com",
+      name: "Open Provider Owner",
+      externalId: "332115",
+    });
+    expect(after.profileSources).toEqual({
+      loginName: "config",
+      email: "api",
+      name: "api",
+      externalId: "api",
+    });
   });
 
   it("keeps sync successful and old profile when profile refresh fails", async () => {
@@ -507,6 +555,12 @@ describe("Ultahost profile refresh", () => {
       name: "Ada Lovelace",
       externalId: "keep-ext",
     });
+    expect(afterTest.profileSources).toEqual({
+      loginName: "config",
+      email: "api",
+      name: "api",
+      externalId: "config",
+    });
     const serialized = JSON.stringify(afterTest);
     for (const secret of [
       "uuid-private-secret",
@@ -584,6 +638,12 @@ describe("Ultahost profile refresh", () => {
         loginName: "uh-login",
         email: "keep@example.com",
         name: "Keep Name",
+        externalId: null,
+      },
+      profileSources: {
+        loginName: "config",
+        email: "config",
+        name: "config",
         externalId: null,
       },
     });

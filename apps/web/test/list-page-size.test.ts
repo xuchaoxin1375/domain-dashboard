@@ -17,7 +17,7 @@ function settingsWithPageSize(defaultPageSize: number): Settings {
     domains: { ignoreAuthFailedAccounts: true },
     lists: { defaultPageSize: defaultPageSize as Settings["lists"]["defaultPageSize"] },
     whois: { concurrency: 2 },
-    accounts: { directory: "C:/data/accounts" },
+    accounts: { directory: "C:/data/accounts", prefillMissingProfileFromConfig: true },
   };
 }
 

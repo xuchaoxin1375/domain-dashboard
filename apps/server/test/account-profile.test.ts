@@ -63,6 +63,12 @@ interface AccountView {
     name: string | null;
     externalId: string | null;
   };
+  profileSources: {
+    loginName: string | null;
+    email: string | null;
+    name: string | null;
+    externalId: string | null;
+  };
   lastErrorCode: string | null;
   lastErrorMessage: string | null;
   lastErrorAt: string | null;
@@ -137,26 +143,39 @@ describe("account profile migration and summary", () => {
     legacy
       .prepare("INSERT INTO provider_accounts (id, label, status) VALUES (?, ?, ?)")
       .run("legacy-1", "Legacy", "connected");
-    const sql = readFileSync(path.resolve(testDir, "../drizzle/0009_account_profile.sql"), "utf8");
-    for (const statement of sql
-      .split("--> statement-breakpoint")
-      .map((part) => part.trim())
-      .filter(Boolean)) {
-      legacy.exec(statement);
+    for (const migration of ["0009_account_profile.sql", "0010_account_profile_sources.sql"]) {
+      const sql = readFileSync(path.resolve(testDir, "../drizzle", migration), "utf8");
+      for (const statement of sql
+        .split("--> statement-breakpoint")
+        .map((part) => part.trim())
+        .filter(Boolean)) {
+        legacy.exec(statement);
+      }
     }
     const columns = legacy.prepare("PRAGMA table_info(provider_accounts)").all() as Array<{
       name: string;
       type: string;
       notnull: number;
     }>;
-    for (const name of ["login_name", "profile_email", "profile_name", "external_id"]) {
+    for (const name of [
+      "login_name",
+      "profile_email",
+      "profile_name",
+      "external_id",
+      "login_name_source",
+      "profile_email_source",
+      "profile_name_source",
+      "external_id_source",
+    ]) {
       const column = columns.find((item) => item.name === name);
       expect(column).toMatchObject({ name, type: "TEXT", notnull: 0 });
     }
     expect(
       legacy
         .prepare(
-          "SELECT id, label, status, login_name, profile_email, profile_name, external_id FROM provider_accounts WHERE id = ?",
+          `SELECT id, label, status, login_name, profile_email, profile_name, external_id,
+            login_name_source, profile_email_source, profile_name_source, external_id_source
+          FROM provider_accounts WHERE id = ?`,
         )
         .get("legacy-1"),
     ).toEqual({
@@ -167,6 +186,10 @@ describe("account profile migration and summary", () => {
       profile_email: null,
       profile_name: null,
       external_id: null,
+      login_name_source: null,
+      profile_email_source: null,
+      profile_name_source: null,
+      external_id_source: null,
     });
     legacy.close();
 
@@ -179,6 +202,31 @@ describe("account profile migration and summary", () => {
     expect(response.statusCode).toBe(200);
     const account = (response.json().items as AccountView[]).find((item) => item.id === created.id);
     expect(account?.profile).toEqual({
+      loginName: null,
+      email: null,
+      name: null,
+      externalId: null,
+    });
+    expect(account?.profileSources).toEqual({
+      loginName: null,
+      email: null,
+      name: null,
+      externalId: null,
+    });
+    database.sqlite
+      .prepare("UPDATE provider_accounts SET login_name = ?, profile_email = ? WHERE id = ?")
+      .run("legacy-login", "legacy@example.com", created.id);
+    const legacyResponse = await app.inject({ method: "GET", url: "/api/v1/accounts", headers });
+    const legacyAccount = (legacyResponse.json().items as AccountView[]).find(
+      (item) => item.id === created.id,
+    );
+    expect(legacyAccount?.profile).toEqual({
+      loginName: "legacy-login",
+      email: "legacy@example.com",
+      name: null,
+      externalId: null,
+    });
+    expect(legacyAccount?.profileSources).toEqual({
       loginName: null,
       email: null,
       name: null,
@@ -229,6 +277,12 @@ describe("account profile CSV import", () => {
       email: "owner@example.com",
       name: "Example Studio",
       externalId: "ext-001",
+    });
+    expect(body.account.profileSources).toEqual({
+      loginName: "config",
+      email: "config",
+      name: "config",
+      externalId: "config",
     });
     expect(applied.body).not.toContain("mail-secret");
     expect(applied.body).not.toContain("login-secret");
@@ -299,6 +353,12 @@ describe("account profile CSV import", () => {
       name: "New Name",
       externalId: "ext-2",
     });
+    expect(updatedBody.account.profileSources).toEqual({
+      loginName: "config",
+      email: "config",
+      name: "config",
+      externalId: "config",
+    });
     const after = rawAccount(accountId);
     expect(after.status).toBe("connected");
     expect(after.last_checked_at).toBe(before.last_checked_at);
@@ -330,6 +390,12 @@ describe("account profile CSV import", () => {
       name: "New Name",
       externalId: "ext-2",
     });
+    expect(absentAccount.profileSources).toEqual({
+      loginName: "config",
+      email: "config",
+      name: "config",
+      externalId: "config",
+    });
 
     writeCsv(
       "spaceship.csv",
@@ -342,11 +408,18 @@ describe("account profile CSV import", () => {
     expect(blankRow.message).toContain("仅账号资料变化");
     const appliedBlank = await applyRow(blankRow);
     expect(appliedBlank.statusCode).toBe(200);
-    expect((appliedBlank.json() as { account: AccountView }).account.profile).toEqual({
+    const blankAccount = (appliedBlank.json() as { account: AccountView }).account;
+    expect(blankAccount.profile).toEqual({
       loginName: "new-login",
       email: null,
       name: "New Name",
       externalId: "ext-2",
+    });
+    expect(blankAccount.profileSources).toEqual({
+      loginName: "config",
+      email: null,
+      name: "config",
+      externalId: "config",
     });
     const finalRow = rawAccount(accountId);
     expect(finalRow.status).toBe("connected");
@@ -418,6 +491,12 @@ describe("account profile CSV import", () => {
       name: "Row Renamed",
       externalId: "row-ext",
     });
+    expect(account?.profileSources).toEqual({
+      loginName: "config",
+      email: "config",
+      name: "config",
+      externalId: "config",
+    });
   });
 
   it("writes profile columns on full reset import", async () => {
@@ -449,6 +528,12 @@ describe("account profile CSV import", () => {
       email: "fresh@example.com",
       name: "Fresh Studio",
       externalId: "fresh-ext",
+    });
+    expect(items[0]?.profileSources).toEqual({
+      loginName: "config",
+      email: "config",
+      name: "config",
+      externalId: "config",
     });
   });
 });

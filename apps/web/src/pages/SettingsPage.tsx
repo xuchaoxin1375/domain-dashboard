@@ -1,6 +1,7 @@
 import {
   DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
   DEFAULT_LIST_PAGE_SIZE,
+  DEFAULT_PREFILL_MISSING_PROFILE_FROM_CONFIG,
   DEFAULT_WHOIS_CONCURRENCY,
   LIST_PAGE_SIZE_OPTIONS,
   type ListPageSize,
@@ -74,7 +75,19 @@ const SETTINGS_SECTIONS: {
     title: "账号配置",
     anchorId: "settings-section-accounts",
     titleId: "settings-accounts-title",
-    keywords: ["配置文件目录", "配置文件预览", "目录", "CSV", "accounts", "directory"],
+    keywords: [
+      "配置文件目录",
+      "配置文件预览",
+      "自动预填充缺失资料",
+      "资料预填充",
+      "预填充",
+      "来源",
+      "目录",
+      "CSV",
+      "accounts",
+      "directory",
+      "prefillMissingProfileFromConfig",
+    ],
   },
 ];
 
@@ -185,6 +198,7 @@ export function SettingsPage() {
   const [listsDraftValue, setListsDraftValue] = useState<ListPageSize | null>(null);
   const [whoisDraftValue, setWhoisDraftValue] = useState<string | null>(null);
   const [accountsDraftValue, setAccountsDraftValue] = useState<string | null>(null);
+  const [prefillDraftValue, setPrefillDraftValue] = useState<boolean | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [whoisError, setWhoisError] = useState<string | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
@@ -201,22 +215,26 @@ export function SettingsPage() {
   const savedListsValue = settingsQuery.data?.lists.defaultPageSize;
   const savedWhoisValue = settingsQuery.data?.whois.concurrency;
   const savedAccountsDirectory = settingsQuery.data?.accounts.directory;
+  const savedPrefillValue = settingsQuery.data?.accounts.prefillMissingProfileFromConfig;
   const hasData =
     savedValue !== undefined &&
     savedDomainsValue !== undefined &&
     savedListsValue !== undefined &&
     savedWhoisValue !== undefined &&
-    savedAccountsDirectory !== undefined;
+    savedAccountsDirectory !== undefined &&
+    savedPrefillValue !== undefined;
   const saved = savedValue ?? 0;
   const savedDomains = savedDomainsValue ?? DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
   const savedLists = savedListsValue ?? DEFAULT_LIST_PAGE_SIZE;
   const savedWhois = savedWhoisValue ?? DEFAULT_WHOIS_CONCURRENCY;
   const savedAccounts = savedAccountsDirectory ?? "";
+  const savedPrefill = savedPrefillValue ?? DEFAULT_PREFILL_MISSING_PROFILE_FROM_CONFIG;
   const draft = draftValue ?? (hasData ? String(saved) : "");
   const domainsDraft = domainsDraftValue ?? savedDomains;
   const listsDraft = listsDraftValue ?? savedLists;
   const whoisDraft = whoisDraftValue ?? (hasData ? String(savedWhois) : "");
   const accountsDraft = accountsDraftValue ?? (hasData ? savedAccounts : "");
+  const prefillDraft = prefillDraftValue ?? savedPrefill;
   const syncDirty = hasData && draftValue !== null && draftValue.trim() !== String(saved);
   const domainsDirty = hasData && domainsDraftValue !== null && domainsDraftValue !== savedDomains;
   const listsDirty = hasData && listsDraftValue !== null && listsDraftValue !== savedLists;
@@ -224,7 +242,9 @@ export function SettingsPage() {
     hasData && whoisDraftValue !== null && whoisDraft.trim() !== String(savedWhois);
   const accountsDirty =
     hasData && accountsDraftValue !== null && accountsDraftValue.trim() !== savedAccounts;
-  const dirty = syncDirty || domainsDirty || listsDirty || whoisDirty || accountsDirty;
+  const prefillDirty = hasData && prefillDraftValue !== null && prefillDraftValue !== savedPrefill;
+  const dirty =
+    syncDirty || domainsDirty || listsDirty || whoisDirty || accountsDirty || prefillDirty;
   const updateSaving = updateSettings.isPending;
   const saving = updateSaving || checkingBeforeSave;
   const saveBarActive = dirty || saving || Boolean(saveError);
@@ -466,6 +486,11 @@ export function SettingsPage() {
     directoryValidation.reset();
   }
 
+  function resetPrefillField() {
+    setPrefillDraftValue(null);
+    setSaveError(null);
+  }
+
   function handleChange(value: string) {
     setDraftValue(value);
     if (fieldError) setFieldError(null);
@@ -485,6 +510,11 @@ export function SettingsPage() {
 
   function handleDomainsChange(checked: boolean) {
     setDomainsDraftValue(checked === savedDomains ? null : checked);
+    if (saveError) setSaveError(null);
+  }
+
+  function handlePrefillChange(checked: boolean) {
+    setPrefillDraftValue(checked === savedPrefill ? null : checked);
     if (saveError) setSaveError(null);
   }
 
@@ -556,6 +586,7 @@ export function SettingsPage() {
     setListsDraftValue(null);
     setWhoisDraftValue(null);
     setAccountsDraftValue(null);
+    setPrefillDraftValue(null);
     setFieldError(null);
     setWhoisError(null);
     setAccountsError(null);
@@ -609,12 +640,19 @@ export function SettingsPage() {
       }
       update.accounts = { directory: accountsDraft.trim() };
     }
+    if (prefillDirty) {
+      update.accounts = {
+        ...update.accounts,
+        prefillMissingProfileFromConfig: prefillDraft,
+      };
+    }
     if (!update.sync && !update.domains && !update.lists && !update.whois && !update.accounts) {
       setDraftValue(null);
       setDomainsDraftValue(null);
       setListsDraftValue(null);
       setWhoisDraftValue(null);
       setAccountsDraftValue(null);
+      setPrefillDraftValue(null);
       setFieldError(null);
       setWhoisError(null);
       setAccountsError(null);
@@ -628,6 +666,7 @@ export function SettingsPage() {
       setListsDraftValue(null);
       setWhoisDraftValue(null);
       setAccountsDraftValue(null);
+      setPrefillDraftValue(null);
       setWhoisError(null);
       directoryValidation.reset();
       setAccountsError(null);
@@ -654,14 +693,21 @@ export function SettingsPage() {
       if (update.whois) {
         messages.push(`后续新建批量查询任务将使用 ${next.whois.concurrency} 个并发。`);
       }
-      if (update.accounts) {
+      if (update.accounts?.directory !== undefined) {
         messages.push(`账号配置文件目录已更新为 ${next.accounts.directory}。`);
+      }
+      if (update.accounts?.prefillMissingProfileFromConfig !== undefined) {
+        messages.push(
+          next.accounts.prefillMissingProfileFromConfig
+            ? "打开账号页或导出时将尝试从配置文件预填充缺失资料。"
+            : "已关闭从配置文件自动预填充缺失资料；已保存的资料不会被清除。",
+        );
       }
       notify("ok", "设置已保存", messages.join(" "));
     } catch (error) {
       const message = error instanceof Error ? error.message : "请稍后重试。";
       setSaveError(`保存失败：${message}`);
-      if (update.accounts) {
+      if (update.accounts?.directory !== undefined) {
         setAccountsError(message);
         revealField("accounts");
       }
@@ -1094,6 +1140,51 @@ export function SettingsPage() {
                               void directoryValidation.validateNow(accountsDraft);
                             }}
                           />
+                        </SettingsRow>
+
+                        <SettingsRow
+                          label="自动从配置文件预填充缺失资料"
+                          labelId="settings-account-prefill-label"
+                          descriptionId="settings-account-prefill-help"
+                          description={
+                            <>
+                              <p>
+                                开启（默认）：打开账号页、账号导出或域名导出前，会按配置文件目录中的
+                                CSV 匹配账号，只补全仍为空的登录名、注册邮箱、账号名称与外部
+                                ID；不会覆盖已有资料、凭据或连接状态。
+                              </p>
+                              <p>
+                                从配置文件预填充或 CSV
+                                导入的字段在账号表中以浅色显示，并可通过单元格提示确认来源；OpenProvider、Ultahost
+                                连接测试或同步后的 API 刷新写入正常色。
+                              </p>
+                              <p>
+                                关闭后不再自动读取配置补全；已保存的资料不会被清除，重新开启后下次读取会补全仍为空的字段；CSV
+                                文件本身不会被修改。
+                              </p>
+                            </>
+                          }
+                          modifiedValue={
+                            prefillDirty ? (
+                              <strong>{savedPrefill ? "开启" : "关闭"}</strong>
+                            ) : undefined
+                          }
+                          onReset={resetPrefillField}
+                        >
+                          <label
+                            className={`settings-check-control${saving ? " is-disabled" : ""}`}
+                          >
+                            <input
+                              id="settings-account-prefill"
+                              type="checkbox"
+                              checked={prefillDraft}
+                              disabled={saving}
+                              aria-labelledby="settings-account-prefill-label"
+                              aria-describedby="settings-account-prefill-help"
+                              onChange={(event) => handlePrefillChange(event.target.checked)}
+                            />
+                            <span>{prefillDraft ? "已开启" : "已关闭"}</span>
+                          </label>
                         </SettingsRow>
 
                         <div className="settings-preview">

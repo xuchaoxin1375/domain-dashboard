@@ -24,6 +24,7 @@ import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { accountSummary } from "../accounts/live.js";
+import { prefillMissingProfilesFromConfig } from "../accounts/profile-prefill.js";
 import { refreshAccountProfile } from "../accounts/profile-refresh.js";
 import { removeAccount } from "../accounts/remove.js";
 import {
@@ -204,7 +205,10 @@ export function registerAccountRoutes(
   typed.get(
     "/",
     { schema: { tags: ["accounts"], response: { 200: accountListResponseSchema } } },
-    async () => ({ items: listAccountSummaries(database) }),
+    async () => {
+      prefillMissingProfilesFromConfig(database, config.accountsDirectory);
+      return { items: listAccountSummaries(database) };
+    },
   );
 
   typed.get(

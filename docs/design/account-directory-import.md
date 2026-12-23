@@ -1,6 +1,6 @@
 # 账号目录导入与批量同步
 
-- 状态：Accepted，2026-12-14 已实现并在实际入口验证；2026-12-21 更新：同步弹窗开放 CSV 行编辑/新增，移除添加/编辑弹窗与只读/可写模式；同日按 [SPEC-0027](../specs/0027-account-config-direct-import.md) 移除“未纳入 CSV”与手动来源分支，编辑/新增配置行保存即导入本地账号；2026-12-23 按 [SPEC-0032](../specs/0032-account-profile-and-export.md) 增加 CSV 白名单账号资料列解析与“仅资料更新”
+- 状态：Accepted，2026-12-14 已实现并在实际入口验证；2026-12-21 更新：同步弹窗开放 CSV 行编辑/新增，移除添加/编辑弹窗与只读/可写模式；同日按 [SPEC-0027](../specs/0027-account-config-direct-import.md) 移除“未纳入 CSV”与手动来源分支，编辑/新增配置行保存即导入本地账号；2026-12-23 按 [SPEC-0032](../specs/0032-account-profile-and-export.md) 增加 CSV 白名单账号资料列解析与“仅资料更新”，并按 [SPEC-0033](../specs/0033-account-profile-config-prefill.md) 增加读取/导出前的配置预填充与逐字段来源 `config/api`（详见[账号资料配置预填充与来源标记设计](account-profile-config-prefill.md)）
 - 关联：[OpenProvider 真实接入](openprovider-live.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约](api-contract.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)、[账号资料字段与账号列表/导出设计](account-profile-and-export.md)、[SPEC-0027](../specs/0027-account-config-direct-import.md)、[SPEC-0032](../specs/0032-account-profile-and-export.md)
 
 ## 目标
@@ -69,7 +69,8 @@ CSV 可附带以下可选列，仅映射到 `AccountSummary.profile` 四个字�
 - 解析时去除首尾空白、空串归一为 `null`、超过 320 字符截断到 320 字符；CSV 原文件不被修改。`email` 不做格式校验。
 - 只比较/写入本行表头存在的资料列：列存在但为空写 `null`；列不存在保留本地旧值（例如 API 已拉取的资料不会因 CSV 缺列被清空）。
 - 公开导入预览不新增内部 `profile`/`profileOnly` 字段；仅资料变化仍返回 `action=update`，`message` 提示“仅账号资料变化”，应用时只更新资料列与 `updatedAt`，保留状态、错误记录、同步时间、标签、凭据与域名清单；再次读取变为 `unchanged`。
-- 全新导入、常规新建/更新与编辑/新增行“保存并导入”同样写入资料列。
+- 全新导入、常规新建/更新与编辑/新增行“保存并导入”同样写入资料列；本行存在字段写入时来源记 `config`，存在但空白清为 `null` 且来源 `null`，缺列保留旧值与旧来源。
+- 当设置 `accounts.prefillMissingProfileFromConfig` 开启（默认）时，读取账号列表、账号导出或域名导出前还会按当前配置目录尝试预填充 live 账号仍为 `null` 的资料字段并记来源 `config`；不覆盖已有非空值、不改变凭据/状态/错误/同步时间/域名清单，配置不可用或解析失败安全跳过；关闭开关不清理已落库资料。
 - 现有文件无需改表头：
   - `hostiginer.csv` 的 `account,password,api_token` 映射为 Hostinger 账号 + API Token。
   - `openprovider.csv` 的 `account,password,endpoint` 映射为 OpenProvider 用户名/密码，`endpoint` 归一为 `https://<host>/v1`。

@@ -9,6 +9,7 @@ import {
   type AccountSummary,
   accountExportQuerySchema,
   accountProfileSchema,
+  accountProfileSourcesSchema,
   accountSummarySchema,
   accountSyncPausedBatchRequestSchema,
   accountSyncPausedBatchResponseSchema,
@@ -24,6 +25,7 @@ function accountSummary(overrides: Record<string, unknown> = {}) {
     kind: "live",
     label: "Alpha",
     profile: { loginName: null, email: null, name: null, externalId: null },
+    profileSources: { loginName: null, email: null, name: null, externalId: null },
     status: "connected",
     capabilities: SPACESHIP_CAPABILITIES,
     domainCount: 3,
@@ -139,6 +141,16 @@ describe("account profile and export query contracts", () => {
     expect(accountSummarySchema.safeParse(accountSummary()).success).toBe(true);
     const { profile: _profile, ...withoutProfile } = accountSummary();
     expect(accountSummarySchema.safeParse(withoutProfile).success).toBe(false);
+    const { profileSources: _profileSources, ...withoutProfileSources } = accountSummary();
+    expect(accountSummarySchema.safeParse(withoutProfileSources).success).toBe(false);
+    const sources = { loginName: "config", email: "api", name: null, externalId: "api" };
+    expect(accountProfileSourcesSchema.parse(sources)).toEqual(sources);
+    expect(accountProfileSourcesSchema.safeParse({ ...sources, email: "manual" }).success).toBe(
+      false,
+    );
+    expect(
+      accountProfileSourcesSchema.safeParse({ loginName: null, email: null, name: null }).success,
+    ).toBe(false);
   });
 
   it("parses account export query defaults, empty values and rejects invalid enums", () => {
@@ -199,6 +211,7 @@ describe("account list filtering and sorting", () => {
     kind: "live",
     label: "Base",
     profile: { loginName: null, email: null, name: null, externalId: null },
+    profileSources: { loginName: null, email: null, name: null, externalId: null },
     status: "connected",
     capabilities: SPACESHIP_CAPABILITIES,
     domainCount: 0,

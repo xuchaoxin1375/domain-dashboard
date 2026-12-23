@@ -63,6 +63,7 @@ import {
   hasAccountFilters,
   parseAccountFilters,
 } from "../lib/account-filters.js";
+import { accountProfileCellDisplay } from "../lib/account-profile-display.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -1233,13 +1234,17 @@ export function AccountsPage() {
                           case "name":
                           case "externalId": {
                             const value = account.profile[column.key];
+                            const source = account.profileSources[column.key];
+                            const display = accountProfileCellDisplay(value, source);
+                            const baseClass =
+                              column.key === "externalId" ? "truncate mono" : "truncate";
                             return (
                               <td
                                 key={column.key}
-                                className={
-                                  column.key === "externalId" ? "truncate mono" : "truncate"
-                                }
-                                title={value ?? undefined}
+                                className={display.prefilled ? `${baseClass} subtle` : baseClass}
+                                data-profile-source={source ?? "none"}
+                                title={display.title}
+                                aria-label={display.ariaLabel}
                               >
                                 {value ?? "—"}
                               </td>

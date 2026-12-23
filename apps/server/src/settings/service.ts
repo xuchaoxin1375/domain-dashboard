@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS,
   DEFAULT_LIST_PAGE_SIZE,
+  DEFAULT_PREFILL_MISSING_PROFILE_FROM_CONFIG,
   DEFAULT_SKIP_FRESH_MINUTES,
   DEFAULT_WHOIS_CONCURRENCY,
   LIST_PAGE_SIZE_OPTIONS,
@@ -24,6 +25,7 @@ const SETTING_KEYS = {
   listsDefaultPageSize: "lists.defaultPageSize",
   whoisConcurrency: "whois.concurrency",
   accountsDirectory: "accounts.directory",
+  accountsPrefillMissingProfileFromConfig: "accounts.prefillMissingProfileFromConfig",
 } as const;
 
 export function normalizeAccountsDirectory(raw: string): string {
@@ -38,6 +40,13 @@ export function normalizeAccountsDirectory(raw: string): string {
 export function readAccountsDirectory(database: AppDatabase, defaultDirectory: string): string {
   const saved = getSetting(database, SETTING_KEYS.accountsDirectory)?.trim();
   return normalizeAccountsDirectory(saved || defaultDirectory);
+}
+
+export function readPrefillMissingProfileFromConfig(database: AppDatabase): boolean {
+  const raw = getSetting(database, SETTING_KEYS.accountsPrefillMissingProfileFromConfig);
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  return DEFAULT_PREFILL_MISSING_PROFILE_FROM_CONFIG;
 }
 
 export function readSkipFreshMinutes(database: AppDatabase): number {
@@ -104,6 +113,7 @@ export function readSettings(database: AppDatabase, defaultAccountsDirectory: st
     },
     accounts: {
       directory: readAccountsDirectory(database, defaultAccountsDirectory),
+      prefillMissingProfileFromConfig: readPrefillMissingProfileFromConfig(database),
     },
   });
 }
@@ -140,6 +150,14 @@ export function updateSettings(
         database,
         SETTING_KEYS.accountsDirectory,
         normalizeAccountsDirectory(accountsDirectory),
+      );
+    }
+    const prefillMissingProfileFromConfig = update.accounts?.prefillMissingProfileFromConfig;
+    if (prefillMissingProfileFromConfig !== undefined) {
+      setSetting(
+        database,
+        SETTING_KEYS.accountsPrefillMissingProfileFromConfig,
+        String(prefillMissingProfileFromConfig),
       );
     }
   });

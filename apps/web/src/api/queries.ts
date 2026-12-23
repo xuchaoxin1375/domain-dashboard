@@ -331,6 +331,9 @@ export function useUpdateSettings() {
       if (variables.accounts?.directory !== undefined) {
         void queryClient.invalidateQueries({ queryKey: ["account-import-list"] });
       }
+      if (variables.accounts?.prefillMissingProfileFromConfig !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      }
     },
   });
 }

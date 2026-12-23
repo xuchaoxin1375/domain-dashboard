@@ -418,7 +418,10 @@ describe("sync runs", () => {
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
       whois: { concurrency: 2 },
-      accounts: { directory: path.join(dir, "domain_accounts") },
+      accounts: {
+        directory: path.join(dir, "domain_accounts"),
+        prefillMissingProfileFromConfig: true,
+      },
     });
 
     const beforeSpaceshipRequests = new Map(spaceshipRequestCounts);
@@ -477,7 +480,10 @@ describe("sync runs", () => {
       domains: { ignoreAuthFailedAccounts: true },
       lists: { defaultPageSize: 50 },
       whois: { concurrency: 2 },
-      accounts: { directory: path.join(dir, "domain_accounts") },
+      accounts: {
+        directory: path.join(dir, "domain_accounts"),
+        prefillMissingProfileFromConfig: true,
+      },
     });
   });
 
