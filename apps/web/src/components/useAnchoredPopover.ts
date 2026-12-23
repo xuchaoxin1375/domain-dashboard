@@ -131,6 +131,10 @@ export function useAnchoredPopover({
     const anchor = anchorRef?.current ?? fallbackAnchorRef?.current;
     if (anchor) observer.observe(anchor);
     if (container) observer.observe(container);
+    // 页面上方出现提示条、筛选 chips 撑高工具栏或账号作用域条时，锚点会随布局位移：
+    // 观察文档与正文尺寸变化，保证气泡重新测量并留在视口内，不依赖下一次窗口滚动。
+    observer.observe(document.documentElement);
+    if (document.body) observer.observe(document.body);
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", schedule);

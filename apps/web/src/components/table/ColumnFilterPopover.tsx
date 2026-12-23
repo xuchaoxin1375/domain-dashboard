@@ -1,9 +1,13 @@
+import { Icon } from "../../lib/icons.js";
 import { AnchoredPopover, type PopoverDismissReason } from "../AnchoredPopover.js";
 import { type ColumnFilterOption, FilterOptionList } from "./FilterOptionList.js";
 
 export type { ColumnFilterOption } from "./FilterOptionList.js";
 
-/** 列头筛选气泡：固定标题 + 统一搜索 + 全选/反选 + 唯一滚动复选值清单 + 固定“清空”底栏，勾选即时生效。 */
+/**
+ * 列头筛选气泡：无重复标题，头部直接是图标化快捷操作（全选/反选/清空），紧接固定搜索与
+ * 唯一滚动的复选值清单，底栏显示已选摘要与“完成”。勾选即时生效。
+ */
 export function ColumnFilterPopover({
   columnLabel,
   anchorRef,
@@ -37,32 +41,23 @@ export function ColumnFilterPopover({
       maxWidth={320}
       onDismiss={(reason) => onClose(reason)}
     >
-      <div className="panel-title column-filter-title">
-        <span>筛选 · {columnLabel}</span>
-      </div>
-      <div className="popover-body column-filter-body">
-        <FilterOptionList
-          label={columnLabel}
-          options={options}
-          selected={selected}
-          onToggle={onToggle}
-          onSelectionChange={onSelectionChange}
-          loading={loading}
-          error={error}
-          onRetry={onRetry}
-        />
-      </div>
+      <FilterOptionList
+        label={columnLabel}
+        options={options}
+        selected={selected}
+        onToggle={onToggle}
+        onSelectionChange={onSelectionChange}
+        onClear={onClear}
+        loading={loading}
+        error={error}
+        onRetry={onRetry}
+      />
       <div className="panel-actions column-filter-actions">
-        <span className="column-filter-selected">
+        <span className="column-filter-selected" aria-live="polite">
           {selected.length > 0 ? `已选 ${selected.length} 项` : "未选择值"}
         </span>
-        <button
-          className="btn btn-ghost btn-sm"
-          type="button"
-          disabled={selected.length === 0}
-          onClick={onClear}
-        >
-          清空
+        <button className="btn btn-secondary btn-sm" type="button" onClick={() => onClose()}>
+          <Icon name="check" size={13} /> 完成
         </button>
       </div>
     </AnchoredPopover>

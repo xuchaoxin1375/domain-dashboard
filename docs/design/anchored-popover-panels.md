@@ -1,6 +1,6 @@
 ## 锚定气泡面板与可复用三段式设计
 
-- 状态：Accepted，2026-12-20 已实现并在实际入口验证；第五轮修订补充推开式抽屉避让、点击外部与 Esc 关闭（证据见 [SPEC-0017](../specs/0017-anchored-popover-panels.md)）；2026-12-23 补充域名列头多选筛选与窄屏分组筛选复用本外壳（即时生效、固定“清空”底栏、滚动重定位，见 [SPEC-0028](../specs/0028-domain-column-filters.md)）
+- 状态：Accepted，2026-12-20 已实现并在实际入口验证；第五轮修订补充推开式抽屉避让、点击外部与 Esc 关闭（证据见 [SPEC-0017](../specs/0017-anchored-popover-panels.md)）；2026-12-23 补充域名列头多选筛选与窄屏筛选复用本外壳（即时生效、滚动重定位，见 [SPEC-0028](../specs/0028-domain-column-filters.md)）；2026-12-23 补充域名筛选固定外框与图标化操作布局（380px 统一高度、标题由操作栏/字段页签替代、行级“仅看此项”、文档尺寸观察重定位，见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md) 与 [SPEC-0031](../specs/0031-filter-popover-fixed-frame.md)）
 - 日期：2026-12-20
 - 关联：[SPEC-0017](../specs/0017-anchored-popover-panels.md)、[设计令牌与组件规则](../../DESIGN.md)、[前端表格设计与开发规范](frontend-table-design.md)、[表格显示选项页签分组设计](display-options-tabs.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 
@@ -44,7 +44,7 @@
 | 水平定位 | 桌面（>640px）左缘优先对齐触发按钮左缘，并夹取在视口左侧 `margin=12px` 至可用右边界内；推开式抽屉打开时可用右边界为抽屉左缘，气泡右缘与抽屉保持 `margin=12px` 间距，必要时左移或收缩宽度；`<=640px` 宽度为工具栏卡片内容宽减 16px、相对卡片左右各留 `narrowInset=8px`；宽度上限由 `maxWidth` 配置 |
 | 垂直定位 | 默认在触发按钮下方 `gap=12px`；`spaceBelow < flipThreshold(300px)` 且 `spaceAbove > spaceBelow` 时翻到按钮上方；最大高度取触发按钮与视口/顶栏之间的可用空间，正文在限高内滚动 |
 | 箭头 | 旋转方形边线与面板边框同色，水平中心指向触发按钮中心并限制在气泡左右 18px 内；下方弹出时位于上沿外，上方弹出时位于下沿外；无触发按钮/无法取得锚点时 `data-anchored="false"` 隐藏箭头并回退到工具栏卡片下方 |
-| 重定位 | 监听 `window.resize`、捕获阶段 `scroll`（表格容器横滚时锚点会相对定位容器移动），并用 `ResizeObserver` 观察触发按钮与定位容器；使用 rAF 合并更新；上方弹出使用 `bottom` 固定面板下缘，内容变矮/变高时始终贴着触发按钮；推开式抽屉开关引起主内容/工具栏卡片宽度变化时同步重算右边界 |
+| 重定位 | 监听 `window.resize`、捕获阶段 `scroll`（表格容器横滚时锚点会相对定位容器移动），并用 `ResizeObserver` 观察触发按钮、定位容器及 `documentElement`/`body`（筛选 chips 撑高工具栏、账号作用域条出现等外部布局位移时重新测量，气泡翻转/收缩到视口内）；使用 rAF 合并更新；上方弹出使用 `bottom` 固定面板下缘，内容变矮/变高时始终贴着触发按钮；推开式抽屉开关引起主内容/工具栏卡片宽度变化时同步重算右边界 |
 | 层叠 | 定位上下文为 `.toolbar-card`（`position: relative`）；面板 `z-index: 30`，保持在顶栏(50)、侧栏(40)与推开式抽屉(45)之下；靠几何避让而非提升层级处理抽屉重叠，不锁 body 滚动，不引入 portal 或遮罩 |
 | 关闭与焦点 | 共享外壳在 `pointerdown` 捕获阶段检测面板与触发按钮之外的目标，在 `document` 的 `keydown` 冒泡阶段处理 Esc（`defaultPrevented`、输入法组合 `isComposing`、焦点在其他已打开 `dialog` 内时跳过），向使用方回调 `onDismiss(reason)`（`outside` / `escape`）。点击触发按钮自身由按钮 `click` 切换开合，不触发外部关闭。 |
 
@@ -52,21 +52,21 @@
 
 ```text
 .popover-panel（纵向 flex，padding 14px，overflow 只对箭头可见）
-├─ 标题行 / 页签条（flex: none，固定）
+├─ 标题行 / 页签条 / 固定操作区（flex: none，固定；域名筛选以图标化操作栏/字段页签替代标题）
 ├─ .popover-body（唯一纵向滚动区：min-height: 0; overflow-y: auto）
 │  └─ 表单字段 / 页签内容 / 列表 / 操作说明信息卡
 ├─ .panel-actions（flex: none，固定底栏，border-top 分隔）
 └─ .popover-arrow（绝对定位装饰，aria-hidden）
 ```
 
-- 标题与底栏必须在滚动容器之外；不要把整个面板设为 `overflow-y: auto`，也不要让内层列表/页签内容再出现第二个纵向滚动条。
+- 标题与底栏必须在滚动容器之外；不要把整个面板设为 `overflow-y: auto`，也不要让内层列表/页签内容再出现第二个纵向滚动条。域名筛选气泡的头部不再放重复标题，以图标化分段操作栏（三态全选(N)/反选/清空）或窄屏字段页签替代；固定高度 380px、视口不足时夹取，操作栏、搜索框、页签与底栏都在滚动区外固定，只有选项列表滚动。
 - 面板 `overflow: visible` 只为箭头溢出边框；只要内容仍在 `.popover-body` 内并设置 `min-height: 0`，限高时正文会自动收缩并滚动。
 - 底栏主次操作仍用 `.btn`：筛选为幽灵“取消” + 主按钮“应用筛选”；显示选项为底栏左侧当前页签恢复（幽灵，默认禁用），右侧“恢复全部默认”（幽灵）与“完成”（次按钮），宽度不足时允许换行但按钮保持在面板内。
 - 可选的 `aria-live="polite"` 播报区放在面板内、不在滚动正文里；关闭后的焦点按关闭方式约定：筛选的取消/应用/Esc、显示选项的完成/Esc 将焦点送回触发按钮；点击面板外关闭不抢焦点，让焦点留在实际点击目标。
 
 #### 3. 页签分组（参考显示选项）
 
-- 页签条复用 `.import-tabs` / `.import-tab` 视觉与 `.display-tabs` 布局，位于固定标题下方、正文上方；使用 `role="tablist"`、`role="tab"`、`aria-selected`、`aria-controls`、`role="tabpanel"`、`aria-labelledby` 与 `hidden`。
+- 页签条复用 `.import-tabs` / `.import-tab` 视觉与 `.display-tabs` 布局，位于固定标题（或域名筛选的图标化操作栏/字段页签头）下方、正文上方；使用 `role="tablist"`、`role="tab"`、`aria-selected`、`aria-controls`、`role="tabpanel"`、`aria-labelledby` 与 `hidden`。
 - 默认激活首个页签（“显示列”），每次打开重置为默认页签但不重置持久化偏好；同一次打开内切换只切换视口，不改变表格或数据状态。
 - roving `tabIndex`：激活页签 `0`，其余 `-1`；聚焦页签时 `ArrowLeft`/`ArrowRight` 循环切换并激活目标，`Home`/`End` 激活首/末项；未激活页签内容不可聚焦。
 - 页签内容只保留当前页签的滚动正文：默认页签不占用其他页签内容高度；隐藏页签不渲染可见高度；切页时底栏的页签专属动作随当前页签切换。
@@ -78,8 +78,8 @@
 | --- | --- | --- | --- |
 | 通用外壳与定位 | [`AnchoredPopover.tsx`](../../apps/web/src/components/AnchoredPopover.tsx)、[`useAnchoredPopover.ts`](../../apps/web/src/components/useAnchoredPopover.ts)、[`popover-position.ts`](../../apps/web/src/lib/popover-position.ts)、[`styles.css`](../../apps/web/src/styles.css) 的 `.popover-panel` / `.popover-arrow` / `.popover-body` | `panelRef` 由外壳持有；`maxWidth` 配置尺寸；定位属性写入 `data-placement` / `data-anchored` 与 `--popover-arrow-x`；纯函数计算水平视口与抽屉边界夹取；外壳统一处理外部点击与 Esc 关闭 | 回调只携带 `outside`/`escape` 原因，不直接决定业务关闭语义；无触发按钮时隐藏箭头并回退 |
 | 筛选气泡（账号页） | [`FilterPanel.tsx`](../../apps/web/src/components/FilterPanel.tsx)，调用页 [`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx) | `AnchoredPopover`（`maxWidth=520`）、`.filter-panel`、`.filter-grid`、`.panel-title`、`.popover-body`、`.panel-actions`、`.field` 表单原语 | 三页签/说明卡不适用；保留草稿/应用/取消、5 字段、URL 交互与 chips；取消/应用/Esc 关闭并取消草稿、回焦筛选触发按钮；点外关闭等同取消且不抢焦点 |
-| 列头多选筛选气泡 | [`ColumnFilterPopover.tsx`](../../apps/web/src/components/table/ColumnFilterPopover.tsx)、[`FilterOptionList.tsx`](../../apps/web/src/components/table/FilterOptionList.tsx)，调用页 [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx)、表头 [`DomainTable.tsx`](../../apps/web/src/components/DomainTable.tsx) | `AnchoredPopover`（`maxWidth=320`）、`.column-filter-panel`、`.popover-body`、`.panel-actions`、`.th-filter`、`.filter-option*` | 列头漏斗按钮锚定；即时生效且面板保持打开，勾选/清空直接写 URL；固定底栏为已选摘要与“清空”，没有应用/取消；Esc/点外/再次点击关闭保留已生效选择，Esc 回焦漏斗、点外不抢焦点；`useAnchoredPopover` 捕获滚动事件使表格横滚时跟随锚点 |
-| 窄屏分组筛选面板 | [`DomainFilterPanel.tsx`](../../apps/web/src/components/DomainFilterPanel.tsx)，调用页 [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) | `AnchoredPopover`（`maxWidth=520`）、`.filter-panel`、`.domain-filter-*`、`.popover-body`、`.panel-actions`、`FilterOptionList` | 卡片视图没有表头时的替代入口；当前 4 个分组（域名状态/账号状态/注册商/账号）共用单一滚动正文，底部“清空全部/完成”固定；与列头筛选相同的复选/搜索/计数/即时生效语义，Esc/完成回焦触发按钮；到期条件仅保留兼容 URL 过滤与 chip |
+| 列头多选筛选气泡 | [`ColumnFilterPopover.tsx`](../../apps/web/src/components/table/ColumnFilterPopover.tsx)、[`FilterOptionList.tsx`](../../apps/web/src/components/table/FilterOptionList.tsx)，调用页 [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx)、表头 [`DomainTable.tsx`](../../apps/web/src/components/DomainTable.tsx) | `AnchoredPopover`（`maxWidth=320`）、固定 380px `.column-filter-panel`、`.filter-option-actions`/`.filter-option-action*`、`.filter-option-body`、`.filter-option-only`、`.panel-actions`、`.th-filter` | 列头漏斗按钮锚定；无重复标题，顶部图标化分段操作栏为三态全选(N)/反选/清空，固定搜索框与唯一滚动复选清单，行悬停/键盘聚焦“仅看此项”，底栏已选摘要 + 完成；即时生效且面板保持打开，勾选/清空直接写 URL；没有应用/取消；Esc/点外/再次点击关闭保留已生效选择，Esc/完成回焦漏斗、点外不抢焦点；`useAnchoredPopover` 捕获滚动事件与文档尺寸变化，使表格横滚或 chips 布局位移时跟随并留在视口内 |
+| 窄屏字段页签筛选面板 | [`DomainFilterPanel.tsx`](../../apps/web/src/components/DomainFilterPanel.tsx)，调用页 [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) | `AnchoredPopover`（`maxWidth=520`）、固定 380px `.filter-panel.domain-filter-panel`、`.domain-filter-tabs`/`.domain-filter-tabpanel`、`.popover-body`、`.panel-actions`、`FilterOptionList` | 卡片视图没有表头时的替代入口；无标题，顶部 4 个字段页签（域名状态/账号状态/注册商/账号，带已选计数徽标、方向键/Home/End、≤360px 2×2 网格）一次只显示当前字段的固定操作栏 + 搜索 + 唯一滚动清单，底栏“清空全部/完成”固定；与列头筛选相同的复选/搜索/计数/即时生效语义，Esc/完成回焦触发按钮；公共 `AnchoredPopover` 在作用域条出现后重定位并把面板保持在视口内；到期条件仅保留兼容 URL 过滤与 chip |
 | 显示选项气泡 | [`DisplayPanel.tsx`](../../apps/web/src/components/DisplayPanel.tsx)，调用页 [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx)、[`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx)、[`WhoisToolPage.tsx`](../../apps/web/src/pages/WhoisToolPage.tsx) | `AnchoredPopover`（`maxWidth=360`）、`.display-panel`、`.display-tabs`/`.import-tab`、`.popover-body`、`.display-body`、`.display-footer`、`.display-guide`、`.display-key`、`.panel-actions` | 三页签、即时生效与偏好持久化；`TablePrefsController` 不变；点外部/Esc/完成/再次点击关闭，显示选项保留即时偏好；Esc/完成回焦，点外不抢焦点 |
 | 表格页集成 | `AccountsPage.tsx` / `DomainsPage.tsx` 的工具栏 `.toolbar-card` 定位上下文，`WhoisToolPage.tsx` 的结果工具栏卡片 | 现有工具栏按钮、`.chips-row`/`.chip`、表单 `.field` 与底栏按钮 | 不新增第二个筛选/显示选项入口，不改变表格协议与页面其他操作 |
 
@@ -106,7 +106,7 @@ flowchart TB
   B --> C["挂载 AnchoredPopover<br>共享 .popover-panel + .popover-arrow"]
   C --> D["测量按钮、工具栏卡片<br>与推开式抽屉右边界"]
   D --> E["计算宽度、视口与抽屉边界夹取<br>上下翻转、最大高度、箭头位置"]
-  E --> F["固定标题(可含页签) + 单一滚动 .popover-body + 固定底栏"]
+  E --> F["固定标题或图标操作栏/字段页签 + 固定操作区 + 单一滚动 .popover-body + 固定底栏"]
   F --> G{"关闭或操作"}
   G -->|筛选| H["草稿修改；应用写入 URL<br>取消/点外/Esc 丢弃草稿"]
   G -->|显示选项| I["显隐/顺序/列宽即时生效并持久化<br>完成/再次点击/点外/Esc 关闭"]
@@ -122,7 +122,7 @@ flowchart TB
 - **筛选面板使用 520px 宽度而非扩到 560px**：当前固定字段筛选器是两列表单，520px 是既有经过验证的宽度；共享外壳支持 `maxWidth` 配置，完整 Cloudflare 多条件字段筛选器可按其标准采用更宽尺寸，不影响本规范。
 - **保留两种任务语义但统一关闭入口**：筛选是草稿/应用模型，关闭（取消、点外、Esc、应用）都不把草稿写入生效状态；显示选项是即时偏好模型，关闭保留已生效偏好。两类气泡都支持点击外部与 Esc，仍不新增遮罩或焦点陷阱；Esc 属于键盘退出并回焦触发按钮，点外关闭不抢焦点。内部控件已处理的 Esc（如列宽拖动取消）与其他已打开 `dialog` 内的 Esc 不重复触发关闭。
 - **气泡避让推开式抽屉而不是提升层级**：推开式详情抽屉与主内容同层并列，抽屉是用户正在对照的上下文；把气泡 `z-index` 提到抽屉之上会临时覆盖抽屉内容，破坏同层空间模型。共享定位把可用右边界设为抽屉左缘并保持 12px 间距，必要时左移或收缩宽度，`z-index` 仍低于抽屉；1200px 起筛选 520px 与显示选项 360px 均可完整容纳。
-- **筛选面板不引入页签**：筛选字段数量固定且为单一表单任务，标题 + 可滚动字段区 + 应用/取消底栏已足够；页签只用于显示列/顺序/列宽这类并列但相互独立的任务分组。
+- **账号页筛选面板不引入页签**：账号页筛选字段数量固定且为单一表单任务，标题 + 可滚动字段区 + 应用/取消底栏已足够；域名页窄屏筛选因为 4 个字段各有多选清单与固定操作区，改用字段页签一次只显示当前字段，避免多组控件堆叠滚动（详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)）；显示选项继续使用三页签。
 
 ### 失败与回滚
 

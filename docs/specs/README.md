@@ -79,3 +79,4 @@
 | [SPEC-0028](0028-domain-column-filters.md) | 域名列表列头多选筛选 | Implemented | 2026-12-23 | [设计说明](../design/domain-column-filters.md) |
 | [SPEC-0029](0029-table-sticky-horizontal-scrollbar.md) | 表格吸底横向滚动条 | Implemented | 2026-12-23 | [设计说明](../design/table-sticky-horizontal-scrollbar.md) |
 | [SPEC-0030](0030-domain-filter-bulk-actions.md) | 域名筛选器统一搜索与全选/反选 | Implemented | 2026-12-23 | [设计说明](../design/domain-filter-search-bulk.md) |
+| [SPEC-0031](0031-filter-popover-fixed-frame.md) | 筛选器弹窗固定外框与图标化操作布局 | Implemented | 2026-12-23 | [设计说明](../design/filter-popover-fixed-frame.md) |
