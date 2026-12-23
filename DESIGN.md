@@ -155,6 +155,7 @@
 - 锚定气泡（筛选/显示选项）：触发按钮 `aria-haspopup="dialog"`+`aria-expanded`，气泡带箭头并贴合按钮；筛选 520px/列头筛选 320px/显示选项 360px，桌面左缘对齐并夹取在视口与推开式抽屉左缘内，<=640px 相对工具栏卡片两侧 8px，下方不足翻到上方，整块含箭头不越出视口；固定标题（可含页签）与底栏、仅 `.popover-body` 单滚动；点击外部或按 Esc 关闭（账号页草稿筛选等同取消并丢弃草稿、不改 URL；显示选项与域名列头即时筛选保留已生效状态；Esc 与明确按钮关闭回焦触发按钮，点外关闭不抢焦点），账号页筛选取消/应用回焦触发按钮，显示选项与域名列头/窄屏筛选完成或再次点击关闭回焦。
 - 域名列头多选筛选（Excel 轻量版）：`域名状态 / 账号状态 / 注册商 / 账号` 列表头各有 32px 漏斗按钮（`aria-pressed` 激活态、可访问名含已选计数），点击打开 320px 锚定气泡（固定标题、可选值搜索、唯一滚动复选清单与出现次数、固定“清空”底栏）；勾选/清空即时写入重复 URL 参数并保持面板与焦点，同字段多选 OR、字段间 AND；到期列保留排序但不提供界面筛选入口（`expiry` URL/API 过滤保留，概览“查看即将到期”进入后显示可移除的“到期时间”chip）；顶部保留全局搜索/分类/显示选项/按清单勾选/排序/计数，桌面不再显示工具栏“筛选”按钮；生效条件按字段汇总 chip；≤800px 卡片视图工具栏保留“筛选”按钮打开 4 组多选面板；账号列隐藏时保留已生效 `accountId` 筛选与 chip；新增 `GET /api/v1/domains/facets` 按当前其他条件统计并排除当前字段；默认/最小列宽下表头文案、排序/帮助/漏斗按钮与列宽把手互不重叠。
 - 分页：所有分页表格复用共享 `TablePagination`（[`TablePagination.tsx`](apps/web/src/components/table/TablePagination.tsx)）：上一页/下一页、首页与末页始终可点、中间缺口用省略号、当前页附近连续页码，以及“跳至 [输入] / 总页数 页 跳转”（非法输入恢复当前页、越界夹取、单页不显示跳页表单）；分页表尾 sticky 吸底，不改写服务端分页与每页条数设置。
+- 吸底横向滚动条：域名表与账号表复用共享 `TableScrollbar`（[`TableScrollbar.tsx`](apps/web/src/components/table/TableScrollbar.tsx)），位于吸底 `.table-footer` 顶部（原底栏内容 `.table-footer-main` 之前）；仅横向溢出（`scrollWidth - clientWidth > 1`）时显示并与 `.table-scroll` 双向同步 `scrollLeft`，无溢出或域名 ≤800px 卡片视图隐藏且不占高度；表尾高度包含滚动条行并继续由 `useStickyFooterHeight` 驱动批量条停靠，toast 底部偏移同步；只隐藏这两张主表的原生横向条，保留 `.table-scroll` 键盘焦点、方向键、触控板与触屏横滚；详见 [表格吸底横向滚动条设计](docs/design/table-sticky-horizontal-scrollbar.md) 与 [SPEC-0029](docs/specs/0029-table-sticky-horizontal-scrollbar.md)。
 
 ### 锚定气泡面板（Popover）
 

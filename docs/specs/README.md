@@ -77,3 +77,4 @@
 | [SPEC-0026](0026-account-config-upload.md) | 账号配置更名与客户端导入覆盖备份 | Implemented | 2026-12-21 | [设计说明](../design/account-config-upload.md) |
 | [SPEC-0027](0027-account-config-direct-import.md) | 账号配置移除未纳入 CSV 与行保存直接导入 | Implemented | 2026-12-21 | [设计说明](../design/account-config-direct-import.md) |
 | [SPEC-0028](0028-domain-column-filters.md) | 域名列表列头多选筛选 | Implemented | 2026-12-23 | [设计说明](../design/domain-column-filters.md) |
+| [SPEC-0029](0029-table-sticky-horizontal-scrollbar.md) | 表格吸底横向滚动条 | Implemented | 2026-12-23 | [设计说明](../design/table-sticky-horizontal-scrollbar.md) |

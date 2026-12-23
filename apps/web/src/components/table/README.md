@@ -13,7 +13,8 @@
 - `ColumnFilterPopover` / `FilterOptionList`（位于 `apps/web/src/components/table/ColumnFilterPopover.tsx`、`FilterOptionList.tsx`）：域名表列头筛选气泡与值清单共享原语（当前列筛选字段为域名状态/账号状态/注册商/账号，到期列不再提供漏斗入口）；`AnchoredPopover`（320px）锚定表头 32px `.th-filter` 漏斗按钮，结构为固定标题、候选值多于 6 个时显示的值搜索、唯一滚动复选清单（标签 + 出现次数 + 加载/错误重试/空态）与固定“清空”底栏；勾选/清空即时生效且面板保持打开，关闭不回滚选择，Esc 回焦漏斗、点外不抢焦点。后台刷新 facets 时保留上一份计数（`useDomainFacets` 的 `placeholderData`），加载提示只在首次无数据时出现且不渲染回退全量值，避免勾选后清单扩张、搜索框闪现与行位移。`.th-filter` 激活态用 `aria-pressed` + 高亮 + 可访问名计数，与排序/状态帮助/列宽把手命中区独立。
 - `DomainFilterPanel`（位于 `apps/web/src/components/DomainFilterPanel.tsx`）：域名页 ≤800px 卡片视图的工具栏“筛选”分组面板；复用 `AnchoredPopover`（520px）与 `FilterOptionList`，4 个字段（域名状态/账号状态/注册商/账号）共用单一滚动正文、固定底栏“清空全部/完成”，保持与列头筛选相同的多选/搜索/计数/即时生效语义；“到期”不在分组面板内，概览跳转的 `expiry` 条件仅以可移除 chip 显示。
 - `TablePagination`（[`TablePagination.tsx`](TablePagination.tsx) + [`../../lib/pagination.ts`](../../lib/pagination.ts)）：所有分页列表共用的分页导航（域名、账号、批次历史、批次详情逐域名结果、NS 候选域名、WHOIS 历史、OpenProvider 账单弹窗）；上一页/下一页、首页与末页始终可点、中间缺口显示省略号、当前页 `aria-current="page"`；提供“跳至 [输入] / 总页数 页 跳转”，非法/空输入恢复当前页不导航、越界数字夹取到首尾页、仅一页时不显示跳页表单；`disabled` 统一禁用翻页与跳转（如账单加载中）。`buildPaginationItems` 与 `clampPage` 为纯函数并由 `apps/web/test/pagination.test.ts` 覆盖。
-- `useStickyFooterHeight`（[`../../lib/use-sticky-footer-height.ts`](../../lib/use-sticky-footer-height.ts)）：测量 `position: sticky` 表尾高度并写入页面根 `--sticky-footer-height`（非 sticky 时返回 0），供卡内 `.bulk-bar` 以 `bottom: calc(var(--sticky-footer-height) + 12px)` 停靠在吸底分页表尾上方；表尾保持 `bottom: 0`，批量条滚动到底部时在 `.table-card` 流内归位于表尾上方。详见 [表格分页与底部批量条停靠设计](../../../../../docs/design/table-pagination-bottom-dock.md)。
+- `TableScrollbar`（[`TableScrollbar.tsx`](TableScrollbar.tsx)）：吸底表尾顶部的代理横向滚动条原语，接收 `.table-scroll` 的 `scrollRef` 与可访问名称；用 `ResizeObserver` 观察滚动容器与内部 `<table>` 计算 `scrollWidth/clientWidth`，仅在 `scrollWidth - clientWidth > 1` 时显示，并以 `scrollLeft` 双向同步（差值小于 1px 不写回，避免事件回环）。页面把 `<TableScrollbar targetRef={scrollRef} label="..." />` 放在吸底 `.table-footer` 内、原底栏内容 `.table-footer-main` 之前；现有 `useStickyFooterHeight` 自动把滚动条行高度计入 `--sticky-footer-height`，批量条继续停靠在表尾上方 12px。域名表与账号表隐藏原生横向条（仅 `.domains-table-card .table-scroll` / `.accounts-table-card .table-scroll`），≤800px 域名页卡片视图无表格时自动隐藏；其他表格不默认启用。代理轨 `tabIndex=-1`，不增加额外 Tab 停靠，键盘仍经原 `.table-scroll[tabindex="0"]` 横滚；详见 [表格吸底横向滚动条设计](../../../../../docs/design/table-sticky-horizontal-scrollbar.md)。
+- `useStickyFooterHeight`（[`../../lib/use-sticky-footer-height.ts`](../../lib/use-sticky-footer-height.ts)）：测量 `position: sticky` 表尾高度并写入页面根 `--sticky-footer-height`（非 sticky 时返回 0），供卡内 `.bulk-bar` 以 `bottom: calc(var(--sticky-footer-height) + 12px)` 停靠在吸底分页表尾上方；表尾保持 `bottom: 0`，批量条滚动到底部时在 `.table-card` 流内归位于表尾上方；表尾内 `TableScrollbar` 显隐带来的高度变化同样纳入测量。详见 [表格分页与底部批量条停靠设计](../../../../../docs/design/table-pagination-bottom-dock.md)。
 - `DisplayPanel`（位于 `apps/web/src/components/DisplayPanel.tsx`）：三张主表共用的“显示选项”非模态气泡面板；用 `AnchoredPopover`（360px）锚定“显示选项”触发按钮并渲染 `.popover-arrow` 指向箭头；按“显示列 / 列顺序 / 列宽”三页签分组，默认“显示列”；标题、页签与底栏固定，仅当前页签 `.popover-body` 纵向滚动；列顺序/列宽专属恢复按钮固定在底栏左侧（`.display-footer`），右侧为恢复全部默认/完成，窄屏底栏可折行；列顺序/列宽说明使用带 `info` 图标、分点与加粗标签的“操作说明”信息卡（`.display-guide`），快捷键用 `.display-key` 键帽，移除重复的区内标题；恢复类按钮带范围 `title`；点击外部或 Esc 关闭并保留已即时生效的偏好，完成/Esc 关闭后焦点回到触发按钮，点外关闭不抢焦点；偏好读写继续由 `TablePrefsController` 与现有存储键负责。
 - `.data-table`：页面表格的统一视觉基线（表头 40px、行 44px、发丝分隔、选中态）；原生数据表和表格式选择器都复用它，不另写一套行列表样式。
 - 动态列宽：默认值与最小值按最终渲染的表头文案（含掩码等动态后缀）通过 `headerFitWidth` 计算并留出左右内边距与列宽把手安全区；`.th-label` 在内容盒内单行省略并保留 `title`，不得让表头文字与列宽把手线重叠。
@@ -48,11 +49,17 @@
 
 // 批量条放在 .table-card 内、分页表尾之前；表尾 ref 交给 useStickyFooterHeight
 const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
+const scrollRef = useRef<HTMLElement>(null);
 <div className="page" style={{ "--sticky-footer-height": `${stickyFooterHeight}px` }}>
   <div className="table-card domains-table-card">
-    ...table...
+    <section className="table-scroll domains-table-scroll" ref={scrollRef} tabIndex={0}>
+      ...table...
+    </section>
     {bulkBar}
-    <div className="table-footer domains-table-footer" ref={setStickyFooterElement}>...</div>
+    <div className="table-footer domains-table-footer" ref={setStickyFooterElement}>
+      <TableScrollbar targetRef={scrollRef} label="横向滚动域名列表" />
+      <div className="table-footer-main">...pagination...</div>
+    </div>
   </div>
 </div>
 ```

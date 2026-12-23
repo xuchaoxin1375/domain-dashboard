@@ -45,6 +45,7 @@ import {
 } from "../components/table/ColumnFilterPopover.js";
 import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js";
 import { TablePagination } from "../components/table/TablePagination.js";
+import { TableScrollbar } from "../components/table/TableScrollbar.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import {
   countSelectedColumnFilterValues,
@@ -129,6 +130,7 @@ export function DomainsPage() {
 
   const [search, setSearch] = useState(filters.q ?? "");
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
+  const tableScrollRef = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainSummary>>(new Map());
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -856,34 +858,38 @@ export function DomainsPage() {
           filterValueCounts={filterValueCounts}
           onToggleFilter={toggleColumnFilter}
           onFilterButtonRef={registerFilterAnchor}
+          scrollRef={tableScrollRef}
         />
         {bulkBar}
         <div className="table-footer domains-table-footer" ref={setStickyFooterElement}>
-          <span>
-            第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}
-            {viewTotal.toLocaleString("zh-CN")} 个{selectedOnly ? "已选域名" : "域名"}
-          </span>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <label className="page-size">
-              每页
-              <select
-                className="select"
-                value={pageSize}
-                onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
-              >
-                {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <TablePagination
-              page={page}
-              totalPages={totalPages}
-              label="分页"
-              onPageChange={(next) => updateParams({ page: String(next) })}
-            />
+          <TableScrollbar targetRef={tableScrollRef} label="横向滚动域名列表" />
+          <div className="table-footer-main">
+            <span>
+              第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}
+              {viewTotal.toLocaleString("zh-CN")} 个{selectedOnly ? "已选域名" : "域名"}
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <label className="page-size">
+                每页
+                <select
+                  className="select"
+                  value={pageSize}
+                  onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
+                >
+                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <TablePagination
+                page={page}
+                totalPages={totalPages}
+                label="分页"
+                onPageChange={(next) => updateParams({ page: String(next) })}
+              />
+            </div>
           </div>
         </div>
       </div>

@@ -46,6 +46,7 @@ import {
   FillerHeaderCell,
   ResizableColgroup,
 } from "../components/table/TableParts.js";
+import { TableScrollbar } from "../components/table/TableScrollbar.js";
 import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import {
   ACCOUNT_KIND_FILTER_LABELS,
@@ -182,6 +183,7 @@ export function AccountsPage() {
     onMove: prefs.moveColumnTo,
   });
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
+  const tableScrollRef = useRef<HTMLElement>(null);
   const [displayOpen, setDisplayOpen] = useState(false);
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -1068,8 +1070,13 @@ export function AccountsPage() {
           <span className="sr-only" role="status" aria-live="polite">
             {drag.liveMessage}
           </span>
-          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
-          <section className="table-scroll" tabIndex={0} aria-label="账号列表，可横向滚动">
+          <section
+            ref={tableScrollRef}
+            className="table-scroll"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
+            tabIndex={0}
+            aria-label="账号列表，可横向滚动"
+          >
             <table
               className="data-table account-table"
               style={{
@@ -1395,31 +1402,34 @@ export function AccountsPage() {
           </section>
           {bulkBar}
           <div className="table-footer accounts-table-footer" ref={setStickyFooterElement}>
-            <span>
-              第 {total === 0 ? 0 : start + 1}–{Math.min(start + filters.pageSize, total)} 条，共{" "}
-              {total.toLocaleString("zh-CN")} 个账号
-            </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <label className="page-size">
-                每页
-                <select
-                  className="select"
-                  value={filters.pageSize}
-                  onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
-                >
-                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <TablePagination
-                page={page}
-                totalPages={totalPages}
-                label="账号分页"
-                onPageChange={(next) => updateParams({ page: String(next) })}
-              />
+            <TableScrollbar targetRef={tableScrollRef} label="横向滚动账号列表" />
+            <div className="table-footer-main">
+              <span>
+                第 {total === 0 ? 0 : start + 1}–{Math.min(start + filters.pageSize, total)} 条，共{" "}
+                {total.toLocaleString("zh-CN")} 个账号
+              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <label className="page-size">
+                  每页
+                  <select
+                    className="select"
+                    value={filters.pageSize}
+                    onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
+                  >
+                    {LIST_PAGE_SIZE_OPTIONS.map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <TablePagination
+                  page={page}
+                  totalPages={totalPages}
+                  label="账号分页"
+                  onPageChange={(next) => updateParams({ page: String(next) })}
+                />
+              </div>
             </div>
           </div>
         </div>

@@ -8,6 +8,7 @@ import {
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type Ref,
   useState,
 } from "react";
 import {
@@ -353,6 +354,7 @@ export function DomainTable({
   filterValueCounts,
   onToggleFilter,
   onFilterButtonRef,
+  scrollRef,
 }: {
   items: DomainSummary[];
   selected: Set<string>;
@@ -368,6 +370,7 @@ export function DomainTable({
   onCopy: (domain: DomainSummary) => void;
   isNarrow: boolean;
   rowContextMenu?: (domain: DomainSummary) => RowContextMenuEntry[];
+  scrollRef?: Ref<HTMLElement>;
 } & HeaderFilterProps) {
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -584,6 +587,7 @@ export function DomainTable({
   return (
     <>
       <section
+        ref={scrollRef}
         className="table-scroll domains-table-scroll"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
         tabIndex={0}

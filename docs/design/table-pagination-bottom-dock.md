@@ -2,7 +2,7 @@
 
 - 状态：Implemented（2026-12-23，按用户确认范围实现并完成自动化、隔离实例与实际入口验证）
 - 日期：2026-12-23
-- 关联：[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[域名列表列头多选筛选设计](domain-column-filters.md)、[设计令牌与组件规则](../../DESIGN.md)、[重设计规格](console-redesign.md)
+- 关联：[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[域名列表列头多选筛选设计](domain-column-filters.md)、[设计令牌与组件规则](../../DESIGN.md)、[重设计规格](console-redesign.md)、[表格吸底横向滚动条设计](table-sticky-horizontal-scrollbar.md)
 
 ## 参考实现与复用清单
 
@@ -39,6 +39,7 @@
 - 域名页与账号页的批量条渲染在 `.table-card` 内部、分页表尾之前，带 `.bulk-bar` 共享样式；页面未渲染表格（加载/失败/空态）时仍在页面级渲染同一批量条作为固定回退。
 - 批量条使用 `position: sticky; bottom: calc(var(--sticky-footer-height) + 12px)`，表尾继续 `position: sticky; bottom: 0`；`useStickyFooterHeight` 用 `ResizeObserver` + `resize` 测量 `position: sticky` 的表尾高度并写入页面根 `--sticky-footer-height`（非 sticky 窄屏表尾计 0）。
 - 卡片/表格容器使用 `overflow: clip` 而非 `hidden`，避免产生额外滚动容器破坏 sticky；批量条自身的流内占位使其在页面底部归位时位于分页表尾上方、不遮挡最后一行；有卡内批量条时页面不再额外预留底部 fixed 留白。
+- 表尾顶部可包含共享 `TableScrollbar` 横向滚动条行（域名/账号表；见 [表格吸底横向滚动条设计](table-sticky-horizontal-scrollbar.md)）；`useStickyFooterHeight` 测量整块表尾高度，滚动条行显隐时自动更新 `--sticky-footer-height`，批量条仍停靠在表尾上方 12px。
 - 窄屏下批量条允许换行、宽度限制在卡片内（`calc(100% - 16px)`），不产生页面横向溢出；账号表与卡片视图均保持表尾与批量条不重叠。
 
 ### 到期时间筛选移除
