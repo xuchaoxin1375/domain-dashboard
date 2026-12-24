@@ -13,6 +13,8 @@ import {
   isBatchWaitingForAdvance,
   summarizeOperationItems,
 } from "../src/lib/nameserver-batches.js";
+import { headerFitWidth } from "../src/lib/table-geometry.js";
+import { NAMESERVER_BATCH_RESULT_COLUMNS } from "../src/lib/table-prefs.js";
 
 function summary(overrides: Partial<OperationSummary> = {}): OperationSummary {
   return { total: 0, succeeded: 0, failed: 0, unknown: 0, skipped: 0, ...overrides };
@@ -159,6 +161,20 @@ describe("nameserver batch timing helpers", () => {
     expect(isBatchOperationStale(startedAt, start + 14 * 60_000)).toBe(false);
     expect(isBatchOperationStale(startedAt, start + 16 * 60_000)).toBe(true);
     expect(isBatchOperationStale(null, start + 60 * 60_000)).toBe(false);
+  });
+});
+
+describe("nameserver batch result table columns", () => {
+  it("declares resizable columns whose minimums fit their headers", () => {
+    const keys = NAMESERVER_BATCH_RESULT_COLUMNS.map((column) => column.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toEqual(["serial", "domain", "batch", "status", "readback", "error"]);
+    for (const column of NAMESERVER_BATCH_RESULT_COLUMNS) {
+      expect(column.required).toBe(true);
+      expect(column.min).toBeGreaterThanOrEqual(headerFitWidth(column.label));
+      expect(column.width).toBeGreaterThanOrEqual(column.min);
+      expect(column.width).toBeLessThanOrEqual(column.max);
+    }
   });
 });
 

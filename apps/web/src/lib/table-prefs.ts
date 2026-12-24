@@ -285,6 +285,22 @@ export const WHOIS_HISTORY_COLUMNS: WhoisHistoryColumnConfig[] = [
   { key: "duration", label: "耗时", width: 100, min: 88, max: 140 },
 ];
 
+export type NameserverBatchResultColumnKey =
+  "serial" | "domain" | "batch" | "status" | "readback" | "error";
+
+export interface NameserverBatchResultColumnConfig
+  extends BaseColumnConfig<NameserverBatchResultColumnKey> {}
+
+/** 名称服务器批次详情逐域名处理明细：固定摘要列，仅提供列宽拖拽与持久化。 */
+export const NAMESERVER_BATCH_RESULT_COLUMNS: NameserverBatchResultColumnConfig[] = [
+  { key: "serial", label: "序号", width: 68, min: 68, max: 100, required: true },
+  { key: "domain", label: "域名", width: 200, min: 160, max: 420, required: true },
+  { key: "batch", label: "批次", width: 88, min: 80, max: 130, required: true },
+  { key: "status", label: "状态", width: 108, min: 100, max: 160, required: true },
+  { key: "readback", label: "读回 NS", width: 210, min: 140, max: 420, required: true },
+  { key: "error", label: "错误说明", width: 280, min: 180, max: 520, required: true },
+];
+
 export interface TablePrefsState<K extends string, O extends string> {
   columns: Record<O, boolean>;
   columnOrder: K[];

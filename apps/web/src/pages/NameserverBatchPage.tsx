@@ -7,7 +7,7 @@ import {
   type OperationSummary,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, advanceNameserverBatch } from "../api/client.js";
 import {
@@ -18,10 +18,17 @@ import {
 } from "../api/queries.js";
 import { BatchStatusBadge } from "../components/BatchStatusBadge.js";
 import { Dialog } from "../components/Dialog.js";
+import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
+import { ColumnResizer } from "../components/table/ColumnResizer.js";
 import { TablePagination } from "../components/table/TablePagination.js";
+import {
+  FillerBodyCell,
+  FillerHeaderCell,
+  ResizableColgroup,
+} from "../components/table/TableParts.js";
 import { formatClockTime, formatDateTime, formatDuration } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
@@ -42,6 +49,9 @@ import {
   OPERATION_STATUS_LABELS,
   summarizeOperationItems,
 } from "../lib/nameserver-batches.js";
+import { tableMinWidth } from "../lib/table-geometry.js";
+import { NAMESERVER_BATCH_RESULT_COLUMNS } from "../lib/table-prefs.js";
+import { useColumnWidths } from "../lib/use-column-widths.js";
 
 const EMPTY_SUMMARY: OperationSummary = {
   total: 0,
@@ -50,7 +60,22 @@ const EMPTY_SUMMARY: OperationSummary = {
   unknown: 0,
   skipped: 0,
 };
-type ResultFilter = "all" | "failed" | "unknown" | "skipped";
+type ResultFilter = "current" | "all" | "failed" | "unknown" | "skipped";
+const RESULT_FILTER_LABELS: Record<ResultFilter, string> = {
+  current: "当前批",
+  all: "全部",
+  failed: "仅失败",
+  unknown: "仅未知",
+  skipped: "未执行",
+};
+const RESULT_FILTERS: readonly ResultFilter[] = ["all", "failed", "unknown", "skipped"];
+const RESULT_WIDTHS_STORAGE_KEY = "domain-dashboard.nameserver-batch-result-table.v1";
+
+interface ProgressNotice {
+  icon: "loader" | "clock";
+  spin: boolean;
+  content: ReactNode;
+}
 
 function ChildStatusBadge({ status }: { status: OperationStatus | null }) {
   if (!status) {
@@ -112,11 +137,20 @@ export function NameserverBatchPage() {
   const [advanceError, setAdvanceError] = useState("");
   const [actionError, setActionError] = useState("");
   const [confirmStopOpen, setConfirmStopOpen] = useState(false);
-  const [resultFilter, setResultFilter] = useState<ResultFilter>("all");
+  const [resultFilterChoice, setResultFilterChoice] = useState<ResultFilter | null>(null);
   const [resultPage, setResultPage] = useState(1);
   const [resultPageSizeOverride, setResultPageSizeOverride] = useState<ListPageSize | null>(null);
   const resultPageSize = resultPageSizeOverride ?? defaultListPageSize;
   const lastDriveKey = useRef<string | null>(null);
+  const { widths: resultWidths, setWidth: setResultWidth } = useColumnWidths(
+    RESULT_WIDTHS_STORAGE_KEY,
+    NAMESERVER_BATCH_RESULT_COLUMNS,
+  );
+  const batchActive = batch ? isBatchActive(batch.status) : false;
+  const resultFilter: ResultFilter =
+    resultFilterChoice === "current" && !batchActive
+      ? "all"
+      : (resultFilterChoice ?? (batchActive ? "current" : "all"));
 
   const currentOperation =
     batch?.currentOperation && batch.currentOperation.id === batch.currentOperationId
@@ -162,17 +196,16 @@ export function NameserverBatchPage() {
   }, [driveKey, currentStatus, drive]);
 
   const resultItems = useMemo(() => {
-    if (!batch) return [] as Array<OperationItem & { batchIndex: number }>;
-    const items: Array<OperationItem & { batchIndex: number }> = [];
-    for (const entry of batch.batches) {
-      for (const item of entry.operation?.items ?? []) {
-        items.push({ ...item, batchIndex: entry.index });
+    if (!batch) return [] as Array<OperationItem & { batchIndex: number; serial: number }>;
+    const items: Array<OperationItem & { batchIndex: number; serial: number }> = [];
+    const append = (operationItems: OperationItem[] | undefined, batchIndex: number) => {
+      for (const item of operationItems ?? []) {
+        items.push({ ...item, batchIndex, serial: items.length + 1 });
       }
-    }
+    };
+    for (const entry of batch.batches) append(entry.operation?.items, entry.index);
     const currentIndex = batch.currentBatchIndex ?? batch.nextBatchIndex;
-    for (const item of batch.currentOperation?.items ?? []) {
-      items.push({ ...item, batchIndex: currentIndex });
-    }
+    append(batch.currentOperation?.items, currentIndex);
     return items;
   }, [batch]);
 
@@ -180,9 +213,14 @@ export function NameserverBatchPage() {
     (item) => item.status === "failed" || item.status === "unknown" || item.status === "skipped",
   ).length;
   const filteredItems = useMemo(() => {
+    if (resultFilter === "current") {
+      if (!batch) return [];
+      const currentIndex = batch.currentBatchIndex ?? batch.nextBatchIndex;
+      return resultItems.filter((item) => item.batchIndex === currentIndex);
+    }
     if (resultFilter === "all") return resultItems;
     return resultItems.filter((item) => item.status === resultFilter);
-  }, [resultItems, resultFilter]);
+  }, [resultItems, resultFilter, batch]);
   const resultTotalPages = Math.max(1, Math.ceil(filteredItems.length / resultPageSize));
   const resultPageSafe = Math.min(resultPage, resultTotalPages);
   const resultPageItems = filteredItems.slice(
@@ -255,7 +293,7 @@ export function NameserverBatchPage() {
     if (batch.totalDomains === 0) return 0;
     return Math.min(100, Math.round((liveProcessed / batch.totalDomains) * 100));
   })();
-  const active = isBatchActive(batch.status);
+  const active = batchActive;
   const resumable = isBatchResumable(batch.status);
   const terminal = isBatchTerminal(batch.status);
   const unprocessed = Math.max(0, batch.totalDomains - liveProcessed);
@@ -273,9 +311,9 @@ export function NameserverBatchPage() {
   );
   const currentBatchItems = currentOperation?.items ?? [];
   const runningItem = currentBatchItems.find((item) => item.status === "running");
-  const currentBatchTerminal = currentBatchItems.filter((item) =>
-    ["succeeded", "presumed_success", "failed", "unknown", "skipped"].includes(item.status),
-  ).length;
+  const currentBatchAttempted =
+    currentSummary.succeeded + currentSummary.failed + currentSummary.unknown;
+  const currentBatchQueued = currentBatchItems.filter((item) => item.status === "queued").length;
   const remainingBatches = Math.max(0, batch.totalBatches - batch.nextBatchIndex);
   const nextBatchNumber = batch.nextBatchIndex + 1;
   const elapsedStart = currentOperation?.startedAt ?? batch.startedAt;
@@ -298,6 +336,56 @@ export function NameserverBatchPage() {
       : null;
   const staleOperation =
     active && driverActive && isBatchOperationStale(currentOperation?.startedAt, now);
+  const etaSuffix =
+    etaMs !== null ? ` · 预计还需约 ${formatDuration(etaMs)}（按当前速度估算）` : "";
+
+  let progressNotice: ProgressNotice | null = null;
+  if (active) {
+    if (batch.status === "pending") {
+      progressNotice = advancing
+        ? { icon: "loader", spin: true, content: "正在启动第 1 批…" }
+        : { icon: "clock", spin: false, content: "批次已创建，尚未开始执行" };
+    } else if (waitingForAdvance) {
+      progressNotice = advancing
+        ? { icon: "loader", spin: true, content: "当前批已结束，正在推进下一批…" }
+        : { icon: "clock", spin: false, content: "当前批已结束" };
+    } else if (currentOperationStatus === "queued") {
+      progressNotice = {
+        icon: "clock",
+        spin: false,
+        content: (
+          <>
+            第 {currentBatchIndex + 1} 批排队中 · 当前批 0 / {currentBatchDomainCount} · 剩余{" "}
+            {unprocessed} 个
+          </>
+        ),
+      };
+    } else if (runningItem) {
+      progressNotice = {
+        icon: "loader",
+        spin: true,
+        content: (
+          <>
+            正在处理 <strong className="mono">{runningItem.domainName}</strong>
+            {" · "}当前批已处理 {currentBatchAttempted} / {currentBatchDomainCount}
+            {" · "}剩余 {unprocessed} 个{etaSuffix}
+          </>
+        ),
+      };
+    } else {
+      progressNotice = {
+        icon: driverActive ? "loader" : "clock",
+        spin: driverActive,
+        content: (
+          <>
+            当前批处理中 · 已处理 {currentBatchAttempted} / {currentBatchDomainCount}
+            {currentBatchQueued > 0 ? ` · 排队 ${currentBatchQueued}` : ""}
+            {" · "}剩余 {unprocessed} 个{etaSuffix}
+          </>
+        ),
+      };
+    }
+  }
 
   const planRows = Array.from({ length: batch.totalBatches }, (_, index) => {
     const entry = batch.batches.find((item) => item.index === index);
@@ -318,7 +406,7 @@ export function NameserverBatchPage() {
       await resumeMutation.mutateAsync(batch.id);
       lastDriveKey.current = null;
       setAdvanceError("");
-      notify("ok", "已继续批次", "正在推进剩余批次…");
+      notify("ok", "已继续批次", "页面将自动推进剩余批次。");
     } catch (error) {
       setActionError(batchErrorMessage(error, "继续批次失败，请稍后重试。"));
     }
@@ -546,38 +634,14 @@ export function NameserverBatchPage() {
               <strong>{unprocessed}</strong> 未处理
             </div>
           </div>
-          {active ? (
+          {active && progressNotice ? (
             <div className="callout" style={{ marginTop: 12 }} role="status" aria-live="polite">
               <Icon
-                name={waitingForAdvance ? "clock" : "loader"}
+                name={progressNotice.icon}
                 size={14}
-                className={waitingForAdvance ? undefined : "spin"}
+                className={progressNotice.spin ? "spin" : undefined}
               />
-              <div>
-                {waitingForAdvance ? (
-                  currentOperationStatus ? (
-                    "当前批已在服务端完成，正在归档并准备下一批…"
-                  ) : (
-                    "正在准备下一批…"
-                  )
-                ) : (
-                  <>
-                    正在处理{" "}
-                    <strong className="mono">
-                      {runningItem
-                        ? runningItem.domainName
-                        : currentOperationStatus === "queued"
-                          ? "当前批提交中"
-                          : "等待下一个域名"}
-                    </strong>
-                    {" · "}当前批 {currentBatchTerminal} / {currentBatchDomainCount}
-                    {" · "}剩余 {unprocessed} 个
-                    {etaMs !== null
-                      ? ` · 预计还需约 ${formatDuration(etaMs)}（按当前速度估算）`
-                      : ""}
-                  </>
-                )}
-              </div>
+              <div>{progressNotice.content}</div>
             </div>
           ) : null}
           {staleOperation ? (
@@ -606,7 +670,7 @@ export function NameserverBatchPage() {
               ? "当前批会在服务端继续；关闭页面后，剩余批次需要回到本页继续。"
               : resumable
                 ? "当前没有运行中的批次；继续后会从剩余域名重新预览并执行。"
-                : "批次已结束；逐域名结果和批次历史会保留。"}
+                : "批次已结束；逐域名处理明细和批次历史会保留。"}
           </p>
           {advanceError ? (
             <div className="inline-error" style={{ marginTop: 10 }}>
@@ -628,7 +692,7 @@ export function NameserverBatchPage() {
           <span className="meta-line">
             {active
               ? advancing
-                ? "正在推进批次…"
+                ? "正在推进后续批次…"
                 : "真实账号约每 2 秒处理 1 个域名；页面保持打开时自动推进，关闭后当前批继续。"
               : resumable
                 ? "确认注册商状态后继续剩余批次。"
@@ -676,10 +740,197 @@ export function NameserverBatchPage() {
         </div>
       </section>
 
+      <div id="batch-results" className="section-head">
+        <div>
+          <h2 className="section-title">逐域名处理明细</h2>
+          <p className="section-sub">
+            合并已归档批次与当前批的逐域名处理状态；成功数含“推测成功”（写入请求未报错但注册商未返回回读结果，需要人工核对）；未知表示写入后回读与目标不一致；未执行表示因限流或认证失败提前停止而未尝试。
+          </p>
+        </div>
+        <span className="toolbar-count">
+          共 {resultItems.length} 条 · 失败/未知/未执行 {retryableCount} 条
+        </span>
+      </div>
+
+      <div className="toolbar-card">
+        <div className="toolbar">
+          <fieldset className="filter-tabs">
+            <legend className="sr-only">逐域名处理明细筛选</legend>
+            {(active ? (["current", ...RESULT_FILTERS] as ResultFilter[]) : RESULT_FILTERS).map(
+              (value) => (
+                <button
+                  key={value}
+                  className={`btn btn-sm ${resultFilter === value ? "btn-primary" : "btn-secondary"}`}
+                  type="button"
+                  aria-pressed={resultFilter === value}
+                  onClick={() => {
+                    setResultFilterChoice(value);
+                    setResultPage(1);
+                  }}
+                >
+                  {RESULT_FILTER_LABELS[value]}
+                </button>
+              ),
+            )}
+          </fieldset>
+          <div className="toolbar-spacer" />
+          <span className="toolbar-count">
+            显示 {filteredItems.length === 0 ? 0 : (resultPageSafe - 1) * resultPageSize + 1}–
+            {Math.min(resultPageSafe * resultPageSize, filteredItems.length)} 条，共{" "}
+            {filteredItems.length} 条
+          </span>
+        </div>
+      </div>
+
+      {resultItems.length === 0 ? (
+        <EmptyState
+          icon="network"
+          title="尚无处理明细"
+          description={
+            active
+              ? "当前批开始处理后，这里会逐项显示每个域名的排队、执行与回读结果。"
+              : "该批次没有产生逐域名处理记录。"
+          }
+        />
+      ) : filteredItems.length === 0 ? (
+        <EmptyState
+          icon="network"
+          title={resultFilter === "current" ? "当前批尚未产生处理明细" : "当前筛选下没有记录"}
+          description={
+            resultFilter === "current"
+              ? "当前批开始处理后，这里会逐项显示每个域名的排队、执行与回读结果。"
+              : "可以切换筛选查看其他处理状态。"
+          }
+          action={
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              onClick={() => {
+                setResultFilterChoice("all");
+                setResultPage(1);
+              }}
+            >
+              查看全部记录
+            </button>
+          }
+        />
+      ) : (
+        <div className="table-card">
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
+          <section className="table-scroll" tabIndex={0} aria-label="逐域名处理明细，可横向滚动">
+            <table
+              className="data-table"
+              style={{ minWidth: tableMinWidth(NAMESERVER_BATCH_RESULT_COLUMNS, resultWidths, 0) }}
+            >
+              <caption className="sr-only">逐域名处理明细</caption>
+              <ResizableColgroup columns={NAMESERVER_BATCH_RESULT_COLUMNS} widths={resultWidths} />
+              <thead>
+                <tr>
+                  {NAMESERVER_BATCH_RESULT_COLUMNS.map((column, index) => {
+                    const width = resultWidths[column.key];
+                    return (
+                      <th key={column.key} scope="col" className="data-col" style={{ width }}>
+                        <span className="th-label" title={column.label}>
+                          {column.label}
+                        </span>
+                        <ColumnResizer
+                          label={column.label}
+                          width={width}
+                          min={column.min}
+                          max={column.max}
+                          defaultWidth={column.width}
+                          onChange={(value) => setResultWidth(column.key, value)}
+                          isLast={index === NAMESERVER_BATCH_RESULT_COLUMNS.length - 1}
+                        />
+                      </th>
+                    );
+                  })}
+                  <FillerHeaderCell />
+                </tr>
+              </thead>
+              <tbody>
+                {resultPageItems.map((item) => {
+                  const errorText = formatOperationItemError(item);
+                  const readbackText = item.readback?.nameservers.join(", ") || "—";
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <span className="mono">{item.serial}</span>
+                      </td>
+                      <td>
+                        <code className="import-cell-text mono" title={item.domainName}>
+                          {item.domainName}
+                        </code>
+                      </td>
+                      <td>
+                        <span
+                          className="import-cell-text mono"
+                          title={`第 ${item.batchIndex + 1} 批`}
+                        >
+                          第 {item.batchIndex + 1} 批
+                        </span>
+                      </td>
+                      <td>
+                        <ResultState status={item.status} />
+                      </td>
+                      <td>
+                        <span className="import-cell-text mono" title={readbackText}>
+                          {readbackText}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="import-cell-text" title={errorText}>
+                          {errorText}
+                        </span>
+                      </td>
+                      <FillerBodyCell />
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+          <div className="table-footer">
+            <span>
+              第 {resultPageSafe} / {resultTotalPages} 页
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <label className="page-size">
+                每页
+                <select
+                  className="select"
+                  value={resultPageSize}
+                  onChange={(event) => {
+                    const next = parseListPageSize(event.target.value);
+                    if (!next) return;
+                    setResultPageSizeOverride(next);
+                    setResultPage(1);
+                  }}
+                >
+                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <TablePagination
+                page={resultPageSafe}
+                totalPages={resultTotalPages}
+                label="逐域名处理明细分页"
+                onPageChange={setResultPage}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="section-head">
         <div>
           <h2 className="section-title">批次进度</h2>
-          <p className="section-sub">已完成的批次保留逐域名结果；未开始的批次会在本页继续推进。</p>
+          <p className="section-sub">
+            已完成的批次保留逐域名处理明细；未开始的批次会在本页继续推进。
+          </p>
         </div>
         <span className="toolbar-count">
           目标 NS：<span className="mono">{batch.targetNameservers.join(", ")}</span>
@@ -733,7 +984,7 @@ export function NameserverBatchPage() {
                   <td>
                     {row.operation ? (
                       <a className="btn-link" href="#batch-results">
-                        查看结果
+                        查看明细
                       </a>
                     ) : row.isCurrent ? (
                       <span className="subtle">当前批次</span>
@@ -747,144 +998,6 @@ export function NameserverBatchPage() {
           </table>
         </section>
       </div>
-
-      <div id="batch-results" className="section-head">
-        <div>
-          <h2 className="section-title">逐域名结果</h2>
-          <p className="section-sub">
-            合并已归档批次与当前批的逐域名结果；成功数含“推测成功”（写入请求未报错但注册商未返回回读结果，需要人工核对）；未知表示写入后回读与目标不一致；未执行表示因限流或认证失败提前停止而未尝试。
-          </p>
-        </div>
-        <span className="toolbar-count">
-          共 {resultItems.length} 条 · 失败/未知/未执行 {retryableCount} 条
-        </span>
-      </div>
-
-      <div className="toolbar-card">
-        <div className="toolbar">
-          <fieldset className="filter-tabs">
-            <legend className="sr-only">逐域名结果筛选</legend>
-            {(
-              [
-                ["all", "全部"],
-                ["failed", "仅失败"],
-                ["unknown", "仅未知"],
-                ["skipped", "未执行"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                className={`btn btn-sm ${resultFilter === value ? "btn-primary" : "btn-secondary"}`}
-                type="button"
-                aria-pressed={resultFilter === value}
-                onClick={() => {
-                  setResultFilter(value);
-                  setResultPage(1);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </fieldset>
-          <div className="toolbar-spacer" />
-          <span className="toolbar-count">
-            显示 {filteredItems.length === 0 ? 0 : (resultPageSafe - 1) * resultPageSize + 1}–
-            {Math.min(resultPageSafe * resultPageSize, filteredItems.length)} 条，共{" "}
-            {filteredItems.length} 条
-          </span>
-        </div>
-      </div>
-
-      {resultItems.length === 0 ? (
-        <div className="empty-state" style={{ minHeight: 160 }}>
-          <span className="empty-icon">
-            <Icon name="network" size={20} />
-          </span>
-          <h3>暂无逐域名结果</h3>
-          <p>当前批提交后会显示每个域名的写入和回读结果。</p>
-        </div>
-      ) : (
-        <div className="table-card">
-          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
-          <section className="table-scroll" tabIndex={0} aria-label="逐域名结果，可横向滚动">
-            <table className="data-table result-table" style={{ minWidth: 880 }}>
-              <colgroup>
-                <col style={{ width: 230 }} />
-                <col style={{ width: 90 }} />
-                <col style={{ width: 110 }} />
-                <col style={{ width: 260 }} />
-                <col style={{ width: 260 }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th scope="col">域名</th>
-                  <th scope="col">批次</th>
-                  <th scope="col">结果</th>
-                  <th scope="col">读回 NS</th>
-                  <th scope="col">错误</th>
-                </tr>
-              </thead>
-              <tbody>
-                {resultPageItems.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <code>{item.domainName}</code>
-                    </td>
-                    <td className="mono">第 {item.batchIndex + 1} 批</td>
-                    <td>
-                      <ResultState status={item.status} />
-                    </td>
-                    <td>
-                      <div className="diff-ns">
-                        {item.readback?.nameservers.map((host) => (
-                          <span key={host}>{host}</span>
-                        )) ?? <span className="subtle">—</span>}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="result-error" title={formatOperationItemError(item)}>
-                        {formatOperationItemError(item)}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-          <div className="table-footer">
-            <span>
-              第 {resultPageSafe} / {resultTotalPages} 页
-            </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <label className="page-size">
-                每页
-                <select
-                  className="select"
-                  value={resultPageSize}
-                  onChange={(event) => {
-                    const next = parseListPageSize(event.target.value);
-                    if (!next) return;
-                    setResultPageSizeOverride(next);
-                    setResultPage(1);
-                  }}
-                >
-                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <TablePagination
-                page={resultPageSafe}
-                totalPages={resultTotalPages}
-                label="逐域名结果分页"
-                onPageChange={setResultPage}
-              />
-            </div>
-          </div>
-        </div>
-      )}
 
       <p className="meta-line" style={{ marginTop: 12 }}>
         <Icon name="shield" size={14} /> 同一时间只允许一个活动批次；批次历史默认保留，
