@@ -1,4 +1,33 @@
 import { accountDisplayStatus, accountSkipPreview } from "./accounts.js";
+import {
+  createFilterConditionSpec,
+  FILTER_CONDITION_MATCHES,
+  FILTER_CONDITION_OPERATORS,
+  type FilterCondition,
+  type FilterConditionFieldConfig,
+  type FilterConditionMatch,
+  type FilterConditionOperator,
+  type FilterConditionOption,
+  type FilterConditionQueryInput,
+  type FilterConditionState,
+  filterConditionFieldLabel,
+  filterConditionKey,
+  filterConditionOperatorLabel,
+  filterConditionQueryValues,
+  filterConditionStateFromQueryInput,
+  filterConditionStateMatches,
+  filterConditionSummary,
+  filterConditionValueLabel,
+  filterOptionsFromEnum,
+  isFilterConditionField,
+  isFilterConditionOperator,
+  MAX_FILTER_CONDITIONS,
+  MAX_FILTER_TEXT_LENGTH,
+  matchesFilterText,
+  normalizeFilterConditionState,
+  parseFilterCondition,
+  validateFilterCondition,
+} from "./filter-conditions.js";
 import type { AccountSummary } from "./schemas.js";
 import {
   ACCOUNT_STATUS_FILTER_VALUES,
@@ -14,48 +43,27 @@ import {
 export const ACCOUNT_FILTER_FIELDS = ["account", "provider", "status", "sync"] as const;
 export type AccountFilterField = (typeof ACCOUNT_FILTER_FIELDS)[number];
 
-export const ACCOUNT_FILTER_OPERATORS = ["contains", "equals", "startsWith", "endsWith"] as const;
-export type AccountFilterOperator = (typeof ACCOUNT_FILTER_OPERATORS)[number];
+export const ACCOUNT_FILTER_OPERATORS = FILTER_CONDITION_OPERATORS;
+export type AccountFilterOperator = FilterConditionOperator;
 
-export const ACCOUNT_FILTER_MATCHES = ["all", "any"] as const;
-export type AccountFilterMatch = (typeof ACCOUNT_FILTER_MATCHES)[number];
+export const ACCOUNT_FILTER_MATCHES = FILTER_CONDITION_MATCHES;
+export type AccountFilterMatch = FilterConditionMatch;
 
-export const MAX_ACCOUNT_FILTER_CONDITIONS = 5;
-export const MAX_ACCOUNT_FILTER_TEXT_LENGTH = 200;
+export const MAX_ACCOUNT_FILTER_CONDITIONS = MAX_FILTER_CONDITIONS;
+export const MAX_ACCOUNT_FILTER_TEXT_LENGTH = MAX_FILTER_TEXT_LENGTH;
 
-export interface AccountFilterCondition {
-  field: AccountFilterField;
-  operator: AccountFilterOperator;
-  value: string;
-}
-
-export interface AccountFilterState {
-  match: AccountFilterMatch;
-  conditions: AccountFilterCondition[];
-}
+export type AccountFilterCondition = FilterCondition<AccountFilterField>;
+export type AccountFilterState = FilterConditionState<AccountFilterField>;
 
 export const EMPTY_ACCOUNT_FILTER_STATE: AccountFilterState = {
   match: "all",
   conditions: [],
 };
 
-export interface AccountFilterOption {
-  value: string;
-  label: string;
-}
+export type AccountFilterOption = FilterConditionOption;
+export type AccountFilterFieldConfig = FilterConditionFieldConfig<AccountFilterField>;
 
-export interface AccountFilterFieldConfig {
-  field: AccountFilterField;
-  label: string;
-  kind: "text" | "enum";
-  defaultOperator: AccountFilterOperator;
-  operators: readonly AccountFilterOperator[];
-  placeholder: string;
-  options: readonly AccountFilterOption[];
-  maxLength?: number;
-}
-
-export const ACCOUNT_FILTER_OPERATOR_LABELS: Record<AccountFilterOperator, string> = {
+export const ACCOUNT_FILTER_OPERATOR_LABELS: Readonly<Record<AccountFilterOperator, string>> = {
   contains: "包含",
   equals: "等于",
   startsWith: "开头是",
@@ -80,13 +88,6 @@ const ACCOUNT_FILTER_OPERATORS_BY_KIND: Record<"text" | "enum", readonly Account
     enum: ["equals"],
   };
 
-function optionsFromEnum<T extends string>(
-  values: readonly T[],
-  labels: Record<T, string>,
-): AccountFilterOption[] {
-  return values.map((value) => ({ value, label: labels[value] }));
-}
-
 export const ACCOUNT_FILTER_FIELD_CONFIGS: readonly AccountFilterFieldConfig[] = [
   {
     field: "account",
@@ -105,7 +106,7 @@ export const ACCOUNT_FILTER_FIELD_CONFIGS: readonly AccountFilterFieldConfig[] =
     defaultOperator: "equals",
     operators: ACCOUNT_FILTER_OPERATORS_BY_KIND.enum,
     placeholder: "选择注册商",
-    options: optionsFromEnum(PROVIDERS, PROVIDER_LABELS),
+    options: filterOptionsFromEnum(PROVIDERS, PROVIDER_LABELS),
   },
   {
     field: "status",
@@ -114,7 +115,7 @@ export const ACCOUNT_FILTER_FIELD_CONFIGS: readonly AccountFilterFieldConfig[] =
     defaultOperator: "equals",
     operators: ACCOUNT_FILTER_OPERATORS_BY_KIND.enum,
     placeholder: "选择连接状态",
-    options: optionsFromEnum(ACCOUNT_STATUS_FILTER_VALUES, ACCOUNT_STATUS_FILTER_LABELS),
+    options: filterOptionsFromEnum(ACCOUNT_STATUS_FILTER_VALUES, ACCOUNT_STATUS_FILTER_LABELS),
   },
   {
     field: "sync",
@@ -123,7 +124,7 @@ export const ACCOUNT_FILTER_FIELD_CONFIGS: readonly AccountFilterFieldConfig[] =
     defaultOperator: "equals",
     operators: ACCOUNT_FILTER_OPERATORS_BY_KIND.enum,
     placeholder: "选择全量刷新状态",
-    options: optionsFromEnum(ACCOUNT_SYNC_FILTER_VALUES, ACCOUNT_SYNC_FILTER_LABELS),
+    options: filterOptionsFromEnum(ACCOUNT_SYNC_FILTER_VALUES, ACCOUNT_SYNC_FILTER_LABELS),
   },
 ];
 
@@ -131,149 +132,57 @@ export const ACCOUNT_FILTER_FIELD_MAP = Object.fromEntries(
   ACCOUNT_FILTER_FIELD_CONFIGS.map((config) => [config.field, config]),
 ) as Record<AccountFilterField, AccountFilterFieldConfig>;
 
+export const ACCOUNT_FILTER_SPEC = createFilterConditionSpec<AccountFilterField>(
+  ACCOUNT_FILTER_FIELD_CONFIGS,
+  {
+    maxConditions: MAX_ACCOUNT_FILTER_CONDITIONS,
+    operatorLabels: ACCOUNT_FILTER_OPERATOR_LABELS,
+  },
+);
+
 export function isAccountFilterField(value: string): value is AccountFilterField {
-  return Object.hasOwn(ACCOUNT_FILTER_FIELD_MAP, value);
+  return isFilterConditionField(value, ACCOUNT_FILTER_SPEC);
 }
 
 export function isAccountFilterOperator(value: string): value is AccountFilterOperator {
-  return (ACCOUNT_FILTER_OPERATORS as readonly string[]).includes(value);
+  return isFilterConditionOperator(value);
 }
 
 export function accountFilterFieldLabel(field: AccountFilterField): string {
-  return ACCOUNT_FILTER_FIELD_MAP[field].label;
+  return filterConditionFieldLabel(field, ACCOUNT_FILTER_SPEC);
 }
 
 export function accountFilterOperatorLabel(operator: AccountFilterOperator): string {
-  return ACCOUNT_FILTER_OPERATOR_LABELS[operator];
+  return filterConditionOperatorLabel(operator, ACCOUNT_FILTER_SPEC);
 }
 
 export function accountFilterValueLabel(field: AccountFilterField, value: string): string {
-  const config = ACCOUNT_FILTER_FIELD_MAP[field];
-  if (config.kind === "enum") {
-    return config.options.find((option) => option.value === value)?.label ?? value;
-  }
-  return value;
+  return filterConditionValueLabel(field, value, ACCOUNT_FILTER_SPEC);
 }
 
 export function accountFilterConditionSummary(condition: AccountFilterCondition): string {
-  return `${accountFilterFieldLabel(condition.field)} ${accountFilterOperatorLabel(
-    condition.operator,
-  )} ${accountFilterValueLabel(condition.field, condition.value)}`;
+  return filterConditionSummary(condition, ACCOUNT_FILTER_SPEC);
 }
 
 export function accountFilterConditionKey(condition: AccountFilterCondition): string {
-  return `${condition.field}:${condition.operator}:${condition.value}`;
+  return filterConditionKey(condition);
 }
 
-interface ConditionParts {
-  field: string;
-  operator: string;
-  value: string;
-}
+export interface ParsedAccountFilterCondition extends AccountFilterCondition {}
 
-function splitCondition(raw: string): ConditionParts | null {
-  const first = raw.indexOf(":");
-  if (first <= 0) return null;
-  const second = raw.indexOf(":", first + 1);
-  if (second <= first + 1) return null;
-  return {
-    field: raw.slice(0, first),
-    operator: raw.slice(first + 1, second),
-    value: raw.slice(second + 1),
-  };
-}
-
-export interface ParsedAccountFilterCondition {
-  field: AccountFilterField;
-  operator: AccountFilterOperator;
-  value: string;
-}
-
-function parseConditionParts(raw: string): ParsedAccountFilterCondition | null {
-  if (typeof raw !== "string") return null;
-  const parts = splitCondition(raw);
-  if (!parts) return null;
-  if (!isAccountFilterField(parts.field)) return null;
-  const config = ACCOUNT_FILTER_FIELD_MAP[parts.field];
-  if (!isAccountFilterOperator(parts.operator) || !config.operators.includes(parts.operator)) {
-    return null;
-  }
-  const value = parts.value.trim();
-  if (!value) return null;
-  if (
-    config.kind === "text" &&
-    value.length > (config.maxLength ?? MAX_ACCOUNT_FILTER_TEXT_LENGTH)
-  ) {
-    return null;
-  }
-  if (config.kind === "enum") {
-    if (parts.operator !== config.defaultOperator) return null;
-    if (!config.options.some((option) => option.value === value)) return null;
-  }
-  return { field: parts.field, operator: parts.operator, value };
-}
-
-/** 解析单个 URL/API 条件字符串；非法格式、字段、操作符或枚举值返回 null。 */
+/** 解析单个 URL/API 条件字符串；非法格式、字段、操作符或值返回 null。 */
 export function parseAccountFilterCondition(raw: string): AccountFilterCondition | null {
-  return parseConditionParts(raw);
+  return parseFilterCondition<AccountFilterField>(raw, ACCOUNT_FILTER_SPEC);
 }
 
 /** 严格校验导出 API 的条件字符串，返回可读错误；合法时返回 null。 */
 export function validateAccountFilterCondition(raw: string): string | null {
-  if (typeof raw !== "string") return "筛选条件必须是字符串";
-  const parts = splitCondition(raw);
-  if (!parts) return "筛选条件格式应为 field:operator:value";
-  if (!isAccountFilterField(parts.field)) return `未知筛选字段：${parts.field}`;
-  const config = ACCOUNT_FILTER_FIELD_MAP[parts.field];
-  if (!isAccountFilterOperator(parts.operator) || !config.operators.includes(parts.operator)) {
-    return `筛选字段 ${parts.field} 不支持操作符：${parts.operator}`;
-  }
-  const value = parts.value.trim();
-  if (!value) return "筛选值不能为空";
-  if (
-    config.kind === "text" &&
-    value.length > (config.maxLength ?? MAX_ACCOUNT_FILTER_TEXT_LENGTH)
-  ) {
-    return `筛选值不能超过 ${config.maxLength ?? MAX_ACCOUNT_FILTER_TEXT_LENGTH} 个字符`;
-  }
-  if (config.kind === "enum") {
-    if (parts.operator !== config.defaultOperator) {
-      return `筛选字段 ${parts.field} 仅支持 ${config.defaultOperator}`;
-    }
-    if (!config.options.some((option) => option.value === value)) {
-      return `筛选字段 ${parts.field} 的值不在允许范围内：${value}`;
-    }
-  }
-  return null;
-}
-
-function normalizeCondition(
-  condition: AccountFilterCondition | ParsedAccountFilterCondition,
-): AccountFilterCondition | null {
-  const parsed = parseConditionParts(`${condition.field}:${condition.operator}:${condition.value}`);
-  return parsed ? { field: parsed.field, operator: parsed.operator, value: parsed.value } : null;
+  return validateFilterCondition(raw, ACCOUNT_FILTER_SPEC);
 }
 
 /** 规范化生效状态：去空值/非法行、限制最多 5 条，有效条件不超过 1 条时 match 归一为 all。 */
 export function normalizeAccountFilterState(state: AccountFilterState): AccountFilterState {
-  const conditions: AccountFilterCondition[] = [];
-  for (const condition of state.conditions ?? []) {
-    if (conditions.length >= MAX_ACCOUNT_FILTER_CONDITIONS) break;
-    if (!condition || typeof condition !== "object") continue;
-    if (
-      typeof condition.field !== "string" ||
-      typeof condition.operator !== "string" ||
-      typeof condition.value !== "string"
-    ) {
-      continue;
-    }
-    const normalized = normalizeCondition(condition);
-    if (normalized) conditions.push(normalized);
-  }
-  return {
-    match: conditions.length > 1 && state.match === "any" ? "any" : "all",
-    conditions,
-  };
+  return normalizeFilterConditionState(state, ACCOUNT_FILTER_SPEC);
 }
 
 export interface AccountQueryParams {
@@ -318,16 +227,13 @@ function legacyConditionsFromParams(params: AccountQueryParams): AccountFilterCo
 export function parseAccountFilterParams(params: AccountQueryParams): AccountFilterState {
   const rawConditions = readAllParams(params, "condition");
   if (rawConditions.length > 0) {
-    const conditions: AccountFilterCondition[] = [];
-    for (const raw of rawConditions) {
-      if (conditions.length >= MAX_ACCOUNT_FILTER_CONDITIONS) break;
-      const parsed = parseAccountFilterCondition(raw);
-      if (parsed) conditions.push(parsed);
-    }
-    return normalizeAccountFilterState({
-      match: params.get("match") === "any" ? "any" : "all",
-      conditions,
-    });
+    return filterConditionStateFromQueryInput(
+      {
+        condition: rawConditions,
+        match: params.get("match") ?? undefined,
+      },
+      ACCOUNT_FILTER_SPEC,
+    );
   }
   return normalizeAccountFilterState({
     match: "all",
@@ -342,11 +248,7 @@ export interface AccountFilterQueryValues {
 
 /** 生成 URL/导出用的规范查询值：all 省略，仅 any 且有效条件 ≥2 条时输出 match=any。 */
 export function accountFilterQueryValues(state: AccountFilterState): AccountFilterQueryValues {
-  const normalized = normalizeAccountFilterState(state);
-  return {
-    match: normalized.match === "any" && normalized.conditions.length > 1 ? "any" : undefined,
-    condition: normalized.conditions.map(accountFilterConditionKey),
-  };
+  return filterConditionQueryValues(state, ACCOUNT_FILTER_SPEC);
 }
 
 /** 将生效状态序列化为规范查询值；all 省略，只有 any 且条件 ≥2 时输出 match=any。 */
@@ -376,9 +278,7 @@ export function accountFilterParamUpdates(state: AccountFilterState): AccountFil
   };
 }
 
-export interface AccountFilterQueryInput {
-  match?: string;
-  condition?: readonly string[];
+export interface AccountFilterQueryInput extends FilterConditionQueryInput {
   provider?: string | readonly string[];
   status?: string | readonly string[];
   sync?: string | readonly string[];
@@ -419,16 +319,10 @@ export function accountFilterStateFromQueryInput(
   input: AccountFilterQueryInput,
 ): AccountFilterState {
   if (input.condition !== undefined) {
-    const conditions: AccountFilterCondition[] = [];
-    for (const raw of input.condition) {
-      if (conditions.length >= MAX_ACCOUNT_FILTER_CONDITIONS) break;
-      const parsed = parseAccountFilterCondition(raw);
-      if (parsed) conditions.push(parsed);
-    }
-    return normalizeAccountFilterState({
-      match: input.match === "any" ? "any" : "all",
-      conditions,
-    });
+    return filterConditionStateFromQueryInput(
+      { condition: input.condition, match: input.match },
+      ACCOUNT_FILTER_SPEC,
+    );
   }
   return normalizeAccountFilterState({
     match: "all",
@@ -441,33 +335,22 @@ export interface AccountFilterInput {
   filter: AccountFilterState;
 }
 
-function matchesText(value: string, operator: AccountFilterOperator, needle: string): boolean {
-  switch (operator) {
-    case "equals":
-      return value === needle;
-    case "startsWith":
-      return value.startsWith(needle);
-    case "endsWith":
-      return value.endsWith(needle);
-    case "contains":
-      return value.includes(needle);
-  }
-}
-
 export function accountMatchesCondition(
   account: AccountSummary,
   condition: AccountFilterCondition,
   skipFreshMinutes: number,
   nowMs = Date.now(),
 ): boolean {
-  const normalized = normalizeCondition(condition);
+  const normalized = parseAccountFilterCondition(
+    `${condition.field}:${condition.operator}:${condition.value}`,
+  );
   if (!normalized) return true;
   switch (normalized.field) {
     case "account": {
       const needle = normalized.value.toLowerCase();
       return (
-        matchesText(account.label.toLowerCase(), normalized.operator, needle) ||
-        matchesText(account.id.toLowerCase(), normalized.operator, needle)
+        matchesFilterText(account.label, normalized.operator, needle) ||
+        matchesFilterText(account.id, normalized.operator, needle)
       );
     }
     case "provider":
@@ -492,13 +375,11 @@ export function accountFilterStateMatches(
   skipFreshMinutes: number,
   nowMs = Date.now(),
 ): boolean {
-  const normalized = normalizeAccountFilterState(state);
-  if (normalized.conditions.length === 0) return true;
-  const test = (condition: AccountFilterCondition) =>
-    accountMatchesCondition(account, condition, skipFreshMinutes, nowMs);
-  return normalized.match === "any" && normalized.conditions.length > 1
-    ? normalized.conditions.some(test)
-    : normalized.conditions.every(test);
+  return filterConditionStateMatches(
+    state,
+    (condition) => accountMatchesCondition(account, condition, skipFreshMinutes, nowMs),
+    ACCOUNT_FILTER_SPEC,
+  );
 }
 
 export function hasAccountFilterConditions(state: AccountFilterState): boolean {

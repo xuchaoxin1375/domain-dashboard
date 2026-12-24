@@ -1,11 +1,19 @@
 import type { DomainListQuery, DomainSummary } from "@domain-dashboard/shared";
 import { describe, expect, it } from "vitest";
 import {
+  CONDITION_PANEL_COLUMN_OVERLAP_NOTE,
+  columnConditionOverlapNote,
+  countActiveConditionFilters,
   countSelectedColumnFilterValues,
+  createDomainFilterSpec,
   DOMAIN_COLUMN_FILTERS,
+  domainFilterStateQueryValues,
   hasActiveColumnFilters,
+  hasActiveConditionFilters,
+  hasOverlappingConditionForColumn,
   matchesDomainClientFilters,
   normalizeOrderedFilterValues,
+  readDomainFilterState,
   readDomainFilters,
   setDomainFilterParam,
   summarizeFilterValues,
@@ -123,6 +131,79 @@ describe("domain filter URL state", () => {
       1,
     );
   });
+
+  it("reads, normalizes and serializes the condition layer alongside Excel column params", () => {
+    const parsed = readDomainFilters(
+      new URLSearchParams(
+        "status=active&provider=spaceship&condition=domain%3Acontains%3Aexample&condition=bogus&condition=expiry%3Aequals%3A7d&match=any",
+      ),
+      50,
+    );
+    expect(parsed.status).toEqual(["active"]);
+    expect(parsed.provider).toEqual(["spaceship"]);
+    expect(parsed.condition).toEqual(["domain:contains:example", "expiry:equals:7d"]);
+    expect(parsed.match).toBe("any");
+
+    const state = readDomainFilterState(parsed);
+    expect(countActiveConditionFilters(parsed)).toBe(2);
+    expect(hasActiveConditionFilters(parsed)).toBe(true);
+    expect(domainFilterStateQueryValues(state)).toEqual({
+      condition: ["domain:contains:example", "expiry:equals:7d"],
+      match: "any",
+    });
+
+    const single = readDomainFilters(
+      new URLSearchParams("condition=status%3Aequals%3Aactive&match=any"),
+      50,
+    );
+    expect(single.condition).toEqual(["status:equals:active"]);
+    expect(single.match).toBeUndefined();
+    expect(domainFilterStateQueryValues(readDomainFilterState(single))).toEqual({
+      condition: ["status:equals:active"],
+      match: undefined,
+    });
+
+    const invalid = readDomainFilters(
+      new URLSearchParams("condition=bogus&condition=status%3Aequals%3Aactive&match=any"),
+      50,
+    );
+    expect(invalid.condition).toEqual(["status:equals:active"]);
+    expect(invalid.match).toBeUndefined();
+    expect(readDomainFilters(new URLSearchParams("condition=bogus&match=any"), 50)).toMatchObject({
+      condition: undefined,
+      match: undefined,
+    });
+    expect(domainFilterStateQueryValues(readDomainFilterState(filters()))).toEqual({
+      condition: undefined,
+      match: undefined,
+    });
+  });
+
+  it("builds dynamic account options and detects overlap with column filter fields", () => {
+    const spec = createDomainFilterSpec(
+      [
+        { id: "a-1", label: "Alpha" },
+        { id: "a-1", label: "Duplicate" },
+      ],
+      ["a-gone", " a-gone ", ""],
+    );
+    expect(spec.fieldMap.account.options).toEqual([
+      { value: "a-1", label: "Alpha" },
+      { value: "a-gone", label: "a-gone（不在当前账号列表）" },
+    ]);
+    expect(spec.fieldMap.status.options.length).toBeGreaterThan(1);
+    expect(spec.fieldMap.expiry.options).toContainEqual({ value: "7d", label: "7 天内" });
+    expect(spec.fieldMap.account.allowUnlistedValues).toBe(true);
+
+    const withCondition = filters({ condition: ["status:equals:active"] });
+    expect(hasOverlappingConditionForColumn(withCondition, "status")).toBe(true);
+    expect(hasOverlappingConditionForColumn(withCondition, "provider")).toBe(false);
+    expect(hasActiveConditionFilters(withCondition)).toBe(true);
+    expect(countActiveConditionFilters(withCondition)).toBe(1);
+    expect(CONDITION_PANEL_COLUMN_OVERLAP_NOTE).toContain("同时满足");
+    expect(columnConditionOverlapNote("域名状态")).toContain("域名状态");
+    expect(columnConditionOverlapNote("域名状态")).toContain("两层");
+  });
 });
 
 describe("client-side selected-only filtering", () => {
@@ -171,5 +252,100 @@ describe("client-side selected-only filtering", () => {
         true,
       ),
     ).toBe(true);
+  });
+
+  it("intersects Cloudflare conditions with Excel column filters and matches all condition fields", () => {
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({ condition: ["domain:endsWith:EXAMPLE.COM"] }),
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({ condition: ["domain:contains:bücher"] }),
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      matchesDomainClientFilters(
+        { ...baseDomain, name: "xn--bcher-kva.example", unicodeName: "bücher.example" },
+        filters({ condition: ["domain:startsWith:BÜCHER"] }),
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({ condition: ["provider:equals:hostinger"] }),
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({
+          provider: ["spaceship"],
+          condition: ["provider:equals:spaceship", "status:equals:active"],
+          match: "all",
+        }),
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({
+          provider: ["spaceship"],
+          condition: ["provider:equals:hostinger", "status:equals:active"],
+          match: "any",
+        }),
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({
+          condition: ["provider:equals:hostinger", "status:equals:active"],
+          match: "all",
+        }),
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      matchesDomainClientFilters(
+        { ...baseDomain, accountStatus: "error", accountBlocked: true },
+        filters({ bucket: "all", condition: ["accountStatus:equals:auth_failed"] }),
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      matchesDomainClientFilters(baseDomain, filters({ condition: ["account:equals:a-1"] }), true),
+    ).toBe(true);
+    expect(
+      matchesDomainClientFilters(
+        {
+          ...baseDomain,
+          statusNorm: "expiring",
+          expiresAt: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+        },
+        filters({ condition: ["expiry:equals:7d"] }),
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({
+          provider: ["hostinger"],
+          condition: ["domain:contains:example.com"],
+          match: "all",
+        }),
+        true,
+      ),
+    ).toBe(false);
   });
 });

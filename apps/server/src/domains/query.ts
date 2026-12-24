@@ -7,16 +7,18 @@ import {
   type DomainDetail,
   type DomainExpiryFilter,
   type DomainFacetsResponse,
+  type DomainFilterCondition,
   type DomainFilterQuery,
   type DomainListQuery,
   type DomainSummary,
+  domainFilterStateFromQueryInput,
   isAutoRenewKnown,
   matchesDomainExpiry,
   type Nameserver,
   NORMALIZED_STATUSES,
   type NormalizedStatus,
   normalizeDomainName,
-  PROVIDER_AUTO_RENEW_KNOWN,
+  type PROVIDER_AUTO_RENEW_KNOWN,
   PROVIDER_DNSSEC_SUPPORTED,
   PROVIDER_LOCK_KNOWN,
   PROVIDERS,
@@ -118,6 +120,48 @@ function expirySql(value: DomainExpiryFilter, now: Date): SQL {
   ) as SQL;
 }
 
+function domainTextConditionSql(
+  column: typeof domains.name | typeof domains.unicodeName,
+  operator: DomainFilterCondition["operator"],
+  needle: string,
+): SQL {
+  const lowered = sql`lower(${column})`;
+  switch (operator) {
+    case "equals":
+      return sql`${lowered} = ${needle}`;
+    case "contains":
+      return sql`instr(${lowered}, ${needle}) > 0`;
+    case "startsWith":
+      return sql`substr(${lowered}, 1, length(${needle})) = ${needle}`;
+    case "endsWith":
+      return sql`substr(${lowered}, -length(${needle})) = ${needle}`;
+  }
+}
+
+function domainConditionSql(condition: DomainFilterCondition, now: Date): SQL {
+  switch (condition.field) {
+    case "domain": {
+      const needle = condition.value.toLowerCase();
+      return or(
+        domainTextConditionSql(domains.name, condition.operator, needle),
+        domainTextConditionSql(domains.unicodeName, condition.operator, needle),
+      ) as SQL;
+    }
+    case "status":
+      return eq(domains.statusNorm, condition.value);
+    case "accountStatus":
+      return accountDisplayStatusSql(
+        condition.value as (typeof DOMAIN_ACCOUNT_DISPLAY_STATUSES)[number],
+      );
+    case "provider":
+      return eq(domains.providerId, condition.value);
+    case "account":
+      return eq(domains.accountId, condition.value);
+    case "expiry":
+      return expirySql(condition.value as DomainExpiryFilter, now);
+  }
+}
+
 function orSql(conditions: SQL[]): SQL | undefined {
   if (conditions.length === 0) return undefined;
   if (conditions.length === 1) return conditions[0];
@@ -177,6 +221,22 @@ function domainWhere(
     const expiryConditions = query.expiry.map((value) => expirySql(value, now));
     const combined = orSql(expiryConditions);
     if (combined) conditions.push(combined);
+  }
+
+  const conditionState = domainFilterStateFromQueryInput({
+    condition: query.condition,
+    match: query.match,
+  });
+  if (conditionState.conditions.length > 0) {
+    const conditionSqls = conditionState.conditions.map((condition) =>
+      domainConditionSql(condition, now),
+    );
+    if (conditionState.match === "any" && conditionSqls.length > 1) {
+      conditions.push(or(...conditionSqls) as SQL);
+    } else {
+      const combined = and(...conditionSqls);
+      if (combined) conditions.push(combined);
+    }
   }
 
   return conditions.length > 0 ? and(...conditions) : undefined;

@@ -240,6 +240,87 @@ describe("domain multi-value filters", () => {
     );
     expect(exported.map((record) => record.domain.id).sort()).toEqual(["d-active", "d-expired"]);
   });
+
+  it("applies Cloudflare condition layers with text/enum/expiry semantics and AND/OR", () => {
+    const domainsFor = (overrides: Parameters<typeof listQuery>[0]) =>
+      listDomains(database, listQuery({ bucket: "all", pageSize: 200, ...overrides }))
+        .items.map((item) => item.id)
+        .sort();
+
+    expect(
+      domainsFor({
+        condition: ["domain:startsWith:ACTIVE", "provider:equals:spaceship"],
+        match: "all",
+      }),
+    ).toEqual(["d-active"]);
+    expect(
+      domainsFor({
+        condition: ["domain:endsWith:BLOCKED-ACTIVE.COM"],
+        match: "all",
+      }),
+    ).toEqual(["d-blocked-active"]);
+    expect(
+      domainsFor({
+        condition: ["domain:contains:EXPIRING", "status:equals:expired"],
+        match: "any",
+      }),
+    ).toEqual(["d-expired", "d-expiring-20d", "d-expiring-5d"]);
+    expect(
+      domainsFor({
+        condition: ["accountStatus:equals:auth_failed"],
+      }),
+    ).toEqual(["d-blocked-active", "d-blocked-grace"]);
+    expect(
+      domainsFor({
+        condition: ["account:equals:a-hostinger-error", "expiry:equals:30d"],
+        match: "all",
+      }),
+    ).toEqual(["d-expiring-20d"]);
+    expect(
+      domainsFor({
+        condition: ["expiry:equals:7d"],
+      }),
+    ).toEqual(["d-expiring-5d"]);
+  });
+
+  it("intersects Excel column filters with Cloudflare conditions and keeps both layers", () => {
+    const active = listDomains(
+      database,
+      listQuery({
+        status: ["active"],
+        provider: ["spaceship"],
+        condition: ["domain:contains:blocked"],
+        bucket: "all",
+        pageSize: 200,
+      }),
+    );
+    expect(active.items.map((item) => item.id)).toEqual(["d-blocked-active"]);
+
+    const emptyIntersection = listDomains(
+      database,
+      listQuery({
+        expiry: ["7d"],
+        condition: ["expiry:equals:expired"],
+        bucket: "all",
+        pageSize: 200,
+      }),
+    );
+    expect(emptyIntersection.items).toEqual([]);
+
+    const exported = listAllDomainsForExport(
+      database,
+      listQuery({
+        provider: ["hostinger"],
+        condition: ["domain:contains:expiring", "status:equals:expiring"],
+        match: "all",
+        pageSize: 200,
+      }),
+    );
+    expect(exported.map((record) => record.domain.id).sort()).toEqual([
+      "d-expiring-20d",
+      "d-expiring-5d",
+    ]);
+  });
 });
 
 describe("domain facets", () => {
@@ -295,6 +376,43 @@ describe("domain facets", () => {
       { value: "normal", count: 3 },
       { value: "auth_failed", count: 2 },
       { value: "error", count: 1 },
+    ]);
+  });
+
+  it("counts facets under Cloudflare conditions and excludes only the current Excel field", () => {
+    const conditionOnly = domainFacetsResponseSchema.parse(
+      getDomainFacets(
+        database,
+        facetQuery({
+          condition: ["status:equals:active"],
+          bucket: "all",
+        }),
+      ),
+    );
+    expect(conditionOnly.status).toEqual([{ value: "active", count: 2 }]);
+    expect(conditionOnly.provider).toEqual([{ value: "spaceship", count: 2 }]);
+    expect(conditionOnly.accountDisplayStatus).toEqual([
+      { value: "normal", count: 1 },
+      { value: "auth_failed", count: 1 },
+    ]);
+
+    const layered = domainFacetsResponseSchema.parse(
+      getDomainFacets(
+        database,
+        facetQuery({
+          provider: ["spaceship"],
+          condition: ["status:equals:active"],
+          bucket: "all",
+        }),
+      ),
+    );
+    // provider 分面排除 Excel provider 自身，但条件层 status=active 始终保留。
+    expect(layered.provider).toEqual([{ value: "spaceship", count: 2 }]);
+    // status 分面没有 Excel status 选择；两层同时生效（provider=spaceship + status=active）。
+    expect(layered.status).toEqual([{ value: "active", count: 2 }]);
+    expect(layered.accountDisplayStatus).toEqual([
+      { value: "normal", count: 1 },
+      { value: "auth_failed", count: 1 },
     ]);
   });
 });

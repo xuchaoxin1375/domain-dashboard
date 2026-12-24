@@ -84,3 +84,4 @@
 | [SPEC-0033](0033-account-profile-config-prefill.md) | 账号资料配置预填充与来源标记 | Implemented | 2026-12-23 | [设计说明](../design/account-profile-config-prefill.md) |
 | [SPEC-0034](0034-account-cloudflare-filters.md) | 账号页 Cloudflare 风格条件筛选 | Implemented | 2026-12-24 | [设计说明](../design/account-cloudflare-filters.md) |
 | [SPEC-0035](0035-wix-premium-assets.md) | Wix 账号域名资产自动发现与到期续费接入 | Implemented | 2026-12-24 | [设计说明](../design/wix-premium-assets.md) |
+| [SPEC-0036](0036-dual-filter-entry.md) | 域名列表双筛选入口与可复用筛选原语 | Implemented | 2026-12-24 | [设计说明](../design/dual-filter-entry.md) |

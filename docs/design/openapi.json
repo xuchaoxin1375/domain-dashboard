@@ -5415,6 +5415,30 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "in": "query",
+            "name": "match",
+            "required": false
+          },
+          {
+            "schema": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "condition",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "array",
               "items": {
                 "type": "string",
@@ -6106,6 +6130,30 @@
             },
             "in": "query",
             "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "in": "query",
+            "name": "match",
+            "required": false
+          },
+          {
+            "schema": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "condition",
             "required": false
           },
           {
@@ -6832,6 +6880,30 @@
             },
             "in": "query",
             "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "in": "query",
+            "name": "match",
+            "required": false
+          },
+          {
+            "schema": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "condition",
             "required": false
           },
           {
@@ -7629,6 +7701,30 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "in": "query",
+            "name": "match",
+            "required": false
+          },
+          {
+            "schema": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "condition",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "array",
               "items": {
                 "type": "string",
@@ -7871,6 +7967,30 @@
             },
             "in": "query",
             "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "in": "query",
+            "name": "match",
+            "required": false
+          },
+          {
+            "schema": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "condition",
             "required": false
           },
           {

@@ -1,26 +1,32 @@
 import {
-  type AccountFilterState,
-  accountFilterConditionKey,
-  accountFilterConditionSummary,
-} from "../../lib/account-filters.js";
+  type FilterConditionSpec,
+  type FilterConditionState,
+  filterConditionKey,
+  filterConditionSummary,
+  normalizeFilterConditionState,
+} from "@domain-dashboard/shared";
 import { Icon } from "../../lib/icons.js";
 
 /**
  * 生效条件 chips：两条及以上先显示匹配方式，每个 chip 文本与移除按钮是两个
- * 独立可聚焦控件，末尾提供只清条件、不清搜索的“清除全部”。
+ * 独立可聚焦控件；可选末尾“清除全部”（只清条件、不清搜索）。
  */
-export function FilterConditionChips({
+export function FilterConditionChips<Field extends string>({
   state,
+  spec,
   onEdit,
   onRemove,
   onClearAll,
+  showClearAll = true,
 }: {
-  state: AccountFilterState;
+  state: FilterConditionState<Field>;
+  spec: FilterConditionSpec<Field>;
   onEdit: (index: number) => void;
   onRemove: (index: number) => void;
   onClearAll: () => void;
+  showClearAll?: boolean;
 }) {
-  const conditions = state.conditions;
+  const conditions = normalizeFilterConditionState(state, spec).conditions;
   const hasConditions = conditions.length > 0;
   return (
     <>
@@ -30,16 +36,17 @@ export function FilterConditionChips({
         </span>
       ) : null}
       {conditions.map((condition, index) => {
-        const summary = accountFilterConditionSummary(condition);
-        const conditionKey = accountFilterConditionKey(condition);
+        const summary = filterConditionSummary(condition, spec);
+        const conditionKey = filterConditionKey(condition);
         const occurrence = conditions
           .slice(0, index)
-          .filter((item) => accountFilterConditionKey(item) === conditionKey).length;
+          .filter((item) => filterConditionKey(item) === conditionKey).length;
         return (
           <span
             className="chip filter-condition-chip"
             key={`${conditionKey}-${occurrence}`}
             title={summary}
+            data-filter-layer="condition"
           >
             <button
               className="chip-edit"
@@ -62,16 +69,18 @@ export function FilterConditionChips({
           </span>
         );
       })}
-      <button
-        className="btn btn-secondary btn-sm filter-chips-clear"
-        type="button"
-        disabled={!hasConditions}
-        title={hasConditions ? "清除全部条件筛选（不清除搜索）" : "当前没有已应用的筛选条件"}
-        onClick={onClearAll}
-      >
-        <Icon name="x" size={12} /> 清除全部
-        {!hasConditions ? <span className="sr-only">（当前没有已应用的筛选条件）</span> : null}
-      </button>
+      {showClearAll ? (
+        <button
+          className="btn btn-secondary btn-sm filter-chips-clear"
+          type="button"
+          disabled={!hasConditions}
+          title={hasConditions ? "清除全部条件筛选（不清除搜索）" : "当前没有已应用的筛选条件"}
+          onClick={onClearAll}
+        >
+          <Icon name="x" size={12} /> 清除全部
+          {!hasConditions ? <span className="sr-only">（当前没有已应用的筛选条件）</span> : null}
+        </button>
+      ) : null}
     </>
   );
 }

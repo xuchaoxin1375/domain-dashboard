@@ -1,6 +1,6 @@
 # 域名控制台 API 契约
 
-- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`
+- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义
 - 版本：`v1`
 - 日期：2026-12-21
 - 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约工具链与文档一致性治理（SPEC-0022）](../specs/0022-api-contract-tooling.md)
@@ -1227,6 +1227,8 @@ interface OpenproviderBillingList<T> {
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `q` | string | — | 域名或 Unicode 名称搜索，最长 200 |
+| `match` | `all\|any` | `all` | Cloudflare 条件层匹配方式；有效条件不超过 1 条时归一为 `all`；仅 `any` 且有效条件 ≥2 时生效 |
+| `condition` | `field:operator:value` 或数组（最多 5 条） | — | Cloudflare 条件层：`domain` 文本支持 `contains\|equals\|startsWith\|endsWith`（忽略大小写匹配 `name` 或 `unicodeName`，值 trim、最长 200）；`status`（`NORMALIZED_STATUSES`）、`accountStatus`（`DOMAIN_ACCOUNT_DISPLAY_STATUSES`）、`provider`（`PROVIDERS`）、`account`（非空账号 ID，≤80，未知 ID 匹配 0 条）、`expiry`（`DOMAIN_EXPIRY_FILTERS`）仅 `equals`；与列头多选参数按 AND 叠加；非法格式/字段/操作符/枚举/空值/超长/超 5 条/非法 `match` 返回 `400 VALIDATION_ERROR` |
 | `provider` | ProviderId 或 ProviderId[] | — | 注册商；单值兼容，重复键多选（字段内 OR） |
 | `accountId` | string 或 string[] | — | 账号；单值兼容，重复键多选（字段内 OR） |
 | `accountDisplayStatus` | `normal\|auth_failed\|error\|unknown` 或数组 | — | 账号状态筛选（界面展示口径）：正常（账号 connected）/ 认证失败（error + `PROVIDER_AUTH`）/ 需要处理（其他 error）/ 未检查（unknown）；多值字段内 OR、与其他筛选按交集执行 |
@@ -1239,7 +1241,7 @@ interface OpenproviderBillingList<T> {
 | `page` | integer | 1 | 页码 |
 | `pageSize` | integer | 25 | 1–200 |
 
-多值筛选参数（`provider`、`accountId`、`accountDisplayStatus`、`status`、`expiry`）同时接受旧单值与重复 query 键（如 `status=active&status=expiring`）；同一字段内多值按 OR 匹配，不同字段之间以及搜索、分类、`attention` 与忽略认证失败账号口径之间按 AND 组合；重复值与空值去重，未知/无效枚举返回 `400 VALIDATION_ERROR`。`GET /stats/summary` 与 `GET /export/domains.csv|xlsx?scope=filtered` 使用同一多值解析与过滤语义。
+多值筛选参数（`provider`、`accountId`、`accountDisplayStatus`、`status`、`expiry`）同时接受旧单值与重复 query 键（如 `status=active&status=expiring`）；同一字段内多值按 OR 匹配，不同字段之间以及搜索、分类、`attention`、忽略认证失败账号口径与 Cloudflare 条件层之间按 AND 组合；重复值与空值去重，未知/无效枚举返回 `400 VALIDATION_ERROR`。Cloudflare 条件层 `condition`/`match` 独立于列头多选参数（同字段可同时约束，结果取交集），仅 `match=any` 输出，`all` 可省略；URL 客户端宽松忽略非法项，列表/facets/stats/导出 API 严格校验返回 `400 VALIDATION_ERROR`。`GET /stats/summary` 与 `GET /export/domains.csv|xlsx?scope=filtered` 使用同一多值解析与条件层过滤语义；`scope=selected` 仍只按显式 `ids` 导出。
 
 响应：
 
@@ -1282,7 +1284,7 @@ interface OpenproviderBillingList<T> {
 
 ### `GET /domains/facets`
 
-域名列头多选筛选的出现次数。查询参数与 `GET /domains` 的筛选字段相同（`q`、`provider`、`accountId`、`accountDisplayStatus`、`status`、`expiry`、`attention`、`bucket`；忽略分页/排序），支持重复键多选。每个字段的计数在当前其他条件（`q`、`bucket`、`attention`、忽略认证失败账号设置与**其他**筛选字段）下统计，并排除该字段自身的已选值，便于在同一字段继续追加/取消选项；仅返回 `count > 0` 的选项，不返回伪造计数。`expiry` 窗口存在重叠（7 天包含于 14/30 天），各窗口按自身定义独立计数，列表/导出结果为所选窗口并集。
+域名列头多选筛选的出现次数。查询参数与 `GET /domains` 的筛选字段相同（`q`、`match`、`condition`、`provider`、`accountId`、`accountDisplayStatus`、`status`、`expiry`、`attention`、`bucket`；忽略分页/排序），支持重复键多选。每个字段的计数在当前其他条件（`q`、`bucket`、`attention`、忽略认证失败账号设置、**其他**列头筛选字段及完整 Cloudflare 条件层）下统计，并排除该列头字段自身的 Excel 已选值（条件层始终保留，即使条件层也过滤该字段），便于在同一字段继续追加/取消选项；仅返回 `count > 0` 的选项，不返回伪造计数。`expiry` 窗口存在重叠（7 天包含于 14/30 天），各窗口按自身定义独立计数，列表/导出结果为所选窗口并集。
 
 响应 `DomainFacetsResponse`：
 
@@ -1355,7 +1357,7 @@ interface OpenproviderBillingList<T> {
 
 ### `GET /stats/summary`
 
-接受与 `GET /domains` 相同的筛选参数（含多值重复键；忽略分页与排序）。响应：`StatsSummary`。
+接受与 `GET /domains` 相同的筛选参数（含多值重复键与 `condition`/`match`；忽略分页与排序）。响应：`StatsSummary`。
 
 ### `GET /export/domains.csv`
 
@@ -1365,7 +1367,7 @@ interface OpenproviderBillingList<T> {
 |---|---|---|
 | `scope` | `filtered\|selected` | 默认 `filtered` |
 | `ids` | string | `scope=selected` 时必填，逗号分隔，最多 1,000 个；大量 ID 请改用 `POST /export/domains.csv`，避免 URL 超过请求头上限 |
-| 其余 | 同 `GET /domains` | 仅 `filtered` 时生效；`scope=selected` 时忽略，避免把已选范围再次收窄 |
+| 其余 | 同 `GET /domains`（含 `match`、重复 `condition` 与列头多选参数） | 仅 `filtered` 时生效；`scope=selected` 时忽略，避免把已选范围再次收窄 |
 
 响应：
 

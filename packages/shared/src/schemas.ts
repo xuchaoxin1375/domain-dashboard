@@ -5,6 +5,11 @@ import {
   validateAccountFilterCondition,
 } from "./account-filters.js";
 import { DOMAIN_DNSSEC_STATUSES } from "./dnssec.js";
+import {
+  DOMAIN_FILTER_MATCHES,
+  MAX_DOMAIN_FILTER_CONDITIONS,
+  validateDomainFilterCondition,
+} from "./domain-filter-conditions.js";
 import { MAX_DOMAIN_MATCH } from "./domains.js";
 import {
   ACCOUNT_SORTS,
@@ -200,8 +205,22 @@ const domainExpiryQuery = z.preprocess((value) => {
   return unique.length > 0 ? unique : undefined;
 }, z.array(z.enum(DOMAIN_EXPIRY_FILTERS)).optional());
 
+const domainConditionSchema = z.string().superRefine((value, ctx) => {
+  const message = validateDomainFilterCondition(value);
+  if (message) {
+    ctx.addIssue({ code: "custom", message });
+  }
+});
+
+const domainConditionQuery = z.preprocess((value) => {
+  if (value === undefined || value === null) return undefined;
+  return Array.isArray(value) ? value : [value];
+}, z.array(domainConditionSchema).max(MAX_DOMAIN_FILTER_CONDITIONS).optional());
+
 export const domainFilterQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
+  match: z.enum(DOMAIN_FILTER_MATCHES).optional(),
+  condition: domainConditionQuery,
   provider: repeatableQuery(z.enum(PROVIDERS)),
   accountId: repeatableQuery(id),
   accountDisplayStatus: repeatableQuery(z.enum(DOMAIN_ACCOUNT_DISPLAY_STATUSES)),

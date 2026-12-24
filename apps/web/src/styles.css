@@ -2219,7 +2219,7 @@ body.sidebar-collapsed .main {
 }
 
 .column-filter-panel,
-.domain-filter-panel {
+.filter-group-panel {
   height: var(--filter-popover-height);
   padding: 16px;
 }
@@ -2525,18 +2525,18 @@ body.sidebar-collapsed .main {
   font-variant-numeric: tabular-nums;
 }
 
-.domain-filter-tabs {
+.filter-group-tabs {
   flex: none;
   margin-bottom: 8px;
 }
 
-.domain-filter-tabs .import-tab {
+.filter-group-tabs .import-tab {
   gap: 4px;
   padding: 0 6px;
   font-size: var(--text-sm);
 }
 
-.domain-filter-tabs .import-tab-count {
+.filter-group-tabs .import-tab-count {
   min-width: 18px;
   height: 16px;
   padding: 0 4px;
@@ -2544,7 +2544,7 @@ body.sidebar-collapsed .main {
 }
 
 @media (max-width: 360px) {
-  .import-tabs.domain-filter-tabs {
+  .import-tabs.filter-group-tabs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 2px;
@@ -2552,14 +2552,14 @@ body.sidebar-collapsed .main {
   }
 }
 
-.domain-filter-tabpanel {
+.filter-group-tabpanel {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
 }
 
-.domain-filter-tabpanel[hidden] {
+.filter-group-tabpanel[hidden] {
   display: none;
 }
 
@@ -2689,7 +2689,7 @@ body.sidebar-collapsed .main {
   font-size: var(--text-xs);
 }
 
-.account-filter-panel {
+.filter-conditions-panel {
   padding: 12px 16px;
   border-radius: var(--radius-md);
 }
@@ -2763,7 +2763,29 @@ body.sidebar-collapsed .main {
 }
 
 .filter-condition-note svg {
+  flex: none;
   margin-top: 3px;
+}
+
+.filter-layer-note {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-primary-soft);
+  color: var(--c-text-2);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.filter-layer-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--c-primary);
 }
 
 .filter-condition-rows {
@@ -2893,7 +2915,7 @@ input.filter-condition-control {
 }
 
 @media (max-width: 640px) {
-  .account-filter-panel {
+  .filter-conditions-panel {
     padding: 8px 12px;
   }
 

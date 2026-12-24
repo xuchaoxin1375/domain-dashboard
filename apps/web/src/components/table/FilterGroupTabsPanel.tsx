@@ -1,18 +1,18 @@
 import { type KeyboardEvent, useId, useState } from "react";
-import type { PopoverWidthConfig } from "../lib/popover-width.js";
-import { AnchoredPopover, type PopoverDismissReason } from "./AnchoredPopover.js";
-import { type ColumnFilterOption, FilterOptionList } from "./table/FilterOptionList.js";
-import { FilterPopoverFooter } from "./table/FilterPopoverFooter.js";
+import type { PopoverWidthConfig } from "../../lib/popover-width.js";
+import { AnchoredPopover, type PopoverDismissReason } from "../AnchoredPopover.js";
+import { type ColumnFilterOption, FilterOptionList } from "./FilterOptionList.js";
+import { FilterPopoverFooter } from "./FilterPopoverFooter.js";
 
-const GROUP_FILTER_RESIZE = {
-  storageKey: "domain-dashboard.filter-popover-width:group",
+export const DEFAULT_GROUP_FILTER_RESIZE = {
+  storageKey: "filter-popover-width:group",
   label: "调整筛选面板宽度",
   defaultWidth: 520,
   minWidth: 360,
   maxWidth: 760,
 } satisfies PopoverWidthConfig;
 
-export interface DomainFilterGroup {
+export interface FilterGroupTab {
   key: string;
   label: string;
   options: readonly ColumnFilterOption[];
@@ -25,23 +25,35 @@ export interface DomainFilterGroup {
 }
 
 /**
- * 窄屏卡片视图的域名筛选入口：顶部字段页签替代重复标题，一次只展示当前字段的固定操作区与滚动值清单，
- * 与列头筛选共用相同的搜索、全选/反选、计数和即时生效语义。
+ * 通用窄屏/分组字段页签筛选面板：顶部字段页签替代重复标题，一次只展示当前字段的
+ * 固定操作区与唯一滚动值清单，与列头值筛共享搜索、全选/反选、计数和即时生效语义。
  */
-export function DomainFilterPanel({
+export function FilterGroupTabsPanel({
   anchorRef,
+  label,
+  tabsLabel = "筛选字段",
   groups,
   onClose,
   onClearAll,
   exportCount,
   onExport,
+  entityNoun = "条目",
+  resize = DEFAULT_GROUP_FILTER_RESIZE,
+  className = "filter-group-panel",
+  actionsClassName = "filter-group-actions",
 }: {
   anchorRef: { readonly current: HTMLElement | null };
-  groups: readonly DomainFilterGroup[];
+  label: string;
+  tabsLabel?: string;
+  groups: readonly FilterGroupTab[];
   onClose: (reason?: PopoverDismissReason) => void;
   onClearAll: () => void;
-  exportCount: number;
-  onExport: () => void;
+  exportCount?: number;
+  onExport?: () => void;
+  entityNoun?: string;
+  resize?: PopoverWidthConfig;
+  className?: string;
+  actionsClassName?: string;
 }) {
   const baseId = useId();
   const [activeKey, setActiveKey] = useState(groups[0]?.key ?? "");
@@ -59,9 +71,8 @@ export function DomainFilterPanel({
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let nextIndex: number | null = null;
     if (event.key === "ArrowRight") nextIndex = (index + 1) % groups.length;
-    else if (event.key === "ArrowLeft") {
-      nextIndex = (index - 1 + groups.length) % groups.length;
-    } else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + groups.length) % groups.length;
+    else if (event.key === "Home") nextIndex = 0;
     else if (event.key === "End") nextIndex = groups.length - 1;
     if (nextIndex === null) return;
     const nextGroup = groups[nextIndex];
@@ -77,14 +88,14 @@ export function DomainFilterPanel({
 
   return (
     <AnchoredPopover
-      className="filter-panel domain-filter-panel"
-      label="筛选域名"
+      className={className}
+      label={label}
       anchorRef={anchorRef}
-      maxWidth={GROUP_FILTER_RESIZE.defaultWidth}
-      resize={GROUP_FILTER_RESIZE}
+      maxWidth={resize.defaultWidth}
+      resize={resize}
       onDismiss={(reason) => onClose(reason)}
     >
-      <div className="import-tabs domain-filter-tabs" role="tablist" aria-label="筛选字段">
+      <div className="import-tabs filter-group-tabs" role="tablist" aria-label={tabsLabel}>
         {groups.map((group, index) => (
           <button
             key={group.key}
@@ -108,7 +119,7 @@ export function DomainFilterPanel({
       {groups.map((group) => (
         <div
           key={group.key}
-          className="domain-filter-tabpanel"
+          className="filter-group-tabpanel"
           id={panelId(group.key)}
           role="tabpanel"
           aria-labelledby={tabId(group.key)}
@@ -127,12 +138,13 @@ export function DomainFilterPanel({
         </div>
       ))}
       <FilterPopoverFooter
-        className="domain-filter-actions"
+        className={actionsClassName}
         clearDisabled={selectedCount === 0}
         onClear={onClearAll}
         summary={selectedCount > 0 ? `已选 ${selectedCount} 项` : "未选择值"}
         exportCount={exportCount}
         onExport={onExport}
+        entityNoun={entityNoun}
         onDone={() => onClose()}
       />
     </AnchoredPopover>

@@ -1,20 +1,11 @@
 import {
-  ACCOUNT_FILTER_FIELD_MAP,
-  type AccountFilterCondition,
-  type AccountFilterField,
-  type AccountFilterMatch,
-  type AccountFilterState,
-  accountFilterConditionSummary,
-  normalizeAccountFilterState,
-} from "@domain-dashboard/shared";
-
-export {
   ACCOUNT_FILTER_FIELD_CONFIGS,
   ACCOUNT_FILTER_FIELD_MAP,
   ACCOUNT_FILTER_FIELDS,
   ACCOUNT_FILTER_MATCHES,
   ACCOUNT_FILTER_OPERATOR_LABELS,
   ACCOUNT_FILTER_OPERATORS,
+  ACCOUNT_FILTER_SPEC,
   ACCOUNT_STATUS_FILTER_LABELS,
   ACCOUNT_SYNC_FILTER_LABELS,
   type AccountFilterCondition,
@@ -45,73 +36,80 @@ export {
   parseAccountFilterParams,
   serializeAccountFilterParams,
 } from "@domain-dashboard/shared";
+import {
+  blankFilterConditionRow,
+  changeFilterConditionRowField,
+  createFilterConditionDraft,
+  draftToFilterConditionState,
+  type FilterConditionDraft,
+  type FilterConditionDraftRow,
+  removeFilterConditionAt,
+} from "./filter-conditions.js";
 
-export interface AccountFilterDraftRow extends AccountFilterCondition {
-  /** 仅用于草稿行 key 与焦点定位，不进入 URL/API。 */
-  id: number;
-}
+export {
+  ACCOUNT_FILTER_FIELD_CONFIGS,
+  ACCOUNT_FILTER_FIELD_MAP,
+  ACCOUNT_FILTER_FIELDS,
+  ACCOUNT_FILTER_MATCHES,
+  ACCOUNT_FILTER_OPERATOR_LABELS,
+  ACCOUNT_FILTER_OPERATORS,
+  ACCOUNT_FILTER_SPEC,
+  ACCOUNT_STATUS_FILTER_LABELS,
+  ACCOUNT_SYNC_FILTER_LABELS,
+  type AccountFilterCondition,
+  type AccountFilterField,
+  type AccountFilterFieldConfig,
+  type AccountFilterMatch,
+  type AccountFilterOperator,
+  type AccountFilterOption,
+  type AccountFilterState,
+  accountFilterConditionKey,
+  accountFilterConditionSummary,
+  accountFilterFieldLabel,
+  accountFilterOperatorLabel,
+  accountFilterParamUpdates,
+  accountFilterQueryValues,
+  accountFilterStateFromQueryInput,
+  accountFilterStateMatches,
+  accountFilterValueLabel,
+  accountMatchesCondition,
+  EMPTY_ACCOUNT_FILTER_STATE,
+  filterAccounts,
+  hasAccountFilterConditions,
+  hasAccountFilters,
+  MAX_ACCOUNT_FILTER_CONDITIONS,
+  MAX_ACCOUNT_FILTER_TEXT_LENGTH,
+  normalizeAccountFilterState,
+  parseAccountFilterCondition,
+  parseAccountFilterParams,
+  serializeAccountFilterParams,
+};
 
-export interface AccountFilterDraft {
-  match: AccountFilterMatch;
-  conditions: AccountFilterDraftRow[];
-}
+export type AccountFilterDraftRow = FilterConditionDraftRow<AccountFilterField>;
+export type AccountFilterDraft = FilterConditionDraft<AccountFilterField>;
 
-let nextDraftRowId = 0;
-
-function newDraftRowId(): number {
-  nextDraftRowId += 1;
-  return nextDraftRowId;
-}
+const ACCOUNT_DEFAULT_FIELD = ACCOUNT_FILTER_FIELDS[0];
 
 export function blankAccountFilterRow(
-  field: AccountFilterField = "account",
+  field: AccountFilterField = ACCOUNT_DEFAULT_FIELD,
 ): AccountFilterDraftRow {
-  const config = ACCOUNT_FILTER_FIELD_MAP[field];
-  return {
-    id: newDraftRowId(),
-    field,
-    operator: config.defaultOperator,
-    value: "",
-  };
+  return blankFilterConditionRow(field, ACCOUNT_FILTER_FIELD_MAP, ACCOUNT_DEFAULT_FIELD);
 }
 
 /** 打开面板时从生效条件深拷贝草稿；无生效条件时保留一行默认空白行。 */
 export function createAccountFilterDraft(applied: AccountFilterState): AccountFilterDraft {
-  const normalized = normalizeAccountFilterState(applied);
-  if (normalized.conditions.length === 0) {
-    return { match: "all", conditions: [blankAccountFilterRow()] };
-  }
-  return {
-    match: normalized.match,
-    conditions: normalized.conditions.map((condition) => ({
-      ...condition,
-      id: newDraftRowId(),
-    })),
-  };
+  return createFilterConditionDraft(applied, ACCOUNT_FILTER_SPEC);
 }
 
 export function changeAccountFilterRowField(
   row: AccountFilterDraftRow,
   field: AccountFilterField,
 ): AccountFilterDraftRow {
-  const config = ACCOUNT_FILTER_FIELD_MAP[field];
-  return {
-    ...row,
-    field,
-    operator: config.defaultOperator,
-    value: "",
-  };
+  return changeFilterConditionRowField(row, field, ACCOUNT_FILTER_FIELD_MAP, ACCOUNT_DEFAULT_FIELD);
 }
 
 export function draftToAccountFilterState(draft: AccountFilterDraft): AccountFilterState {
-  return normalizeAccountFilterState({
-    match: draft.match,
-    conditions: draft.conditions.map(({ field, operator, value }) => ({
-      field,
-      operator,
-      value,
-    })),
-  });
+  return draftToFilterConditionState(draft, ACCOUNT_FILTER_SPEC);
 }
 
 export function accountFilterDraftContainsSyncFresh(draft: AccountFilterDraft): boolean {
@@ -131,10 +129,7 @@ export function removeAccountFilterCondition(
   state: AccountFilterState,
   index: number,
 ): AccountFilterState {
-  return normalizeAccountFilterState({
-    match: state.match,
-    conditions: state.conditions.filter((_, conditionIndex) => conditionIndex !== index),
-  });
+  return removeFilterConditionAt(state, index, ACCOUNT_FILTER_SPEC);
 }
 
 export function accountFilterRowSummary(row: AccountFilterDraftRow): string {

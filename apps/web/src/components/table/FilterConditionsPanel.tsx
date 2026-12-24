@@ -1,55 +1,60 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useRef } from "react";
+import type {
+  FilterConditionFieldConfig,
+  FilterConditionOperator,
+  FilterConditionSpec,
+  FilterConditionState,
+} from "@domain-dashboard/shared";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import {
-  ACCOUNT_FILTER_FIELD_CONFIGS,
-  ACCOUNT_FILTER_FIELD_MAP,
-  ACCOUNT_FILTER_OPERATOR_LABELS,
-  type AccountFilterDraft,
-  type AccountFilterField,
-  type AccountFilterOperator,
-  type AccountFilterState,
-  accountFilterDraftContainsSyncFresh,
-  accountFilterStateContainsSyncFresh,
-  blankAccountFilterRow,
-  changeAccountFilterRowField,
-  draftToAccountFilterState,
-  MAX_ACCOUNT_FILTER_CONDITIONS,
-} from "../../lib/account-filters.js";
+  blankFilterConditionRow,
+  changeFilterConditionRowField,
+  draftToFilterConditionState,
+  type FilterConditionDraft,
+} from "../../lib/filter-conditions.js";
 import { Icon } from "../../lib/icons.js";
 import { AnchoredPopover, type PopoverDismissReason } from "../AnchoredPopover.js";
 
+export const FILTER_CONDITIONS_PANEL_ID = "filter-conditions-panel";
 export const ACCOUNT_FILTER_PANEL_ID = "account-filter-panel";
-export const ACCOUNT_FILTER_PANEL_WIDTH = 560;
+export const FILTER_CONDITIONS_PANEL_WIDTH = 560;
+export const ACCOUNT_FILTER_PANEL_WIDTH = FILTER_CONDITIONS_PANEL_WIDTH;
 
 export type FilterConditionsPanelCloseReason = "close" | PopoverDismissReason;
 
+function defaultFieldOf<Field extends string>(spec: FilterConditionSpec<Field>): Field {
+  const field = spec.fields[0]?.field;
+  if (!field) throw new Error("FilterConditionsPanel requires at least one field.");
+  return field;
+}
+
 /**
- * Cloudflare 风格条件筛选面板：固定标题行、唯一滚动条件区、固定底栏。
+ * Cloudflare 风格通用条件筛选面板：固定标题行、唯一滚动条件区、固定底栏。
  * 组件为受控草稿编辑层；URL 写入、生效状态与关闭焦点策略由宿主页面处理。
  */
-export function FilterConditionsPanel({
+export function FilterConditionsPanel<Field extends string>({
   anchorRef,
-  panelId = ACCOUNT_FILTER_PANEL_ID,
-  title = "筛选账号",
+  spec,
+  panelId = FILTER_CONDITIONS_PANEL_ID,
+  title = "筛选",
   draft,
   appliedCount,
-  appliedState,
-  skipFreshMinutes,
   focusConditionId,
+  notice,
   onChange,
   onApply,
   onClearAll,
   onClose,
 }: {
   anchorRef: { readonly current: HTMLElement | null };
+  spec: FilterConditionSpec<Field>;
   panelId?: string;
   title?: string;
-  draft: AccountFilterDraft;
+  draft: FilterConditionDraft<Field>;
   appliedCount: number;
-  appliedState: AccountFilterState;
-  skipFreshMinutes: number;
   focusConditionId: number | null;
-  onChange: (next: AccountFilterDraft) => void;
-  onApply: (next: ReturnType<typeof draftToAccountFilterState>) => void;
+  notice?: ReactNode;
+  onChange: (next: FilterConditionDraft<Field>) => void;
+  onApply: (next: FilterConditionState<Field>) => void;
   onClearAll: () => void;
   onClose: (reason?: FilterConditionsPanelCloseReason) => void;
 }) {
@@ -59,15 +64,13 @@ export function FilterConditionsPanel({
   const limitHintId = `${panelId}-limit-hint`;
   const applyHintId = `${panelId}-apply-hint`;
   const clearHintId = `${panelId}-clear-hint`;
-  const normalized = draftToAccountFilterState(draft);
+  const fallbackField = defaultFieldOf(spec);
+  const maxConditions = spec.maxConditions;
+  const normalized = draftToFilterConditionState(draft, spec);
   const canApply = normalized.conditions.length > 0;
-  const atLimit = draft.conditions.length >= MAX_ACCOUNT_FILTER_CONDITIONS;
+  const atLimit = draft.conditions.length >= maxConditions;
   const onlyOne = draft.conditions.length <= 1;
   const canClear = appliedCount > 0 || draft.conditions.some((row) => row.value.trim() !== "");
-  const showsFreshWarning =
-    skipFreshMinutes <= 0 &&
-    (accountFilterDraftContainsSyncFresh(draft) ||
-      accountFilterStateContainsSyncFresh(appliedState));
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -99,18 +102,18 @@ export function FilterConditionsPanel({
     });
   }
 
-  function updateRow(id: number, patch: Partial<AccountFilterDraft["conditions"][number]>) {
+  function updateRow(
+    id: number,
+    patch: Partial<FilterConditionDraft<Field>["conditions"][number]>,
+  ) {
     onChange({
       ...draft,
       conditions: draft.conditions.map((row) => (row.id === id ? { ...row, ...patch } : row)),
     });
   }
 
-  function handleFieldChange(
-    row: AccountFilterDraft["conditions"][number],
-    field: AccountFilterField,
-  ) {
-    const next = changeAccountFilterRowField(row, field);
+  function handleFieldChange(row: FilterConditionDraft<Field>["conditions"][number], field: Field) {
+    const next = changeFilterConditionRowField(row, field, spec.fieldMap, fallbackField);
     onChange({
       ...draft,
       conditions: draft.conditions.map((item) => (item.id === row.id ? next : item)),
@@ -119,7 +122,7 @@ export function FilterConditionsPanel({
 
   function addCondition() {
     if (atLimit) return;
-    const row = blankAccountFilterRow();
+    const row = blankFilterConditionRow(fallbackField, spec.fieldMap, fallbackField);
     onChange({ ...draft, conditions: [...draft.conditions, row] });
     focusRow(row.id);
   }
@@ -167,11 +170,11 @@ export function FilterConditionsPanel({
   return (
     <AnchoredPopover
       id={panelId}
-      className="account-filter-panel"
+      className="filter-conditions-panel"
       label={title}
       labelledBy={titleId}
       anchorRef={anchorRef}
-      maxWidth={ACCOUNT_FILTER_PANEL_WIDTH}
+      maxWidth={FILTER_CONDITIONS_PANEL_WIDTH}
       onDismiss={(reason) => onClose(reason)}
     >
       <form
@@ -213,15 +216,16 @@ export function FilterConditionsPanel({
         </div>
 
         <div className="popover-body filter-condition-body">
-          {showsFreshWarning ? (
+          {notice ? (
             <div className="filter-condition-note" role="note">
               <Icon name="info" size={14} />
-              <span>未启用全量刷新新鲜度阈值，因此“近期已同步”不会匹配任何账号。</span>
+              <span>{notice}</span>
             </div>
           ) : null}
           <div className="filter-condition-rows">
             {draft.conditions.map((row, index) => {
-              const config = ACCOUNT_FILTER_FIELD_MAP[row.field];
+              const config: FilterConditionFieldConfig<Field> =
+                spec.fieldMap[row.field] ?? spec.fieldMap[fallbackField];
               const rowNumber = index + 1;
               return (
                 <div key={row.id} className="filter-condition-row" data-condition-id={row.id}>
@@ -229,11 +233,9 @@ export function FilterConditionsPanel({
                     className="select filter-condition-control filter-condition-field"
                     aria-label={`第 ${rowNumber} 条筛选字段`}
                     value={row.field}
-                    onChange={(event) =>
-                      handleFieldChange(row, event.target.value as AccountFilterField)
-                    }
+                    onChange={(event) => handleFieldChange(row, event.target.value as Field)}
                   >
-                    {ACCOUNT_FILTER_FIELD_CONFIGS.map((fieldConfig) => (
+                    {spec.fields.map((fieldConfig) => (
                       <option key={fieldConfig.field} value={fieldConfig.field}>
                         {fieldConfig.label}
                       </option>
@@ -246,13 +248,13 @@ export function FilterConditionsPanel({
                     disabled={config.operators.length === 1}
                     onChange={(event) =>
                       updateRow(row.id, {
-                        operator: event.target.value as AccountFilterOperator,
+                        operator: event.target.value as FilterConditionOperator,
                       })
                     }
                   >
                     {config.operators.map((operator) => (
                       <option key={operator} value={operator}>
-                        {ACCOUNT_FILTER_OPERATOR_LABELS[operator]}
+                        {spec.operatorLabels[operator]}
                       </option>
                     ))}
                   </select>
@@ -311,14 +313,14 @@ export function FilterConditionsPanel({
               type="button"
               disabled={atLimit}
               aria-describedby={atLimit ? limitHintId : undefined}
-              title={atLimit ? `最多 ${MAX_ACCOUNT_FILTER_CONDITIONS} 条条件` : "添加一条筛选条件"}
+              title={atLimit ? `最多 ${maxConditions} 条条件` : "添加一条筛选条件"}
               onClick={addCondition}
             >
               <Icon name="plus" size={14} /> 添加条件
             </button>
             {atLimit ? (
               <span id={limitHintId} className="filter-condition-hint">
-                最多 {MAX_ACCOUNT_FILTER_CONDITIONS} 条条件
+                最多 {maxConditions} 条条件
               </span>
             ) : onlyOne ? (
               <span className="filter-condition-hint">至少保留 1 条条件</span>

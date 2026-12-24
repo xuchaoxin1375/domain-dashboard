@@ -52,6 +52,47 @@ describe("domain multi-value filter query", () => {
     ]);
     expect(domainFilterQuerySchema.parse({ accountId: ["a", "b"] }).accountId).toEqual(["a", "b"]);
   });
+
+  it("parses condition/match query layers strictly and shares them with export", () => {
+    const parsed = domainListQuerySchema.parse({
+      condition: ["domain:contains:example", "status:equals:active", "account:equals:account-1"],
+      match: "any",
+    });
+    expect(parsed.condition).toEqual([
+      "domain:contains:example",
+      "status:equals:active",
+      "account:equals:account-1",
+    ]);
+    expect(parsed.match).toBe("any");
+    expect(domainFilterQuerySchema.parse({ condition: "expiry:equals:7d" }).condition).toEqual([
+      "expiry:equals:7d",
+    ]);
+    expect(
+      exportQuerySchema.parse({ condition: ["provider:equals:spaceship"], match: "all" }),
+    ).toMatchObject({
+      condition: ["provider:equals:spaceship"],
+      match: "all",
+    });
+
+    expect(domainListQuerySchema.safeParse({ condition: ["bogus:equals:x"] }).success).toBe(false);
+    expect(domainListQuerySchema.safeParse({ condition: ["status:equals:bogus"] }).success).toBe(
+      false,
+    );
+    expect(domainListQuerySchema.safeParse({ condition: ["domain:contains:"] }).success).toBe(
+      false,
+    );
+    expect(
+      domainListQuerySchema.safeParse({
+        condition: Array.from({ length: 6 }, (_, index) => `domain:contains:d${index}`),
+      }).success,
+    ).toBe(false);
+    expect(
+      domainListQuerySchema.safeParse({
+        condition: "domain:contains:example",
+        match: "bogus",
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe("domain facets response", () => {

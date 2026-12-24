@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { applyFilterSelection } from "../../lib/filter-selection.js";
 import { Icon } from "../../lib/icons.js";
 import { FilterOptionRow } from "./FilterOptionRow.js";
@@ -25,6 +25,7 @@ export function FilterOptionList({
   loading = false,
   error = null,
   onRetry,
+  notice,
 }: {
   label: string;
   options: readonly ColumnFilterOption[];
@@ -34,6 +35,7 @@ export function FilterOptionList({
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  notice?: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const searchId = useId();
@@ -154,6 +156,12 @@ export function FilterOptionList({
           </button>
         ) : null}
       </div>
+      {notice ? (
+        <div className="filter-layer-note" role="note">
+          <Icon name="info" size={14} />
+          <span>{notice}</span>
+        </div>
+      ) : null}
       {error ? (
         <div className="column-filter-error" role="alert">
           <span>{error}</span>

@@ -53,10 +53,13 @@ import {
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
 import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import {
+  ACCOUNT_FILTER_SPEC,
   type AccountFilterDraft,
   type AccountFilterState,
+  accountFilterDraftContainsSyncFresh,
   accountFilterParamUpdates,
   accountFilterQueryValues,
+  accountFilterStateContainsSyncFresh,
   createAccountFilterDraft,
   filterAccounts,
   hasAccountFilters,
@@ -966,6 +969,7 @@ export function AccountsPage() {
             ) : null}
             <FilterConditionChips
               state={filters.filter}
+              spec={ACCOUNT_FILTER_SPEC}
               onEdit={openFilterFromChip}
               onRemove={removeConditionAt}
               onClearAll={clearAppliedFromChips}
@@ -976,11 +980,19 @@ export function AccountsPage() {
           <FilterConditionsPanel
             key={filterPanelVersion}
             anchorRef={filterTriggerRef}
+            spec={ACCOUNT_FILTER_SPEC}
+            panelId={ACCOUNT_FILTER_PANEL_ID}
+            title="筛选账号"
             draft={filterDraft}
             appliedCount={activeFilterCount}
-            appliedState={filters.filter}
-            skipFreshMinutes={skipFreshMinutes}
             focusConditionId={filterFocusConditionId}
+            notice={
+              skipFreshMinutes <= 0 &&
+              (accountFilterDraftContainsSyncFresh(filterDraft) ||
+                accountFilterStateContainsSyncFresh(filters.filter))
+                ? "未启用全量刷新新鲜度阈值，因此“近期已同步”不会匹配任何账号。"
+                : undefined
+            }
             onChange={setFilterDraft}
             onApply={applyFilterState}
             onClearAll={clearAppliedFromPanel}

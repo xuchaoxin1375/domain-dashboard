@@ -44,7 +44,7 @@
 
 ### 到期时间筛选移除
 
-- 移除 `DOMAIN_COLUMN_FILTERS` 中的 `expiry` 项、`getChipOrder` 中的 `expiry`、`DomainTable` 到期列的漏斗按钮与 `DomainFilterPanel` 的到期分组；`countSelectedColumnFilterValues` 不再统计 `expiry`（窄屏“筛选（N）”计数与分组面板一致）。
+- 移除 `DOMAIN_COLUMN_FILTERS` 中的 `expiry` 项、`getChipOrder` 中的 `expiry`、`DomainTable` 到期列的漏斗按钮与窄屏分组面板（现 `FilterGroupTabsPanel`）的到期分组；`countSelectedColumnFilterValues` 不再统计 `expiry`（窄屏“筛选（N）”计数与分组面板一致）。
 - 保留 `readDomainFilters` 的 `expiry` 解析与 `matchesDomainClientFilters` 的到期窗口语义（用于概览跳转与“仅看已选”）；`DomainsPage` 单独渲染“到期时间”chip（字段级汇总，可移除），`clearAllColumnFilters` 与按清单勾选继续清空 `expiry`；其他字段 facets 计数继续遵循 `expiry` 条件。
 
 ## 机制图
@@ -76,7 +76,7 @@ flowchart TB
 
 - 分页组件只调用现有页面回调与 URL 更新；若异常可整文件回退到各页面原有窗口实现，无数据迁移或持久化状态变化。
 - 批量条改为卡内 sticky 只影响 DOM 位置与共享 CSS；回退时恢复页面级 fixed 与旧 `.page-with-bulk` 留白即可。
-- 到期筛选移除仅涉及前端筛选注册表/页面/测试；回退恢复 `DOMAIN_COLUMN_FILTERS` 的 `expiry` 项及 DomainFilterPanel 分组即可，后端与 schema 未改。
+- 到期筛选移除仅涉及前端筛选注册表/页面/测试；回退恢复 `DOMAIN_COLUMN_FILTERS` 的 `expiry` 项及窄屏分组面板分组即可，后端与 schema 未改。
 
 ## 验证计划与结果
 

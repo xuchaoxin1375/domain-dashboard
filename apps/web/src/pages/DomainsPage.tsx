@@ -4,9 +4,13 @@ import {
   DOMAIN_ACCOUNT_STATUS_LABELS,
   DOMAIN_BUCKET_FILTERS,
   DOMAIN_BUCKET_LABELS,
+  DOMAIN_FILTER_SPEC,
   type DomainBucketFilter,
+  type DomainFilterField,
+  type DomainFilterState,
   type DomainSort,
   type DomainSummary,
+  EMPTY_DOMAIN_FILTER_STATE,
   LIST_PAGE_SIZE_OPTIONS,
   NORMALIZED_STATUSES,
   PROVIDER_LABELS,
@@ -30,7 +34,6 @@ import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { DomainDrawer } from "../components/DomainDrawer.js";
-import { type DomainFilterGroup, DomainFilterPanel } from "../components/DomainFilterPanel.js";
 import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
 import { DomainTable } from "../components/DomainTable.js";
 import { EmptyState } from "../components/EmptyState.js";
@@ -43,28 +46,49 @@ import {
   type ColumnFilterOption,
   ColumnFilterPopover,
 } from "../components/table/ColumnFilterPopover.js";
+import { FilterConditionChips } from "../components/table/FilterConditionChips.js";
+import {
+  FilterConditionsPanel,
+  type FilterConditionsPanelCloseReason,
+} from "../components/table/FilterConditionsPanel.js";
+import {
+  type FilterGroupTab,
+  FilterGroupTabsPanel,
+} from "../components/table/FilterGroupTabsPanel.js";
 import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import {
+  CONDITION_PANEL_COLUMN_OVERLAP_NOTE,
+  columnConditionOverlapNote,
   countSelectedColumnFilterValues,
+  createDomainFilterSpec,
   DOMAIN_COLUMN_FILTERS,
   type DomainColumnFilterKey,
   type DomainFacetKey,
+  domainFilterStateQueryValues,
   getChipOrder,
   getDomainColumnFilter,
   hasActiveColumnFilters,
+  hasOverlappingConditionForColumn,
   matchesDomainClientFilters,
   normalizeOrderedFilterValues,
+  readDomainFilterState,
   readDomainFilters,
   setDomainFilterParam,
   summarizeFilterValues,
   toggleOrderedFilterValue,
 } from "../lib/domain-filters.js";
+import {
+  createFilterConditionDraft,
+  type FilterConditionDraft,
+  removeFilterConditionAt,
+} from "../lib/filter-conditions.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { resolveDefaultListPageSize } from "../lib/list-page-size.js";
+import type { PopoverWidthConfig } from "../lib/popover-width.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
@@ -74,6 +98,23 @@ const EXPORT_FORMAT_LABELS: Record<DomainExportFormat, string> = {
   csv: "CSV",
 };
 const FILTER_TOAST_KEY = "domains-filter-result";
+const DOMAIN_CONDITION_PANEL_ID = "domain-condition-filter-panel";
+
+const COLUMN_FILTER_RESIZE = {
+  storageKey: "domain-dashboard.filter-popover-width:column",
+  label: "调整筛选面板宽度",
+  defaultWidth: 320,
+  minWidth: 280,
+  maxWidth: 720,
+} satisfies PopoverWidthConfig;
+
+const GROUP_FILTER_RESIZE = {
+  storageKey: "domain-dashboard.filter-popover-width:group",
+  label: "调整筛选面板宽度",
+  defaultWidth: 520,
+  minWidth: 360,
+  maxWidth: 760,
+} satisfies PopoverWidthConfig;
 
 function expiryLabel(value: string): string {
   if (value === "expired") return "已过期";
@@ -144,6 +185,15 @@ export function DomainsPage() {
   const fallbackFilterTriggerRef = useRef<HTMLButtonElement>(null);
   const [displayOpen, setDisplayOpen] = useState(false);
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterTriggerRef = useRef<HTMLButtonElement>(null);
+  const conditionChipsRowRef = useRef<HTMLDivElement>(null);
+  const pendingConditionChipFocusRef = useRef<number | null>(null);
+  const [filterDraft, setFilterDraft] = useState<FilterConditionDraft<DomainFilterField>>(() =>
+    createFilterConditionDraft(EMPTY_DOMAIN_FILTER_STATE, DOMAIN_FILTER_SPEC),
+  );
+  const [filterFocusConditionId, setFilterFocusConditionId] = useState<number | null>(null);
+  const [filterPanelVersion, setFilterPanelVersion] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<"filtered" | "selected">("filtered");
   const [exportFormat, setExportFormat] = useState<DomainExportFormat>("xlsx");
@@ -156,6 +206,8 @@ export function DomainsPage() {
       accountDisplayStatus: filters.accountDisplayStatus,
       status: filters.status,
       expiry: filters.expiry,
+      condition: filters.condition,
+      match: filters.match,
       attention: filters.attention,
       bucket: filters.bucket,
     }),
@@ -164,6 +216,24 @@ export function DomainsPage() {
   const facetsQuery = useDomainFacets(facetFilters, {
     enabled: !settingsQuery.isPending && facetsEnabled,
   });
+  const appliedConditionState = useMemo(() => readDomainFilterState(filters), [filters]);
+  const activeConditionCount = appliedConditionState.conditions.length;
+  const conditionAccountValues = useMemo(() => {
+    const values = appliedConditionState.conditions
+      .filter((condition) => condition.field === "account")
+      .map((condition) => condition.value);
+    if (filterOpen) {
+      for (const row of filterDraft.conditions) {
+        if (row.field === "account") values.push(row.value);
+      }
+    }
+    return values;
+  }, [appliedConditionState, filterOpen, filterDraft]);
+  const domainFilterPanelSpec = useMemo(
+    () => createDomainFilterSpec(accounts, conditionAccountValues),
+    [accounts, conditionAccountValues],
+  );
+  const domainFilterChipsSpec = useMemo(() => createDomainFilterSpec(accounts), [accounts]);
   const activeFilterAnchorRef = useMemo(
     () => ({
       get current() {
@@ -217,6 +287,7 @@ export function DomainsPage() {
     setColumnFilter((current) => (current === key ? null : key));
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
+    setFilterOpen(false);
   }
 
   function closeFallbackFilter(reason?: PopoverDismissReason) {
@@ -230,6 +301,114 @@ export function DomainsPage() {
     setFallbackFilterOpen((value) => !value);
     setColumnFilter(null);
     setDisplayOpen(false);
+    setFilterOpen(false);
+  }
+
+  function openConditionFilterPanel() {
+    if (filterOpen) {
+      setFilterOpen(false);
+      return;
+    }
+    setFilterDraft(createFilterConditionDraft(appliedConditionState, domainFilterPanelSpec));
+    setFilterFocusConditionId(null);
+    setFilterPanelVersion((value) => value + 1);
+    setFilterOpen(true);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
+  }
+
+  function openConditionFilterFromChip(index: number) {
+    const draft = createFilterConditionDraft(appliedConditionState, domainFilterPanelSpec);
+    const target = draft.conditions[Math.min(index, draft.conditions.length - 1)];
+    setFilterDraft(draft);
+    setFilterFocusConditionId(target?.id ?? null);
+    setFilterPanelVersion((value) => value + 1);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
+    setFilterOpen(true);
+  }
+
+  function closeConditionFilterPanel(reason?: FilterConditionsPanelCloseReason) {
+    setFilterOpen(false);
+    if (reason !== "outside") {
+      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    }
+  }
+
+  function applyConditionFilterState(next: DomainFilterState) {
+    updateParams(
+      {
+        ...domainFilterStateQueryValues(next),
+        page: "1",
+      },
+      { preservePopovers: true },
+    );
+    closeConditionFilterPanel("close");
+  }
+
+  function clearConditionFilterFromPanel() {
+    if (activeConditionCount > 0) {
+      updateParams(
+        {
+          ...domainFilterStateQueryValues(EMPTY_DOMAIN_FILTER_STATE),
+          page: "1",
+        },
+        { preservePopovers: true },
+      );
+    }
+    setFilterDraft(createFilterConditionDraft(EMPTY_DOMAIN_FILTER_STATE, domainFilterPanelSpec));
+    setFilterFocusConditionId(null);
+  }
+
+  function clearConditionFilterFromChips() {
+    setFilterDraft(createFilterConditionDraft(EMPTY_DOMAIN_FILTER_STATE, domainFilterPanelSpec));
+    if (activeConditionCount > 0) {
+      updateParams(
+        {
+          ...domainFilterStateQueryValues(EMPTY_DOMAIN_FILTER_STATE),
+          page: "1",
+        },
+        { preservePopovers: true },
+      );
+    }
+    if (filterOpen) {
+      setFilterFocusConditionId(null);
+      setFilterPanelVersion((value) => value + 1);
+    } else {
+      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    }
+  }
+
+  function removeConditionFilterAt(index: number) {
+    const next = removeFilterConditionAt(appliedConditionState, index, domainFilterPanelSpec);
+    updateParams(
+      {
+        ...domainFilterStateQueryValues(next),
+        page: "1",
+      },
+      { preservePopovers: true },
+    );
+    if (filterOpen) {
+      setFilterDraft(createFilterConditionDraft(next, domainFilterPanelSpec));
+      setFilterFocusConditionId(null);
+      setFilterPanelVersion((value) => value + 1);
+      return;
+    }
+    pendingConditionChipFocusRef.current = index;
+  }
+
+  function clearAllFiltersAndSearch() {
+    setFilterOpen(false);
+    setFilterFocusConditionId(null);
+    setFilterDraft(createFilterConditionDraft(EMPTY_DOMAIN_FILTER_STATE, DOMAIN_FILTER_SPEC));
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
+    setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
+      replace: true,
+    });
   }
 
   function columnFilterValues(key: DomainColumnFilterKey): string[] {
@@ -358,6 +537,22 @@ export function DomainsPage() {
   useEffect(() => {
     if (!isNarrow) setFallbackFilterOpen(false);
   }, [isNarrow]);
+
+  useEffect(() => {
+    const pendingIndex = pendingConditionChipFocusRef.current;
+    if (pendingIndex === null) return;
+    pendingConditionChipFocusRef.current = null;
+    const remaining = appliedConditionState.conditions.length;
+    if (remaining > 0) {
+      const chips = conditionChipsRowRef.current?.querySelectorAll<HTMLElement>(
+        ".filter-condition-chip .chip-edit",
+      );
+      const targetIndex = Math.min(pendingIndex, remaining - 1);
+      chips?.[targetIndex]?.focus();
+    } else {
+      filterTriggerRef.current?.focus();
+    }
+  }, [appliedConditionState]);
 
   function openDrawer(id: string) {
     setParams(
@@ -591,6 +786,7 @@ export function DomainsPage() {
   const hasFilters = Boolean(
     filters.q ||
       hasActiveColumnFilters(filters) ||
+      activeConditionCount > 0 ||
       filters.attention ||
       (filters.bucket !== undefined && filters.bucket !== defaultBucket),
   );
@@ -603,6 +799,8 @@ export function DomainsPage() {
         accountDisplayStatus: filters.accountDisplayStatus ?? [],
         status: filters.status ?? [],
         expiry: filters.expiry ?? [],
+        condition: filters.condition ?? [],
+        match: filters.match ?? "",
         attention: filters.attention ?? "",
         bucket: effectiveBucket,
       }),
@@ -752,7 +950,7 @@ export function DomainsPage() {
 
   const activeColumnFilterMeta = columnFilter ? getDomainColumnFilter(columnFilter) : null;
   const activeColumnFilterState = columnFilter ? columnFilterState(columnFilter) : null;
-  const columnFilterGroups: DomainFilterGroup[] = DOMAIN_COLUMN_FILTERS.map((meta) => {
+  const columnFilterGroups: FilterGroupTab[] = DOMAIN_COLUMN_FILTERS.map((meta) => {
     const state = columnFilterState(meta.key);
     return {
       key: meta.key,
@@ -919,6 +1117,13 @@ export function DomainsPage() {
           onClose={(reason) => closeColumnFilter(columnFilter, reason)}
           exportCount={total}
           onExport={exportFilteredFromPopover}
+          entityNoun="域名"
+          resize={COLUMN_FILTER_RESIZE}
+          notice={
+            hasOverlappingConditionForColumn(filters, columnFilter)
+              ? columnConditionOverlapNote(activeColumnFilterMeta.columnLabel)
+              : undefined
+          }
           loading={activeColumnFilterState.loading}
           error={activeColumnFilterState.error}
           onRetry={activeColumnFilterState.onRetry}
@@ -1092,6 +1297,28 @@ export function DomainsPage() {
               </button>
             ) : null}
           </label>
+          <button
+            ref={filterTriggerRef}
+            className="btn btn-secondary filter-trigger"
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={filterOpen}
+            aria-controls={DOMAIN_CONDITION_PANEL_ID}
+            aria-label={
+              activeConditionCount > 0
+                ? `条件筛选，${activeConditionCount} 条条件已生效`
+                : "条件筛选"
+            }
+            title="按字段、操作符和值组合筛选域名，与列筛选同时生效"
+            onClick={openConditionFilterPanel}
+          >
+            <Icon name="filter" size={15} /> 条件筛选
+            {activeConditionCount > 0 ? (
+              <span className="filter-trigger-count" aria-hidden="true">
+                {activeConditionCount}
+              </span>
+            ) : null}
+          </button>
           {isNarrow ? (
             <button
               ref={fallbackFilterTriggerRef}
@@ -1099,12 +1326,19 @@ export function DomainsPage() {
               type="button"
               aria-haspopup="dialog"
               aria-expanded={fallbackFilterOpen}
+              aria-label={
+                countSelectedColumnFilterValues(filters) > 0
+                  ? `列筛选，已选 ${countSelectedColumnFilterValues(filters)} 项`
+                  : "列筛选"
+              }
               onClick={toggleFallbackFilter}
             >
-              <Icon name="filter" size={15} /> 筛选
-              {countSelectedColumnFilterValues(filters) > 0
-                ? `（${countSelectedColumnFilterValues(filters)}）`
-                : ""}
+              <Icon name="filter" size={15} /> 列筛选
+              {countSelectedColumnFilterValues(filters) > 0 ? (
+                <span className="filter-trigger-count" aria-hidden="true">
+                  {countSelectedColumnFilterValues(filters)}
+                </span>
+              ) : null}
             </button>
           ) : null}
           <button
@@ -1117,6 +1351,7 @@ export function DomainsPage() {
               setDisplayOpen((value) => !value);
               setColumnFilter(null);
               setFallbackFilterOpen(false);
+              setFilterOpen(false);
             }}
           >
             <Icon name="columns" size={15} /> 显示选项
@@ -1168,7 +1403,7 @@ export function DomainsPage() {
           </span>
         </div>
         {hasFilters || selectedOnly ? (
-          <div className="chips-row">
+          <div className="chips-row" ref={conditionChipsRowRef}>
             {selectedOnly ? (
               <Chip label="视图" value="仅看已选" onRemove={() => setSelectedOnly(false)} />
             ) : null}
@@ -1177,6 +1412,16 @@ export function DomainsPage() {
                 label="搜索"
                 value={filters.q}
                 onRemove={() => updateParams({ q: undefined, page: "1" })}
+              />
+            ) : null}
+            {activeConditionCount > 0 ? (
+              <FilterConditionChips
+                state={appliedConditionState}
+                spec={domainFilterChipsSpec}
+                onEdit={openConditionFilterFromChip}
+                onRemove={removeConditionFilterAt}
+                onClearAll={clearConditionFilterFromChips}
+                showClearAll={false}
               />
             ) : null}
             {getChipOrder().map((key) => {
@@ -1219,24 +1464,44 @@ export function DomainsPage() {
             <button
               className="btn btn-secondary btn-sm"
               type="button"
-              onClick={() =>
-                setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
-                  replace: true,
-                })
-              }
+              onClick={clearAllFiltersAndSearch}
             >
               <Icon name="x" size={12} /> 清除全部
             </button>
           </div>
         ) : null}
         {isNarrow && fallbackFilterOpen ? (
-          <DomainFilterPanel
+          <FilterGroupTabsPanel
             anchorRef={fallbackFilterTriggerRef}
+            label="筛选域名"
             groups={columnFilterGroups}
             onClose={closeFallbackFilter}
             onClearAll={clearAllColumnFilters}
             exportCount={total}
             onExport={exportFilteredFromPopover}
+            entityNoun="域名"
+            resize={GROUP_FILTER_RESIZE}
+          />
+        ) : null}
+        {filterOpen ? (
+          <FilterConditionsPanel
+            key={filterPanelVersion}
+            anchorRef={filterTriggerRef}
+            spec={domainFilterPanelSpec}
+            panelId={DOMAIN_CONDITION_PANEL_ID}
+            title="条件筛选"
+            draft={filterDraft}
+            appliedCount={activeConditionCount}
+            focusConditionId={filterFocusConditionId}
+            notice={
+              countSelectedColumnFilterValues(filters) > 0
+                ? CONDITION_PANEL_COLUMN_OVERLAP_NOTE
+                : undefined
+            }
+            onChange={setFilterDraft}
+            onApply={applyConditionFilterState}
+            onClearAll={clearConditionFilterFromPanel}
+            onClose={closeConditionFilterPanel}
           />
         ) : null}
         {displayOpen ? (
@@ -1266,11 +1531,7 @@ export function DomainsPage() {
                   <button
                     className="btn btn-secondary"
                     type="button"
-                    onClick={() =>
-                      setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
-                        replace: true,
-                      })
-                    }
+                    onClick={clearAllFiltersAndSearch}
                   >
                     清除筛选
                   </button>
@@ -1314,6 +1575,7 @@ export function DomainsPage() {
             !filters.accountDisplayStatus &&
             !filters.status &&
             !filters.expiry &&
+            activeConditionCount === 0 &&
             !filters.attention &&
             filters.bucket === undefined
               ? "该账号下还没有域名；可到账号页同步该账号，或清除账号筛选查看全部域名。"
@@ -1336,9 +1598,7 @@ export function DomainsPage() {
                 onClick={() =>
                   suggestedBucket
                     ? updateParams({ bucket: suggestedBucket, page: "1" })
-                    : setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
-                        replace: true,
-                      })
+                    : clearAllFiltersAndSearch()
                 }
               >
                 {bucketConflictAccount ? "查看账号认证失败" : "清除筛选"}

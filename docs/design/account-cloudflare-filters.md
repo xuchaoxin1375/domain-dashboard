@@ -1,6 +1,6 @@
 # 账号页 Cloudflare 风格条件筛选设计
 
-- 状态：Implemented（2026-12-24 用户确认规格并纳入 T-05；实现、隔离验证、用户验收与生产 8765 同模式重启加载最新构建均已完成）
+- 状态：Implemented（2026-12-24 用户确认规格并纳入 T-05；实现、隔离验证、用户验收与生产 8765 同模式重启加载最新构建均已完成；2026-12-24 通用条件核心与 `FilterConditionsPanel`/`FilterConditionChips` 已抽为共享可复用原语并由账号页与域名双入口共用，账号页行为/URL/导出保持不变，见 [双筛选入口设计](dual-filter-entry.md) 与 [SPEC-0036](../specs/0036-dual-filter-entry.md)）
 - 日期：2026-12-24
 - 关联：[SPEC-0034：账号页 Cloudflare 风格条件筛选](../specs/0034-account-cloudflare-filters.md)、[前端表格设计与开发规范](frontend-table-design.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 规范依据：`admin-console-design` 技能的 `references/cloudflare-filter.md`（Cloudflare 筛选器标准）与 `references/table-operation-styles.md`（表格数据操作风格）；完整版参考实现为技能内的 `assets/sources/fable5.1-high/src/components/filter/FiltersPanel.tsx` 与 `filterModel.ts`

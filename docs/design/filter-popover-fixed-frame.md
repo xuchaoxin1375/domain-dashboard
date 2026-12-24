@@ -1,6 +1,6 @@
 # 域名筛选器固定外框与图标化操作布局设计
 
-- 状态：Implemented（2026-12-23 用户确认固定 380px 统一高度、窄屏改为字段页签、头部标题替换为图标化功能按钮，并参考 WPS 在线表格筛选面板样式；实现与隔离 38/38、加载态及实际入口桌面/390 走查完成，用户验收通过；同步任务结束后已同模式重启 8765，清除 `buildChanged` 并加载最终构建。2026-12-23 反馈修订：筛选弹窗支持宽度调整并持久化；弹窗底栏改为左侧“清除筛选”、右侧“导出 N”与主按钮“完成”，补齐导出计数入口；隔离实例 57/57 走查通过，实际入口 8765 已同模式重启并加载最新构建，用户验收通过）
+- 状态：Implemented（2026-12-23 用户确认固定 380px 统一高度、窄屏改为字段页签、头部标题替换为图标化功能按钮，并参考 WPS 在线表格筛选面板样式；实现与隔离 38/38、加载态及实际入口桌面/390 走查完成，用户验收通过；同步任务结束后已同模式重启 8765，清除 `buildChanged` 并加载最终构建。2026-12-23 反馈修订：筛选弹窗支持宽度调整并持久化；弹窗底栏改为左侧“清除筛选”、右侧“导出 N”与主按钮“完成”，补齐导出计数入口；隔离实例 57/57 走查通过，实际入口 8765 已同模式重启并加载最新构建，用户验收通过；2026-12-24 按 [SPEC-0036](../specs/0036-dual-filter-entry.md) 将组件泛化为共享 `ColumnFilterPopover`/`FilterPopoverFooter`/`FilterGroupTabsPanel` 并保留域名配置与存储键，域名页新增独立 Cloudflare 条件层（两层 AND），详见 [dual-filter-entry.md](dual-filter-entry.md)）
 - 日期：2026-12-23
 - 关联：[域名列表列头多选筛选设计](domain-column-filters.md)、[域名筛选器统一搜索与全选/反选设计](domain-filter-search-bulk.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[SPEC-0031](../specs/0031-filter-popover-fixed-frame.md)
 
@@ -8,9 +8,9 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 参考实现 | 项目内 [`FilterOptionList.tsx`](../../apps/web/src/components/table/FilterOptionList.tsx)、[`ColumnFilterPopover.tsx`](../../apps/web/src/components/table/ColumnFilterPopover.tsx)、[`DomainFilterPanel.tsx`](../../apps/web/src/components/DomainFilterPanel.tsx)、[`FilterPopoverFooter.tsx`](../../apps/web/src/components/table/FilterPopoverFooter.tsx)、[`useAnchoredPopover.ts`](../../apps/web/src/components/useAnchoredPopover.ts) 与 [`DisplayPanel.tsx`](../../apps/web/src/components/DisplayPanel.tsx) 的页签/三段式；宽度调整沿用 [`ColumnResizer.tsx`](../../apps/web/src/components/table/ColumnResizer.tsx) 的拖动/键盘/双击/Enter/Esc 语义并抽为 [`PopoverResizeHandle.tsx`](../../apps/web/src/components/PopoverResizeHandle.tsx) 与 [`popover-width.ts`](../../apps/web/src/lib/popover-width.ts)；外部样式参考用户提供的 [WPS 在线表格筛选面板](https://www.kdocs.cn/l/csU1hRED7aEA) 的布局与图标化按钮风格（仅观察结构与交互，不复制数据与视觉资产） |
+| 参考实现 | 项目内 [`FilterOptionList.tsx`](../../apps/web/src/components/table/FilterOptionList.tsx)、[`ColumnFilterPopover.tsx`](../../apps/web/src/components/table/ColumnFilterPopover.tsx)、[`FilterGroupTabsPanel.tsx`](../../apps/web/src/components/table/FilterGroupTabsPanel.tsx)、[`FilterPopoverFooter.tsx`](../../apps/web/src/components/table/FilterPopoverFooter.tsx)、[`useAnchoredPopover.ts`](../../apps/web/src/components/useAnchoredPopover.ts) 与 [`DisplayPanel.tsx`](../../apps/web/src/components/DisplayPanel.tsx) 的页签/三段式；宽度调整沿用 [`ColumnResizer.tsx`](../../apps/web/src/components/table/ColumnResizer.tsx) 的拖动/键盘/双击/Enter/Esc 语义并抽为 [`PopoverResizeHandle.tsx`](../../apps/web/src/components/PopoverResizeHandle.tsx) 与 [`popover-width.ts`](../../apps/web/src/lib/popover-width.ts)；外部样式参考用户提供的 [WPS 在线表格筛选面板](https://www.kdocs.cn/l/csU1hRED7aEA) 的布局与图标化按钮风格（仅观察结构与交互，不复制数据与视觉资产） |
 | 复用原语 | `AnchoredPopover`/`useAnchoredPopover`（定位、翻转、抽屉避让、外部与 Esc 关闭、可选宽度调整）、`.popover-panel`/`.popover-body`/`.panel-actions`、`.column-filter-search*`、`.filter-option-list`/`.filter-option*`、`.import-tabs`/`.import-tab`/`.import-tab-count`、`.btn`/`.btn-primary`/`.btn-secondary btn-sm`/`.btn-ghost`、`.icon-btn`、`applyFilterSelection`、`normalizeOrderedFilterValues`、`setDomainFilterParam` |
-| 新增/扩展共享层 | `--filter-popover-height: 380px` 固定外框；`.filter-option-actions` 图标化分段操作栏（三态全选、反选两项）；`.filter-option-body` 唯一滚动清单与 `scrollbar-gutter: stable`；`.filter-option-row`/`.filter-option-only` 悬停/键盘焦点快捷按钮“仅看此项”；`.domain-filter-tabs`/`.domain-filter-tabpanel` 字段页签；`FilterPopoverFooter` 共享底栏（左侧清除筛选、右侧导出计数与完成）；`AnchoredPopover` 可选 `resize` 配置与 `PopoverResizeHandle`、`.popover-resize-handle`、`popover-width.ts` 纯函数（读取/夹取/保存/清除宽度）；`useAnchoredPopover` 观察 `documentElement`/`body` 尺寸变化处理页面布局位移 |
+| 新增/扩展共享层 | `--filter-popover-height: 380px` 固定外框；`.filter-option-actions` 图标化分段操作栏（三态全选、反选两项）；`.filter-option-body` 唯一滚动清单与 `scrollbar-gutter: stable`；`.filter-option-row`/`.filter-option-only` 悬停/键盘焦点快捷按钮“仅看此项”；`.filter-group-tabs`/`.filter-group-tabpanel` 字段页签；`FilterPopoverFooter` 共享底栏（左侧清除筛选、右侧导出计数与完成）；`AnchoredPopover` 可选 `resize` 配置与 `PopoverResizeHandle`、`.popover-resize-handle`、`popover-width.ts` 纯函数（读取/夹取/保存/清除宽度）；`useAnchoredPopover` 观察 `documentElement`/`body` 尺寸变化处理页面布局位移 |
 | 与参考实现的差异 | WPS 面板包含升序/降序/颜色排序、按颜色/按条件页签、重复项/唯一项、协作可见性与导出到新表，本应用只保留高频轻量筛选能力，不重复表头排序；固定高度按本应用密度取 380px（视口不足时由锚定可用高度夹取），宽度默认列头 320px、窄屏字段页签面板 520px，用户可拖动或键盘调整并持久化（列头 280–720、窄屏 360–760）；不包含颜色/条件筛选、面板内排序、重复项/唯一项、协作选项；导出按钮打开页面既有导出范围弹层（预选当前筛选与 XLSX），不新建导出管线、不直接下载 |
 
 ## 目标与用户结果
@@ -29,7 +29,7 @@
 
 ### 固定外框与滚动归属
 
-- `.column-filter-panel` 与 `.domain-filter-panel` 共用 `--filter-popover-height: 380px`，并沿用 `useAnchoredPopover` 写入的视口可用 `max-height`：普通视口统一为 380px；视口更矮（如 320×720 或上方翻转）时按可用高度夹取，不越出视口。1280×800 出现筛选 chips 后表格下移，可用高度仍大于 380px，四列筛选保持同高。
+- `.column-filter-panel` 与 `.filter-group-panel` 共用 `--filter-popover-height: 380px`，并沿用 `useAnchoredPopover` 写入的视口可用 `max-height`：普通视口统一为 380px；视口更矮（如 320×720 或上方翻转）时按可用高度夹取，不越出视口。1280×800 出现筛选 chips 后表格下移，可用高度仍大于 380px，四列筛选保持同高。
 - 结构固定为：顶部操作区（列头气泡为全选/反选操作栏；窄屏为字段页签 + 当前字段操作栏）→ 搜索框 → 错误提示（如有）→ 唯一纵向滚动 `.popover-body.filter-option-body` → 固定底栏 `.filter-popover-footer`。`.filter-option-body` 使用 `min-height: 0`、`overscroll-behavior: contain` 与 `scrollbar-gutter: stable`，不出现第二层纵向滚动。
 - 背景 facets 刷新保留上一份计数与清单，外观与滚动位置不变；首次加载时外框仍为 380px，操作栏显示 `全选(…)` 并禁用全选/反选，搜索框可见，列表区显示“正在加载出现次数…”；错误态保留错误提示与重试及可勾选兜底清单；无匹配显示“没有匹配的选项”并禁用全选/反选。
 
@@ -52,7 +52,7 @@
 
 ### 窄屏分组筛选面板
 
-- 顶部标题“筛选域名”移除，改为 4 个字段页签（`.import-tabs.domain-filter-tabs`：域名状态 / 账号状态 / 注册商 / 账号），激活页签用主色下划线与加粗文字；已有选择的页签显示计数徽标。页签使用 `role="tablist"`/`tab`/`tabpanel`、`aria-selected`、`aria-controls`、`aria-labelledby`、`hidden` 与 roving `tabIndex`，支持左右方向键、Home、End 切换并回焦页签。
+- 顶部标题“筛选域名”移除，改为 4 个字段页签（`.import-tabs.filter-group-tabs`：域名状态 / 账号状态 / 注册商 / 账号），激活页签用主色下划线与加粗文字；已有选择的页签显示计数徽标。页签使用 `role="tablist"`/`tab`/`tabpanel`、`aria-selected`、`aria-controls`、`aria-labelledby`、`hidden` 与 roving `tabIndex`，支持左右方向键、Home、End 切换并回焦页签。
 - 一次只显示当前字段页签面板（其余面板 `hidden` 且 CSS 隐藏）；每个面板复用同一 `FilterOptionList`：顶部图标化操作栏（全选/反选当前可见选项）→ 搜索框 → 唯一滚动值清单。切换页签保留各字段已选值与搜索词。
 - 底栏固定为左侧“清除筛选”（无任何字段已选时禁用；点击清空所有字段筛选并保持面板打开）与右侧“导出 N”（当前筛选结果总数；点击关闭面板并打开导出范围弹层，预选“当前筛选”与 XLSX）与主按钮“完成”。面板默认 520px，支持与列头相同的宽度调整；`<=360px` 视口下字段页签切换为 2×2 网格，不出现页签横向滚动条与页面横向溢出。
 
@@ -92,7 +92,7 @@ flowchart TB
 
 ## 失败与回滚
 
-- 不涉及后端、数据库、URL 参数或导出契约变更；回滚范围是 `AnchoredPopover`、`PopoverResizeHandle`、`popover-width.ts`、`FilterPopoverFooter`、`FilterOptionList`、`ColumnFilterPopover`、`DomainFilterPanel`、`FilterPanel`、`DomainsPage`、`styles.css` 与相关文档/测试。
+- 不涉及后端、数据库、URL 参数或导出契约变更；回滚范围是 `AnchoredPopover`、`PopoverResizeHandle`、`popover-width.ts`、`FilterPopoverFooter`、`FilterOptionList`、`ColumnFilterPopover`、`FilterGroupTabsPanel`、`FilterPanel`、`DomainsPage`、`styles.css` 与相关文档/测试。
 - 宽度 localStorage 缺失/损坏/越界时回退默认并夹取；拖动取消/页面隐藏恢复拖动前宽度；视口或抽屉边界变窄时自动夹取面板宽度并保持按钮在面板内；点外部/Esc 关闭不受宽度调整影响。
 - 首次 facets 加载/错误/无匹配均保留 380px 外框与固定操作区；错误时显示重试与兜底勾选，不伪造计数；搜索清空回焦输入框，面板关闭按既有 Esc/点外/完成规则保留已生效选择。
 - 导出结果为空时按钮禁用并说明原因；导出弹层保持既有失败/取消/重试行为；筛选清空不关闭面板、不改变其他字段筛选（列头清当前字段，窄屏清全部字段）。

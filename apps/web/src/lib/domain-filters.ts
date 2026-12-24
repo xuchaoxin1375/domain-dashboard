@@ -1,15 +1,27 @@
 import {
+  createFilterConditionSpec,
   DOMAIN_ACCOUNT_DISPLAY_STATUSES,
   DOMAIN_BUCKET_FILTERS,
   DOMAIN_EXPIRY_FILTERS,
+  DOMAIN_FILTER_FIELD_CONFIGS,
+  DOMAIN_FILTER_OPERATOR_LABELS,
+  DOMAIN_FILTER_SPEC,
   DOMAIN_SORTS,
   type DomainAccountDisplayStatus,
   type DomainBucketFilter,
   type DomainExpiryFilter,
+  type DomainFilterField,
+  type DomainFilterState,
   type DomainListQuery,
   type DomainSort,
   type DomainSummary,
+  domainFilterQueryValues,
+  domainFilterStateFromQueryInput,
+  type FilterConditionFieldConfig,
+  type FilterConditionSpec,
   type ListPageSize,
+  MAX_DOMAIN_FILTER_CONDITIONS,
+  matchesDomainConditionState,
   matchesDomainExpiry,
   NORMALIZED_STATUSES,
   PROVIDERS,
@@ -127,6 +139,11 @@ export function readDomainFilters(
   params: URLSearchParams,
   defaultPageSize: ListPageSize,
 ): DomainListQuery {
+  const conditionState = domainFilterStateFromQueryInput({
+    condition: params.getAll("condition"),
+    match: params.get("match") ?? undefined,
+  });
+  const conditionValues = domainFilterQueryValues(conditionState);
   return {
     q: params.get("q") ?? "",
     provider: readEnumList(params, "provider", PROVIDERS),
@@ -140,12 +157,114 @@ export function readDomainFilters(
     expiry: readExpiryList(params),
     attention: (params.get("attention") as DomainListQuery["attention"]) ?? undefined,
     bucket: readBucket(params),
+    condition: conditionValues.condition.length > 0 ? conditionValues.condition : undefined,
+    match: conditionValues.match,
     sort: readSort(params),
     order: readOrder(params),
     page: Math.max(1, Number(params.get("page") ?? "1") || 1),
     pageSize: parseListPageSize(params.get("pageSize")) ?? defaultPageSize,
   };
 }
+
+export function readDomainFilterState(
+  filters: Pick<DomainListQuery, "condition" | "match">,
+): DomainFilterState {
+  return domainFilterStateFromQueryInput({
+    condition: filters.condition,
+    match: filters.match,
+  });
+}
+
+export function domainFilterStateQueryValues(state: DomainFilterState): {
+  condition: string[] | undefined;
+  match: "any" | undefined;
+} {
+  const values = domainFilterQueryValues(state);
+  return {
+    condition: values.condition.length > 0 ? values.condition : undefined,
+    match: values.match,
+  };
+}
+
+export function domainFilterStateTouchesField(
+  state: DomainFilterState,
+  field: DomainFilterField,
+): boolean {
+  return state.conditions.some((condition) => condition.field === field);
+}
+
+export function countActiveConditionFilters(
+  filters: Pick<DomainListQuery, "condition" | "match">,
+): number {
+  return readDomainFilterState(filters).conditions.length;
+}
+
+export function hasActiveConditionFilters(
+  filters: Pick<DomainListQuery, "condition" | "match">,
+): boolean {
+  return countActiveConditionFilters(filters) > 0;
+}
+
+const COLUMN_TO_CONDITION_FIELD: Record<DomainColumnFilterKey, DomainFilterField> = {
+  status: "status",
+  accountStatus: "accountStatus",
+  provider: "provider",
+  account: "account",
+};
+
+export function columnFilterConditionField(key: DomainColumnFilterKey): DomainFilterField {
+  return COLUMN_TO_CONDITION_FIELD[key];
+}
+
+export function hasOverlappingConditionForColumn(
+  filters: Pick<DomainListQuery, "condition" | "match">,
+  key: DomainColumnFilterKey,
+): boolean {
+  return domainFilterStateTouchesField(
+    readDomainFilterState(filters),
+    columnFilterConditionField(key),
+  );
+}
+
+export const CONDITION_PANEL_COLUMN_OVERLAP_NOTE =
+  "列筛选也会同时生效，结果需同时满足列筛选与条件筛选。";
+
+export function columnConditionOverlapNote(columnLabel: string): string {
+  return `条件筛选也在约束“${columnLabel}”字段，结果需同时满足两层条件。`;
+}
+
+/**
+ * 生成域名条件面板/摘要使用的字段配置：账号字段选项来自账号列表，并保留
+ * 当前生效/草稿中不在列表的账号 ID（显示原始 ID），避免链接或临时刷新丢值。
+ */
+export function createDomainFilterSpec(
+  accounts: readonly { id: string; label: string }[],
+  extraAccountIds: readonly string[] = [],
+): FilterConditionSpec<DomainFilterField> {
+  const accountValues = new Set<string>();
+  const options = accounts
+    .filter((account) => {
+      if (accountValues.has(account.id)) return false;
+      accountValues.add(account.id);
+      return true;
+    })
+    .map((account) => ({ value: account.id, label: account.label }));
+  for (const id of extraAccountIds) {
+    const value = id.trim();
+    if (!value || accountValues.has(value)) continue;
+    accountValues.add(value);
+    options.push({ value, label: `${value}（不在当前账号列表）` });
+  }
+  const fields: FilterConditionFieldConfig<DomainFilterField>[] = DOMAIN_FILTER_FIELD_CONFIGS.map(
+    (config) => (config.field === "account" ? { ...config, options } : config),
+  );
+  return createFilterConditionSpec(fields, {
+    maxConditions: MAX_DOMAIN_FILTER_CONDITIONS,
+    operatorLabels: DOMAIN_FILTER_OPERATOR_LABELS,
+  });
+}
+
+export { DOMAIN_FILTER_SPEC, type DomainFilterField, type DomainFilterState };
 
 /** 写入重复 query 参数；空值/空数组会删除该参数，其余情况按数组顺序 append。 */
 export function setDomainFilterParam(
@@ -264,6 +383,11 @@ export function matchesDomainClientFilters(
     );
     if (!matched) return false;
   }
+  const conditionState = domainFilterStateFromQueryInput({
+    condition: filters.condition,
+    match: filters.match,
+  });
+  if (!matchesDomainConditionState(domain, conditionState, now)) return false;
   return true;
 }
 

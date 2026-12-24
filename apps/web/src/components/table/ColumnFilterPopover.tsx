@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PopoverWidthConfig } from "../../lib/popover-width.js";
 import { AnchoredPopover, type PopoverDismissReason } from "../AnchoredPopover.js";
 import { type ColumnFilterOption, FilterOptionList } from "./FilterOptionList.js";
@@ -5,8 +6,8 @@ import { FilterPopoverFooter } from "./FilterPopoverFooter.js";
 
 export type { ColumnFilterOption } from "./FilterOptionList.js";
 
-const COLUMN_FILTER_RESIZE = {
-  storageKey: "domain-dashboard.filter-popover-width:column",
+export const DEFAULT_COLUMN_FILTER_RESIZE = {
+  storageKey: "filter-popover-width:column",
   label: "调整筛选面板宽度",
   defaultWidth: 320,
   minWidth: 280,
@@ -14,8 +15,8 @@ const COLUMN_FILTER_RESIZE = {
 } satisfies PopoverWidthConfig;
 
 /**
- * 列头筛选气泡：无重复标题，头部是图标化快捷操作（全选/反选），紧接固定搜索与
- * 唯一滚动的复选值清单，底栏左侧清除筛选、右侧导出计数与“完成”。勾选即时生效。
+ * 通用列头值筛气泡：固定外框与唯一滚动值清单，底栏清除筛选、可选导出计数与完成。
+ * 宿主按需传入 resize 存储配置、导出回调与层重叠说明；无重复标题。
  */
 export function ColumnFilterPopover({
   columnLabel,
@@ -28,9 +29,12 @@ export function ColumnFilterPopover({
   onClose,
   exportCount,
   onExport,
+  entityNoun = "条目",
   loading = false,
   error = null,
   onRetry,
+  resize = DEFAULT_COLUMN_FILTER_RESIZE,
+  notice,
 }: {
   columnLabel: string;
   anchorRef: { readonly current: HTMLElement | null };
@@ -40,19 +44,22 @@ export function ColumnFilterPopover({
   onSelectionChange: (ids: readonly string[]) => void;
   onClear: () => void;
   onClose: (reason?: PopoverDismissReason) => void;
-  exportCount: number;
-  onExport: () => void;
+  exportCount?: number;
+  onExport?: () => void;
+  entityNoun?: string;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  resize?: PopoverWidthConfig;
+  notice?: ReactNode;
 }) {
   return (
     <AnchoredPopover
       className="column-filter-panel"
       label={`筛选${columnLabel}`}
       anchorRef={anchorRef}
-      maxWidth={COLUMN_FILTER_RESIZE.defaultWidth}
-      resize={COLUMN_FILTER_RESIZE}
+      maxWidth={resize.defaultWidth}
+      resize={resize}
       onDismiss={(reason) => onClose(reason)}
     >
       <FilterOptionList
@@ -64,6 +71,7 @@ export function ColumnFilterPopover({
         loading={loading}
         error={error}
         onRetry={onRetry}
+        notice={notice}
       />
       <FilterPopoverFooter
         className="column-filter-actions"
@@ -72,6 +80,7 @@ export function ColumnFilterPopover({
         summary={selected.length > 0 ? `已选 ${selected.length} 项` : "未选择值"}
         exportCount={exportCount}
         onExport={onExport}
+        entityNoun={entityNoun}
         onDone={() => onClose()}
       />
     </AnchoredPopover>

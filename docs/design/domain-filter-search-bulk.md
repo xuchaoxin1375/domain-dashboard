@@ -8,7 +8,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 参考实现 | [`FilterOptionList.tsx`](../../apps/web/src/components/table/FilterOptionList.tsx) 的复选值清单、值搜索与加载/错误/空态；[`ColumnFilterPopover.tsx`](../../apps/web/src/components/table/ColumnFilterPopover.tsx) 与 [`DomainFilterPanel.tsx`](../../apps/web/src/components/DomainFilterPanel.tsx) 的锚定气泡三段式；[`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 的 URL 多值写入与 facets 刷新 |
+| 参考实现 | [`FilterOptionList.tsx`](../../apps/web/src/components/table/FilterOptionList.tsx) 的复选值清单、值搜索与加载/错误/空态；[`ColumnFilterPopover.tsx`](../../apps/web/src/components/table/ColumnFilterPopover.tsx) 与 [`FilterGroupTabsPanel.tsx`](../../apps/web/src/components/table/FilterGroupTabsPanel.tsx) 的锚定气泡三段式；[`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 的 URL 多值写入与 facets 刷新 |
 | 复用原语 | `AnchoredPopover`、`.column-filter-search*`、`.filter-option-list`/`.filter-option*`、`.panel-actions`、`.btn btn-secondary btn-sm`、`setDomainFilterParam`、`toggleOrderedFilterValue`、`useDomainFacets` 的 `placeholderData` |
 | 新增/扩展共享层 | `FilterOptionList` 移除 `searchableThreshold`，始终渲染搜索框；提供三态全选 checkbox、反选与 `onSelectionChange(ids)` 批量回调；`ColumnFilterPopover`/`DomainFilterGroup` 透传 `onSelectionChange`；`domain-filters.ts` 新增 `normalizeOrderedFilterValues` 供批量结果一次规范化写入。2026-12-23 布局增强将批量控件迁入固定图标化操作栏 `.filter-option-actions`，新增行级“仅看此项”、窄屏字段页签与固定 380px 外框，详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)；反馈修订又将操作栏收敛为“全选(N)/反选”两列，清除筛选移至共享底栏左下角（`FilterPopoverFooter`），并增加筛选弹窗宽度调整与导出计数入口 |
 | 与参考实现的差异 | 搜索框不再按候选数量决定显隐，所有列头筛选与窄屏分组筛选统一始终显示；全选/反选只操作当前搜索过滤后可见的选项，搜索外已选值保留；批量动作只触发一次 URL 更新，不影响原有单行勾选、清空、chips、facets 计数与关闭回焦语义 |

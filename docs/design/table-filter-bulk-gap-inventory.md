@@ -1,6 +1,6 @@
 ## 表格筛选与批量操作差距清单与方案
 
-- 状态：Draft(2026-12-19 待确认 P1/P2 优先级；P0 账号同步链路已按 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md) 实现并验证)
+- 状态：Draft(2026-12-19 待确认 P1/P2 优先级；P0 账号同步链路已按 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md) 实现并验证；2026-12-24 域名页已按 [SPEC-0036](../specs/0036-dual-filter-entry.md) 升级为 Excel 默认层 + Cloudflare 条件层双入口，不再受本清单‘单入口’历史判断限制)
 - 日期：2026-12-19
 - 关联：[前端表格设计与开发规范](frontend-table-design.md)、[设计令牌与组件规则](../../DESIGN.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[SPEC-0015：账号筛选与批量同步操作](../specs/0015-account-sync-filters-bulk.md)
 - 范围：当前已上线页面与弹窗中的表格/类表格列表(含导入预览、选择器、账单与批次列表)；不含 `/design/table-lab` 设计实验页与纯展示卡片。评估维度为搜索、筛选、排序、分页、选择范围、批量动作、确认与失败反馈，不把“功能数量多”本身当作目标。
@@ -25,7 +25,7 @@
 | 操作表 | 查找表 + 选择列/粘性列 + 底部批量条 + 范围说明 + 部分失败与重试 | 完整网格编辑、无理由的虚拟化 |
 | 工作台表 | 操作表 + 多条件筛选器/筛选面板 + 列显隐/顺序 + 草稿与冲突处理 | 无业务理由的装饰性能力 |
 
-- 一张表只保留一种主查找形态：账号页等页面级操作表沿用 **Cloudflare 风格工具栏**(搜索 + 筛选面板 + 生效条件 chips + 表头排序)；域名表按用户确认改为 **Excel 轻量版列头多选筛选**(列头漏斗 + 固定 380px 高度面板：图标化操作栏 全选(N)/反选、底栏左下角清除筛选与右侧导出计数/完成、始终显示的值搜索/唯一滚动复选清单/出现次数、行悬停“仅看此项”，勾选即时生效；顶部保留全局搜索、分类、表头排序与生效条件 chips；≤800px 卡片保留工具栏字段页签筛选入口)，不再叠加顶部 5 字段草稿/应用筛选面板，也不再在其表头叠加第二套筛选入口。详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)、[域名列表列头多选筛选设计](domain-column-filters.md)、[域名筛选器统一搜索与全选/反选设计](domain-filter-search-bulk.md) 与 [SPEC-0028](../specs/0028-domain-column-filters.md)、[SPEC-0030](../specs/0030-domain-filter-bulk-actions.md)、[SPEC-0031](../specs/0031-filter-popover-fixed-frame.md)。
+- 默认按主任务选择一种主入口；账号页采用 Cloudflare 完整版，域名页以 Excel 轻量版列头层为普通标准默认，并按 [双筛选入口设计](dual-filter-entry.md) / [SPEC-0036](../specs/0036-dual-filter-entry.md) 增加 Cloudflare 工具栏条件层（两层 AND 且共享 URL/分面/导出），不再视为互斥。详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)、[域名列表列头多选筛选设计](domain-column-filters.md)、[域名筛选器统一搜索与全选/反选设计](domain-filter-search-bulk.md) 与 [SPEC-0028](../specs/0028-domain-column-filters.md)、[SPEC-0030](../specs/0030-domain-filter-bulk-actions.md)、[SPEC-0031](../specs/0031-filter-popover-fixed-frame.md)。
 - 简单列表可以直接用下拉即时筛选；条件超过少量或需要草稿/应用分离时，使用共享 `FilterPanel`（`AnchoredPopover` 锚定三段式气泡：固定标题、唯一滚动 `.popover-body` 字段网格、固定取消/应用底栏）+ `.filter-grid` + chips，与 [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx) 保持一致，规范见 [锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)。
 - 选择范围必须写清“当前页 / 当前筛选全部 / 全部已选”；跨筛选保留选择时显示隐藏已选数量；目标在确认前冻结为快照。
 
@@ -48,7 +48,7 @@
 
 ### 共性规则与设计约束
 
-- **查找入口**：每张表只保留一种主查找形态；账号页等使用统一工具栏筛选面板(草稿与已应用分离，关闭不偷偷应用)，域名表使用列头多选筛选(勾选/清空即时生效，字段内 OR、字段间 AND，最多值/计数来自 `/domains/facets`，关闭不回滚)；生效条件均用 chips 展示并支持按字段清除/全部清除；筛选、搜索、排序变化回到第 1 页；状态写入 URL，刷新与返回可还原，旧单值参数兼容。
+- **查找入口**：默认按主任务选主查找形态；域名页保留 Excel 列头多选即时筛选为普通标准默认层，并可叠加独立 Cloudflare 工具栏条件层（两层 AND、统一摘要/清除/URL/API `condition`+`match`）；账号页等使用通用 Cloudflare 条件面板（草稿与应用分离，关闭不偷偷应用）。
 - **选择与批量**：选择列遵循 44px 粘左 `.col-check`；表头三态 checkbox 的范围在 aria-label 与批量条文案中写清；跨页/跨筛选保留选择时必须显示当前结果外已选数量；只读/不适用行禁用并给出可见原因；批量条停靠在吸底分页表尾上方（表卡片内 sticky，不顶离表尾、不推动行，滚动到底部归位于表尾上方；详见 [表格分页与底部批量条停靠设计](table-pagination-bottom-dock.md)）。
 - **分页**：所有分页列表复用共享 `TablePagination`（首页/末页始终可点、中间缺口省略号、页码跳转输入；非法输入恢复当前页，越界夹取，单页不显示跳页表单）；分页表尾 sticky 吸底，不改变服务端分页契约。
 - **批量动作**：写入类动作必须明确范围、后果与确认闭环；同步类长任务统一使用现有 `SyncRun` 而不在前端串行调用；服务端负责范围解析与原子校验；部分失败保留可重试状态，不用整表重拉代替局部更新。
