@@ -46,6 +46,13 @@ const PATHS = {
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   fileDown:
     '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>',
+  listCount:
+    '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
+  filterX: '<path d="M3 4h18l-7 8v6l-4 2v-8Z"/><path d="m17 15 4 4"/><path d="m21 15-4 4"/>',
+  sortAsc:
+    '<path d="M11 5h10"/><path d="M11 9h7"/><path d="M11 13h4"/><path d="M5 19V5"/><path d="m2 8 3-3 3 3"/>',
+  sortDesc:
+    '<path d="M11 5h4"/><path d="M11 9h7"/><path d="M11 13h10"/><path d="M5 5v14"/><path d="m2 16 3 3 3-3"/>',
   folder:
     '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>',
   importFile:

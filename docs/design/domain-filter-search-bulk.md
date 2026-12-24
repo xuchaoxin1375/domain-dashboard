@@ -1,6 +1,6 @@
 # 域名筛选器统一搜索与全选/反选设计
 
-- 状态：Implemented（2026-12-23 用户查看效果并验收通过）
+- 状态：Implemented（2026-12-23 用户查看效果并验收通过）；2026-12-24 后续按 [列头值筛选弹窗原型对齐设计](filter-popover-prototype-alignment.md) 与 [SPEC-0039](../specs/0039-filter-popover-prototype-alignment.md) 对齐原型：桌面列头气泡增加可排序列升序/降序条、搜索+原序/名称/计数选项排序、重复项/唯一项与说明浮层、导出菜单（计数 CSV/筛选结果）；窄屏改为原生 `<dialog>` 模态底部抽屉、字段页签、左滑“仅看此项”及 Tab 聚焦等价入口，不再使用锚定分组面板与窄屏宽度持久化。
 - 日期：2026-12-23
 - 关联：[域名列表列头多选筛选设计](domain-column-filters.md)、[SPEC-0028](../specs/0028-domain-column-filters.md)、[SPEC-0030](../specs/0030-domain-filter-bulk-actions.md)、[域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)、[SPEC-0031](../specs/0031-filter-popover-fixed-frame.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)
 

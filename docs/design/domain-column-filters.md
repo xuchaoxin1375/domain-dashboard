@@ -1,6 +1,6 @@
 # 域名列表列头多选筛选设计（简化 Excel 轻量版）
 
-- 状态：Implemented（2026-12-23 按 SPEC-0028 实现并完成自动化/隔离/实际入口验证，用户验收通过；2026-12-23 后续调整：移除“到期”列头漏斗与窄屏分组项，保留到期排序与兼容用 `expiry` URL/API 过滤及可移除 chip；2026-12-23 增强：按 SPEC-0030 统一始终显示搜索框并增加作用于当前可见选项的“全选/反选”；2026-12-23 布局改版：按 SPEC-0031 统一固定 380px 高度、图标化顶部操作栏替代标题、固定搜索与底栏、行悬停“仅看此项”，窄屏改为字段页签面板，详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)；2026-12-23 反馈修订：筛选弹窗支持宽度调整与持久化，底栏改为左下角“清除筛选”+ 右侧“导出 N”（打开既有导出范围弹层预选筛选与 XLSX）+ 主按钮“完成”，顶部操作栏收敛为“全选(N)/反选”；2026-12-24 按 [SPEC-0036](../specs/0036-dual-filter-entry.md) 升级为双入口高标准：本页 Excel 列头值筛保留为普通标准默认层，另增 Cloudflare 工具栏条件层，两层按 AND 叠加并统一摘要/URL/API，详见 [域名列表双筛选入口与可复用筛选原语设计](dual-filter-entry.md)）
+- 状态：Implemented（2026-12-23 按 SPEC-0028 实现并完成自动化/隔离/实际入口验证，用户验收通过；2026-12-23 后续调整：移除“到期”列头漏斗与窄屏分组项，保留到期排序与兼容用 `expiry` URL/API 过滤及可移除 chip；2026-12-23 增强：按 SPEC-0030 统一始终显示搜索框并增加作用于当前可见选项的“全选/反选”；2026-12-23 布局改版：按 SPEC-0031 统一固定 380px 高度、图标化顶部操作栏替代标题、固定搜索与底栏、行悬停“仅看此项”，窄屏改为字段页签面板，详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)；2026-12-23 反馈修订：筛选弹窗支持宽度调整与持久化，底栏改为左下角“清除筛选”+ 右侧“导出 N”（打开既有导出范围弹层预选筛选与 XLSX）+ 主按钮“完成”，顶部操作栏收敛为“全选(N)/反选”；2026-12-24 按 [SPEC-0036](../specs/0036-dual-filter-entry.md) 升级为双入口高标准：本页 Excel 列头值筛保留为普通标准默认层，另增 Cloudflare 工具栏条件层，两层按 AND 叠加并统一摘要/URL/API，详见 [域名列表双筛选入口与可复用筛选原语设计](dual-filter-entry.md)）；2026-12-24 后续按 [列头值筛选弹窗原型对齐设计](filter-popover-prototype-alignment.md) 与 [SPEC-0039](../specs/0039-filter-popover-prototype-alignment.md) 对齐原型：桌面列头气泡增加可排序列升序/降序条、搜索+原序/名称/计数选项排序、重复项/唯一项与说明浮层、导出菜单（计数 CSV/筛选结果）；窄屏改为原生 `<dialog>` 模态底部抽屉、字段页签、左滑“仅看此项”及 Tab 聚焦等价入口，不再使用锚定分组面板与窄屏宽度持久化。
 - 日期：2026-12-23
 - 关联：[SPEC-0028：域名列表列头多选筛选](../specs/0028-domain-column-filters.md)、[前端表格设计与开发规范](frontend-table-design.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[表格筛选与批量操作差距清单与方案](table-filter-bulk-gap-inventory.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 规范依据：`admin-console-design` 技能的 `references/table-operation-styles.md`（表格数据操作风格：Cloudflare、NewAPI、Excel 及轻量变体）中“Excel 轻量版（yacd 类列头筛选）”与“混用规则”；`frontend-design` 技能的 `references/modal-window.md`（弹窗与浮窗结构）中锚定气泡规范。
@@ -24,7 +24,7 @@
 
 ## 非目标
 
-- 不复刻 Excel 完整版：不做按颜色/按条件筛选、重复项/唯一项、面板内排序、升序/降序菜单、分组折叠、导出当前筛选到新表或协作可见性；搜索框已按 SPEC-0030 统一始终显示，“全选/反选”仅作用于当前可见选项并保留搜索外已选值（原非目标已由 [SPEC-0030](../specs/0030-domain-filter-bulk-actions.md) 增强取代）。
+- 不复刻 Excel 完整版：不做按颜色/按条件筛选、分组折叠、导出当前筛选到新表或协作可见性；排序条、选项排序、重复项/唯一项、说明与导出菜单已按 SPEC-0039 纳入（见 [列头值筛选弹窗原型对齐设计](filter-popover-prototype-alignment.md)）；搜索框已按 SPEC-0030 统一始终显示，“全选/反选”仅作用于当前可见选项并保留搜索外已选值（原非目标已由 [SPEC-0030](../specs/0030-domain-filter-bulk-actions.md) 增强取代）。
 - 不新增 TLD、自动续费、锁定、隐私、最后同步、名称服务器等筛选列；本页 Excel 列头层只保留域名状态、账号状态、注册商、账号 4 个筛选入口（到期列头筛选入口已按用户反馈移除，保留兼容查询与 chip）。域名列仍用顶部全局搜索关键词查跨列名称，不在列头做文本条件构建器；双入口的 Cloudflare 条件层字段（含域名文本/到期时间）按 [双筛选入口设计](dual-filter-entry.md) 单独维护。
 - 不改变账号页筛选器（账号页采用 Cloudflare 完整版条件构建器，见 [账号页 Cloudflare 风格条件筛选设计](account-cloudflare-filters.md) 与 [SPEC-0034](../specs/0034-account-cloudflare-filters.md)）；不改变显示选项三页签、列宽/列顺序协议、表格视觉密度、行右键菜单、批量条与详情抽屉。
 - 不改变服务端分页、排序字段、域名分类（`bucket`）口径、`attention` 视图、忽略认证失败账号设置、导出列结构或数据库结构。

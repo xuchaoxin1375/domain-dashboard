@@ -87,3 +87,4 @@
 | [SPEC-0036](0036-dual-filter-entry.md) | 域名列表双筛选入口与可复用筛选原语 | Implemented | 2026-12-24 | [设计说明](../design/dual-filter-entry.md) |
 | [SPEC-0037](0037-domain-list-registry-nameservers.md) | 域名列表注册局名称服务器兜底与缓存 | Implemented | 2026-12-24 | [设计说明](../design/domain-list-registry-nameservers.md) |
 | [SPEC-0038](0038-account-dual-filter-entry.md) | 账号列表双筛选入口（双入口高标准） | Implemented | 2026-12-24 | [设计说明](../design/account-dual-filter-entry.md) |
+| [SPEC-0039](0039-filter-popover-prototype-alignment.md) | 列头值筛选弹窗原型对齐与窄屏底部抽屉 | Implemented | 2026-12-24 | [设计说明](../design/filter-popover-prototype-alignment.md) |

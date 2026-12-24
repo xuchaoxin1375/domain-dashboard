@@ -90,6 +90,7 @@ import {
   type FilterConditionDraft,
   removeFilterConditionAt,
 } from "../lib/filter-conditions.js";
+import { downloadFilterCountsCsv, type FilterCountsExportPayload } from "../lib/filter-export.js";
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { resolveDefaultListPageSize } from "../lib/list-page-size.js";
@@ -115,14 +116,6 @@ const COLUMN_FILTER_RESIZE = {
   defaultWidth: 320,
   minWidth: 280,
   maxWidth: 720,
-} satisfies PopoverWidthConfig;
-
-const GROUP_FILTER_RESIZE = {
-  storageKey: "domain-dashboard.filter-popover-width:group",
-  label: "调整筛选面板宽度",
-  defaultWidth: 520,
-  minWidth: 360,
-  maxWidth: 760,
 } satisfies PopoverWidthConfig;
 
 function expiryLabel(value: string): string {
@@ -290,7 +283,7 @@ export function DomainsPage() {
 
   function closeColumnFilter(key: DomainColumnFilterKey, reason?: PopoverDismissReason) {
     setColumnFilter(null);
-    if (reason !== "outside") {
+    if (reason !== "outside" || isNarrow) {
       window.requestAnimationFrame(() => filterAnchorsRef.current[key]?.focus());
     }
   }
@@ -304,7 +297,7 @@ export function DomainsPage() {
 
   function closeFallbackFilter(reason?: PopoverDismissReason) {
     setFallbackFilterOpen(false);
-    if (reason !== "outside") {
+    if (reason !== "outside" || isNarrow) {
       window.requestAnimationFrame(() => fallbackFilterTriggerRef.current?.focus());
     }
   }
@@ -738,6 +731,41 @@ export function DomainsPage() {
     openExportDialog("xlsx", "filtered");
   }
 
+  function domainColumnSortKey(key: DomainColumnFilterKey): "status" | "provider" | null {
+    switch (key) {
+      case "status":
+        return "status";
+      case "provider":
+        return "provider";
+      default:
+        return null;
+    }
+  }
+
+  function domainColumnSortOrder(key: DomainColumnFilterKey): SortOrder | null {
+    const sortKey = domainColumnSortKey(key);
+    return sortKey && filters.sort === sortKey ? filters.order : null;
+  }
+
+  function sortDomainColumnFromPopover(key: DomainColumnFilterKey, order: SortOrder) {
+    const sortKey = domainColumnSortKey(key);
+    if (!sortKey) return;
+    updateParams({ sort: sortKey, order, page: "1" }, { preservePopovers: true });
+  }
+
+  function exportColumnCounts(payload: FilterCountsExportPayload) {
+    try {
+      const result = downloadFilterCountsCsv({ source: "domains", ...payload });
+      notify(
+        "ok",
+        `已导出「${payload.fieldLabel}」计数 CSV（${result.rowCount} 行）`,
+        result.filename,
+      );
+    } catch (error) {
+      notify("bad", "导出计数失败", error instanceof Error ? error.message : "请稍后重试。");
+    }
+  }
+
   async function doExport() {
     try {
       const result = await exportMutation.mutateAsync({
@@ -1021,6 +1049,9 @@ export function DomainsPage() {
       loading: state.loading,
       error: state.error,
       onRetry: state.onRetry,
+      sortable: Boolean(domainColumnSortKey(meta.key)),
+      sortOrder: domainColumnSortOrder(meta.key),
+      onSortChange: (order: SortOrder) => sortDomainColumnFromPopover(meta.key, order),
     };
   });
 
@@ -1167,7 +1198,9 @@ export function DomainsPage() {
         <ColumnFilterPopover
           key={columnFilter}
           columnLabel={activeColumnFilterMeta.columnLabel}
+          fieldKey={columnFilter}
           anchorRef={activeFilterAnchorRef}
+          narrow={isNarrow}
           options={buildColumnFilterOptions(columnFilter)}
           selected={columnFilterValues(columnFilter)}
           onToggle={(id) => toggleColumnFilterValue(columnFilter, id)}
@@ -1175,7 +1208,8 @@ export function DomainsPage() {
           onClear={() => clearColumnFilter(columnFilter, { preservePopovers: true })}
           onClose={(reason) => closeColumnFilter(columnFilter, reason)}
           exportCount={total}
-          onExport={exportFilteredFromPopover}
+          onExportCounts={exportColumnCounts}
+          onExportResults={exportFilteredFromPopover}
           entityNoun="域名"
           resize={COLUMN_FILTER_RESIZE}
           notice={
@@ -1186,6 +1220,9 @@ export function DomainsPage() {
           loading={activeColumnFilterState.loading}
           error={activeColumnFilterState.error}
           onRetry={activeColumnFilterState.onRetry}
+          sortable={Boolean(domainColumnSortKey(columnFilter))}
+          sortOrder={domainColumnSortOrder(columnFilter)}
+          onSortChange={(order) => sortDomainColumnFromPopover(columnFilter, order)}
         />
       ) : null}
     </div>
@@ -1531,15 +1568,14 @@ export function DomainsPage() {
         ) : null}
         {isNarrow && fallbackFilterOpen ? (
           <FilterGroupTabsPanel
-            anchorRef={fallbackFilterTriggerRef}
             label="筛选域名"
             groups={columnFilterGroups}
             onClose={closeFallbackFilter}
             onClearAll={clearAllColumnFilters}
             exportCount={total}
-            onExport={exportFilteredFromPopover}
+            onExportCounts={exportColumnCounts}
+            onExportResults={exportFilteredFromPopover}
             entityNoun="域名"
-            resize={GROUP_FILTER_RESIZE}
           />
         ) : null}
         {filterOpen ? (

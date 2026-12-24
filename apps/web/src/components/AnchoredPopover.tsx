@@ -24,6 +24,7 @@ export function AnchoredPopover({
   label,
   labelledBy,
   onDismiss,
+  blockDismiss,
   children,
 }: {
   id?: string;
@@ -35,6 +36,8 @@ export function AnchoredPopover({
   label: string;
   labelledBy?: string;
   onDismiss?: (reason: PopoverDismissReason) => void;
+  /** 内层菜单/说明浮层打开时阻止外部 pointerdown 直接关闭整个面板。 */
+  blockDismiss?: () => boolean;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -71,6 +74,8 @@ export function AnchoredPopover({
   });
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
+  const blockDismissRef = useRef(blockDismiss);
+  blockDismissRef.current = blockDismiss;
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent) => {
@@ -83,6 +88,7 @@ export function AnchoredPopover({
       const anchor = anchorRef?.current ?? fallbackAnchorRef?.current ?? null;
       // 触发按钮由自身 click 切换开合，避免在同一次点击中先按外部关闭再被重新打开。
       if (anchor?.contains(target)) return;
+      if (blockDismissRef.current?.()) return;
       dismiss("outside");
     };
     const handleKeyDown = (event: KeyboardEvent) => {

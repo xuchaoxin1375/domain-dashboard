@@ -105,6 +105,7 @@ import {
   toggleOrderedFilterValue,
 } from "../lib/account-filters.js";
 import { accountProfileCellDisplay } from "../lib/account-profile-display.js";
+import { downloadFilterCountsCsv, type FilterCountsExportPayload } from "../lib/filter-export.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import {
@@ -143,13 +144,6 @@ const ACCOUNT_COLUMN_FILTER_RESIZE = {
   defaultWidth: 320,
   minWidth: 280,
   maxWidth: 720,
-} satisfies PopoverWidthConfig;
-const ACCOUNT_GROUP_FILTER_RESIZE = {
-  storageKey: "domain-dashboard.account-filter-popover-width:group",
-  label: "调整筛选面板宽度",
-  defaultWidth: 520,
-  minWidth: 360,
-  maxWidth: 760,
 } satisfies PopoverWidthConfig;
 const ACCOUNT_SYNC_FRESH_NOTE = "未启用全量刷新新鲜度阈值，因此“近期已同步”不会匹配任何账号。";
 
@@ -552,7 +546,7 @@ export function AccountsPage() {
 
   function closeColumnFilter(key: AccountColumnFilterKey, reason?: PopoverDismissReason) {
     setColumnFilter(null);
-    if (reason !== "outside") {
+    if (reason !== "outside" || isNarrow) {
       window.requestAnimationFrame(() => filterAnchorsRef.current[key]?.focus());
     }
   }
@@ -566,7 +560,7 @@ export function AccountsPage() {
 
   function closeFallbackFilter(reason?: PopoverDismissReason) {
     setFallbackFilterOpen(false);
-    if (reason !== "outside") {
+    if (reason !== "outside" || isNarrow) {
       window.requestAnimationFrame(() => fallbackFilterTriggerRef.current?.focus());
     }
   }
@@ -918,6 +912,27 @@ export function AccountsPage() {
     updateParams({ sort: key, order: nextOrder, page: "1" });
   }
 
+  function accountColumnSortOrder(key: AccountColumnFilterKey): AccountSortOrder | null {
+    return filters.sort === key ? filters.order : null;
+  }
+
+  function sortAccountColumnFromPopover(key: AccountColumnFilterKey, order: AccountSortOrder) {
+    updateParams({ sort: key, order, page: "1" }, { preservePopovers: true });
+  }
+
+  function exportColumnCounts(payload: FilterCountsExportPayload) {
+    try {
+      const result = downloadFilterCountsCsv({ source: "accounts", ...payload });
+      notify(
+        "ok",
+        `已导出「${payload.fieldLabel}」计数 CSV（${result.rowCount} 行）`,
+        result.filename,
+      );
+    } catch (error) {
+      notify("bad", "导出计数失败", error instanceof Error ? error.message : "请稍后重试。");
+    }
+  }
+
   async function exportAccountsNow(format: AccountExportFormat = "xlsx") {
     if (filteredAccounts.length === 0 || exportAccountsMutation.isPending) return;
     try {
@@ -1016,6 +1031,9 @@ export function AccountsPage() {
       onToggle: (id: string) => toggleColumnFilterValue(meta.key, id),
       onSelectionChange: (ids: readonly string[]) => setColumnFilterValues(meta.key, ids),
       notice: syncFreshColumnNote(meta.key),
+      sortable: true,
+      sortOrder: accountColumnSortOrder(meta.key),
+      onSortChange: (order: AccountSortOrder) => sortAccountColumnFromPopover(meta.key, order),
     };
   });
   const conditionNoticeNotes: string[] = [];
@@ -1382,15 +1400,14 @@ export function AccountsPage() {
         ) : null}
         {isNarrow && fallbackFilterOpen ? (
           <FilterGroupTabsPanel
-            anchorRef={fallbackFilterTriggerRef}
             label="筛选账号"
             groups={columnFilterGroups}
             onClose={closeFallbackFilter}
             onClearAll={clearAllColumnFilters}
             exportCount={total}
-            onExport={exportFilteredFromPopover}
+            onExportCounts={exportColumnCounts}
+            onExportResults={exportFilteredFromPopover}
             entityNoun="账号"
-            resize={ACCOUNT_GROUP_FILTER_RESIZE}
           />
         ) : null}
         {displayOpen ? (
@@ -1864,7 +1881,9 @@ export function AccountsPage() {
         <ColumnFilterPopover
           key={columnFilter}
           columnLabel={activeColumnFilterMeta.columnLabel}
+          fieldKey={columnFilter}
           anchorRef={activeFilterAnchorRef}
+          narrow={isNarrow}
           options={buildColumnFilterOptions(columnFilter)}
           selected={columnFilterValues(columnFilter)}
           onToggle={(id) => toggleColumnFilterValue(columnFilter, id)}
@@ -1872,10 +1891,14 @@ export function AccountsPage() {
           onClear={() => clearColumnFilter(columnFilter, { preservePopovers: true })}
           onClose={(reason) => closeColumnFilter(columnFilter, reason)}
           exportCount={total}
-          onExport={exportFilteredFromPopover}
+          onExportCounts={exportColumnCounts}
+          onExportResults={exportFilteredFromPopover}
           entityNoun="账号"
           resize={ACCOUNT_COLUMN_FILTER_RESIZE}
           notice={columnFilterNotices(columnFilter)}
+          sortable
+          sortOrder={accountColumnSortOrder(columnFilter)}
+          onSortChange={(order) => sortAccountColumnFromPopover(columnFilter, order)}
         />
       ) : null}
 

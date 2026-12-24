@@ -1,20 +1,59 @@
-import { type ReactNode, useId, useRef, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import {
+  type ColumnFilterOption,
+  filterOptionCountsAvailable,
+  filterOptionIdsByCount,
+  filterVisibleFilterOptions,
+  type OptionSortState,
+  selectableFilterOptions,
+  sortFilterOptions,
+} from "../../lib/filter-option-utils.js";
 import { applyFilterSelection } from "../../lib/filter-selection.js";
 import { Icon } from "../../lib/icons.js";
+import { FilterHelpPopover } from "./FilterHelpPopover.js";
+import { FilterOptionBulkBar } from "./FilterOptionBulkBar.js";
 import { FilterOptionRow } from "./FilterOptionRow.js";
+import { FilterSortBar } from "./FilterSortBar.js";
 
-export interface ColumnFilterOption {
-  id: string;
+export type { ColumnFilterOption } from "../../lib/filter-option-utils.js";
+
+export interface FilterOptionListProps {
   label: string;
-  count?: number;
-  disabled?: boolean;
-  disabledReason?: string;
+  options: readonly ColumnFilterOption[];
+  selected: readonly string[];
+  onToggle: (id: string) => void;
+  onSelectionChange: (ids: readonly string[]) => void;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  notice?: ReactNode;
+  narrow?: boolean;
+  active?: boolean;
+  sortable?: boolean;
+  sortOrder?: "asc" | "desc" | null;
+  onSortChange?: (order: "asc" | "desc") => void;
+  helpOpen?: boolean;
+  onToggleHelp?: () => void;
+  onCloseHelp?: () => void;
+  helpButtonRef?: RefObject<HTMLButtonElement | null>;
+}
+
+function cssEscape(value: string): string {
+  if (typeof window !== "undefined" && window.CSS?.escape) return window.CSS.escape(value);
+  return value.replace(/["\\]/g, "\\$&");
 }
 
 /**
- * 列头/窄屏筛选共用的值清单：固定图标化操作栏（全选/反选）与搜索框、唯一滚动的复选值清单。
- * 全选/反选只作用于当前搜索可见的可选选项；单行悬停或键盘聚焦时提供“仅看此项”快捷筛选。
- * 清除筛选统一位于底栏左下角，由 FilterPopoverFooter 提供。
+ * 列头/窄屏筛选共用的值清单：可选表格排序条、搜索+原序/名称/计数排序、
+ * 全选/反选/重复项/唯一项/说明、唯一滚动复选值清单与桌面悬停/窄屏左滑“仅看此项”。
  */
 export function FilterOptionList({
   label,
@@ -26,105 +65,177 @@ export function FilterOptionList({
   error = null,
   onRetry,
   notice,
-}: {
-  label: string;
-  options: readonly ColumnFilterOption[];
-  selected: readonly string[];
-  onToggle: (id: string) => void;
-  onSelectionChange: (ids: readonly string[]) => void;
-  loading?: boolean;
-  error?: string | null;
-  onRetry?: () => void;
-  notice?: ReactNode;
-}) {
+  narrow = false,
+  active = true,
+  sortable = false,
+  sortOrder = null,
+  onSortChange,
+  helpOpen = false,
+  onToggleHelp,
+  onCloseHelp,
+  helpButtonRef,
+}: FilterOptionListProps) {
   const [query, setQuery] = useState("");
+  const [optionSort, setOptionSort] = useState<OptionSortState | null>(null);
+  const [swipedRowId, setSwipedRowId] = useState<string | null>(null);
+  const [snapCloseId, setSnapCloseId] = useState<string | null>(null);
+  const snapTimerRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
   const searchId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const listBodyRef = useRef<HTMLDivElement>(null);
-  const selectedSet = new Set(selected);
-  // 只读加载态不渲染回退/全量选项；数据就绪后再一次性给出最终清单，避免选项数量与加载行
-  // 在勾选刷新时来回插入/移除造成布局跳动。错误态仍保留可勾选的回退清单。
+
   const showLoading = loading && !error;
-  const needle = query.trim().toLowerCase();
-  const visibleOptions = needle
-    ? options.filter(
-        (option) =>
-          option.label.toLowerCase().includes(needle) || option.id.toLowerCase().includes(needle),
-      )
-    : options;
-  const selectableVisibleOptions = visibleOptions.filter((option) => !option.disabled);
-  const selectableVisibleIds = selectableVisibleOptions.map((option) => option.id);
-  const visibleSelectedCount = selectableVisibleIds.reduce(
-    (count, id) => (selectedSet.has(id) ? count + 1 : count),
-    0,
-  );
-  const allVisibleSelected =
-    selectableVisibleIds.length > 0 && visibleSelectedCount === selectableVisibleIds.length;
-  const someVisibleSelected = visibleSelectedCount > 0 && !allVisibleSelected;
+  const hasError = Boolean(error);
+  const countsAvailable = !loading && !hasError && filterOptionCountsAvailable(options);
+  const filteredOptions = filterVisibleFilterOptions(options, query);
+  const visibleOptions = sortFilterOptions(filteredOptions, optionSort);
+  const selectableVisible = selectableFilterOptions(visibleOptions);
+  const selectableVisibleIds = selectableVisible.map((option) => option.id);
+  const selectedSet = new Set(selected);
   const emptyMessage =
     options.length === 0
       ? "当前范围内没有可选值"
-      : needle && visibleOptions.length === 0
+      : query.trim() && filteredOptions.length === 0
         ? "没有匹配的选项"
         : null;
 
-  function updateQuery(next: string) {
-    setQuery(next);
-    // 搜索词变化时回到列表顶部，避免停留在旧结果的滚动位置看不到前几条匹配项。
+  useEffect(() => {
+    return () => {
+      if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (narrow) return;
+    setSwipedRowId(null);
+    setSnapCloseId(null);
+  }, [narrow]);
+
+  useEffect(() => {
+    if (!active) return;
+    setSwipedRowId(null);
+    setSnapCloseId(null);
+    if (listBodyRef.current) listBodyRef.current.scrollTop = 0;
+  }, [active]);
+
+  function clearSnapClose() {
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
+    setSnapCloseId((current) => (current === null ? current : null));
+  }
+
+  function markSnapClose(optionId: string) {
+    if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
+    setSnapCloseId(optionId);
+    snapTimerRef.current = window.setTimeout(() => {
+      snapTimerRef.current = null;
+      setSnapCloseId((current) => (current === optionId ? null : current));
+    }, 170);
+  }
+
+  function resetScroll() {
     if (listBodyRef.current) listBodyRef.current.scrollTop = 0;
   }
 
+  function updateQuery(next: string) {
+    setQuery(next);
+    setSwipedRowId(null);
+    clearSnapClose();
+    resetScroll();
+  }
+
+  function handleOptionSort(target: "name" | "count") {
+    if (target === "count" && !countsAvailable) return;
+    setOptionSort((current) => {
+      if (current?.field === target) {
+        return { field: target, dir: current.dir === "asc" ? "desc" : "asc" };
+      }
+      return { field: target, dir: target === "count" ? "desc" : "asc" };
+    });
+    setSwipedRowId(null);
+    resetScroll();
+  }
+
+  function handleOriginalOrder() {
+    setOptionSort(null);
+    setSwipedRowId(null);
+    resetScroll();
+  }
+
+  function handleSelectAll(checked: boolean) {
+    setSwipedRowId(null);
+    onSelectionChange(
+      applyFilterSelection(selected, selectableVisibleIds, checked ? "select" : "deselect"),
+    );
+  }
+
+  function handleInvert() {
+    setSwipedRowId(null);
+    onSelectionChange(applyFilterSelection(selected, selectableVisibleIds, "invert"));
+  }
+
+  function handleCountSelection(mode: "duplicates" | "uniques") {
+    const ids = filterOptionIdsByCount(visibleOptions, mode);
+    if (ids.length === 0) return;
+    setSwipedRowId(null);
+    onSelectionChange(ids);
+  }
+
+  function focusOptionCheckbox(optionId: string) {
+    const row = listBodyRef.current?.querySelector<HTMLElement>(
+      `[data-option-id="${cssEscape(optionId)}"]`,
+    );
+    const input = row?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    input?.focus({ preventScroll: true });
+  }
+
+  function handleOnlyOption(optionId: string) {
+    onSelectionChange([optionId]);
+    if (narrow) {
+      setSwipedRowId(null);
+      window.requestAnimationFrame(() => focusOptionCheckbox(optionId));
+    }
+  }
+
+  function handleRowDragStart(optionId: string) {
+    if (swipedRowId && swipedRowId !== optionId) markSnapClose(swipedRowId);
+    setSwipedRowId(null);
+    if (snapCloseId && snapCloseId !== optionId) clearSnapClose();
+  }
+
+  function handleRowSettle(optionId: string, nextOpen: boolean) {
+    if (nextOpen) {
+      clearSnapClose();
+      setSwipedRowId(optionId);
+    } else {
+      setSwipedRowId((current) => (current === optionId ? null : current));
+      markSnapClose(optionId);
+    }
+  }
+
+  function handleRowFocus(optionId: string) {
+    clearSnapClose();
+    setSwipedRowId(optionId);
+  }
+
+  function handleListClickCapture(event: ReactMouseEvent<HTMLDivElement>) {
+    if (!suppressClickRef.current) return;
+    suppressClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  const nameActive = optionSort?.field === "name";
+  const countActive = optionSort?.field === "count";
+
   return (
     <>
-      <fieldset
-        className="filter-option-actions"
-        aria-label={`${label}快捷操作`}
-        disabled={showLoading}
-      >
-        <label
-          className={`filter-option-action filter-option-action-all${showLoading || selectableVisibleIds.length === 0 ? " is-disabled" : ""}`}
-          title={
-            showLoading
-              ? `正在加载${label}选项`
-              : `全选当前显示的${label}选项（${selectableVisibleIds.length} 项）`
-          }
-        >
-          <input
-            type="checkbox"
-            checked={allVisibleSelected}
-            disabled={showLoading || selectableVisibleIds.length === 0}
-            ref={(element) => {
-              if (element) element.indeterminate = someVisibleSelected;
-            }}
-            aria-label={
-              showLoading
-                ? `正在加载${label}选项`
-                : `全选当前显示的${label}选项，共 ${selectableVisibleIds.length} 项`
-            }
-            onChange={(event) =>
-              onSelectionChange(
-                applyFilterSelection(
-                  selected,
-                  selectableVisibleIds,
-                  event.target.checked ? "select" : "deselect",
-                ),
-              )
-            }
-          />
-          <span>全选({showLoading ? "…" : selectableVisibleIds.length})</span>
-        </label>
-        <button
-          className="filter-option-action"
-          type="button"
-          disabled={showLoading || selectableVisibleIds.length === 0}
-          title={showLoading ? "正在加载选项" : `反选当前显示的 ${selectableVisibleIds.length} 项`}
-          onClick={() =>
-            onSelectionChange(applyFilterSelection(selected, selectableVisibleIds, "invert"))
-          }
-        >
-          <Icon name="swap" size={14} /> 反选
-        </button>
-      </fieldset>
+      {sortable && onSortChange ? (
+        <FilterSortBar fieldLabel={label} sortOrder={sortOrder} onSortChange={onSortChange} />
+      ) : null}
       <div className="column-filter-search">
         <span className="column-filter-search-icon" aria-hidden="true">
           <Icon name="search" size={14} />
@@ -147,6 +258,7 @@ export function FilterOptionList({
             className="column-filter-search-clear"
             type="button"
             aria-label={`清除${label}选项搜索`}
+            title="清除搜索"
             onClick={() => {
               updateQuery("");
               window.requestAnimationFrame(() => inputRef.current?.focus());
@@ -155,11 +267,86 @@ export function FilterOptionList({
             <Icon name="x" size={13} />
           </button>
         ) : null}
+        <fieldset className="filter-option-sort" aria-label="选项排序">
+          <button
+            className={`filter-option-sort-btn${optionSort === null ? " is-active" : ""}`}
+            type="button"
+            aria-pressed={optionSort === null}
+            title="保留字段默认顺序"
+            onClick={handleOriginalOrder}
+          >
+            原序
+          </button>
+          <button
+            className={`filter-option-sort-btn${nameActive ? " is-active" : ""}`}
+            type="button"
+            aria-pressed={nameActive}
+            title={`按名称排序${
+              nameActive
+                ? optionSort?.dir === "desc"
+                  ? "（当前降序，再次点击反转为升序）"
+                  : "（当前升序，再次点击反转为降序）"
+                : ""
+            }`}
+            onClick={() => handleOptionSort("name")}
+          >
+            名称
+            <Icon
+              name={nameActive && optionSort?.dir === "desc" ? "chevronDown" : "chevronUp"}
+              size={10}
+            />
+          </button>
+          <button
+            className={`filter-option-sort-btn${countActive ? " is-active" : ""}`}
+            type="button"
+            disabled={!countsAvailable}
+            aria-pressed={countActive}
+            title={
+              !countsAvailable
+                ? "计数不可用，无法按计数排序"
+                : `按出现次数排序${
+                    countActive
+                      ? optionSort?.dir === "asc"
+                        ? "（当前升序，再次点击反转为降序）"
+                        : "（当前降序，再次点击反转为升序）"
+                      : ""
+                  }`
+            }
+            onClick={() => handleOptionSort("count")}
+          >
+            计数
+            <Icon
+              name={countActive && optionSort?.dir === "asc" ? "chevronUp" : "chevronDown"}
+              size={10}
+            />
+          </button>
+        </fieldset>
       </div>
+      <FilterOptionBulkBar
+        label={label}
+        visibleOptions={visibleOptions}
+        selected={selected}
+        loading={loading}
+        error={hasError}
+        countsAvailable={countsAvailable}
+        helpOpen={helpOpen}
+        helpButtonRef={helpButtonRef}
+        helpContent={<FilterHelpPopover onClose={() => onCloseHelp?.()} />}
+        onSelectAll={handleSelectAll}
+        onInvert={handleInvert}
+        onDuplicates={() => handleCountSelection("duplicates")}
+        onUniques={() => handleCountSelection("uniques")}
+        onToggleHelp={() => onToggleHelp?.()}
+      />
       {notice ? (
         <div className="filter-layer-note" role="note">
           <Icon name="info" size={14} />
           <span>{notice}</span>
+        </div>
+      ) : null}
+      {narrow ? (
+        <div className="filter-swipe-hint" aria-hidden="true">
+          <Icon name="arrowLeft" size={12} /> 向左滑动条目显示「仅看此项」
         </div>
       ) : null}
       {error ? (
@@ -172,7 +359,11 @@ export function FilterOptionList({
           ) : null}
         </div>
       ) : null}
-      <div className="popover-body filter-option-body" ref={listBodyRef}>
+      <div
+        className="popover-body filter-option-body"
+        ref={listBodyRef}
+        onClickCapture={handleListClickCapture}
+      >
         {showLoading ? (
           <div className="column-filter-status filter-option-state" role="status">
             <Icon name="loader" size={13} className="spin" /> 正在加载出现次数…
@@ -180,7 +371,7 @@ export function FilterOptionList({
         ) : emptyMessage ? (
           <p className="column-filter-empty filter-option-state">{emptyMessage}</p>
         ) : (
-          <div className="filter-option-list">
+          <fieldset className="filter-option-list" aria-label={`${label}选项`}>
             {visibleOptions.map((option) => (
               <FilterOptionRow
                 key={option.id}
@@ -195,11 +386,18 @@ export function FilterOptionList({
                 checked={selectedSet.has(option.id)}
                 disabled={option.disabled}
                 disabledReason={option.disabledReason}
+                narrow={narrow}
+                swiped={narrow && swipedRowId === option.id}
+                snapClose={narrow && snapCloseId === option.id}
+                suppressClickRef={suppressClickRef}
                 onToggle={() => onToggle(option.id)}
-                onOnly={() => onSelectionChange([option.id])}
+                onOnly={() => handleOnlyOption(option.id)}
+                onSwipeStart={() => handleRowDragStart(option.id)}
+                onSwipeSettle={(open) => handleRowSettle(option.id, open)}
+                onSwipeFocus={() => handleRowFocus(option.id)}
               />
             ))}
-          </div>
+          </fieldset>
         )}
       </div>
     </>

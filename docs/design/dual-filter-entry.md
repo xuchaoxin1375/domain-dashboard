@@ -1,6 +1,6 @@
 # 域名列表双筛选入口与可复用筛选原语设计
 
-- 状态：Implemented（2026-12-24 用户确认设计与规格；T-01..T-05 实现、隔离 45/45 走查、生产 8765 同模式重启加载最新构建与用户验收均通过；2026-12-24 按 [SPEC-0038](../specs/0038-account-dual-filter-entry.md) 将账号页也升级为双入口高标准，复用本页抽出的筛选原语并在账号页落地列头/分组层，详见 [账号列表双筛选入口设计](account-dual-filter-entry.md)）
+- 状态：Implemented（2026-12-24 用户确认设计与规格；T-01..T-05 实现、隔离 45/45 走查、生产 8765 同模式重启加载最新构建与用户验收均通过；2026-12-24 按 [SPEC-0038](../specs/0038-account-dual-filter-entry.md) 将账号页也升级为双入口高标准，复用本页抽出的筛选原语并在账号页落地列头/分组层，详见 [账号列表双筛选入口设计](account-dual-filter-entry.md)）；2026-12-24 后续按 [列头值筛选弹窗原型对齐设计](filter-popover-prototype-alignment.md) 与 [SPEC-0039](../specs/0039-filter-popover-prototype-alignment.md) 对齐原型：桌面列头气泡增加可排序列升序/降序条、搜索+原序/名称/计数选项排序、重复项/唯一项与说明浮层、导出菜单（计数 CSV/筛选结果）；窄屏改为原生 `<dialog>` 模态底部抽屉、字段页签、左滑“仅看此项”及 Tab 聚焦等价入口，不再使用锚定分组面板与窄屏宽度持久化。
 - 日期：2026-12-24
 - 关联：[域名列表列头多选筛选设计](domain-column-filters.md)、[域名筛选器统一搜索与全选/反选设计](domain-filter-search-bulk.md)、[域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)、[账号页 Cloudflare 风格条件筛选设计](account-cloudflare-filters.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[前端表格设计与开发规范](frontend-table-design.md)、[表格组件说明](../../apps/web/src/components/table/README.md)、[API 契约](api-contract.md)、[SPEC-0036](../specs/0036-dual-filter-entry.md)
 - 标准套餐：skills `admin-console-design` 新增 `references/filter-presets.md`，预设三档套餐：普通标准（默认 Excel 轻量版）、双入口高标准（Cloudflare 完整版 + Excel 轻量版）、仅 Cloudflare 完整版。
@@ -31,7 +31,7 @@
 - 不替换或弱化域名页现有 Excel 轻量版列头值筛；不把普通标准默认改为 Cloudflare 完整版。
 - 不在本次域名为中心的改动中调整账号页筛选入口（历史范围）；2026-12-24 随后按 SPEC-0038 将账号页升级为双入口高标准，账号页字段/URL 细节见 [账号列表双筛选入口设计](account-dual-filter-entry.md)。
 - 不新增域名可选列/属性条件字段（如自动续费、锁定、隐私、名称服务器、最后同步、TLD 等）；本轮条件字段限定为下文 6 个，后续通过字段配置扩展，不改变分层模型。
-- 不复刻 Excel 完整版的颜色/条件格式、重复项/唯一项、协作可见性等电子表格专有能力。
+- 不复刻 Excel 完整版的颜色/条件格式、协作可见性等电子表格专有能力；排序条、选项排序、重复项/唯一项、说明与导出菜单按 SPEC-0039 在共享 Excel 层提供。
 - 不改变域名表列宽、列顺序、显隐、排序、分页、选择/批量操作、吸底横向滚动条、右键菜单、详情抽屉或导出文件列/格式。
 - 不新增数据库迁移、外部 API 或后台任务；不修改认证、运行模式、端口或 Mock 策略。
 - 不重新设计现有普通筛选表单（如批次状态下拉、WHOIS 状态选择）；“普通标准默认 Excel 轻量版”作为可复用筛选套餐与后续新表的默认选型写入 skills 和组件说明。
@@ -40,7 +40,7 @@
 
 | 套餐 | 入口与默认 | 适用 | 约定 |
 | --- | --- | --- | --- |
-| 普通标准（默认）：Excel 轻量版 | 列头漏斗（窄屏字段页签）；即时生效；固定外框值清单 | 普通/常规数据表，按列枚举值快速收窄，尤其是前几列或可见列直观筛选 | 字段内多选 OR、字段间 AND；生效 chips；表头排序/帮助/列宽命中区独立；无动态字段/操作符/草稿层 |
+| 普通标准（默认）：Excel 轻量版 | 列头漏斗（窄屏底部抽屉）；即时生效；固定外框值清单与排序/批量/导出增强 | 普通/常规数据表，按列枚举值快速收窄，尤其是前几列或可见列直观筛选 | 字段内多选 OR、字段间 AND；生效 chips；表头排序/帮助/列宽命中区独立；无动态字段/操作符/草稿层 |
 | 双入口高标准：Cloudflare 完整版 + Excel 轻量版 | 普通标准层保留；工具栏增加 CF 条件层（纵向下拉、字段/操作符/值、草稿/应用） | 列多需横滚且同时需要全量字段/多条件串联与可见列快速值筛的宽表 | 两层按 AND 叠加；统一摘要/chips/计数/清除；URL/API 同时表达两层；工作流与验收成本更大，仅在双侧需求明确时启用 |
 | 仅 Cloudflare 完整版 | 工具栏筛选按钮 + 锚定三段式条件面板；表头仅排序/帮助/列宽 | 需要动态字段/操作符/值、文本操作符或多条件串联，且不需要列头值清单的表 | 草稿/应用分离；chips 可编辑/移除/清除；不叠加列头漏斗；账号页为当前落地参考 |
 
@@ -78,7 +78,7 @@
 - 清除范围：
   - 条件面板 `清除全部`：清除条件层（并重置草稿），保持面板打开、保留 Excel 层/搜索/分类等，`page=1`。
   - 列头值筛气泡 `清除筛选`：只清当前 Excel 字段，保持面板打开、保留条件层。
-  - 窄屏分组面板 `清除筛选`：沿用现有范围——清除 4 个 Excel 字段及兼容 `expiry`，保持面板打开、保留条件层。
+  - 窄屏底部抽屉 `清除筛选`：沿用现有范围——清除 4 个 Excel 字段及兼容 `expiry`，保持面板打开、保留条件层。
   - 顶部 chips `清除全部`：沿用现有页面行为——清空 `q`、两层条件、`expiry`/`attention`/`bucket` 等并重置 `page=1`（保留 `pageSize`）；空态“清除筛选”提供同一动作。
   - 单个 chip ×：只移除对应条件或该字段 Excel 层并 `page=1`；面板若打开保持打开。
 
@@ -119,9 +119,9 @@
 | --- | --- | --- |
 | `FilterConditionsPanel.tsx`（通用化现有账号组件） | 受控草稿编辑层：`fields` 配置（字段/选项/占位/最大长度/操作符）、`operatorLabels`、`draft`、`focusConditionId`、`onChange`、`onApply`、`onClearAll`、`onClose`、`title`、`panelId`、`appliedCount`、`maxConditions`、可选 `notice`；保留 560px 固定宽三段式、两行窄屏网格、composition/Enter、焦点策略、错误/禁用原因与可访问名称 | 账号页传入账号字段配置与 fresh 提示；域名页传入域名字段配置与列筛重叠提示；移除组件内对 `account-filters` 的导入 |
 | `FilterConditionChips.tsx`（通用化） | 接收通用 `state`、字段配置/摘要函数、`onEdit`/`onRemove`/`onClearAll`、可选 `showClearAll`（域名双入口外层已有统一清除全部时可关闭重复按钮）；保留 match 标签、可编辑文本、独立移除、完整 `title`/可访问名 | 账号页维持原样；域名页条件 chips 嵌入统一 chips 行 |
-| `ColumnFilterPopover.tsx` + `FilterPopoverFooter.tsx`（通用化） | 列头值筛气泡继续基于 `AnchoredPopover`/`FilterOptionList`/`FilterPopoverFooter`；props 增加 `resize?: PopoverWidthConfig`、`notice?: ReactNode`（重叠说明）、`entityNoun?`（默认“结果”或现有域名由页面传入）、可选 `exportCount`/`onExport`（不提供时不渲染导出按钮）、`clearLabel`/`doneLabel` 等默认值保持现状；宽度持久化键由宿主配置 | 域名页传入原 `domain-dashboard.filter-popover-width:column`、`entityNoun="域名"` 与导出回调，行为/存储键不回退；普通标准 Excel 套餐可复用而无须绑定域名导出 |
-| `FilterGroupTabsPanel.tsx`（由 `DomainFilterPanel` 泛化） | 复用的窄屏字段页签分组面板：groups、固定 380px 高度、字段页签/方向键/roving tabIndex、`FilterOptionList`、底部清除/可选导出/完成、可配置 `resize` 宽度配置与文案；类名/存储键由页面传入 | 域名页配置 `label="筛选域名"`、`domain-dashboard.filter-popover-width:group`、`entityNoun="域名"` 与导出；替换原域名专用组件，不保留近似副本 |
-| `FilterOptionList.tsx` / `FilterOptionRow.tsx` | 现有共享值清单原语保持行为：搜索、全选/反选、唯一滚动区、出现次数、加载/错误/空/无匹配、行悬停/键盘聚焦“仅看此项”推开计数且计数可见、触屏不常显、reduced-motion 收敛 | 不改其交互与样式；供列头气泡与窄屏分组面板共用 |
+| `ColumnFilterPopover.tsx` + `FilterPopoverFooter.tsx`（通用化） | 桌面列头值筛气泡基于 `AnchoredPopover`/`FilterOptionList`/`FilterPopoverFooter`，窄屏 `narrow` 时切换 `FilterBottomSheet` 单字段底部抽屉；props 增加 `fieldKey`、`narrow`、`resize`、`notice`、`entityNoun`、`sortable`/`sortOrder`/`onSortChange`、`exportCount`、`onExportCounts`/`onExportResults`（不提供时不渲染导出按钮）与 `loading`/`error`/`onRetry`；宽度持久化键由宿主配置 | 域名页传入 `domain-dashboard.filter-popover-width:column`、`entityNoun="域名"` 与导出回调；账号页传入账号独立键、`entityNoun="账号"`；桌面行为/存储键保持，窄屏按 SPEC-0039 使用底部抽屉 |
+| `FilterGroupTabsPanel.tsx`（由 `DomainFilterPanel` 泛化） | 复用的窄屏多字段底部抽屉：`FilterBottomSheet`（原生 `<dialog>` 模态、全宽贴底、标题/关闭、焦点圈定）、groups 字段页签/方向键/Home/End/≤360px 2×2、`FilterOptionList` 排序/搜索/批量/说明/左滑清单、底栏跨字段清除/导出菜单/完成；不再使用 `AnchoredPopover` 或窄屏宽度配置 | 域名页配置 `label="筛选域名"`、`entityNoun="域名"` 与导出回调；账号页配置 `label="筛选账号"`、`entityNoun="账号"` 与导出回调；替换原域名专用组件 |
+| `FilterOptionList.tsx` / `FilterOptionRow.tsx` | 共享值清单：排序条、搜索+原序/名称/计数选项排序、批量行全选/反选/重复项/唯一项/说明、唯一滚动区、出现次数、加载/错误/空/无匹配、桌面行悬停/键盘聚焦“仅看此项”推开计数且计数可见、窄屏行高 44px 左滑裁剪揭示（`useSwipeRevealRow`）与 Tab 聚焦自动展开可访问入口、reduced-motion 收敛 | 列头气泡与窄屏底部抽屉共用；纯函数见 `lib/filter-option-utils.ts` |
 | `lib/filter-conditions.ts`（web） | 通用草稿辅助：`FilterConditionDraft`、空白行、创建草稿、切换字段重置、draft→state、移除行、是否包含某字段条件等；账号与域名共用 | 替代 `account-filters.ts` 中页面专用草稿辅助；账号页旧 helper 可薄包装保留以减少改动 |
 | `lib/domain-filter-config.ts`（或合并至 `domain-filters.ts`） | 域名条件字段配置（含动态账号选项合并）、与列头字段的重叠检测、列头/窄屏重叠提示文案、URL/关闭行为配置 | 页面只负责业务适配，不复制面板逻辑 |
 
@@ -131,9 +131,9 @@
 ### 入口、焦点与响应式
 
 - 桌面（>800px）工具栏：保留现有搜索/分类/显示选项/按清单勾选/导出与排序；新增“条件筛选”次按钮（36px 高，filter 图标 + 文本 + 生效条件数徽标；`aria-haspopup="dialog"`、`aria-expanded`、`aria-controls`，可访问名说明数量）。列头漏斗保持 32px 独立命中区，与排序/帮助/列宽把手互不重叠。
-- 窄屏（≤800px 卡片）工具栏：现有列头值筛入口改名/明确为“列筛选”（保留字段页签面板，带已选数），同时提供“条件筛选”按钮（带条件数）；两个入口互斥打开，关闭相应面板后回焦各自触发按钮；320px/390px 工具栏允许换行且不产生页面横向溢出。
-- 条件面板：560px 固定宽、三段式、≥2 行显示匹配方式按钮、≤640px 条件行两行网格与底栏换行，行为按现有账号 CF 面板；列头气泡与分组面板保留原有宽度调整/持久化/移动端字段页签/键位/焦点契约。
-- 关闭：条件面板沿用账号页规则（关闭/Esc/点外丢弃草稿；Esc/关闭/Apply 回焦触发；点外不抢焦点）；Excel 列头/分组面板沿用即时生效规则（勾选/清除立即提交，关闭不回滚，Esc/完成回焦触发，点外不抢焦点）。点击互斥入口/显示选项时关闭其他气泡。
+- 窄屏（≤800px 卡片）工具栏：现有列头值筛入口改名/明确为“列筛选”（带已选数，打开原生模态底部抽屉 `FilterGroupTabsPanel`/`FilterBottomSheet`），同时提供“条件筛选”按钮（带条件数）；两个入口互斥打开，关闭相应面板后回焦各自触发按钮；320px/390px 工具栏允许换行且不产生页面横向溢出。
+- 条件面板：560px 固定宽、三段式、≥2 行显示匹配方式按钮、≤640px 条件行两行网格与底栏换行，行为按现有账号 CF 面板；桌面列头气泡保留 280–720px 宽度调整/持久化，窄屏列筛选使用原生模态底部抽屉（全宽、字段页签、左滑与 Tab 等价入口、关闭/遮罩/Esc 回焦）并按 [列头值筛选弹窗原型对齐设计](filter-popover-prototype-alignment.md) 验收。
+- 关闭：条件面板沿用账号页规则（关闭/Esc/点外丢弃草稿；Esc/关闭/Apply 回焦触发；点外不抢焦点）；Excel 桌面列头气泡即时生效（关闭不回滚，Esc/完成回焦触发，点外不抢焦点），窄屏底部抽屉为模态（关闭/遮罩/Esc/完成回焦触发；Esc 先关导出菜单/说明）。点击互斥入口/显示选项时关闭其他气泡。
 - 无障碍：条件 chips 文本与移除是两个独立可聚焦控件；重叠说明可见且不只靠颜色；加载/空/无匹配/错误状态保留外框与可操作清除；读屏可获知匹配方式、条件摘要、统一摘要与结果计数。
 
 ### 机制图

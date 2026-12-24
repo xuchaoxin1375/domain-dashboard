@@ -1,16 +1,14 @@
-import { type KeyboardEvent, useId, useState } from "react";
-import type { PopoverWidthConfig } from "../../lib/popover-width.js";
-import { AnchoredPopover, type PopoverDismissReason } from "../AnchoredPopover.js";
+import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import {
+  type FilterCountsExportPayload,
+  filterOptionCountsAvailable,
+} from "../../lib/filter-option-utils.js";
+import type { PopoverDismissReason } from "../AnchoredPopover.js";
+import { FilterBottomSheet, type FilterSheetCloseReason } from "./FilterBottomSheet.js";
+import { FilterExportMenu } from "./FilterExportMenu.js";
 import { type ColumnFilterOption, FilterOptionList } from "./FilterOptionList.js";
 import { FilterPopoverFooter } from "./FilterPopoverFooter.js";
-
-export const DEFAULT_GROUP_FILTER_RESIZE = {
-  storageKey: "filter-popover-width:group",
-  label: "调整筛选面板宽度",
-  defaultWidth: 520,
-  minWidth: 360,
-  maxWidth: 760,
-} satisfies PopoverWidthConfig;
+import { useFilterPanelOverlays } from "./useFilterPanelOverlays.js";
 
 export interface FilterGroupTab {
   key: string;
@@ -22,44 +20,79 @@ export interface FilterGroupTab {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-  notice?: string;
+  notice?: ReactNode;
+  sortable?: boolean;
+  sortOrder?: "asc" | "desc" | null;
+  onSortChange?: (order: "asc" | "desc") => void;
 }
 
 /**
- * 通用窄屏/分组字段页签筛选面板：顶部字段页签替代重复标题，一次只展示当前字段的
- * 固定操作区与唯一滚动值清单，与列头值筛共享搜索、全选/反选、计数和即时生效语义。
+ * 通用窄屏多字段底部抽屉：原生 <dialog> 模态外壳 + 字段页签 + 与列头气泡共用的值清单、
+ * 排序/搜索/批量/说明/导出菜单与固定底栏；清除范围为所有字段。
  */
 export function FilterGroupTabsPanel({
-  anchorRef,
   label,
   tabsLabel = "筛选字段",
   groups,
   onClose,
   onClearAll,
   exportCount,
-  onExport,
+  onExportCounts,
+  onExportResults,
   entityNoun = "条目",
-  resize = DEFAULT_GROUP_FILTER_RESIZE,
-  className = "filter-group-panel",
-  actionsClassName = "filter-group-actions",
 }: {
-  anchorRef: { readonly current: HTMLElement | null };
   label: string;
   tabsLabel?: string;
   groups: readonly FilterGroupTab[];
   onClose: (reason?: PopoverDismissReason) => void;
   onClearAll: () => void;
   exportCount?: number;
-  onExport?: () => void;
+  onExportCounts?: (payload: FilterCountsExportPayload) => void;
+  onExportResults?: () => void;
   entityNoun?: string;
-  resize?: PopoverWidthConfig;
-  className?: string;
-  actionsClassName?: string;
 }) {
   const baseId = useId();
   const [activeKey, setActiveKey] = useState(groups[0]?.key ?? "");
+  const {
+    exportOpen,
+    helpOpen,
+    exportButtonRef,
+    helpButtonRef,
+    toggleExport,
+    toggleHelp,
+    closeExport,
+    closeHelp,
+    closeOverlays,
+    handleInnerEscape,
+  } = useFilterPanelOverlays();
   const activeGroup = groups.find((group) => group.key === activeKey) ?? groups[0];
   const selectedCount = groups.reduce((total, group) => total + group.selected.length, 0);
+
+  if (!activeGroup) return null;
+
+  const activeLoading = activeGroup.loading ?? false;
+  const activeError = activeGroup.error ?? null;
+  const activeCountsAvailable =
+    !activeLoading && !activeError && filterOptionCountsAvailable(activeGroup.options);
+  const hasExport = Boolean(onExportCounts || onExportResults);
+  const resultCount = exportCount ?? 0;
+  const exportDisabled = !hasExport || exportCount === undefined || resultCount <= 0;
+  const exportTitle = exportDisabled
+    ? !hasExport
+      ? "当前不支持导出"
+      : `当前筛选结果没有可导出的${entityNoun}`
+    : `导出当前筛选结果（${resultCount.toLocaleString("zh-CN")} 个${entityNoun}）`;
+  const countsDisabled = !activeCountsAvailable;
+  const countsTitle = activeLoading
+    ? "正在加载选项"
+    : activeError
+      ? "计数不可用"
+      : !activeCountsAvailable
+        ? "当前没有可导出的计数"
+        : "导出当前字段各值出现次数（CSV）";
+  const resultsDisabled = !onExportResults || resultCount <= 0;
+  const resultsTitle =
+    resultCount <= 0 ? `当前筛选结果没有可导出的${entityNoun}` : `按当前筛选导出${entityNoun}结果`;
 
   function tabId(key: string) {
     return `${baseId}-tab-${key}`;
@@ -67,6 +100,12 @@ export function FilterGroupTabsPanel({
 
   function panelId(key: string) {
     return `${baseId}-panel-${key}`;
+  }
+
+  function selectGroup(key: string) {
+    if (key === activeKey) return;
+    setActiveKey(key);
+    closeOverlays();
   }
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -79,22 +118,45 @@ export function FilterGroupTabsPanel({
     const nextGroup = groups[nextIndex];
     if (!nextGroup) return;
     event.preventDefault();
-    setActiveKey(nextGroup.key);
+    selectGroup(nextGroup.key);
     window.requestAnimationFrame(() => {
       document.getElementById(tabId(nextGroup.key))?.focus();
     });
   }
 
-  if (!activeGroup) return null;
+  function handleExportCounts() {
+    if (!onExportCounts || !activeGroup) return;
+    closeExport(false);
+    onExportCounts({
+      fieldKey: activeGroup.key,
+      fieldLabel: activeGroup.label,
+      options: activeGroup.options,
+    });
+  }
+
+  function handleExportResults() {
+    if (!onExportResults) return;
+    closeExport(false);
+    onExportResults();
+  }
+
+  function handleDone() {
+    closeOverlays();
+    onClose();
+  }
+
+  function handleSheetClose(reason: FilterSheetCloseReason) {
+    closeOverlays();
+    if (reason === "close") onClose();
+    else onClose(reason);
+  }
 
   return (
-    <AnchoredPopover
-      className={className}
-      label={label}
-      anchorRef={anchorRef}
-      maxWidth={resize.defaultWidth}
-      resize={resize}
-      onDismiss={(reason) => onClose(reason)}
+    <FilterBottomSheet
+      title={label}
+      closeLabel="关闭筛选"
+      onEscapeRequest={handleInnerEscape}
+      onClose={handleSheetClose}
     >
       <div className="import-tabs filter-group-tabs" role="tablist" aria-label={tabsLabel}>
         {groups.map((group, index) => (
@@ -107,7 +169,7 @@ export function FilterGroupTabsPanel({
             aria-selected={activeGroup.key === group.key}
             aria-controls={panelId(group.key)}
             tabIndex={activeGroup.key === group.key ? 0 : -1}
-            onClick={() => setActiveKey(group.key)}
+            onClick={() => selectGroup(group.key)}
             onKeyDown={(event) => handleTabKeyDown(event, index)}
           >
             {group.label}
@@ -117,38 +179,66 @@ export function FilterGroupTabsPanel({
           </button>
         ))}
       </div>
-      {groups.map((group) => (
-        <div
-          key={group.key}
-          className="filter-group-tabpanel"
-          id={panelId(group.key)}
-          role="tabpanel"
-          aria-labelledby={tabId(group.key)}
-          hidden={activeGroup.key !== group.key}
-        >
-          <FilterOptionList
-            label={group.label}
-            options={group.options}
-            selected={group.selected}
-            onToggle={group.onToggle}
-            onSelectionChange={group.onSelectionChange}
-            loading={group.loading}
-            error={group.error}
-            onRetry={group.onRetry}
-            notice={group.notice}
-          />
-        </div>
-      ))}
+      {groups.map((group) => {
+        const isActive = activeGroup.key === group.key;
+        return (
+          <div
+            key={group.key}
+            className="filter-group-tabpanel"
+            id={panelId(group.key)}
+            role="tabpanel"
+            aria-labelledby={tabId(group.key)}
+            hidden={!isActive}
+          >
+            <FilterOptionList
+              label={group.label}
+              options={group.options}
+              selected={group.selected}
+              onToggle={group.onToggle}
+              onSelectionChange={group.onSelectionChange}
+              loading={group.loading}
+              error={group.error}
+              onRetry={group.onRetry}
+              notice={group.notice}
+              narrow
+              active={isActive}
+              sortable={group.sortable}
+              sortOrder={group.sortOrder}
+              onSortChange={group.onSortChange}
+              helpOpen={isActive && helpOpen}
+              onToggleHelp={toggleHelp}
+              onCloseHelp={() => closeHelp(true)}
+              helpButtonRef={isActive ? helpButtonRef : undefined}
+            />
+          </div>
+        );
+      })}
       <FilterPopoverFooter
-        className={actionsClassName}
+        className="filter-group-actions"
         clearDisabled={selectedCount === 0}
         onClear={onClearAll}
         summary={selectedCount > 0 ? `已选 ${selectedCount} 项` : "未选择值"}
-        exportCount={exportCount}
-        onExport={onExport}
-        entityNoun={entityNoun}
-        onDone={() => onClose()}
+        exportCount={resultCount}
+        hasExport={hasExport}
+        exportDisabled={exportDisabled}
+        exportTitle={exportTitle}
+        exportOpen={exportOpen}
+        onExportToggle={toggleExport}
+        exportButtonRef={exportButtonRef}
+        exportMenu={
+          <FilterExportMenu
+            resultCount={resultCount}
+            entityNoun={entityNoun}
+            countsDisabled={countsDisabled}
+            countsTitle={countsTitle}
+            resultsDisabled={resultsDisabled}
+            resultsTitle={resultsTitle}
+            onExportCounts={onExportCounts ? handleExportCounts : undefined}
+            onExportResults={onExportResults ? handleExportResults : undefined}
+          />
+        }
+        onDone={handleDone}
       />
-    </AnchoredPopover>
+    </FilterBottomSheet>
   );
 }
