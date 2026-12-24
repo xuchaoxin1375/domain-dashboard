@@ -82,3 +82,4 @@
 | [SPEC-0031](0031-filter-popover-fixed-frame.md) | 筛选器弹窗固定外框与图标化操作布局 | Implemented | 2026-12-23 | [设计说明](../design/filter-popover-fixed-frame.md) |
 | [SPEC-0032](0032-account-profile-and-export.md) | 账号资料字段、列表列与导出 | Implemented | 2026-12-23 | [设计说明](../design/account-profile-and-export.md) |
 | [SPEC-0033](0033-account-profile-config-prefill.md) | 账号资料配置预填充与来源标记 | Implemented | 2026-12-23 | [设计说明](../design/account-profile-config-prefill.md) |
+| [SPEC-0034](0034-account-cloudflare-filters.md) | 账号页 Cloudflare 风格条件筛选 | Implemented | 2026-12-24 | [设计说明](../design/account-cloudflare-filters.md) |

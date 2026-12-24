@@ -2,8 +2,6 @@ import {
   type AccountSummary,
   LIST_PAGE_SIZE_OPTIONS,
   type ListPageSize,
-  PROVIDER_LABELS,
-  PROVIDERS,
   type SyncRunCreateRequest,
   type SyncRunSkipReason,
   sortAccounts,
@@ -24,11 +22,9 @@ import {
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { AccountRemoveDialog } from "../components/AccountRemoveDialog.js";
 import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
-import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { EmptyState } from "../components/EmptyState.js";
-import { FilterPanel } from "../components/FilterPanel.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { NamesiloBillingDialog } from "../components/NamesiloBillingDialog.js";
 import { OpenproviderBillingDialog } from "../components/OpenproviderBillingDialog.js";
@@ -42,6 +38,12 @@ import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ColumnResizer } from "../components/table/ColumnResizer.js";
+import { FilterConditionChips } from "../components/table/FilterConditionChips.js";
+import {
+  ACCOUNT_FILTER_PANEL_ID,
+  FilterConditionsPanel,
+  type FilterConditionsPanelCloseReason,
+} from "../components/table/FilterConditionsPanel.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import {
   FillerBodyCell,
@@ -51,20 +53,17 @@ import {
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
 import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import {
-  ACCOUNT_KIND_FILTER_LABELS,
-  ACCOUNT_KIND_FILTER_VALUES,
-  ACCOUNT_STATUS_FILTER_LABELS,
-  ACCOUNT_STATUS_FILTER_VALUES,
-  ACCOUNT_SYNC_FILTER_LABELS,
-  ACCOUNT_SYNC_FILTER_VALUES,
+  type AccountFilterDraft,
   type AccountFilterState,
-  EMPTY_ACCOUNT_FILTERS,
+  accountFilterParamUpdates,
+  accountFilterQueryValues,
+  createAccountFilterDraft,
   filterAccounts,
   hasAccountFilters,
-  parseAccountFilters,
+  parseAccountFilterParams,
+  removeAccountFilterCondition,
 } from "../lib/account-filters.js";
 import { accountProfileCellDisplay } from "../lib/account-profile-display.js";
-import { accountDataLabel } from "../lib/accounts.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import {
@@ -96,7 +95,9 @@ type AccountSortOrder = "asc" | "desc";
 const ACCOUNT_DEFAULT_SORT: AccountColumnKey = "provider";
 const ACCOUNT_DEFAULT_ORDER: AccountSortOrder = "asc";
 
-interface AccountFilters extends AccountFilterState {
+interface AccountFilters {
+  q: string;
+  filter: AccountFilterState;
   sort: AccountColumnKey;
   order: AccountSortOrder;
   page: number;
@@ -110,7 +111,8 @@ function readAccountFilters(
   const sort = params.get("sort");
   const order = params.get("order");
   return {
-    ...parseAccountFilters(params),
+    q: params.get("q") ?? "",
+    filter: parseAccountFilterParams(params),
     sort: ACCOUNT_TABLE_COLUMNS.some((column) => column.key === sort)
       ? (sort as AccountColumnKey)
       : ACCOUNT_DEFAULT_SORT,
@@ -119,6 +121,8 @@ function readAccountFilters(
     pageSize: parseListPageSize(params.get("pageSize")) ?? defaultPageSize,
   };
 }
+
+const EMPTY_ACCOUNT_FILTER_STATE: AccountFilterState = { match: "all", conditions: [] };
 
 export function AccountsPage() {
   const accountsQuery = useAccounts();
@@ -143,7 +147,14 @@ export function AccountsPage() {
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
-  const [filterDraft, setFilterDraft] = useState<AccountFilterState>(EMPTY_ACCOUNT_FILTERS);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const chipsRowRef = useRef<HTMLDivElement>(null);
+  const [filterDraft, setFilterDraft] = useState<AccountFilterDraft>(() =>
+    createAccountFilterDraft(EMPTY_ACCOUNT_FILTER_STATE),
+  );
+  const [filterFocusConditionId, setFilterFocusConditionId] = useState<number | null>(null);
+  const [filterPanelVersion, setFilterPanelVersion] = useState(0);
+  const pendingChipFocusRef = useRef<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [forceConfirmOpen, setForceConfirmOpen] = useState(false);
@@ -168,13 +179,19 @@ export function AccountsPage() {
   const [search, setSearch] = useState(filters.q);
 
   const updateParams = useCallback(
-    (values: Record<string, string | undefined>) => {
+    (values: Record<string, string | readonly string[] | undefined>) => {
       setParams(
         (current) => {
           const next = new URLSearchParams(current);
           for (const [key, value] of Object.entries(values)) {
-            if (!value) next.delete(key);
-            else next.set(key, value);
+            next.delete(key);
+            if (typeof value === "string") {
+              if (value) next.set(key, value);
+            } else if (value) {
+              for (const item of value) {
+                if (item) next.append(key, item);
+              }
+            }
           }
           return next;
         },
@@ -195,6 +212,22 @@ export function AccountsPage() {
     }, 250);
     return () => window.clearTimeout(timer);
   }, [filters.q, search, updateParams]);
+
+  useEffect(() => {
+    const pendingIndex = pendingChipFocusRef.current;
+    if (pendingIndex === null) return;
+    pendingChipFocusRef.current = null;
+    const remaining = filters.filter.conditions.length;
+    if (remaining > 0) {
+      const chips = chipsRowRef.current?.querySelectorAll<HTMLElement>(
+        ".filter-condition-chip .chip-edit",
+      );
+      const targetIndex = Math.min(pendingIndex, remaining - 1);
+      chips?.[targetIndex]?.focus();
+    } else {
+      filterTriggerRef.current?.focus();
+    }
+  }, [filters.filter]);
 
   const accounts = accountsQuery.data?.items ?? [];
   const runItemByAccount = useMemo(
@@ -218,8 +251,8 @@ export function AccountsPage() {
   const showPendingSyncNotice =
     pendingSyncAccounts.length > 0 && pendingSyncDismissedKey !== pendingSyncKey;
   const filteredAccounts = useMemo(
-    () => filterAccounts(accounts, filters, skipFreshMinutes),
-    [accounts, filters, skipFreshMinutes],
+    () => filterAccounts(accounts, { q: filters.q, filter: filters.filter }, skipFreshMinutes),
+    [accounts, filters.q, filters.filter, skipFreshMinutes],
   );
   const sortedAccounts = useMemo(
     () => sortAccounts(filteredAccounts, filters.sort, filters.order),
@@ -230,10 +263,8 @@ export function AccountsPage() {
   const page = Math.min(filters.page, totalPages);
   const start = (page - 1) * filters.pageSize;
   const pageAccounts = sortedAccounts.slice(start, start + filters.pageSize);
-  const hasFilters = hasAccountFilters(filters);
-  const activeFilterCount = [filters.provider, filters.kind, filters.status, filters.sync].filter(
-    Boolean,
-  ).length;
+  const activeFilterCount = filters.filter.conditions.length;
+  const hasFilters = hasAccountFilters({ q: filters.q, filter: filters.filter });
   const lastAccountColumnKey = prefs.visibleColumns[prefs.visibleColumns.length - 1]?.key;
   const selectedAccounts = useMemo(
     () => accounts.filter((account) => selectedIds.has(account.id)),
@@ -244,7 +275,6 @@ export function AccountsPage() {
     [selectedAccounts],
   );
   const selectedLiveCount = selectedLiveAccounts.length;
-  const selectedMockCount = selectedAccounts.length - selectedLiveCount;
   const filteredIdSet = useMemo(
     () => new Set(filteredAccounts.map((account) => account.id)),
     [filteredAccounts],
@@ -264,18 +294,13 @@ export function AccountsPage() {
       : pausePending
         ? "正在更新全量刷新设置，请稍候"
         : "";
-  const bulkMockHint =
-    selectedLiveCount === 0
-      ? "所选均为 Mock 账号，不参与同步操作"
-      : selectedMockCount > 0
-        ? `其中 ${selectedMockCount} 个 Mock 账号不参与同步操作`
-        : "";
   const bulkSubParts = [
     hiddenSelectedCount > 0 ? `其中 ${hiddenSelectedCount} 个不在当前筛选结果` : null,
-    bulkMockHint || null,
     bulkBusyReason || null,
   ].filter((part): part is string => Boolean(part));
   const bulkSyncDisabled = selectedLiveCount === 0 || syncBusy || pausePending;
+  const bulkSyncDisabledReason =
+    selectedLiveCount === 0 ? "所选账号不参与同步操作" : bulkBusyReason;
 
   useEffect(() => {
     const validIds = new Set(accounts.map((account) => account.id));
@@ -378,48 +403,98 @@ export function AccountsPage() {
     }
   }
 
-  function clearFilters() {
+  function clearSearchAndFilters() {
     setSearch("");
     setBulkError(null);
+    setFilterOpen(false);
+    setFilterDraft(createAccountFilterDraft(EMPTY_ACCOUNT_FILTER_STATE));
+    setFilterFocusConditionId(null);
     updateParams({
       q: undefined,
-      provider: undefined,
-      kind: undefined,
-      status: undefined,
-      sync: undefined,
+      ...accountFilterParamUpdates(EMPTY_ACCOUNT_FILTER_STATE),
       page: "1",
     });
+    window.requestAnimationFrame(() => searchInputRef.current?.focus());
   }
 
   function openFilterPanel() {
-    setFilterDraft({
-      q: filters.q,
-      provider: filters.provider,
-      kind: filters.kind,
-      status: filters.status,
-      sync: filters.sync,
-    });
-    setFilterOpen((value) => !value);
+    if (filterOpen) {
+      setFilterOpen(false);
+      return;
+    }
+    setFilterDraft(createAccountFilterDraft(filters.filter));
+    setFilterFocusConditionId(null);
+    setFilterPanelVersion((value) => value + 1);
+    setFilterOpen(true);
     setDisplayOpen(false);
   }
 
-  function closeFilterPanel(reason?: PopoverDismissReason) {
+  function openFilterFromChip(index: number) {
+    const draft = createAccountFilterDraft(filters.filter);
+    const target = draft.conditions[Math.min(index, draft.conditions.length - 1)];
+    setFilterDraft(draft);
+    setFilterFocusConditionId(target?.id ?? null);
+    setFilterPanelVersion((value) => value + 1);
+    setDisplayOpen(false);
+    setFilterOpen(true);
+  }
+
+  function closeFilterPanel(reason?: FilterConditionsPanelCloseReason) {
     setFilterOpen(false);
     if (reason !== "outside") {
       window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
     }
   }
 
-  function applyFilterPanel() {
+  function applyFilterState(next: AccountFilterState) {
     setBulkError(null);
     updateParams({
-      provider: filterDraft.provider || undefined,
-      kind: filterDraft.kind || undefined,
-      status: filterDraft.status || undefined,
-      sync: filterDraft.sync || undefined,
+      ...accountFilterParamUpdates(next),
       page: "1",
     });
-    closeFilterPanel();
+    closeFilterPanel("close");
+  }
+
+  function clearAppliedFromPanel() {
+    setBulkError(null);
+    if (filters.filter.conditions.length > 0) {
+      updateParams({
+        ...accountFilterParamUpdates(EMPTY_ACCOUNT_FILTER_STATE),
+        page: "1",
+      });
+    }
+    setFilterDraft(createAccountFilterDraft(EMPTY_ACCOUNT_FILTER_STATE));
+  }
+
+  function clearAppliedFromChips() {
+    setBulkError(null);
+    updateParams({
+      ...accountFilterParamUpdates(EMPTY_ACCOUNT_FILTER_STATE),
+      page: "1",
+    });
+    if (filterOpen) {
+      setFilterDraft(createAccountFilterDraft(EMPTY_ACCOUNT_FILTER_STATE));
+      setFilterFocusConditionId(null);
+      setFilterPanelVersion((value) => value + 1);
+    } else {
+      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    }
+  }
+
+  function removeConditionAt(index: number) {
+    setBulkError(null);
+    const next = removeAccountFilterCondition(filters.filter, index);
+    updateParams({
+      ...accountFilterParamUpdates(next),
+      page: "1",
+    });
+    if (filterOpen) {
+      setFilterDraft(createAccountFilterDraft(next));
+      setFilterFocusConditionId(null);
+      setFilterPanelVersion((value) => value + 1);
+      return;
+    }
+    pendingChipFocusRef.current = index;
   }
 
   function togglePageSelection() {
@@ -540,12 +615,11 @@ export function AccountsPage() {
   async function exportAccountsNow(format: AccountExportFormat = "xlsx") {
     if (filteredAccounts.length === 0 || exportAccountsMutation.isPending) return;
     try {
+      const filterQuery = accountFilterQueryValues(filters.filter);
       const result = await exportAccountsMutation.mutateAsync({
         q: filters.q || undefined,
-        provider: filters.provider || undefined,
-        kind: filters.kind || undefined,
-        status: filters.status || undefined,
-        sync: filters.sync || undefined,
+        condition: filterQuery.condition,
+        match: filterQuery.match,
         sort: filters.sort,
         order: filters.order,
         format,
@@ -630,7 +704,7 @@ export function AccountsPage() {
               type="button"
               title={
                 bulkSyncDisabled
-                  ? bulkBusyReason || bulkMockHint || "当前不可刷新所选账号"
+                  ? bulkSyncDisabledReason || "当前不可刷新所选账号"
                   : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
               }
               disabled={bulkSyncDisabled}
@@ -644,7 +718,7 @@ export function AccountsPage() {
               aria-label="强制刷新所选…"
               title={
                 bulkSyncDisabled
-                  ? bulkBusyReason || bulkMockHint || "当前不可强制刷新所选账号"
+                  ? bulkSyncDisabledReason || "当前不可强制刷新所选账号"
                   : "强制刷新所选…：忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
               }
               disabled={bulkSyncDisabled}
@@ -701,15 +775,7 @@ export function AccountsPage() {
           </>
         }
         meta={
-          <>
-            <span className="mock-pill">
-              <i />
-              {accountDataLabel(accounts)}
-            </span>
-            <span>
-              Spaceship + Hostinger + OpenProvider + NameSilo + Wix + Ultahost 已接真实 API
-            </span>
-          </>
+          <span>Spaceship + Hostinger + OpenProvider + NameSilo + Wix + Ultahost 已接真实 API</span>
         }
       />
 
@@ -774,6 +840,7 @@ export function AccountsPage() {
             <span className="sr-only">搜索账号</span>
             <Icon name="search" size={15} />
             <input
+              ref={searchInputRef}
               type="search"
               placeholder="搜索账号标签、资料、ID 或注册商"
               value={search}
@@ -792,14 +859,20 @@ export function AccountsPage() {
           </label>
           <button
             ref={filterTriggerRef}
-            className="btn btn-secondary"
+            className="btn btn-secondary filter-trigger"
             type="button"
             aria-haspopup="dialog"
             aria-expanded={filterOpen}
+            aria-controls={ACCOUNT_FILTER_PANEL_ID}
+            aria-label={activeFilterCount > 0 ? `筛选，${activeFilterCount} 条已生效` : "筛选"}
             onClick={openFilterPanel}
           >
             <Icon name="filter" size={15} /> 筛选
-            {activeFilterCount > 0 ? `（${activeFilterCount}）` : ""}
+            {activeFilterCount > 0 ? (
+              <span className="filter-trigger-count" aria-hidden="true">
+                {activeFilterCount}
+              </span>
+            ) : null}
           </button>
           <button
             ref={displayTriggerRef}
@@ -869,8 +942,13 @@ export function AccountsPage() {
             {hasFilters ? `（全部 ${accounts.length} 个）` : ""}
           </span>
         </div>
+        <span className="sr-only" role="status" aria-live="polite">
+          {activeFilterCount > 0
+            ? `已应用 ${activeFilterCount} 条筛选条件，共 ${total} 个账号`
+            : `共 ${total} 个账号`}
+        </span>
         {hasFilters ? (
-          <div className="chips-row">
+          <div className="chips-row" ref={chipsRowRef}>
             {filters.q ? (
               <span className="chip">
                 搜索：{filters.q}
@@ -886,156 +964,28 @@ export function AccountsPage() {
                 </button>
               </span>
             ) : null}
-            {filters.provider ? (
-              <span className="chip">
-                注册商：{PROVIDER_LABELS[filters.provider]}
-                <button
-                  type="button"
-                  aria-label="移除注册商筛选"
-                  onClick={() => updateParams({ provider: undefined, page: "1" })}
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              </span>
-            ) : null}
-            {filters.kind ? (
-              <span className="chip">
-                类型：{ACCOUNT_KIND_FILTER_LABELS[filters.kind]}
-                <button
-                  type="button"
-                  aria-label="移除账号类型筛选"
-                  onClick={() => updateParams({ kind: undefined, page: "1" })}
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              </span>
-            ) : null}
-            {filters.status ? (
-              <span className="chip">
-                状态：{ACCOUNT_STATUS_FILTER_LABELS[filters.status]}
-                <button
-                  type="button"
-                  aria-label="移除账号状态筛选"
-                  onClick={() => updateParams({ status: undefined, page: "1" })}
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              </span>
-            ) : null}
-            {filters.sync ? (
-              <span className="chip">
-                全量刷新：{ACCOUNT_SYNC_FILTER_LABELS[filters.sync]}
-                <button
-                  type="button"
-                  aria-label="移除全量刷新筛选"
-                  onClick={() => updateParams({ sync: undefined, page: "1" })}
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              </span>
-            ) : null}
-            <button className="btn btn-secondary btn-sm" type="button" onClick={clearFilters}>
-              <Icon name="x" size={12} /> 清除全部
-            </button>
+            <FilterConditionChips
+              state={filters.filter}
+              onEdit={openFilterFromChip}
+              onRemove={removeConditionAt}
+              onClearAll={clearAppliedFromChips}
+            />
           </div>
         ) : null}
         {filterOpen ? (
-          <FilterPanel
-            title="筛选账号"
+          <FilterConditionsPanel
+            key={filterPanelVersion}
             anchorRef={filterTriggerRef}
-            onCancel={closeFilterPanel}
-            onApply={applyFilterPanel}
-          >
-            <div className="field">
-              <label htmlFor="filter-account-provider">注册商</label>
-              <select
-                id="filter-account-provider"
-                value={filterDraft.provider}
-                onChange={(event) =>
-                  setFilterDraft({
-                    ...filterDraft,
-                    provider: event.target.value as AccountFilterState["provider"],
-                  })
-                }
-              >
-                <option value="">全部注册商</option>
-                {PROVIDERS.map((provider) => (
-                  <option key={provider} value={provider}>
-                    {PROVIDER_LABELS[provider]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="filter-account-kind">账号类型</label>
-              <select
-                id="filter-account-kind"
-                value={filterDraft.kind}
-                onChange={(event) =>
-                  setFilterDraft({
-                    ...filterDraft,
-                    kind: event.target.value as AccountFilterState["kind"],
-                  })
-                }
-              >
-                <option value="">全部类型</option>
-                {ACCOUNT_KIND_FILTER_VALUES.map((value) => (
-                  <option key={value} value={value}>
-                    {ACCOUNT_KIND_FILTER_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="filter-account-status">账号状态</label>
-              <select
-                id="filter-account-status"
-                value={filterDraft.status}
-                onChange={(event) =>
-                  setFilterDraft({
-                    ...filterDraft,
-                    status: event.target.value as AccountFilterState["status"],
-                  })
-                }
-              >
-                <option value="">全部状态</option>
-                {ACCOUNT_STATUS_FILTER_VALUES.map((value) => (
-                  <option key={value} value={value}>
-                    {ACCOUNT_STATUS_FILTER_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="filter-account-sync">全量刷新</label>
-              <select
-                id="filter-account-sync"
-                aria-describedby="filter-account-sync-help"
-                value={filterDraft.sync}
-                onChange={(event) =>
-                  setFilterDraft({
-                    ...filterDraft,
-                    sync: event.target.value as AccountFilterState["sync"],
-                  })
-                }
-              >
-                <option value="">全部规则</option>
-                {ACCOUNT_SYNC_FILTER_VALUES.map((value) => (
-                  <option
-                    key={value}
-                    value={value}
-                    disabled={value === "fresh" && skipFreshMinutes <= 0}
-                  >
-                    {ACCOUNT_SYNC_FILTER_LABELS[value]}
-                    {value === "fresh" && skipFreshMinutes <= 0 ? "（未启用阈值）" : ""}
-                  </option>
-                ))}
-              </select>
-              <p className="field-help" id="filter-account-sync-help">
-                按下次全量刷新是否跳过筛选；阈值 {skipFreshMinutes} 分钟，仅真实账号参与同步。
-              </p>
-            </div>
-          </FilterPanel>
+            draft={filterDraft}
+            appliedCount={activeFilterCount}
+            appliedState={filters.filter}
+            skipFreshMinutes={skipFreshMinutes}
+            focusConditionId={filterFocusConditionId}
+            onChange={setFilterDraft}
+            onApply={applyFilterState}
+            onClearAll={clearAppliedFromPanel}
+            onClose={closeFilterPanel}
+          />
         ) : null}
         {displayOpen ? (
           <DisplayPanel
@@ -1077,8 +1027,8 @@ export function AccountsPage() {
           title="没有匹配的账号"
           description="当前搜索或筛选条件没有结果。"
           action={
-            <button className="btn btn-primary" type="button" onClick={clearFilters}>
-              清除筛选
+            <button className="btn btn-primary" type="button" onClick={clearSearchAndFilters}>
+              清除搜索与筛选
             </button>
           }
         />
@@ -1253,12 +1203,7 @@ export function AccountsPage() {
                           case "provider":
                             return (
                               <td key={column.key}>
-                                <span className="provider-kind">
-                                  <ProviderBadge provider={account.provider} />
-                                  <span className={`kind-badge ${account.kind}`}>
-                                    {account.kind === "live" ? "真实" : "Mock"}
-                                  </span>
-                                </span>
+                                <ProviderBadge provider={account.provider} />
                               </td>
                             );
                           case "status":

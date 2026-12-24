@@ -2432,7 +2432,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               <Icon name="alert" size={16} />
               <div>
                 <strong>将清空全部本地账号与域名缓存</strong>：
-                {`${cleanPlan.localSummary.accounts} 个本地账号（配置来源 ${cleanPlan.localSummary.configAccounts} / Mock ${cleanPlan.localSummary.mockAccounts}）与 ${cleanPlan.localSummary.domains.toLocaleString("zh-CN")} 个域名缓存会立即删除，然后按当前配置新建 ${cleanPlan.resetPreview.importableCount} 个账号。`}
+                {`${cleanPlan.localSummary.accounts} 个本地账号（其中配置来源 ${cleanPlan.localSummary.configAccounts} 个）与 ${cleanPlan.localSummary.domains.toLocaleString("zh-CN")} 个域名缓存会立即删除，然后按当前配置新建 ${cleanPlan.resetPreview.importableCount} 个账号。`}
               </div>
             </div>
             <ul className="remove-account-list">
@@ -2440,8 +2440,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                 <div className="remove-account-main">
                   <strong>清空本地账号</strong>
                   <span className="remove-account-meta">
-                    配置来源 {cleanPlan.localSummary.configAccounts} · Mock{" "}
-                    {cleanPlan.localSummary.mockAccounts}，含全部凭据密文
+                    配置来源 {cleanPlan.localSummary.configAccounts} 个，含全部凭据密文
                   </span>
                 </div>
                 <span className="remove-account-count">
@@ -2847,8 +2846,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                     <Icon name="alert" size={15} />
                     <div>
                       <strong>全新导入会清空全部本地账号与域名缓存</strong>
-                      ：包括配置来源与 Mock
-                      账号及全部凭据；随后按当前配置重新创建账号。不会改动注册商后台、设置与已有名称服务器操作审计。
+                      ：包括全部本地账号及凭据；随后按当前配置重新创建账号。不会改动注册商后台、设置与已有名称服务器操作审计。
                     </div>
                   </div>
                   <ul className="remove-account-list">
@@ -2856,7 +2854,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                       <div className="remove-account-main">
                         <strong>将清空本地数据</strong>
                         <span className="remove-account-meta">
-                          配置来源 {localSummary.configAccounts} · Mock {localSummary.mockAccounts}
+                          配置来源 {localSummary.configAccounts} 个
                         </span>
                       </div>
                       <span className="remove-account-count">
@@ -2894,9 +2892,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                     </div>
                   ) : null}
                   <p className="field-help">
-                    全新导入不使用逐行选择：确认后会清空全部本地账号（含配置来源与
-                    Mock）、凭据密文与域名缓存，再按当前配置目录创建 live
-                    账号；不测试连接、不同步域名，也不会执行 NS
+                    全新导入不使用逐行选择：确认后会清空全部本地账号、凭据密文与域名缓存，再按当前配置目录创建
+                    live 账号；不测试连接、不同步域名，也不会执行 NS
                     变更。适用于想彻底丢弃本地旧状态、按配置重新开始的场景；确认后无法在面板撤销。
                   </p>
                 </>

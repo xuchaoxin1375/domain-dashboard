@@ -1,8 +1,12 @@
 import { z } from "zod";
+import {
+  ACCOUNT_FILTER_MATCHES,
+  MAX_ACCOUNT_FILTER_CONDITIONS,
+  validateAccountFilterCondition,
+} from "./account-filters.js";
 import { DOMAIN_DNSSEC_STATUSES } from "./dnssec.js";
 import { MAX_DOMAIN_MATCH } from "./domains.js";
 import {
-  ACCOUNT_KIND_FILTER_VALUES,
   ACCOUNT_SORTS,
   ACCOUNT_STATUS_FILTER_VALUES,
   ACCOUNT_STATUSES,
@@ -302,12 +306,29 @@ export const exportQuerySchema = domainListQuerySchema.omit({ page: true, pageSi
 });
 export type ExportQuery = z.infer<typeof exportQuerySchema>;
 
+function dropEmptyLegacyEnum<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
+}
+
+const accountExportConditionSchema = z.string().superRefine((value, ctx) => {
+  const message = validateAccountFilterCondition(value);
+  if (message) {
+    ctx.addIssue({ code: "custom", message });
+  }
+});
+
+const accountConditionQuery = z.preprocess((value) => {
+  if (value === undefined || value === null) return undefined;
+  return Array.isArray(value) ? value : [value];
+}, z.array(accountExportConditionSchema).max(MAX_ACCOUNT_FILTER_CONDITIONS).optional());
+
 export const accountExportQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
-  provider: z.union([z.enum(PROVIDERS), z.literal("")]).optional(),
-  kind: z.union([z.enum(ACCOUNT_KIND_FILTER_VALUES), z.literal("")]).optional(),
-  status: z.union([z.enum(ACCOUNT_STATUS_FILTER_VALUES), z.literal("")]).optional(),
-  sync: z.union([z.enum(ACCOUNT_SYNC_FILTER_VALUES), z.literal("")]).optional(),
+  match: z.enum(ACCOUNT_FILTER_MATCHES).optional(),
+  condition: accountConditionQuery,
+  provider: dropEmptyLegacyEnum(z.enum(PROVIDERS)),
+  status: dropEmptyLegacyEnum(z.enum(ACCOUNT_STATUS_FILTER_VALUES)),
+  sync: dropEmptyLegacyEnum(z.enum(ACCOUNT_SYNC_FILTER_VALUES)),
   sort: z.union([z.enum(ACCOUNT_SORTS), z.literal("")]).default("provider"),
   order: z.union([z.enum(SORT_ORDERS), z.literal("")]).default("asc"),
 });

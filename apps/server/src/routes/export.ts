@@ -1,6 +1,7 @@
 import {
   type AccountSummary,
   accountExportQuerySchema,
+  accountFilterStateFromQueryInput,
   exportQuerySchema,
   exportSelectedRequestSchema,
   filterAccounts,
@@ -103,17 +104,14 @@ function accountsForQuery(
   prefillMissingProfilesFromConfig(database, config.accountsDirectory);
   const accounts = listAccountSummaries(database);
   const skipFreshMinutes = readSkipFreshMinutes(database);
-  const filtered = filterAccounts(
-    accounts,
-    {
-      q: query.q ?? "",
-      provider: query.provider ?? "",
-      kind: query.kind ?? "",
-      status: query.status ?? "",
-      sync: query.sync ?? "",
-    },
-    skipFreshMinutes,
-  );
+  const filter = accountFilterStateFromQueryInput({
+    match: query.match,
+    condition: query.condition,
+    provider: query.provider,
+    status: query.status,
+    sync: query.sync,
+  });
+  const filtered = filterAccounts(accounts, { q: query.q ?? "", filter }, skipFreshMinutes);
   return sortAccounts(
     filtered,
     query.sort === "" ? "provider" : query.sort,

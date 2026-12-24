@@ -9,7 +9,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 参考实现 | [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 现有工具栏筛选/生效 chips/URL 状态；[`FilterPanel.tsx`](../../apps/web/src/components/FilterPanel.tsx) 三段式筛选气泡；[`DomainTable.tsx`](../../apps/web/src/components/DomainTable.tsx) 的 `SortHeader`/`.th-head`/`.th-sort`/`.th-info` 与列宽协议；[`DisplayPanel.tsx`](../../apps/web/src/components/DisplayPanel.tsx) 的锚定三段式即时偏好气泡；[`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx) 的筛选面板与 chips 写法 |
+| 参考实现 | [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 现有工具栏筛选/生效 chips/URL 状态；[`AnchoredPopover.tsx`](../../apps/web/src/components/AnchoredPopover.tsx) 三段式筛选气泡外壳（账号页筛选现由 [`FilterConditionsPanel.tsx`](../../apps/web/src/components/table/FilterConditionsPanel.tsx) 组合）；[`DomainTable.tsx`](../../apps/web/src/components/DomainTable.tsx) 的 `SortHeader`/`.th-head`/`.th-sort`/`.th-info` 与列宽协议；[`DisplayPanel.tsx`](../../apps/web/src/components/DisplayPanel.tsx) 的锚定三段式即时偏好气泡；[`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx) 的筛选面板与 chips 写法 |
 | 复用原语 | `AnchoredPopover` + `useAnchoredPopover` + `popover-position.ts`；`.popover-panel`/`.popover-arrow`/`.popover-body`/`.panel-actions`/`.panel-title`；`ResizableColgroup`、`ColumnResizer`、`FillerHeaderCell`/`FillerBodyCell`、`tableMinWidth`、`useColumnOrderDrag`、`useTablePrefs`；`.data-table`、`.th-head`、`.th-sort`、`.th-info` 的 32px 表头按钮与焦点样式；`.toolbar`、`.search-field`、`.chips-row`/`.chip`、`.empty-state`、`PageHeader` |
 | 新增共享层 | `ColumnFilterPopover` 与 `FilterOptionList`（列头筛选气泡与复选值清单），以及 `.th-filter`、`.column-filter-*` 共享样式；`useColumnOrderDrag` 忽略 `.th-filter`；`AnchoredPopover` 保留现有定位/关闭语义并增加滚动重定位（表格横滚时气泡跟随锚点）。2026-12-23 按 SPEC-0031 改为固定 380px 外框、图标化操作栏、固定搜索/底栏与“仅看此项”，详见 [域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md) |
 | 与参考实现的差异 | 触发点从工具栏按钮改为表头漏斗；面板默认宽 320px（值清单，不需要 520px 字段网格），支持拖动/键盘调整到 280–720px 并持久化；多选值清单 + 出现次数 + 即时生效，无“应用/取消”底栏；底栏左下角清除筛选、右侧导出 N（当前筛选结果总数，打开既有导出范围弹层预选筛选与 XLSX）与完成；桌面端移除工具栏“筛选”按钮，窄屏卡片视图保留字段页签筛选入口；旧 URL 单值参数继续兼容为单元素数组；`AnchoredPopover` 渲染在表格卡片外的包裹容器中避免被 `.table-card { overflow: hidden/clip }` 裁剪 |
@@ -26,7 +26,7 @@
 
 - 不复刻 Excel 完整版：不做按颜色/按条件筛选、重复项/唯一项、面板内排序、升序/降序菜单、分组折叠、导出当前筛选到新表或协作可见性；搜索框已按 SPEC-0030 统一始终显示，“全选/反选”仅作用于当前可见选项并保留搜索外已选值（原非目标已由 [SPEC-0030](../specs/0030-domain-filter-bulk-actions.md) 增强取代）。
 - 不新增 TLD、自动续费、锁定、隐私、最后同步、名称服务器等筛选列；界面只保留域名状态、账号状态、注册商、账号 4 个筛选入口（到期筛选入口已按用户反馈移除，保留兼容查询与 chip）。域名列仍用顶部全局搜索关键词查跨列名称，不在列头做文本条件构建器。
-- 不改变账号页 `FilterPanel`（仍为草稿/应用分离）；不改变显示选项三页签、列宽/列顺序协议、表格视觉密度、行右键菜单、批量条与详情抽屉。
+- 不改变账号页筛选器（账号页采用 Cloudflare 完整版条件构建器，见 [账号页 Cloudflare 风格条件筛选设计](account-cloudflare-filters.md) 与 [SPEC-0034](../specs/0034-account-cloudflare-filters.md)）；不改变显示选项三页签、列宽/列顺序协议、表格视觉密度、行右键菜单、批量条与详情抽屉。
 - 不改变服务端分页、排序字段、域名分类（`bucket`）口径、`attention` 视图、忽略认证失败账号设置、导出列结构或数据库结构。
 - 不实现服务端持久化筛选偏好；筛选状态仍只来自 URL。
 
@@ -50,7 +50,7 @@
 
 ### 顶部工具栏与窄屏
 
-- 桌面（>800px 表格视图）：移除工具栏“筛选”按钮及 `FilterPanel`，保留分类下拉、全局搜索（`q`，250ms 防抖）、显示选项、按清单勾选、计数；`mobile-sort`/`mobile-select-all` 仍只在窄屏出现。顶部搜索查跨列关键词，列头筛选按列枚举值，两者分工不同、不重复同一条件。
+- 桌面（>800px 表格视图）：移除域名页工具栏“筛选”大面板，保留分类下拉、全局搜索（`q`，250ms 防抖）、显示选项、按清单勾选、计数；`mobile-sort`/`mobile-select-all` 仍只在窄屏出现。顶部搜索查跨列关键词，列头筛选按列枚举值，两者分工不同、不重复同一条件。
 - 窄屏（≤800px 卡片视图）：工具栏显示“筛选”按钮（有生效列筛选时显示 `筛选（N）` 计数；`expiry` 不计入该计数），点击打开锚定在按钮上的固定高度 380px 字段页签面板（`AnchoredPopover`，默认 `maxWidth=520`、可调 360–760px 并持久化，`<=640px` 隐藏宽度把手，不显示重复标题；顶部 4 个字段页签域名状态/账号状态/注册商/账号替代标题并带已选计数徽标，一次只显示当前字段的两列图标化操作栏 + 搜索 + 唯一滚动清单，底栏左下角“清除筛选”清所有字段、右侧“导出 N”（当前筛选结果总数，打开既有导出范围弹层）+ 主按钮“完成”，已选摘要为 `sr-only` `aria-live`）。页签支持方向键/Home/End，≤360px 为 2×2 网格；切换页签保留各字段选择与搜索词；关闭方式与焦点规则同锚定气泡；≤640px 相对工具栏卡片两侧 8px，390/320 无横向溢出。
 - 到期条件兼容与 chip：`DOMAIN_COLUMN_FILTERS` 与窄屏分组不再含 `expiry`；URL/query 的 `expiry` 多值解析、列表/导出/统计过滤、facets 对其他字段的计数与客户端“仅看已选”到期窗口语义保持不变。概览“查看即将到期”进入 `/domains?expiry=30d` 时在工具栏下方显示“到期时间：30 天内”字段级 chip，可单独移除；“清除筛选”与按清单勾选继续清空 `expiry`。`GET /api/v1/domains/facets` 响应仍保留 `expiry` 字段以兼容既有契约，但界面不再消费该分组的计数。
 - 列头隐藏的可选列（当前为“账号”）：列隐藏后不显示入口，已生效的 `accountId` 筛选与 chips 保留；通过 chip 或“清除全部”移除，或在显示选项中重新显示账号列后编辑。多账号筛选不显示单账号作用域条；仅恰选 1 个账号时保留现有账号作用域条（“查看全部域名”清空 `accountId`）。
@@ -96,11 +96,11 @@ flowchart TB
 
 ## 关键决策与替代方案
 
-- **列头多选即时生效，而不是保留顶部 5 字段草稿/应用面板**：按用户确认采用 Excel 轻量版；每个面板只改一个字段，无需跨字段草稿事务，即时生效减少一次点击，并与 yacd/电子表格习惯一致。账号页维持原草稿/应用 `FilterPanel`，两者共享锚定外壳而非状态模型。
+- **列头多选即时生效，而不是保留顶部 5 字段草稿/应用面板**：按用户确认采用 Excel 轻量版；每个面板只改一个字段，无需跨字段草稿事务，即时生效减少一次点击，并与 yacd/电子表格习惯一致。账号页采用 Cloudflare 完整版草稿/应用条件构建器（`FilterConditionsPanel`），两者共享锚定外壳原语而非状态模型。
 - **多值参数用重复 query 键并兼容旧单值**：重复键是 URL/查询解析的标准数组表达，旧链接与既有契约测试的 `?status=active` URL 继续可用；不引入逗号编码歧义。`DomainListQuery` 改为数组类型后，服务端条件构造统一为字段内 `or(...)`、字段间 `and(...)`。
 - **新增 facets 端点而不是复用 `/stats/summary` 或前端估算**：`/stats/summary` 面向概览统计且缺少账号状态分面/部分状态计数，前端只拿当前页无法准确计数；独立 facets 端点复用同一 `domainWhere`（排除当前字段）保证与列表/导出语义一致，打开面板时才请求，避免每次列表刷新都带计数开销。
 - **桌面移除顶部筛选按钮、窄屏保留分组入口**：满足 skill“同一条件不叠加两套入口”的混用规则，同时在无表头的卡片视图保持等价可达；账号列隐藏时只保留 chips/清除而不是另造第二入口。
-- **chips 按字段汇总而不是每个值一条**：多账号/多状态选择会产生大量 chip 挤压页面；按字段汇总并通过面板继续编辑单项，清除 chip 清空该字段，保留可读状态与一键清除。既有 `FilterPanel` 的搜索/分类/attention/仅看已选 chips 不变。
+- **chips 按字段汇总而不是每个值一条**：多账号/多状态选择会产生大量 chip 挤压页面；按字段汇总并通过面板继续编辑单项，清除 chip 清空该字段，保留可读状态与一键清除。账号页的搜索/分类/attention/仅看已选 chips 保持不变，多值字段 chip 按“前 2 项 + 等 N 项”汇总。
 - **不引入第三方数据网格或浮层库**：复用项目 `AnchoredPopover` 与表格原语，避免首屏体积与样式分叉；仅补共享 `ColumnFilterPopover` 与 `.th-filter` 样式。
 
 ## 失败与回滚

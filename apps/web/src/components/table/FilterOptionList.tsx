@@ -1,16 +1,19 @@
 import { useId, useRef, useState } from "react";
 import { applyFilterSelection } from "../../lib/filter-selection.js";
 import { Icon } from "../../lib/icons.js";
+import { FilterOptionRow } from "./FilterOptionRow.js";
 
 export interface ColumnFilterOption {
   id: string;
   label: string;
   count?: number;
+  disabled?: boolean;
+  disabledReason?: string;
 }
 
 /**
  * 列头/窄屏筛选共用的值清单：固定图标化操作栏（全选/反选）与搜索框、唯一滚动的复选值清单。
- * 全选/反选只作用于当前搜索可见选项；单行悬停或键盘聚焦时提供“仅看此项”快捷筛选。
+ * 全选/反选只作用于当前搜索可见的可选选项；单行悬停或键盘聚焦时提供“仅看此项”快捷筛选。
  * 清除筛选统一位于底栏左下角，由 FilterPopoverFooter 提供。
  */
 export function FilterOptionList({
@@ -47,12 +50,14 @@ export function FilterOptionList({
           option.label.toLowerCase().includes(needle) || option.id.toLowerCase().includes(needle),
       )
     : options;
-  const visibleIds = visibleOptions.map((option) => option.id);
-  const visibleSelectedCount = visibleIds.reduce(
+  const selectableVisibleOptions = visibleOptions.filter((option) => !option.disabled);
+  const selectableVisibleIds = selectableVisibleOptions.map((option) => option.id);
+  const visibleSelectedCount = selectableVisibleIds.reduce(
     (count, id) => (selectedSet.has(id) ? count + 1 : count),
     0,
   );
-  const allVisibleSelected = visibleIds.length > 0 && visibleSelectedCount === visibleIds.length;
+  const allVisibleSelected =
+    selectableVisibleIds.length > 0 && visibleSelectedCount === selectableVisibleIds.length;
   const someVisibleSelected = visibleSelectedCount > 0 && !allVisibleSelected;
   const emptyMessage =
     options.length === 0
@@ -69,45 +74,51 @@ export function FilterOptionList({
 
   return (
     <>
-      <fieldset className="filter-option-actions" aria-label={`${label}快捷操作`}>
+      <fieldset
+        className="filter-option-actions"
+        aria-label={`${label}快捷操作`}
+        disabled={showLoading}
+      >
         <label
-          className={`filter-option-action filter-option-action-all${showLoading || visibleIds.length === 0 ? " is-disabled" : ""}`}
+          className={`filter-option-action filter-option-action-all${showLoading || selectableVisibleIds.length === 0 ? " is-disabled" : ""}`}
           title={
             showLoading
               ? `正在加载${label}选项`
-              : `全选当前显示的${label}选项（${visibleOptions.length} 项）`
+              : `全选当前显示的${label}选项（${selectableVisibleIds.length} 项）`
           }
         >
           <input
             type="checkbox"
             checked={allVisibleSelected}
-            disabled={showLoading || visibleIds.length === 0}
+            disabled={showLoading || selectableVisibleIds.length === 0}
             ref={(element) => {
               if (element) element.indeterminate = someVisibleSelected;
             }}
             aria-label={
               showLoading
                 ? `正在加载${label}选项`
-                : `全选当前显示的${label}选项，共 ${visibleOptions.length} 项`
+                : `全选当前显示的${label}选项，共 ${selectableVisibleIds.length} 项`
             }
             onChange={(event) =>
               onSelectionChange(
                 applyFilterSelection(
                   selected,
-                  visibleIds,
+                  selectableVisibleIds,
                   event.target.checked ? "select" : "deselect",
                 ),
               )
             }
           />
-          <span>全选({showLoading ? "…" : visibleOptions.length})</span>
+          <span>全选({showLoading ? "…" : selectableVisibleIds.length})</span>
         </label>
         <button
           className="filter-option-action"
           type="button"
-          disabled={showLoading || visibleIds.length === 0}
-          title={showLoading ? "正在加载选项" : `反选当前显示的 ${visibleIds.length} 项`}
-          onClick={() => onSelectionChange(applyFilterSelection(selected, visibleIds, "invert"))}
+          disabled={showLoading || selectableVisibleIds.length === 0}
+          title={showLoading ? "正在加载选项" : `反选当前显示的 ${selectableVisibleIds.length} 项`}
+          onClick={() =>
+            onSelectionChange(applyFilterSelection(selected, selectableVisibleIds, "invert"))
+          }
         >
           <Icon name="swap" size={14} /> 反选
         </button>
@@ -163,30 +174,22 @@ export function FilterOptionList({
         ) : (
           <div className="filter-option-list">
             {visibleOptions.map((option) => (
-              <div className="filter-option-row" key={option.id}>
-                <label className="filter-option" title={option.label}>
-                  <input
-                    type="checkbox"
-                    checked={selectedSet.has(option.id)}
-                    onChange={() => onToggle(option.id)}
-                  />
-                  <span className="filter-option-label">{option.label}</span>
-                  <span className="filter-option-count">
-                    {!error && typeof option.count === "number"
-                      ? option.count.toLocaleString("zh-CN")
-                      : ""}
-                  </span>
-                </label>
-                <button
-                  className="filter-option-only"
-                  type="button"
-                  aria-label={`仅看${label}：${option.label}`}
-                  title={`仅筛选“${option.label}”，清除${label}的其他已选值`}
-                  onClick={() => onSelectionChange([option.id])}
-                >
-                  仅看此项
-                </button>
-              </div>
+              <FilterOptionRow
+                key={option.id}
+                label={label}
+                optionId={option.id}
+                optionLabel={option.label}
+                countLabel={
+                  !error && typeof option.count === "number"
+                    ? option.count.toLocaleString("zh-CN")
+                    : ""
+                }
+                checked={selectedSet.has(option.id)}
+                disabled={option.disabled}
+                disabledReason={option.disabledReason}
+                onToggle={() => onToggle(option.id)}
+                onOnly={() => onSelectionChange([option.id])}
+              />
             ))}
           </div>
         )}

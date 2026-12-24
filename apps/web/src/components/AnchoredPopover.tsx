@@ -15,21 +15,25 @@ export type PopoverDismissReason = "escape" | "outside";
 
 /** 共享的非模态锚定气泡外壳：.popover-panel + .popover-arrow，定位见 useAnchoredPopover。 */
 export function AnchoredPopover({
+  id,
   anchorRef,
   fallbackAnchorRef,
   maxWidth,
   resize,
   className,
   label,
+  labelledBy,
   onDismiss,
   children,
 }: {
+  id?: string;
   anchorRef?: AnchoredTarget;
   fallbackAnchorRef?: AnchoredTarget;
   maxWidth: number;
   resize?: PopoverWidthConfig;
   className?: string;
   label: string;
+  labelledBy?: string;
   onDismiss?: (reason: PopoverDismissReason) => void;
   children: ReactNode;
 }) {
@@ -100,10 +104,12 @@ export function AnchoredPopover({
 
   return (
     <div
+      id={id}
       ref={panelRef}
       className={className ? `popover-panel ${className}` : "popover-panel"}
       role="dialog"
-      aria-label={label}
+      aria-label={labelledBy ? undefined : label}
+      aria-labelledby={labelledBy}
     >
       <span className="popover-arrow" aria-hidden="true" />
       {children}

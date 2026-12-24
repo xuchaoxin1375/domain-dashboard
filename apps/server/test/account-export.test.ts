@@ -439,11 +439,28 @@ describe("account export routes", () => {
     expect(emptyParams.statusCode).toBe(200);
     expect(parseCsv(emptyParams.body)).toHaveLength(4);
 
+    const tooManyConditions = Array.from(
+      { length: 6 },
+      (_, index) => `condition=${encodeURIComponent(`account:contains:row${index}`)}`,
+    ).join("&");
     for (const query of [
       "provider=bogus",
-      "kind=bogus",
+      "provider=spaceship&provider=openprovider",
       "status=bogus",
       "sync=bogus",
+      "match=bogus",
+      "match=",
+      "condition=",
+      "condition=bogus",
+      "condition=account%3Acontains",
+      "condition=account%3Acontains%3A",
+      "condition=account%3Abogus%3Aalpha",
+      "condition=provider%3Acontains%3Aspaceship",
+      "condition=provider%3Aequals%3Abogus",
+      "condition=status%3Aequals%3Abogus",
+      "condition=sync%3Aequals%3Aaffected",
+      `condition=account%3Acontains%3A${"x".repeat(201)}`,
+      tooManyConditions,
       "sort=bogus",
       "order=up",
     ]) {
@@ -453,7 +470,7 @@ describe("account export routes", () => {
           url: `/api/v1/export/accounts.${format}?${query}`,
           headers,
         });
-        expect(response.statusCode).toBe(400);
+        expect(response.statusCode, query).toBe(400);
         expect(response.json()).toMatchObject({ error: { code: "VALIDATION_ERROR" } });
       }
     }
@@ -471,13 +488,49 @@ describe("account export routes", () => {
         .slice(1)
         .map((row) => row[0]);
     };
+    const condition = (value: string) => `condition=${encodeURIComponent(value)}`;
     expect(await ids("provider=openprovider")).toEqual(["acct-op"]);
-    expect(await ids("kind=mock")).toEqual(["acct-mock"]);
     expect(await ids("status=attention")).toEqual(["acct-space"]);
     expect(await ids("sync=fresh")).toEqual(["acct-op"]);
     expect(await ids("sync=auth_blocked")).toEqual(["acct-space"]);
     expect(await ids("sync=paused")).toEqual(["acct-mock"]);
     expect(await ids("sync=participating")).toEqual([]);
+    // 旧 kind 不再参与筛选。
+    expect(await ids("kind=mock")).toEqual(["acct-mock", "acct-op", "acct-space"]);
+    expect(await ids("provider=openprovider&status=normal")).toEqual(["acct-op"]);
+    expect(await ids("sync=fresh&sort=account&order=asc")).toEqual(["acct-op"]);
+    expect(
+      await ids(
+        `${condition("account:startsWith:alpha")}&${condition("provider:equals:openprovider")}`,
+      ),
+    ).toEqual(["acct-op"]);
+    expect(await ids(condition("account:contains:space"))).toEqual(["acct-space"]);
+    expect(await ids(condition("account:equals:ACCT-OP"))).toEqual(["acct-op"]);
+    expect(await ids(condition("account:endsWith:mock"))).toEqual(["acct-mock"]);
+    expect(
+      await ids(
+        `${condition("provider:equals:openprovider")}&${condition("provider:equals:spaceship")}&match=any`,
+      ),
+    ).toEqual(["acct-op", "acct-space"]);
+    expect(
+      await ids(
+        `${condition("provider:equals:openprovider")}&${condition("provider:equals:spaceship")}&match=all`,
+      ),
+    ).toEqual([]);
+    expect(await ids(condition("status:equals:attention"))).toEqual(["acct-space"]);
+    expect(await ids(condition("status:equals:normal"))).toEqual(["acct-mock", "acct-op"]);
+    expect(
+      await ids(
+        `${condition("sync:equals:fresh")}&${condition("sync:equals:paused")}&match=any&sort=account&order=asc`,
+      ),
+    ).toEqual(["acct-op", "acct-mock"]);
+    expect(await ids(`${condition("provider:equals:openprovider")}&sync=fresh`)).toEqual([
+      "acct-op",
+    ]);
+    // 存在 condition 时忽略旧单值参数（status=attention 若生效会得到空结果）。
+    expect(await ids(`${condition("provider:equals:openprovider")}&status=attention`)).toEqual([
+      "acct-op",
+    ]);
     expect(await ids("q=OP+STUDIO")).toEqual(["acct-op"]);
     expect(await ids("q=login-space")).toEqual(["acct-space"]);
     expect(await ids("q=7001")).toEqual(["acct-op"]);
@@ -486,8 +539,8 @@ describe("account export routes", () => {
 
     setSetting(database, "sync.skipFreshMinutes", "0");
     try {
-      expect(await ids("sync=fresh")).toEqual([]);
-      expect(await ids("sync=participating")).toEqual(["acct-op"]);
+      expect(await ids(condition("sync:equals:fresh"))).toEqual([]);
+      expect(await ids(condition("sync:equals:participating"))).toEqual(["acct-op"]);
     } finally {
       setSetting(database, "sync.skipFreshMinutes", "60");
     }

@@ -7303,26 +7303,40 @@
           },
           {
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "spaceship",
-                    "hostinger",
-                    "openprovider",
-                    "namesilo",
-                    "wix",
-                    "ultahost",
-                    "westcn",
-                    "truehost"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    ""
-                  ]
-                }
+              "type": "string",
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "in": "query",
+            "name": "match",
+            "required": false
+          },
+          {
+            "schema": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "condition",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "spaceship",
+                "hostinger",
+                "openprovider",
+                "namesilo",
+                "wix",
+                "ultahost",
+                "westcn",
+                "truehost"
               ]
             },
             "in": "query",
@@ -7331,45 +7345,13 @@
           },
           {
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "live",
-                    "mock"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    ""
-                  ]
-                }
-              ]
-            },
-            "in": "query",
-            "name": "kind",
-            "required": false
-          },
-          {
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "normal",
-                    "auth_failed",
-                    "error",
-                    "unknown",
-                    "attention"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    ""
-                  ]
-                }
+              "type": "string",
+              "enum": [
+                "normal",
+                "auth_failed",
+                "error",
+                "unknown",
+                "attention"
               ]
             },
             "in": "query",
@@ -7378,22 +7360,12 @@
           },
           {
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "participating",
-                    "paused",
-                    "auth_blocked",
-                    "fresh"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    ""
-                  ]
-                }
+              "type": "string",
+              "enum": [
+                "participating",
+                "paused",
+                "auth_blocked",
+                "fresh"
               ]
             },
             "in": "query",
@@ -7488,26 +7460,40 @@
           },
           {
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "spaceship",
-                    "hostinger",
-                    "openprovider",
-                    "namesilo",
-                    "wix",
-                    "ultahost",
-                    "westcn",
-                    "truehost"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    ""
-                  ]
-                }
+              "type": "string",
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "in": "query",
+            "name": "match",
+            "required": false
+          },
+          {
+            "schema": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "in": "query",
+            "name": "condition",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "spaceship",
+                "hostinger",
+                "openprovider",
+                "namesilo",
+                "wix",
+                "ultahost",
+                "westcn",
+                "truehost"
               ]
             },
             "in": "query",
@@ -7516,45 +7502,13 @@
           },
           {
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "live",
-                    "mock"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    ""
-                  ]
-                }
-              ]
-            },
-            "in": "query",
-            "name": "kind",
-            "required": false
-          },
-          {
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "normal",
-                    "auth_failed",
-                    "error",
-                    "unknown",
-                    "attention"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    ""
-                  ]
-                }
+              "type": "string",
+              "enum": [
+                "normal",
+                "auth_failed",
+                "error",
+                "unknown",
+                "attention"
               ]
             },
             "in": "query",
@@ -7563,22 +7517,12 @@
           },
           {
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "participating",
-                    "paused",
-                    "auth_blocked",
-                    "fresh"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    ""
-                  ]
-                }
+              "type": "string",
+              "enum": [
+                "participating",
+                "paused",
+                "auth_blocked",
+                "fresh"
               ]
             },
             "in": "query",

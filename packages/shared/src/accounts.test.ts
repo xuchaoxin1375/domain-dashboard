@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACCOUNT_FILTER_FIELD_CONFIGS,
+  ACCOUNT_FILTER_FIELD_MAP,
   type AccountFilterState,
-  EMPTY_ACCOUNT_FILTERS,
-  filterAccounts,
-  sortAccounts,
-} from "./accounts.js";
+  accountFilterConditionSummary,
+  MAX_ACCOUNT_FILTER_CONDITIONS,
+  parseAccountFilterCondition,
+  parseAccountFilterParams,
+  serializeAccountFilterParams,
+  validateAccountFilterCondition,
+} from "./account-filters.js";
+import { sortAccounts } from "./accounts.js";
 import {
   type AccountSummary,
   accountExportQuerySchema,
@@ -17,6 +23,23 @@ import {
 import { SPACESHIP_CAPABILITIES } from "./status.js";
 
 const baseTimestamp = "2026-12-19T00:00:00.000Z";
+
+function queryParams(search: string) {
+  const entries = new Map<string, string[]>();
+  for (const part of search.replace(/^\?/, "").split("&")) {
+    if (!part) continue;
+    const [rawKey = "", ...rest] = part.split("=");
+    const key = decodeURIComponent(rawKey.replace(/\+/g, " "));
+    const value = decodeURIComponent(rest.join("=").replace(/\+/g, " "));
+    const list = entries.get(key) ?? [];
+    list.push(value);
+    entries.set(key, list);
+  }
+  return {
+    get: (name: string) => entries.get(name)?.[0] ?? null,
+    getAll: (name: string) => entries.get(name) ?? [],
+  };
+}
 
 function accountSummary(overrides: Record<string, unknown> = {}) {
   return {
@@ -153,58 +176,90 @@ describe("account profile and export query contracts", () => {
     ).toBe(false);
   });
 
-  it("parses account export query defaults, empty values and rejects invalid enums", () => {
+  it("parses account export query defaults, condition filters and legacy single values", () => {
     expect(accountExportQuerySchema.parse({})).toEqual({ sort: "provider", order: "asc" });
     expect(
       accountExportQuerySchema.parse({
         q: "  alpha  ",
-        provider: "openprovider",
-        kind: "live",
-        status: "auth_failed",
-        sync: "fresh",
+        match: "any",
+        condition: ["provider:equals:spaceship", "account:contains:Alpha", "account:contains:a:b"],
         sort: "email",
         order: "desc",
       }),
     ).toEqual({
       q: "alpha",
-      provider: "openprovider",
-      kind: "live",
-      status: "auth_failed",
-      sync: "fresh",
+      match: "any",
+      condition: ["provider:equals:spaceship", "account:contains:Alpha", "account:contains:a:b"],
       sort: "email",
       order: "desc",
     });
     expect(
       accountExportQuerySchema.parse({
+        condition: "provider:equals:hostinger",
+        kind: "mock",
+      }),
+    ).toEqual({
+      condition: ["provider:equals:hostinger"],
+      sort: "provider",
+      order: "asc",
+    });
+    expect(
+      accountExportQuerySchema.parse({
+        provider: "spaceship",
+        status: "attention",
+        sync: "fresh",
+      }),
+    ).toEqual({
+      provider: "spaceship",
+      status: "attention",
+      sync: "fresh",
+      sort: "provider",
+      order: "asc",
+    });
+    expect(
+      accountExportQuerySchema.parse({
         provider: "",
-        kind: "",
         status: "",
         sync: "",
         sort: "",
         order: "",
       }),
     ).toEqual({
-      provider: "",
-      kind: "",
-      status: "",
-      sync: "",
       sort: "",
       order: "",
     });
     for (const invalid of [
       { provider: "unknown" },
-      { kind: "other" },
+      { provider: ["spaceship", "openprovider"] },
       { status: "bogus" },
       { sync: "affected" },
+      { match: "all maybe" },
+      { condition: "" },
+      { condition: "provider:equals:spaceship:extra" },
+      { condition: "provider:equals:spaceship", match: "bogus" },
+      { condition: ["account:contains:"] },
+      { condition: ["account:contains"] },
+      { condition: ["account:bogus:alpha"] },
+      { condition: ["provider:contains:spaceship"] },
+      { condition: ["provider:equals:bogus"] },
+      { condition: [`account:contains:${"x".repeat(201)}`] },
+      {
+        condition: Array.from(
+          { length: MAX_ACCOUNT_FILTER_CONDITIONS + 1 },
+          () => "account:contains:alpha",
+        ),
+      },
       { sort: "tld" },
       { order: "up" },
     ]) {
-      expect(accountExportQuerySchema.safeParse(invalid).success).toBe(false);
+      expect(accountExportQuerySchema.safeParse(invalid).success, JSON.stringify(invalid)).toBe(
+        false,
+      );
     }
   });
 });
 
-describe("account list filtering and sorting", () => {
+describe("account sorting", () => {
   const base: AccountSummary = {
     id: "base",
     provider: "spaceship",
@@ -235,40 +290,6 @@ describe("account list filtering and sorting", () => {
     };
   }
 
-  function filters(overrides: Partial<AccountFilterState> = {}): AccountFilterState {
-    return { ...EMPTY_ACCOUNT_FILTERS, ...overrides };
-  }
-
-  it("matches search keywords against all profile fields alongside label/id/provider", () => {
-    const rows = [
-      row("id-1", {
-        label: "Alpha Label",
-        profile: {
-          loginName: "login-alpha",
-          email: "alpha@example.com",
-          name: "Alpha Studio",
-          externalId: "ext-100",
-        },
-      }),
-      row("id-2", {
-        label: "Beta",
-        profile: {
-          loginName: "login-beta",
-          email: "beta@example.com",
-          name: "Beta LLC",
-          externalId: "ext-200",
-        },
-      }),
-    ];
-    const ids = (q: string) =>
-      filterAccounts(rows, filters({ q }), 0, Date.parse(baseTimestamp)).map((item) => item.id);
-    expect(ids("login-beta")).toEqual(["id-2"]);
-    expect(ids("ALPHA@EXAMPLE")).toEqual(["id-1"]);
-    expect(ids("Beta LLC")).toEqual(["id-2"]);
-    expect(ids("ext-100")).toEqual(["id-1"]);
-    expect(ids("id-2")).toEqual(["id-2"]);
-  });
-
   it("sorts profile fields with localeCompare and identity as tie-breaker", () => {
     const rows = [
       row("b", {
@@ -291,22 +312,205 @@ describe("account list filtering and sorting", () => {
     expect(sortAccounts(rows, "name", "asc").map((item) => item.id)).toEqual(["b", "a", "c"]);
     expect(sortAccounts(rows, "name", "desc").map((item) => item.id)).toEqual(["a", "c", "b"]);
   });
+});
 
-  it("applies status and sync filters shared with the accounts page", () => {
-    const now = Date.parse("2026-12-19T00:30:00.000Z");
-    const rows = [
-      row("fresh", { lastListSyncAt: "2026-12-19T00:00:00.000Z" }),
-      row("old", { lastListSyncAt: "2026-12-18T00:00:00.000Z" }),
-      row("paused", { syncPaused: true }),
-      row("auth", { status: "error", lastErrorCode: "PROVIDER_AUTH" }),
-    ];
-    const ids = (overrides: Partial<AccountFilterState>, skipFreshMinutes = 60) =>
-      filterAccounts(rows, filters(overrides), skipFreshMinutes, now).map((item) => item.id);
-    expect(ids({ sync: "fresh" })).toEqual(["fresh"]);
-    expect(ids({ sync: "paused" })).toEqual(["paused"]);
-    expect(ids({ sync: "auth_blocked" })).toEqual(["auth"]);
-    expect(ids({ sync: "participating" })).toEqual(["old"]);
-    expect(ids({ status: "attention" })).toEqual(["auth"]);
-    expect(ids({ sync: "fresh" }, 0)).toEqual([]);
+describe("account filter condition model", () => {
+  it("exposes the four fields with operators and enum options", () => {
+    expect(ACCOUNT_FILTER_FIELD_CONFIGS.map((config) => config.field)).toEqual([
+      "account",
+      "provider",
+      "status",
+      "sync",
+    ]);
+    expect(ACCOUNT_FILTER_FIELD_MAP.account.operators).toEqual([
+      "contains",
+      "equals",
+      "startsWith",
+      "endsWith",
+    ]);
+    expect(ACCOUNT_FILTER_FIELD_MAP.account.defaultOperator).toBe("contains");
+    expect(ACCOUNT_FILTER_FIELD_MAP.provider.operators).toEqual(["equals"]);
+    expect(ACCOUNT_FILTER_FIELD_MAP.status.options.map((option) => option.value)).toEqual([
+      "normal",
+      "auth_failed",
+      "error",
+      "unknown",
+      "attention",
+    ]);
+    expect(ACCOUNT_FILTER_FIELD_MAP.sync.options.map((option) => option.value)).toEqual([
+      "participating",
+      "paused",
+      "auth_blocked",
+      "fresh",
+    ]);
+    expect(ACCOUNT_FILTER_FIELD_MAP).not.toHaveProperty("kind");
+  });
+
+  it("parses condition strings with colons in values and validates strictly", () => {
+    expect(parseAccountFilterCondition("account:contains: a:b ")).toEqual({
+      field: "account",
+      operator: "contains",
+      value: "a:b",
+    });
+    expect(parseAccountFilterCondition("provider:equals:spaceship")).toEqual({
+      field: "provider",
+      operator: "equals",
+      value: "spaceship",
+    });
+    expect(parseAccountFilterCondition("status:equals:attention")).toEqual({
+      field: "status",
+      operator: "equals",
+      value: "attention",
+    });
+    for (const invalid of [
+      "provider",
+      "provider:equals",
+      ":equals:x",
+      "provider:equals",
+      "kind:equals:live",
+      "account:equals:",
+      "account:equals:   ",
+      `account:contains:${"x".repeat(201)}`,
+      "provider:contains:spaceship",
+      "status:equals:bogus",
+      "sync:equals:affected",
+    ]) {
+      expect(parseAccountFilterCondition(invalid), invalid).toBeNull();
+      expect(validateAccountFilterCondition(invalid), invalid).not.toBeNull();
+    }
+    expect(validateAccountFilterCondition("account:startsWith:alpha")).toBeNull();
+  });
+
+  it("parses new and legacy URL params, normalizes match and ignores invalid values", () => {
+    const parsed = parseAccountFilterParams(
+      queryParams(
+        "condition=provider%3Aequals%3Aspaceship&condition=account%3Acontains%3Aa%3Ab&condition=bogus&match=any",
+      ),
+    );
+    expect(parsed).toEqual({
+      match: "any",
+      conditions: [
+        { field: "provider", operator: "equals", value: "spaceship" },
+        { field: "account", operator: "contains", value: "a:b" },
+      ],
+    });
+    expect(
+      parseAccountFilterParams(queryParams("condition=provider:equals:spaceship&match=wat")),
+    ).toEqual({
+      match: "all",
+      conditions: [{ field: "provider", operator: "equals", value: "spaceship" }],
+    });
+    expect(parseAccountFilterParams(queryParams("status=attention&kind=mock"))).toEqual({
+      match: "all",
+      conditions: [{ field: "status", operator: "equals", value: "attention" }],
+    });
+    expect(
+      parseAccountFilterParams(
+        queryParams("provider=hostinger&status=auth_failed&sync=fresh&kind=mock"),
+      ),
+    ).toEqual({
+      match: "all",
+      conditions: [
+        { field: "provider", operator: "equals", value: "hostinger" },
+        { field: "status", operator: "equals", value: "auth_failed" },
+        { field: "sync", operator: "equals", value: "fresh" },
+      ],
+    });
+    expect(
+      parseAccountFilterParams(
+        queryParams("provider=bogus&status=unknown&sync=affected&kind=live"),
+      ),
+    ).toEqual({
+      match: "all",
+      conditions: [{ field: "status", operator: "equals", value: "unknown" }],
+    });
+    // 有 condition 参数时不再回退旧参数，非法 condition 全部忽略。
+    expect(parseAccountFilterParams(queryParams("condition=bogus&provider=spaceship"))).toEqual({
+      match: "all",
+      conditions: [],
+    });
+    expect(
+      parseAccountFilterParams(
+        queryParams(
+          Array.from({ length: 7 }, (_, index) => `condition=account:contains:row${index}`).join(
+            "&",
+          ),
+        ),
+      ),
+    ).toEqual({
+      match: "all",
+      conditions: Array.from({ length: 5 }, (_, index) => ({
+        field: "account",
+        operator: "contains",
+        value: `row${index}`,
+      })),
+    });
+  });
+
+  it("round-trips serialize and parse without emitting match=all or match for one condition", () => {
+    const anyState: AccountFilterState = {
+      match: "any",
+      conditions: [
+        { field: "account", operator: "startsWith", value: "alpha" },
+        { field: "sync", operator: "equals", value: "fresh" },
+      ],
+    };
+    const params = serializeAccountFilterParams(anyState);
+    expect(params).toEqual({
+      match: "any",
+      condition: ["account:startsWith:alpha", "sync:equals:fresh"],
+    });
+    expect(
+      parseAccountFilterParams({
+        get: (name) => (name === "match" ? (params.match ?? null) : null),
+        getAll: (name) => (name === "condition" ? params.condition : []),
+      }),
+    ).toEqual(anyState);
+
+    const single = serializeAccountFilterParams({
+      match: "any",
+      conditions: [{ field: "provider", operator: "equals", value: "spaceship" }],
+    });
+    expect(single).toEqual({
+      match: undefined,
+      condition: ["provider:equals:spaceship"],
+    });
+    expect(
+      parseAccountFilterParams({
+        get: (name) => (name === "match" ? (single.match ?? null) : null),
+        getAll: (name) => (name === "condition" ? single.condition : []),
+      }),
+    ).toEqual({
+      match: "all",
+      conditions: [{ field: "provider", operator: "equals", value: "spaceship" }],
+    });
+    expect(serializeAccountFilterParams({ match: "all", conditions: [] })).toEqual({
+      match: undefined,
+      condition: [],
+    });
+  });
+
+  it("summarizes conditions with field labels, operators and enum labels", () => {
+    expect(
+      accountFilterConditionSummary({
+        field: "provider",
+        operator: "equals",
+        value: "spaceship",
+      }),
+    ).toBe("注册商 等于 Spaceship");
+    expect(
+      accountFilterConditionSummary({
+        field: "status",
+        operator: "equals",
+        value: "attention",
+      }),
+    ).toBe("连接状态 等于 异常（认证失败/需要处理）");
+    expect(
+      accountFilterConditionSummary({
+        field: "account",
+        operator: "endsWith",
+        value: "prod",
+      }),
+    ).toBe("账号 结尾是 prod");
   });
 });

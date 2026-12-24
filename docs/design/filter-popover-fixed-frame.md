@@ -11,17 +11,17 @@
 | 参考实现 | 项目内 [`FilterOptionList.tsx`](../../apps/web/src/components/table/FilterOptionList.tsx)、[`ColumnFilterPopover.tsx`](../../apps/web/src/components/table/ColumnFilterPopover.tsx)、[`DomainFilterPanel.tsx`](../../apps/web/src/components/DomainFilterPanel.tsx)、[`FilterPopoverFooter.tsx`](../../apps/web/src/components/table/FilterPopoverFooter.tsx)、[`useAnchoredPopover.ts`](../../apps/web/src/components/useAnchoredPopover.ts) 与 [`DisplayPanel.tsx`](../../apps/web/src/components/DisplayPanel.tsx) 的页签/三段式；宽度调整沿用 [`ColumnResizer.tsx`](../../apps/web/src/components/table/ColumnResizer.tsx) 的拖动/键盘/双击/Enter/Esc 语义并抽为 [`PopoverResizeHandle.tsx`](../../apps/web/src/components/PopoverResizeHandle.tsx) 与 [`popover-width.ts`](../../apps/web/src/lib/popover-width.ts)；外部样式参考用户提供的 [WPS 在线表格筛选面板](https://www.kdocs.cn/l/csU1hRED7aEA) 的布局与图标化按钮风格（仅观察结构与交互，不复制数据与视觉资产） |
 | 复用原语 | `AnchoredPopover`/`useAnchoredPopover`（定位、翻转、抽屉避让、外部与 Esc 关闭、可选宽度调整）、`.popover-panel`/`.popover-body`/`.panel-actions`、`.column-filter-search*`、`.filter-option-list`/`.filter-option*`、`.import-tabs`/`.import-tab`/`.import-tab-count`、`.btn`/`.btn-primary`/`.btn-secondary btn-sm`/`.btn-ghost`、`.icon-btn`、`applyFilterSelection`、`normalizeOrderedFilterValues`、`setDomainFilterParam` |
 | 新增/扩展共享层 | `--filter-popover-height: 380px` 固定外框；`.filter-option-actions` 图标化分段操作栏（三态全选、反选两项）；`.filter-option-body` 唯一滚动清单与 `scrollbar-gutter: stable`；`.filter-option-row`/`.filter-option-only` 悬停/键盘焦点快捷按钮“仅看此项”；`.domain-filter-tabs`/`.domain-filter-tabpanel` 字段页签；`FilterPopoverFooter` 共享底栏（左侧清除筛选、右侧导出计数与完成）；`AnchoredPopover` 可选 `resize` 配置与 `PopoverResizeHandle`、`.popover-resize-handle`、`popover-width.ts` 纯函数（读取/夹取/保存/清除宽度）；`useAnchoredPopover` 观察 `documentElement`/`body` 尺寸变化处理页面布局位移 |
-| 与参考实现的差异 | WPS 面板包含升序/降序/颜色排序、按颜色/按条件页签、重复项/唯一项、协作可见性与导出到新表，本应用只保留高频轻量筛选能力，不重复表头排序；固定高度按本应用密度取 380px（视口不足时由锚定可用高度夹取），宽度默认列头 320px、窄屏/账号筛选 520px，用户可拖动或键盘调整并持久化（列头 280–720、窄屏/账号 360–760）；不包含颜色/条件筛选、面板内排序、重复项/唯一项、协作选项；导出按钮打开页面既有导出范围弹层（预选当前筛选与 XLSX），不新建导出管线、不直接下载 |
+| 与参考实现的差异 | WPS 面板包含升序/降序/颜色排序、按颜色/按条件页签、重复项/唯一项、协作可见性与导出到新表，本应用只保留高频轻量筛选能力，不重复表头排序；固定高度按本应用密度取 380px（视口不足时由锚定可用高度夹取），宽度默认列头 320px、窄屏字段页签面板 520px，用户可拖动或键盘调整并持久化（列头 280–720、窄屏 360–760）；不包含颜色/条件筛选、面板内排序、重复项/唯一项、协作选项；导出按钮打开页面既有导出范围弹层（预选当前筛选与 XLSX），不新建导出管线、不直接下载 |
 
 ## 目标与用户结果
 
 - 目标：把域名列头筛选气泡与 ≤800px 窄屏分组筛选面板改成统一固定高度的现代筛选面板：头部不再放重复标题，改为图标化的高频操作；搜索、全选/反选、页签与底栏固定不随列表滚动；只有选项列表是纵向滚动区；底栏左侧放“清除筛选”，右侧放导出计数与“完成”。
-- 用户结果：打开任何域名筛选器都是同一 380px 高度与稳定外框，切换字段、搜索、勾选、加载、出错或无匹配时高度不跳动；长列表滚动到底部时全选/反选、搜索框与底栏始终可达；标签/账号值过长时可拖动筛选面板右缘或聚焦把手用方向键加宽，刷新后保持，Enter/双击恢复默认宽度；底栏左下角可直接清除筛选，右下角可直接看到当前筛选结果数量并点击“导出 N”进入导出范围弹层；窄屏通过 4 个字段页签一次只处理一个字段；每行悬停或键盘聚焦可直接“仅看此项”收窄到单值；筛选 chips 或账号作用域条引起布局位移时面板重新定位不越出视口。
+- 用户结果：打开任何域名筛选器都是同一 380px 高度与稳定外框，切换字段、搜索、勾选、加载、出错或无匹配时高度不跳动；长列表滚动到底部时全选/反选、搜索框与底栏始终可达；标签/账号值过长时可拖动筛选面板右缘或聚焦把手用方向键加宽，刷新后保持，Enter/双击恢复默认宽度；底栏左下角可直接清除筛选，右下角可直接看到当前筛选结果数量并点击“导出 N”进入导出范围弹层；窄屏通过 4 个字段页签一次只处理一个字段；每行悬停或键盘聚焦在行内展开“仅看此项”（0→58px、6px 间距、180ms ease-out）并将计数向左推开且保持计数可见（reduced-motion 收敛、触屏不常显）；筛选 chips 或账号作用域条引起布局位移时面板重新定位不越出视口。
 
 ## 非目标
 
 - 不改变筛选语义、URL/API、facets 计数口径、清空/chips/批量动作写入方式或服务端分页。
-- 不改造账号页 `FilterPanel` 的字段/草稿/应用模型与底栏（仅复用共享外壳获得可选宽度调整）；不修改显示选项、列宽/列顺序、横向滚动条、右键菜单与详情抽屉。
+- 不改造账号页筛选器的字段/草稿/应用模型与底栏（账号页采用 Cloudflare 完整版条件构建器，见 [账号页 Cloudflare 风格条件筛选设计](account-cloudflare-filters.md) 与 [SPEC-0034](../specs/0034-account-cloudflare-filters.md)）；不修改显示选项、列宽/列顺序、横向滚动条、右键菜单与详情抽屉。
 - 不增加 WPS 参考中的排序、颜色/条件筛选、重复项/唯一项、协作可见性；导出复用既有导出范围弹层，不新增服务端导出接口、不改变导出列或文件名规则。
 - 不复制外部文档的真实业务数据、账号信息或视觉资产；不修改后端与数据库。
 

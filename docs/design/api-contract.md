@@ -1422,17 +1422,18 @@ interface OpenproviderBillingList<T> {
 | 参数 | 类型 | 说明 |
 |---|---|---|
 | `q` | string | 关键词，匹配账号标签/ID/注册商及四个资料字段 |
-| `provider` | ProviderId | 注册商；空值等同省略 |
-| `kind` | `live\|mock` | 账号类型；空值等同省略 |
-| `status` | `normal\|auth_failed\|error\|unknown\|attention` | 账号展示状态（`attention` 为认证失败或需要处理）；空值等同省略 |
-| `sync` | `participating\|paused\|auth_blocked\|fresh` | 下次全量刷新是否跳过；`fresh` 读取服务端 `sync.skipFreshMinutes` 设置计算；空值等同省略 |
+| `match` | `all\|any` | 条件匹配方式，默认 `all`；合法值仅 `all`/`any`；有效条件不超过 1 条时归一为 `all` |
+| `condition` | `field:operator:value`，可重复（最多 5 条） | Cloudflare 条件筛选：`field` 为 `account\|provider\|status\|sync`；`account` 支持 `contains\|equals\|startsWith\|endsWith`（值首尾去空白、保留内部冒号，最长 200 字符）；`provider` 仅 `equals` 且值为 `ProviderId`；`status` 仅 `equals` 且值为 `normal\|auth_failed\|error\|unknown\|attention`；`sync` 仅 `equals` 且值为 `participating\|paused\|auth_blocked\|fresh`；`sync=fresh` 按 `sync.skipFreshMinutes` 计算，阈值为 0 时不匹配任何账号 |
+| `provider` | `ProviderId` | 旧单值兼容：省略 `condition` 时映射为 `provider:equals:<ProviderId>`；空值等同省略；重复键不再支持 |
+| `status` | `normal\|auth_failed\|error\|unknown\|attention` | 旧单值兼容：省略 `condition` 时映射为 `status:equals:<value>`；空值等同省略；重复键不再支持 |
+| `sync` | `participating\|paused\|auth_blocked\|fresh` | 旧单值兼容：省略 `condition` 时映射为 `sync:equals:<value>`；空值等同省略；重复键不再支持 |
 | `sort` | `AccountSort` | 排序键（同账号表列 key），默认 `provider` |
 | `order` | `asc\|desc` | 默认 `asc` |
 
 - 响应 `200`：CSV 为 `Content-Type: text/csv; charset=utf-8`、UTF-8 BOM；XLSX 为 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`；两者均为 `Cache-Control: no-store`，`Content-Disposition: attachment; filename="domain-dashboard_accounts_YYYY-MM-DD_HHmm.csv|xlsx"`。
 - 列（共 16 列）：`id,account,login_name,email,name,external_id,provider,kind,status,account_blocked,sync_paused,domain_count,last_checked_at,last_list_sync_at,last_error_code,exported_at`；`account_blocked` 为 `status=error && lastErrorCode=PROVIDER_AUTH`，`sync_paused` 与 `account_blocked` 为布尔、`domain_count` 为数值，其余为文本/空值；`exported_at` 为同一次导出共用的 ISO 8601 UTC 时间。不导出凭据、地址、电话、税号、内部用户/订单/订阅 ID 或 `lastErrorMessage` 自由文本。
 - XLSX 工作表名 `accounts`，首行加粗冻结，`autoFilter` 覆盖 `A1:P{最后一行}`（空结果 `A1:P1`），文本不写公式；空结果 CSV/XLSX 均返回仅表头 `200`。
-- 非法枚举/排序返回 `400 VALIDATION_ERROR`；筛选/排序复用共享账号列表纯函数，与账号页 `filteredAccounts` 结果一致（详见 [账号资料字段与账号列表/导出设计](account-profile-and-export.md)）。
+- 校验与兼容：存在 `condition` 时忽略旧 `provider/status/sync` 与旧 `kind`；省略 `condition` 时旧单值映射为 `equals` 条件、旧 `kind` 忽略；非法 `condition` 格式/未知字段/不支持操作符/非法枚举值/空值/超长值/超过 5 条或非法 `match` 返回 `400 VALIDATION_ERROR`；非法旧枚举或重复旧键同样返回 `400 VALIDATION_ERROR`。筛选/排序复用共享 `filterAccounts`/`sortAccounts`，与账号页条件匹配与排序结果一致（详见 [账号页 Cloudflare 风格条件筛选设计](account-cloudflare-filters.md) 与 [账号资料字段与账号列表/导出设计](account-profile-and-export.md)）。
 
 ## 名称服务器变更
 
