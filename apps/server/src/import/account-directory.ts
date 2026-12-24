@@ -306,8 +306,6 @@ export function credentialsFor(
     else if (!accountId) message = "缺少 account_id（Wix Account ID）。";
     else if (invalid.length > 0) {
       message = `domains 含无效域名：${invalid.slice(0, 5).join("、")}。`;
-    } else if (domainInventory.length === 0) {
-      message = "缺少 domains（Wix 需要至少一个域名清单）。";
     } else if (domainInventory.length > 1000) {
       message = "domains 最多支持 1000 个域名。";
     }

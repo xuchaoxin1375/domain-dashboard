@@ -87,11 +87,24 @@ export const PROVIDER_AUTO_RENEW_KNOWN: Record<ProviderId, boolean> = {
   hostinger: false,
   openprovider: true,
   namesilo: true,
-  wix: false,
+  // Wix Premium Assets 的 renewalType 可判断自动续费；个别未知资产由 flags.autoRenewKnown=false 覆盖。
+  wix: true,
   ultahost: true,
   westcn: false,
   truehost: false,
 };
+
+/**
+ * 判断域名的自动续费状态是否已知。注册商级默认值由 PROVIDER_AUTO_RENEW_KNOWN 提供；
+ * 适配器返回 flags.autoRenewKnown 时按域名覆盖，避免把单个未知资产显示为关闭或开启。
+ */
+export function isAutoRenewKnown(
+  provider: ProviderId,
+  flags?: Record<string, unknown> | null,
+): boolean {
+  const override = flags?.autoRenewKnown;
+  return typeof override === "boolean" ? override : PROVIDER_AUTO_RENEW_KNOWN[provider];
+}
 
 export const PROVIDER_LOCK_KNOWN: Record<ProviderId, boolean> = {
   spaceship: true,
@@ -393,11 +406,12 @@ export const NAMESILO_CAPABILITIES: ProviderCapabilities = {
 };
 
 export const WIX_CAPABILITIES: ProviderCapabilities = {
-  // 无全量列表端点；listDomains 遍历本地域名清单并逐域名读取详情。
+  // Premium Assets V2 自动发现账号下的域名资产；不再依赖人工域名清单。
   listDomains: true,
   getDomain: true,
-  readNameservers: true,
-  // 通过 PATCH registered-domain 的 nameServers 写入；仅支持恰好 2 个 NS。
+  // Premium Assets 不含注册商当前委派 NS，读取能力为 false（写入路径保留但未验证）。
+  readNameservers: false,
+  // 通过 PATCH registered-domain 的 nameServers 写入；仅支持恰好 2 个 NS，真实写入未验证。
   updateNameservers: true,
   dnsRecords: false,
   renew: false,

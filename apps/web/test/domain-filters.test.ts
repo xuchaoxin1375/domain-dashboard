@@ -30,6 +30,7 @@ const baseDomain: DomainSummary = {
   expiresAt: new Date(Date.now() + 10 * 86_400_000).toISOString(),
   renewalAt: null,
   autoRenew: true,
+  autoRenewKnown: true,
   locked: true,
   privacy: true,
   nameservers: [],

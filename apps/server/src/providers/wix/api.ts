@@ -35,6 +35,42 @@ export interface WixRegisteredDomain {
   [key: string]: unknown;
 }
 
+export interface WixTimeInterval {
+  startTime?: string;
+  endTime?: string;
+}
+
+export interface WixPremiumDomainData {
+  domain?: string;
+  primary?: boolean;
+  privacy?: string;
+  expirationDate?: string;
+  validExtendPeriod?: WixTimeInterval;
+  validInRegistrar?: boolean;
+  redemptionPeriod?: WixTimeInterval;
+  dnssecSupported?: boolean;
+  insuranceSupported?: boolean;
+  insuranceActivated?: boolean;
+  [key: string]: unknown;
+}
+
+export interface WixPremiumAsset {
+  status?: string;
+  renewalType?: string;
+  billingCycle?: unknown;
+  subscriptionEndDate?: string;
+  createdDate?: string | WixTimestamp;
+  updatedDate?: string | WixTimestamp;
+  domainsData?: WixPremiumDomainData;
+  [key: string]: unknown;
+}
+
+export interface WixPremiumAssetsPage {
+  assets: unknown[];
+  hasNext: boolean;
+  nextCursor: string | null;
+}
+
 export class WixApiError extends Error {
   constructor(
     readonly code: string,
@@ -66,12 +102,20 @@ function safeText(value: unknown, maxLength = 200): string | null {
 
 interface WixRequestOptions extends RequestInit {
   fallbackMessage?: string;
+  authMessage?: string;
 }
+
+const DEFAULT_AUTH_MESSAGE = "Wix API Key 无效或已失效。";
+const DEFAULT_DOMAINS_AUTH_MESSAGE =
+  "Wix API Key 缺少 Domains（Manage Domains）权限，或无权访问该账号。";
+export const WIX_PREMIUM_SUBSCRIPTIONS_AUTH_MESSAGE =
+  "Wix API Key 无效或缺少 Premium Subscriptions（Manage Premium Subscriptions）权限，或无权访问该账号。";
 
 function errorFromResponse(
   status: number,
   body: Record<string, unknown>,
   fallbackMessage?: string,
+  authMessage?: string,
 ): WixApiError {
   const details = asObject(body.details);
   const applicationError = asObject(details.applicationError);
@@ -82,7 +126,7 @@ function errorFromResponse(
     safeText(applicationError.message);
 
   if (status === 401) {
-    return new WixApiError("PROVIDER_AUTH", status, "Wix API Key 无效或已失效。", apiCode);
+    return new WixApiError("PROVIDER_AUTH", status, authMessage ?? DEFAULT_AUTH_MESSAGE, apiCode);
   }
   if (
     status === 403 ||
@@ -92,7 +136,7 @@ function errorFromResponse(
     return new WixApiError(
       "PROVIDER_AUTH",
       status,
-      "Wix API Key 缺少 Domains（Manage Domains）权限，或无权访问该账号。",
+      authMessage ?? DEFAULT_DOMAINS_AUTH_MESSAGE,
       apiCode,
     );
   }
@@ -115,7 +159,7 @@ function errorFromResponse(
 
 async function wixRequest<T>(
   credentials: Credentials,
-  method: "GET" | "PATCH",
+  method: "GET" | "PATCH" | "POST",
   path: string,
   options: WixRequestOptions = {},
 ): Promise<T> {
@@ -128,7 +172,7 @@ async function wixRequest<T>(
     throw new WixApiError("PROVIDER_AUTH", 401, "缺少 Wix Account ID。");
   }
 
-  const { fallbackMessage, ...init } = options;
+  const { fallbackMessage, authMessage, ...init } = options;
   const headers = new Headers(init.headers);
   headers.set("Authorization", apiKey);
   headers.set("wix-account-id", accountId);
@@ -166,7 +210,7 @@ async function wixRequest<T>(
   const body = asObject(parsed);
 
   if (!response.ok) {
-    throw errorFromResponse(response.status, body, fallbackMessage);
+    throw errorFromResponse(response.status, body, fallbackMessage, authMessage);
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new WixApiError("PROVIDER_ERROR", response.status, "Wix API 返回了无法解析的响应。");
@@ -194,6 +238,46 @@ export async function getWixRegisteredDomain(
     throw new WixApiError("PROVIDER_ERROR", 200, "Wix API 响应缺少 registeredDomain。");
   }
   return registeredDomain as WixRegisteredDomain;
+}
+
+const PREMIUM_ASSETS_LIMIT = 100;
+
+export async function fetchWixPremiumAssetsPage(
+  credentials: Credentials,
+  cursor: string | null = null,
+  init: RequestInit = {},
+): Promise<WixPremiumAssetsPage> {
+  const accountId = credentials.accountId?.trim() ?? "";
+  const cursorQuery =
+    cursor === null
+      ? {
+          filter: { status: { $in: ["ACTIVE", "NOT_ACTIVE"] } },
+          cursorPaging: { limit: PREMIUM_ASSETS_LIMIT },
+        }
+      : { cursorPaging: { limit: PREMIUM_ASSETS_LIMIT, cursor } };
+  const headers = new Headers(init.headers);
+  headers.set("targetAccountId", accountId);
+  const payload = await wixRequest<{
+    premiumAssets?: unknown;
+    pagingMetadata?: unknown;
+  }>(credentials, "POST", "/premium-assets/v2/premium-assets/query", {
+    ...init,
+    authMessage: WIX_PREMIUM_SUBSCRIPTIONS_AUTH_MESSAGE,
+    headers,
+    body: JSON.stringify({ cursorQuery, includePermitted: false }),
+  });
+  if (!Array.isArray(payload.premiumAssets)) {
+    throw new WixApiError("PROVIDER_ERROR", 200, "Wix API 响应缺少 premiumAssets。");
+  }
+  const paging = asObject(payload.pagingMetadata);
+  const cursors = asObject(paging.cursors);
+  const nextCursorRaw = typeof cursors.next === "string" ? cursors.next.trim() : "";
+  const nextCursor = nextCursorRaw ? nextCursorRaw.slice(0, 64_000) : null;
+  return {
+    assets: payload.premiumAssets,
+    hasNext: paging.hasNext === true,
+    nextCursor,
+  };
 }
 
 export async function updateWixNameservers(

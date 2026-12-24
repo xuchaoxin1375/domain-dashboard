@@ -526,9 +526,6 @@ function missingRequiredColumns(provider: ProviderId, columns: Record<string, nu
   if (column(columns, "account_id", "accountid", "wix_account_id") < 0) {
     missing.push("account_id");
   }
-  if (column(columns, "domains", "domain_list", "domainlist", "domain_inventory") < 0) {
-    missing.push("domains");
-  }
   return missing;
 }
 

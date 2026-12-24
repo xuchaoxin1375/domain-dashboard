@@ -27,7 +27,7 @@
 
 - AC-01 [MUST] Given 用户查看账号页、账号配置弹窗、设置页说明与项目文档，When 查找该功能显示名，Then 统一使用“账号配置”；旧显示名不再出现于可见文案与现行文档（仅版本库历史保留），内部组件名、API、存储键与文件名保持兼容不变。
 - AC-02 [MUST] Given 用户在账号配置弹窗点击“导入账号配置…”，When 查看导入视图，Then 同一弹窗内（不叠弹窗）提供选择多个 CSV、选择文件夹与选择 ZIP 包三种方式；文件夹只收集 `.csv`（重复 basename 拒绝）、ZIP 只解包 `.csv`（忽略非 CSV、`__MACOSX/`、`._*`，拒绝加密/ZIP64），遵守数量与大小限制并给出可读错误。
-- AC-03 [MUST] Given 上传文件包含一个或多个 CSV，When 服务端校验，Then 每个文件按文件名或 `provider` 列识别唯一受支持注册商（混合或文件名与 `provider` 冲突拒绝），校验表头非空/列名不空/归一列名不重复、对应注册商必需字段存在且允许既有附加/忽略列，逐行校验列数、凭据、OpenProvider endpoint、Wix `account_id`/有效 `domains` ≤1000、标签非空 ≤80 且同文件不重复；任一文件或行不合法则整批 `valid=false`、不写磁盘，错误只含行号与原因、不含凭据值，且每文件最多返回前 20 条行级错误。
+- AC-03 [MUST] Given 上传文件包含一个或多个 CSV，When 服务端校验，Then 每个文件按文件名或 `provider` 列识别唯一受支持注册商（混合或文件名与 `provider` 冲突拒绝），校验表头非空/列名不空/归一列名不重复、对应注册商必需字段存在且允许既有附加/忽略列，逐行校验列数、凭据、OpenProvider endpoint、Wix `account_id` 必填、`domains` 可选且存在时有效且 ≤1000、标签非空 ≤80 且同文件不重复；任一文件或行不合法则整批 `valid=false`、不写磁盘，错误只含行号与原因、不含凭据值，且每文件最多返回前 20 条行级错误。
 - AC-04 [MUST] Given 上传 CSV 校验通过，When 解析配置目录目标，Then 该注册商已有唯一可解析 CSV 时覆盖并保留原文件名（如 `hostiginer.csv`）；无对应文件时新建 `<provider>.csv`；存在多个候选、混合/损坏文件、规范名被占用或同批重复目标时整批拒绝并说明冲突文件；其他注册商 CSV 不被修改。
 - AC-05 [MUST] Given 将覆盖已存在的目标 CSV，When 执行应用，Then 先在目标同目录生成旧文件原始字节精确副本 `<原文件名>.<YYYY-MM-DD>.bak`（服务端本地日期；同日重复按 `-2`、`-3` 递增）并保留权限，再原子替换目标；备份失败不修改目标；新建目标不备份；`.bak` 不被导入预览/目录计数读取；不自动清理备份。
 - AC-06 [MUST] Given 客户端调用新增接口，When 调用 `POST /api/v1/import/accounts/upload/validate`，Then 只读返回 `valid`、逐文件 `provider/targetFile/targetExists/targetFileHash/backupFile/rowCount/columns/valid/errors` 与批次错误，不写文件/不产生备份；When 调用 `POST /api/v1/import/accounts/upload/apply`，Then 重新校验上传与 `expectedTargets` 当前哈希，任何变化返回 `409 CONFIG_CHANGED` 且不写文件，通过后按序备份并原子覆盖/新建，中途失败回滚本批修改，成功返回 `applied`（含 `sourceName/provider/targetFile/backupFile/rows/created`）与最新 `AccountImportList`，数据库账号不变；响应与日志不含凭据，错误码仅沿用既有 `CONFIG_NOT_FOUND`/`CONFIG_INVALID`/`VALIDATION_ERROR`/`CONFIG_CHANGED`/`CONFIG_WRITE_FAILED`。
@@ -109,3 +109,4 @@
 - 2026-12-21：新建 SPEC-0026 草案；同日用户确认按设计实现（多 CSV/文件夹/ZIP 包、必需列+行级校验、无则新建多则拒绝、同目录按日期 `.bak` 备份、仅覆盖 CSV 后手动应用、界面文案与文档全部更名），状态改为 Accepted。
 - 2026-12-21：实现与自验完成，补充 Dialog 在正文焦点落到 body 时通过 `cancel`/键盘事件拦截 Escape、校验/应用中禁用关闭与返回、共享 `.import-path-actions` 窄屏折行；回写任务、RTM 与证据。
 - 2026-12-21：用户在实际入口 `http://127.0.0.1:8765/` 验收通过并确认提交收口；状态更新为 Implemented，T-01–T-04 更新为 VERIFIED。
+- 2026-12-24：按 [SPEC-0035](0035-wix-premium-assets.md) 调整 Wix 配置校验：`api_key`、`account_id` 仍必填，`domains` 变为可选（存在时仍校验有效性与 ≤1000 上限）；上传校验与文档相应更新。

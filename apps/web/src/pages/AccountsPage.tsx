@@ -825,8 +825,8 @@ export function AccountsPage() {
           账号会调用真实 API 同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行 NS
           变更需要 <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider
           支持用户名/密码或 API Token；NameSilo 使用 API Key；Wix 使用 Account ID + API
-          Key，并需提供域名清单（Wix 公开 API
-          无全量列表，且不返回到期时间、自动续费、转移锁与生命周期状态）；Ultahost 使用 API Key（
+          Key，会自动读取该 Wix 账号下购买的域名与到期/续费信息，无需域名清单；Ultahost 使用 API
+          Key（
           <code>x-api-key</code>），官方 API 不返回当前名称服务器与转移锁，NS 变更支持 2–5
           个但写入后无法回读确认。Ultahost 直连如被 Cloudflare 挑战，请在 <code>.env</code> 配置{" "}
           <code>ULTAHOST_PROXY</code>（本机可用

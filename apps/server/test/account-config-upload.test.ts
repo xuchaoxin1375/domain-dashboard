@@ -155,11 +155,15 @@ describe("account config upload validation service", () => {
     );
     expectInvalidFile("namesilo.csv", "label,password\nLabel,pass\n", /缺少必需字段.*api_key/);
     expectInvalidFile("ultahost.csv", "account,password\nuser,pass\n", /缺少必需字段.*api_key/);
-    expectInvalidFile(
-      "wix.csv",
-      "account,api_key,account_id\nuser,key,id\n",
-      /缺少必需字段.*domains/,
-    );
+    const wixWithoutDomains = validateAccountConfigUpload(directory, [
+      upload("wix.csv", "account,api_key,account_id\nuser,key,id\n"),
+    ]);
+    expect(wixWithoutDomains.valid).toBe(true);
+    expect(wixWithoutDomains.files[0]).toMatchObject({
+      provider: "wix",
+      targetFile: "wix.csv",
+      rowCount: 1,
+    });
     expectInvalidFile(
       "spaceship.csv",
       "account,,api_key,api_secret\nA,note,key,secret\n",

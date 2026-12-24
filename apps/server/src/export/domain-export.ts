@@ -1,8 +1,4 @@
-import {
-  type DomainSummary,
-  PROVIDER_AUTO_RENEW_KNOWN,
-  PROVIDER_LOCK_KNOWN,
-} from "@domain-dashboard/shared";
+import { type DomainSummary, PROVIDER_LOCK_KNOWN } from "@domain-dashboard/shared";
 import type { DomainExportRecord } from "../domains/query.js";
 import { buildXlsx, type XlsxColumn } from "./xlsx.js";
 
@@ -253,9 +249,7 @@ function domainExportRows(
       domain.statusRaw,
       dateOnly(domain.expiresAt),
       dateOnly(domain.renewalAt),
-      PROVIDER_AUTO_RENEW_KNOWN[domain.provider as keyof typeof PROVIDER_AUTO_RENEW_KNOWN]
-        ? domain.autoRenew
-        : null,
+      domain.autoRenewKnown ? domain.autoRenew : null,
       PROVIDER_LOCK_KNOWN[domain.provider as keyof typeof PROVIDER_LOCK_KNOWN]
         ? domain.locked
         : null,

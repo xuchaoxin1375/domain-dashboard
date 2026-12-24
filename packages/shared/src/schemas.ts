@@ -111,6 +111,7 @@ export const domainSummarySchema = z.object({
   expiresAt: nullableIso,
   renewalAt: nullableIso,
   autoRenew: z.boolean(),
+  autoRenewKnown: z.boolean(),
   locked: z.boolean(),
   privacy: z.boolean(),
   nameservers: z.array(nameserverSchema),

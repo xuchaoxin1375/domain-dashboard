@@ -5,6 +5,7 @@ import {
   DOMAIN_ACCOUNT_STATUS_LABELS,
   DOMAIN_BUCKET_LABELS,
   DOMAIN_DISPLAY_STATUS_LABELS,
+  isAutoRenewKnown,
   NORMALIZED_STATUSES,
   PROVIDER_AUTO_RENEW_KNOWN,
   PROVIDER_LOCK_KNOWN,
@@ -38,12 +39,16 @@ describe("shared status contract", () => {
       "westcn",
       "truehost",
     ]);
-    expect(PROVIDER_AUTO_RENEW_KNOWN.wix).toBe(false);
+    expect(PROVIDER_AUTO_RENEW_KNOWN.wix).toBe(true);
     expect(PROVIDER_LOCK_KNOWN.wix).toBe(false);
     expect(PROVIDER_NAMESERVER_LIMITS.wix).toEqual({ min: 2, max: 2 });
     expect(PROVIDER_AUTO_RENEW_KNOWN.ultahost).toBe(true);
     expect(PROVIDER_LOCK_KNOWN.ultahost).toBe(false);
     expect(PROVIDER_NAMESERVER_LIMITS.ultahost).toEqual({ min: 2, max: 5 });
+    expect(isAutoRenewKnown("wix", {})).toBe(true);
+    expect(isAutoRenewKnown("wix", { autoRenewKnown: false })).toBe(false);
+    expect(isAutoRenewKnown("hostinger", { autoRenewKnown: true })).toBe(true);
+    expect(isAutoRenewKnown("hostinger", undefined)).toBe(false);
   });
 
   it("replaces active with data_stale only when the account is blocked", () => {

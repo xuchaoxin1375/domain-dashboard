@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { WixRegisteredDomain } from "../src/providers/wix/api.js";
+import type { WixPremiumAsset, WixRegisteredDomain } from "../src/providers/wix/api.js";
 import {
   mapWixPlaceholder,
+  mapWixPremiumAsset,
   mapWixRegisteredDomain,
   mapWixStatus,
   normalizeWixHost,
+  normalizeWixPremiumAsset,
   parseWixTimestamp,
+  selectWixPremiumAsset,
 } from "../src/providers/wix/map.js";
 
 const now = new Date("2026-12-18T00:00:00.000Z");
@@ -152,5 +155,227 @@ describe("Wix registered domain mapping", () => {
     expect(mapped.detailSyncedAt).toBeNull();
     expect(mapped.syncError).toContain("不属于");
     expect(mapped.raw).toEqual({ domain: "second.com" });
+  });
+});
+
+const premiumNow = new Date("2026-12-24T00:00:00.000Z");
+
+function premiumAsset(overrides: Partial<WixPremiumAsset> = {}): WixPremiumAsset {
+  return {
+    id: "asset-secret-id",
+    status: "ACTIVE",
+    renewalType: "AUTO_RENEW_ON",
+    billingCycle: { cycleType: "RECURRING", cycleDuration: { unit: "YEAR", count: 1 } },
+    createdDate: "2026-12-17T09:19:18.497Z",
+    updatedDate: "2026-12-18T08:41:52.228Z",
+    wixBillingDetails: { lastInvoiceDetails: { amount: "999.99", cardLast4: "4242" } },
+    billingReference: { providerName: "secret-billing" },
+    accountOwnerId: "owner-secret",
+    premiumId: "premium-secret",
+    domainsData: {
+      domain: "Example.COM",
+      primary: false,
+      privacy: "NOT_PURCHASED",
+      expirationDate: "2027-12-17T09:19:16.000Z",
+      validExtendPeriod: {
+        startTime: "2026-12-17T09:19:16.000Z",
+        endTime: "2028-01-26T09:19:16.000Z",
+      },
+      validInRegistrar: true,
+      redemptionPeriod: {
+        startTime: "2028-01-26T09:19:16.000Z",
+        endTime: "2028-02-25T09:19:16.000Z",
+      },
+      dnssecSupported: false,
+      insuranceSupported: false,
+      insuranceActivated: false,
+    },
+    ...overrides,
+  };
+}
+
+describe("Wix premium asset mapping", () => {
+  it("maps a discovered domain with expiry, auto-renew, privacy and whitelist-only raw", () => {
+    const mapped = mapWixPremiumAsset("example.com", premiumAsset(), premiumNow);
+    expect(mapped).toMatchObject({
+      name: "example.com",
+      tld: "com",
+      statusRaw: "ACTIVE",
+      statusNorm: "active",
+      lifecycle: null,
+      expiresAt: "2027-12-17T09:19:16.000Z",
+      renewalAt: null,
+      autoRenew: true,
+      locked: false,
+      privacy: false,
+      nameservers: [],
+      syncError: null,
+    });
+    expect(mapped.flags).toMatchObject({
+      assetStatus: "ACTIVE",
+      renewalTypeRaw: "AUTO_RENEW_ON",
+      autoRenewKnown: true,
+      privacyRaw: "NOT_PURCHASED",
+      privacyEnabled: false,
+      validInRegistrar: true,
+      dnssecPurchased: false,
+      insuranceSupported: false,
+      insuranceActivated: false,
+      nameserversKnown: false,
+      billingCycle: { cycleType: "RECURRING", cycleDuration: { unit: "YEAR", count: 1 } },
+      assetCreatedDate: "2026-12-17T09:19:18.497Z",
+      assetUpdatedDate: "2026-12-18T08:41:52.228Z",
+      redemptionPeriod: {
+        startTime: "2028-01-26T09:19:16.000Z",
+        endTime: "2028-02-25T09:19:16.000Z",
+      },
+    });
+    const serialized = JSON.stringify({ raw: mapped.raw, flags: mapped.flags });
+    for (const forbidden of [
+      "asset-secret-id",
+      "owner-secret",
+      "premium-secret",
+      "secret-billing",
+      "4242",
+      "wixBillingDetails",
+      "billingReference",
+      "accountOwnerId",
+      "premiumId",
+      "registrantContact",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    expect(Object.keys(mapped.raw).sort()).toEqual(
+      [
+        "assetCreatedDate",
+        "assetStatus",
+        "assetUpdatedDate",
+        "billingCycle",
+        "dnssecSupported",
+        "expirationDate",
+        "insuranceActivated",
+        "insuranceSupported",
+        "privacy",
+        "redemptionPeriod",
+        "renewalType",
+        "validExtendPeriod",
+        "validInRegistrar",
+        "domain",
+      ].sort(),
+    );
+  });
+
+  it("maps renewal and privacy enums without guessing unknown values", () => {
+    const cases: Array<[string | undefined, boolean, boolean]> = [
+      ["AUTO_RENEW_ON", true, true],
+      ["AUTO_RENEW_OFF", false, true],
+      ["MANUAL", false, true],
+      ["UNKNOWN_RENEWAL_TYPE", false, false],
+      [undefined, false, false],
+    ];
+    for (const [renewalType, autoRenew, known] of cases) {
+      const mapped = mapWixPremiumAsset("example.com", premiumAsset({ renewalType }), premiumNow);
+      expect(mapped.autoRenew).toBe(autoRenew);
+      expect(mapped.flags.autoRenewKnown).toBe(known);
+    }
+
+    const privacyCases: Array<[string | undefined, boolean]> = [
+      ["PRIVACY_TURNED_ON", true],
+      ["PRIVACY_TURNED_OFF", false],
+      ["NOT_PURCHASED", false],
+      ["UNKNOWN_PRIVACY", false],
+      [undefined, false],
+    ];
+    for (const [privacy, expected] of privacyCases) {
+      const mapped = mapWixPremiumAsset(
+        "example.com",
+        premiumAsset({ domainsData: { domain: "example.com", privacy } }),
+        premiumNow,
+      );
+      expect(mapped.privacy).toBe(expected);
+      expect(mapped.flags.privacyRaw).toBe(privacy && privacy !== "" ? privacy : null);
+    }
+  });
+
+  it("derives status only from asset state, registrar validity and 30-day expiry window", () => {
+    const expiring = mapWixPremiumAsset(
+      "example.com",
+      premiumAsset({
+        domainsData: {
+          domain: "example.com",
+          validInRegistrar: true,
+          expirationDate: "2027-01-10T00:00:00.000Z",
+        },
+      }),
+      premiumNow,
+    );
+    expect(expiring.statusNorm).toBe("expiring");
+    expect(expiring.statusRaw).toBe("ACTIVE");
+
+    const expired = mapWixPremiumAsset(
+      "example.com",
+      premiumAsset({
+        domainsData: {
+          domain: "example.com",
+          validInRegistrar: false,
+          expirationDate: "2026-12-01T00:00:00.000Z",
+        },
+      }),
+      premiumNow,
+    );
+    expect(expired.statusNorm).toBe("expired");
+    expect(expired.statusRaw).toBe("ACTIVE");
+
+    const inactive = mapWixPremiumAsset(
+      "example.com",
+      premiumAsset({
+        status: "NOT_ACTIVE",
+        domainsData: {
+          domain: "example.com",
+          validInRegistrar: true,
+          expirationDate: "2027-12-17T09:19:16.000Z",
+        },
+      }),
+      premiumNow,
+    );
+    expect(inactive.statusNorm).toBe("unknown");
+
+    const invalidRegistrar = mapWixPremiumAsset(
+      "example.com",
+      premiumAsset({
+        domainsData: {
+          domain: "example.com",
+          validInRegistrar: false,
+          expirationDate: "2027-12-17T09:19:16.000Z",
+        },
+      }),
+      premiumNow,
+    );
+    expect(invalidRegistrar.statusNorm).toBe("unknown");
+  });
+
+  it("normalizes only domain-bearing assets and selects duplicates deterministically", () => {
+    expect(normalizeWixPremiumAsset({ status: "ACTIVE" })).toBeNull();
+    expect(normalizeWixPremiumAsset({ domainsData: { domain: "bad_domain" } })).toBeNull();
+    expect(
+      normalizeWixPremiumAsset(premiumAsset({ domainsData: { domain: "Example.COM." } })),
+    ).toMatchObject({
+      domain: "example.com",
+    });
+
+    const inactiveNew = premiumAsset({
+      status: "NOT_ACTIVE",
+      updatedDate: "2026-12-25T00:00:00.000Z",
+    });
+    const activeOld = premiumAsset({
+      status: "ACTIVE",
+      updatedDate: "2026-12-18T00:00:00.000Z",
+    });
+    expect(selectWixPremiumAsset(inactiveNew, activeOld)).toBe(activeOld);
+
+    const newer = premiumAsset({ updatedDate: "2026-12-20T00:00:00.000Z" });
+    const older = premiumAsset({ updatedDate: "2026-12-19T00:00:00.000Z" });
+    expect(selectWixPremiumAsset(older, newer)).toBe(newer);
+    expect(selectWixPremiumAsset(newer, older)).toBe(newer);
   });
 });

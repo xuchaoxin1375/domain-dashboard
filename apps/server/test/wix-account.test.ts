@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -41,31 +41,51 @@ function authHeaders() {
   return { cookie, "x-csrf-token": csrf };
 }
 
-function domainBody(
+function premiumAsset(
   domain: string,
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
+  const { domainsData, ...rest } = overrides;
   return {
-    registeredDomain: {
-      id: domain,
+    id: `asset-${domain}`,
+    status: "ACTIVE",
+    renewalType: "AUTO_RENEW_ON",
+    billingCycle: { cycleType: "RECURRING", cycleDuration: { unit: "YEAR", count: 1 } },
+    createdDate: "2026-12-17T09:19:18.497Z",
+    updatedDate: "2026-12-18T08:41:52.228Z",
+    wixBillingDetails: { lastInvoiceDetails: { amount: "999.99", cardLast4: "4242" } },
+    billingReference: { providerName: "secret-billing" },
+    accountOwnerId: "owner-secret",
+    premiumId: "premium-secret",
+    domainsData: {
       domain,
-      createdDate: "2026-12-15T10:20:30.000Z",
-      updatedDate: "2026-12-16T11:22:33.000Z",
-      nameServers: ["ns1.wixdns.net", "ns2.wixdns.net"],
-      icannVerification: { status: "PENDING" },
-      addons: {
-        privacy: { enabled: true },
-        dnssec: { enabled: false },
-        insurance: { enabled: false, activated: false },
+      privacy: "NOT_PURCHASED",
+      expirationDate: "2027-12-17T09:19:16.000Z",
+      validExtendPeriod: {
+        startTime: "2026-12-17T09:19:16.000Z",
+        endTime: "2028-01-26T09:19:16.000Z",
       },
-      registrantContact: { email: "secret@example.com" },
-      adminContact: { email: "admin@example.com" },
-      tldData: { tldType: "CA", caOptions: { legalType: { value: "CCT" } } },
-      subscriptionId: "sub-secret-guid",
-      ...overrides,
+      validInRegistrar: true,
+      redemptionPeriod: {
+        startTime: "2028-01-26T09:19:16.000Z",
+        endTime: "2028-02-25T09:19:16.000Z",
+      },
+      dnssecSupported: false,
+      insuranceSupported: false,
+      insuranceActivated: false,
+      ...(domainsData && typeof domainsData === "object" ? domainsData : {}),
     },
+    ...rest,
   };
 }
+
+const premiumAssets = [
+  premiumAsset("example.com"),
+  premiumAsset("second.com", {
+    renewalType: "MANUAL",
+    domainsData: { domain: "second.com", privacy: "PRIVACY_TURNED_ON" },
+  }),
+];
 
 async function readBody(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -80,6 +100,17 @@ beforeAll(async () => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const rawBody = await readBody(request);
     response.setHeader("content-type", "application/json");
+
+    if (request.method === "POST" && url.pathname === "/premium-assets/v2/premium-assets/query") {
+      response.end(
+        JSON.stringify({
+          premiumAssets,
+          pagingMetadata: { hasNext: false, cursors: {} },
+        }),
+      );
+      return;
+    }
+
     const prefix = "/domains/v1/registered-domains/";
     if (!url.pathname.startsWith(prefix)) {
       response.statusCode = 404;
@@ -89,7 +120,17 @@ beforeAll(async () => {
     const domain = decodeURIComponent(url.pathname.slice(prefix.length));
     if (request.method === "GET") {
       if (domain === "example.com") {
-        response.end(JSON.stringify(domainBody("example.com")));
+        response.end(
+          JSON.stringify({
+            registeredDomain: {
+              id: domain,
+              domain,
+              createdDate: "2026-12-15T10:20:30.000Z",
+              updatedDate: "2026-12-16T11:22:33.000Z",
+              nameServers: ["ns1.wixdns.net", "ns2.wixdns.net"],
+            },
+          }),
+        );
         return;
       }
       response.statusCode = 404;
@@ -105,9 +146,13 @@ beforeAll(async () => {
       lastPatchBody = JSON.parse(rawBody);
       const body = lastPatchBody as { registeredDomain?: { nameServers?: string[] } };
       response.end(
-        JSON.stringify(
-          domainBody(domain, { nameServers: body.registeredDomain?.nameServers ?? [] }),
-        ),
+        JSON.stringify({
+          registeredDomain: {
+            id: domain,
+            domain,
+            nameServers: body.registeredDomain?.nameServers ?? [],
+          },
+        }),
       );
       return;
     }
@@ -144,47 +189,33 @@ afterAll(async () => {
 });
 
 describe("Wix account integration", () => {
-  it("tests stored Wix inventory through the existing account test endpoint", async () => {
-    const missingDomains = createImportedLiveAccount(database, config, {
+  it("tests a Wix account without requiring a domain inventory", async () => {
+    const noInventory = createImportedLiveAccount(database, config, {
       provider: "wix",
-      label: "Wix Empty",
+      label: "Wix No Inventory",
       credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account" },
       domainInventory: [],
     });
-    const blocked = await app.inject({
+    const tested = await app.inject({
       method: "POST",
-      url: `/api/v1/accounts/${missingDomains.id}/test`,
+      url: `/api/v1/accounts/${noInventory.id}/test`,
       headers: authHeaders(),
       payload: {},
     });
-    expect(blocked.statusCode).toBe(200);
-    expect(blocked.json().ok).toBe(false);
-    expect(blocked.json().message).toContain("至少填写一个域名");
-
-    const account = createImportedLiveAccount(database, config, {
-      provider: "wix",
-      label: "Wix Probe",
-      credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account" },
-      domainInventory: ["example.com"],
+    expect(tested.statusCode).toBe(200);
+    expect(tested.json()).toMatchObject({
+      ok: true,
+      message: expect.stringContaining("已自动发现 2 个 Wix 域名资产"),
     });
-    const ok = await app.inject({
-      method: "POST",
-      url: `/api/v1/accounts/${account.id}/test`,
-      headers: authHeaders(),
-      payload: {},
-    });
-    expect(ok.statusCode).toBe(200);
-    expect(ok.json()).toMatchObject({ ok: true });
-    expect(ok.json().message).toContain("example.com");
-    expect(JSON.stringify(ok.json())).not.toContain("wix-secret-key");
+    expect(JSON.stringify(tested.json())).not.toContain("wix-secret-key");
   });
 
-  it("syncs an imported Wix account, maps fields and strips contacts", async () => {
+  it("auto-discovers domains from Premium Assets and ignores legacy inventory", async () => {
     const created = createImportedLiveAccount(database, config, {
       provider: "wix",
       label: "Wix Demo",
       credentials: { apiKey: "wix-secret-key", apiSecret: "", accountId: "wix-account" },
-      domainInventory: ["example.com"],
+      domainInventory: ["legacy-only.com"],
     });
     accountId = created.id;
     const synced = await app.inject({
@@ -193,21 +224,12 @@ describe("Wix account integration", () => {
       headers: authHeaders(),
     });
     expect(synced.statusCode).toBe(200);
-    const account = synced.json();
-    expect(account).toMatchObject({
+    expect(synced.json()).toMatchObject({
       provider: "wix",
       kind: "live",
-      domainCount: 1,
-      domainInventory: ["example.com"],
+      domainCount: 2,
       status: "connected",
     });
-
-    const list = await app.inject({
-      method: "GET",
-      url: "/api/v1/accounts",
-      headers: { cookie },
-    });
-    expect(list.json().items[0].domainInventory).toEqual(["example.com"]);
 
     const domains = await app.inject({
       method: "GET",
@@ -215,18 +237,30 @@ describe("Wix account integration", () => {
       headers: { cookie },
     });
     expect(domains.statusCode).toBe(200);
-    const item = domains.json().items[0];
-    domainId = item.id;
-    expect(item).toMatchObject({
+    const items = domains.json().items as Array<Record<string, unknown>>;
+    expect(items.map((item) => item.name).sort()).toEqual(["example.com", "second.com"]);
+    const example = items.find((item) => item.name === "example.com");
+    if (!example) throw new Error("example.com missing");
+    domainId = String(example.id);
+    expect(example).toMatchObject({
       name: "example.com",
       provider: "wix",
-      statusRaw: "PENDING",
-      statusNorm: "pending_verification",
-      expiresAt: null,
+      statusRaw: "ACTIVE",
+      statusNorm: "active",
+      expiresAt: "2027-12-17T09:19:16.000Z",
       renewalAt: null,
-      autoRenew: false,
+      autoRenew: true,
+      autoRenewKnown: true,
       locked: false,
+      privacy: false,
+      nameservers: [],
+    });
+    const second = items.find((item) => item.name === "second.com");
+    expect(second).toMatchObject({
+      autoRenew: false,
+      autoRenewKnown: true,
       privacy: true,
+      expiresAt: "2027-12-17T09:19:16.000Z",
     });
 
     const detail = await app.inject({
@@ -237,17 +271,25 @@ describe("Wix account integration", () => {
     expect(detail.statusCode).toBe(200);
     const detailBody = detail.json();
     expect(detailBody.flags).toMatchObject({
-      icannVerificationStatus: "PENDING",
-      registrationDate: "2026-12-15T10:20:30.000Z",
-      privacyEnabled: true,
-      dnssecEnabled: false,
+      assetStatus: "ACTIVE",
+      autoRenewKnown: true,
+      renewalTypeRaw: "AUTO_RENEW_ON",
+      privacyRaw: "NOT_PURCHASED",
+      validInRegistrar: true,
+      nameserversKnown: false,
       detailMissing: false,
     });
     const serializedDetail = JSON.stringify(detailBody);
-    expect(serializedDetail).not.toContain("secret@example.com");
-    expect(serializedDetail).not.toContain("admin@example.com");
-    expect(serializedDetail).not.toContain("sub-secret-guid");
-    expect(serializedDetail).not.toContain("caOptions");
+    for (const forbidden of [
+      "wix-secret-key",
+      "4242",
+      "secret-billing",
+      "owner-secret",
+      "premium-secret",
+      "wixBillingDetails",
+    ]) {
+      expect(serializedDetail).not.toContain(forbidden);
+    }
 
     const stats = await app.inject({
       method: "GET",
@@ -255,7 +297,7 @@ describe("Wix account integration", () => {
       headers: { cookie },
     });
     expect(stats.statusCode).toBe(200);
-    expect(stats.json()).toMatchObject({ total: 1, autoRenewOff: 0, lockOff: 0 });
+    expect(stats.json()).toMatchObject({ total: 2, autoRenewOff: 1, lockOff: 0 });
 
     const csv = await app.inject({
       method: "GET",
@@ -268,117 +310,22 @@ describe("Wix account integration", () => {
       .trimEnd()
       .split("\n");
     const header = lines[0]?.split(",") ?? [];
-    const row = lines[1]?.split(",") ?? [];
+    const row = lines
+      .slice(1)
+      .map((line) => line.split(","))
+      .find((cells) => cells[header.indexOf("name")] === "example.com");
+    if (!row) throw new Error("example.com export row missing");
     const value = (name: string) => row[header.indexOf(name)] ?? "";
-    expect(value("auto_renew")).toBe("");
+    expect(value("expires_at")).toBe("2027-12-17");
+    expect(value("auto_renew")).toBe("true");
     expect(value("locked")).toBe("");
-    expect(value("verification_status")).toBe("PENDING");
-    expect(value("registration_date")).toBe("2026-12-15");
-    expect(value("ns_provider")).toBe("wix");
-    expect(csv.body).not.toContain("secret@example.com");
+    expect(value("privacy")).toBe("false");
+    expect(value("registration_date")).toBe("");
+    expect(value("verification_status")).toBe("");
+    expect(value("ns_provider")).toBe("");
   });
 
-  it("updates inventory through CSV row editing and direct import, then syncs", async () => {
-    writeFileSync(
-      path.join(config.accountsDirectory, "wix.csv"),
-      "label,account,api_key,account_id,domains\nWix Demo,account,wix-secret-key,wix-account,example.com\n",
-      "utf8",
-    );
-    const list = await app.inject({
-      method: "GET",
-      url: "/api/v1/import/accounts",
-      headers: { cookie },
-    });
-    expect(list.statusCode).toBe(200);
-    const file = (
-      list.json() as {
-        files: Array<{
-          name: string;
-          fileHash: string;
-          rows: Array<{ action: string; message: string | null }>;
-        }>;
-      }
-    ).files.find((item) => item.name === "wix.csv");
-    if (!file) throw new Error("wix.csv missing");
-    expect(file.rows[0]?.action).toBe("update");
-    expect(file.rows[0]?.message).toContain("仅账号资料变化");
-
-    const invalid = await app.inject({
-      method: "PATCH",
-      url: "/api/v1/import/accounts/rows",
-      headers: authHeaders(),
-      payload: {
-        file: "wix.csv",
-        fileHash: file.fileHash,
-        row: 1,
-        values: ["Wix Demo", "account", "", "wix-account", "not a domain"],
-      },
-    });
-    expect(invalid.statusCode).toBe(422);
-    expect(invalid.json().error.code).toBe("VALIDATION_ERROR");
-
-    const empty = await app.inject({
-      method: "PATCH",
-      url: "/api/v1/import/accounts/rows",
-      headers: authHeaders(),
-      payload: {
-        file: "wix.csv",
-        fileHash: file.fileHash,
-        row: 1,
-        values: ["Wix Demo", "account", "", "wix-account", ""],
-      },
-    });
-    expect(empty.statusCode).toBe(422);
-
-    const updated = await app.inject({
-      method: "PATCH",
-      url: "/api/v1/import/accounts/rows",
-      headers: authHeaders(),
-      payload: {
-        file: "wix.csv",
-        fileHash: file.fileHash,
-        row: 1,
-        values: ["Wix Demo", "account", "", "wix-account", "example.com;second.com"],
-      },
-    });
-    expect(updated.statusCode).toBe(200);
-    const updatedBody = updated.json() as {
-      list: {
-        files: Array<{ name: string; fileHash: string; rows: Array<{ action: string }> }>;
-      };
-      saved: { file: string; row: number; action: string; accountId: string | null };
-    };
-    expect(updatedBody.saved).toEqual({
-      file: "wix.csv",
-      row: 1,
-      action: "updated",
-      accountId,
-    });
-    const updatedFile = updatedBody.list.files.find((item) => item.name === "wix.csv");
-    if (!updatedFile) throw new Error("updated wix.csv missing");
-    expect(updatedFile.rows[0]?.action).toBe("unchanged");
-
-    const synced = await app.inject({
-      method: "POST",
-      url: `/api/v1/accounts/${accountId}/sync`,
-      headers: authHeaders(),
-    });
-    expect(synced.statusCode).toBe(200);
-    expect(synced.json()).toMatchObject({ domainCount: 2 });
-
-    const domains = await app.inject({
-      method: "GET",
-      url: `/api/v1/domains?accountId=${accountId}`,
-      headers: { cookie },
-    });
-    const second = domains
-      .json()
-      .items.find((item: { name: string }) => item.name === "second.com");
-    expect(second).toMatchObject({ statusNorm: "unknown", syncError: expect.any(String) });
-    expect(second.detailSyncedAt).toBeNull();
-  });
-
-  it("marks Wix domains ineligible for non-2 nameserver previews and rejects apply", async () => {
+  it("marks Wix domains ineligible for non-2 nameserver previews and flags unknown current NS", async () => {
     const preview = await app.inject({
       method: "POST",
       url: "/api/v1/nameservers/preview",
@@ -392,9 +339,17 @@ describe("Wix account integration", () => {
     const body = preview.json();
     expect(body.items[0]).toMatchObject({
       eligible: false,
-      riskCodes: expect.arrayContaining(["PROVIDER_NAMESERVER_LIMIT"]),
+      currentNameservers: [],
+      riskCodes: expect.arrayContaining([
+        "PROVIDER_NAMESERVER_LIMIT",
+        "CURRENT_NAMESERVERS_UNKNOWN",
+      ]),
     });
     expect(body.summary.ineligible).toBe(1);
+    const unknownRisk = body.risks.find(
+      (risk: { code: string }) => risk.code === "CURRENT_NAMESERVERS_UNKNOWN",
+    );
+    expect(unknownRisk?.message).toContain("Wix");
     expect(
       body.risks.some((risk: { code: string }) => risk.code === "PROVIDER_NAMESERVER_LIMIT"),
     ).toBe(true);
@@ -418,6 +373,9 @@ describe("Wix account integration", () => {
       },
     });
     expect(validPreview.json().items[0].eligible).toBe(true);
+    expect(validPreview.json().items[0].riskCodes).toEqual(
+      expect.arrayContaining(["CURRENT_NAMESERVERS_UNKNOWN"]),
+    );
     expect(lastPatchBody).toBeNull();
   });
 });

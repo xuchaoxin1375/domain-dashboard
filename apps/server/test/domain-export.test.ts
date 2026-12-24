@@ -72,6 +72,7 @@ function summary(overrides: Partial<DomainSummary> = {}): DomainSummary {
     expiresAt: "2027-01-15T00:00:00.000Z",
     renewalAt: null,
     autoRenew: true,
+    autoRenewKnown: true,
     locked: true,
     privacy: true,
     nameservers: [

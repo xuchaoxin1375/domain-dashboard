@@ -80,6 +80,20 @@ describe("Wix CSV import", () => {
     expect(publicFile.rows[0]).not.toHaveProperty("domainInventory");
   });
 
+  it("imports wix.csv without requiring a domains column or value", () => {
+    write("wix.csv", `account,api_key,account_id\nno-domains,wix-key,${ACCOUNT_ID}\n`);
+    const file = readImportDirectory(directory, [])[0];
+    expect(file?.error).toBeNull();
+    expect(file?.rows[0]?.action).toBe("create");
+    expect(file?.rows[0]?.domainInventory).toEqual([]);
+    expect(file?.rows[0]?.credentials).toEqual({
+      apiKey: "wix-key",
+      apiSecret: "",
+      accountId: ACCOUNT_ID,
+    });
+    expect(file?.preview.columns).toEqual(["account", "api_key", "account_id"]);
+  });
+
   it("marks rows missing required Wix fields as missing with readable reasons", () => {
     write(
       "wix.csv",
@@ -91,11 +105,13 @@ describe("Wix CSV import", () => {
         `${ACCOUNT_ID},https://example.com\n`,
     );
     const file = readImportDirectory(directory, [])[0];
-    expect(file?.rows.map((row) => row.action)).toEqual(["missing", "missing", "missing"]);
+    expect(file?.rows.map((row) => row.action)).toEqual(["missing", "create", "missing"]);
     expect(file?.rows[0]?.message).toContain("account_id");
-    expect(file?.rows[1]?.message).toContain("domains");
+    expect(file?.rows[1]?.message).toBeNull();
+    expect(file?.rows[1]?.domainInventory).toEqual([]);
     expect(file?.rows[2]?.message).toContain("无效域名");
-    expect(file?.rows.every((row) => row.credentials === null)).toBe(true);
+    expect(file?.rows[0]?.credentials).toBeNull();
+    expect(file?.rows[2]?.credentials).toBeNull();
   });
 
   it("detects credential, account id and inventory changes and label renames", () => {

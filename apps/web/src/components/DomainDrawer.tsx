@@ -3,7 +3,6 @@ import {
   type DomainDetail,
   isDnssecRiskCode,
   type NameserverPreview,
-  PROVIDER_AUTO_RENEW_KNOWN,
   PROVIDER_LABELS,
   PROVIDER_LOCK_KNOWN,
   PROVIDER_NAMESERVER_LIMITS,
@@ -243,6 +242,12 @@ export function DomainDrawer({
         ? (PROVIDER_NAMESERVER_LIMITS[domain.provider]?.max ?? 6)
         : 6;
   const nameserversKnown = domain?.flags.nameserversKnown !== false;
+  const nameserversUnknownReason =
+    domain?.provider === "ultahost"
+      ? "Ultahost API 不返回"
+      : domain?.provider === "wix"
+        ? "Wix 当前 API 不返回注册商委派 NS"
+        : "注册商 API 不返回";
   const [nsMode, setNsMode] = useState<NsMode>("view");
   const [nsValues, setNsValues] = useState<string[]>([]);
   const [nsErrors, setNsErrors] = useState<Record<number, string>>({});
@@ -657,6 +662,17 @@ export function DomainDrawer({
                   </div>
                 </div>
               ) : null}
+              {domain.provider === "wix" ? (
+                <div className="alert alert-info" style={{ marginBottom: 16 }}>
+                  <Icon name="info" size={16} />
+                  <div>
+                    <strong>Wix API 限制</strong>
+                    <br />
+                    Wix 账号资产不返回当前名称服务器与转移锁（显示为未知）；NS 写入仅支持恰好 2
+                    个名称服务器，并可能因 Wix 账号权限被拒绝，结果不会自动确认。
+                  </div>
+                </div>
+              ) : null}
               <section className="drawer-section">
                 <div className="drawer-section-title">关键信息</div>
                 <dl className="fact-grid">
@@ -665,11 +681,7 @@ export function DomainDrawer({
                     ["续费时间", formatDateLong(domain.renewalAt)],
                     [
                       "自动续费",
-                      PROVIDER_AUTO_RENEW_KNOWN[domain.provider]
-                        ? domain.autoRenew
-                          ? "开启"
-                          : "关闭"
-                        : "—",
+                      domain.autoRenewKnown ? (domain.autoRenew ? "开启" : "关闭") : "—",
                     ],
                     [
                       "转移锁",
@@ -872,7 +884,7 @@ export function DomainDrawer({
                     <div className="callout">
                       {nameserversKnown
                         ? "暂无名称服务器数据。"
-                        : "当前名称服务器未知（Ultahost API 不返回）。"}
+                        : `当前名称服务器未知（${nameserversUnknownReason}）。`}
                     </div>
                   ) : (
                     <div className="ns-list">
@@ -961,7 +973,7 @@ export function DomainDrawer({
                     <p className="field-help" style={{ marginTop: 8 }}>
                       {nameserversKnown
                         ? "保存后会先显示一次确认；确认后才写入注册商并回读。"
-                        : "保存后会先显示一次确认；确认后提交到注册商。Ultahost 不提供回读接口，结果会标记为“未确认”。"}
+                        : `保存后会先显示一次确认；确认后提交到注册商。${nameserversUnknownReason}，结果会标记为“未确认”。`}
                     </p>
                   </>
                 ) : null}
@@ -977,7 +989,7 @@ export function DomainDrawer({
                           <div className="callout">
                             {nameserversKnown
                               ? "当前名称服务器为空。"
-                              : "当前名称服务器未知（Ultahost API 不返回）。"}
+                              : `当前名称服务器未知（${nameserversUnknownReason}）。`}
                           </div>
                         ) : (
                           <div className="ns-list">

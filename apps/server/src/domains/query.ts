@@ -10,6 +10,7 @@ import {
   type DomainFilterQuery,
   type DomainListQuery,
   type DomainSummary,
+  isAutoRenewKnown,
   matchesDomainExpiry,
   type Nameserver,
   NORMALIZED_STATUSES,
@@ -218,6 +219,7 @@ const selectDomain = {
   locked: domains.locked,
   privacy: domains.privacy,
   nameserversJson: domains.nameserversJson,
+  flagsJson: domains.flagsJson,
   lastSyncedAt: domains.lastSyncedAt,
   detailSyncedAt: domains.detailSyncedAt,
   syncError: domains.syncError,
@@ -243,6 +245,7 @@ type DomainRow = {
   locked: boolean;
   privacy: boolean;
   nameserversJson: string;
+  flagsJson: string;
   lastSyncedAt: Date;
   detailSyncedAt: Date | null;
   syncError: string | null;
@@ -274,6 +277,10 @@ function toSummary(row: DomainRow): DomainSummary {
     expiresAt: iso(row.expiresAt),
     renewalAt: iso(row.renewalAt),
     autoRenew: row.autoRenew,
+    autoRenewKnown: isAutoRenewKnown(
+      row.provider as DomainSummary["provider"],
+      parseRecord(row.flagsJson),
+    ),
     locked: row.locked,
     privacy: row.privacy,
     nameservers: parseNameservers(row.nameserversJson),
@@ -538,6 +545,7 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
       statusNorm: domains.statusNorm,
       expiresAt: domains.expiresAt,
       autoRenew: domains.autoRenew,
+      flagsJson: domains.flagsJson,
       locked: domains.locked,
       privacy: domains.privacy,
       lastSyncedAt: domains.lastSyncedAt,
@@ -577,7 +585,8 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
     accountCounts.set(row.accountId, (accountCounts.get(row.accountId) ?? 0) + 1);
     tldCounts.set(row.tld, (tldCounts.get(row.tld) ?? 0) + 1);
     const providerKey = row.provider as keyof typeof PROVIDER_AUTO_RENEW_KNOWN;
-    if (PROVIDER_AUTO_RENEW_KNOWN[providerKey] && !row.autoRenew) autoRenewOff += 1;
+    if (isAutoRenewKnown(providerKey, parseRecord(row.flagsJson)) && !row.autoRenew)
+      autoRenewOff += 1;
     if (PROVIDER_LOCK_KNOWN[providerKey] && !row.locked) lockOff += 1;
     if (!row.privacy) privacyOff += 1;
     if (!latestSyncedAt || row.lastSyncedAt > latestSyncedAt) latestSyncedAt = row.lastSyncedAt;

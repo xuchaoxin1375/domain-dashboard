@@ -2,7 +2,7 @@
 
 这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项，也记录已调研但未接入平台的契约与阻塞点。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
 
-最后更新：2026-12-23。相关功能提交：`f6f873b`（Spaceship 与配置导入）、`22b06ad`（Hostinger）。OpenProvider 已完成真实接入并用生产 token 实测同步，另提供只读账单查询（余额、交易、支付、发票）；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Wix 已按受限范围完成接入与 fixture 测试（外部域名清单 + 按域名读取/NS 写入，无全量列表、无到期/续费/锁/生命周期字段）；2026-12-18 补齐 `wix.csv` 域名与全权限 API Key 后，`registered-domains` 仍被 Wix 平台以 403 内部权限限制阻塞（同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；Wix Domains skills 文档声明用户上下文、不可用 API key），**真实只读同步与写入仍未验证**；Ultahost 已完成真实接入（单个 API Key、分页列表 + 逐域名详情、可写 NS 但无回读接口、专用 `ULTAHOST_PROXY` 应对 Cloudflare 挑战），验证结果见下文与 [Ultahost 真实接入](design/ultahost-live.md)；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
+最后更新：2026-12-24。OpenProvider 已完成真实接入并用生产 token 实测同步，另提供只读账单查询（余额、交易、支付、发票）；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Wix 已升级为 Premium Assets V2 自动发现与到期/续费字段同步（2026-12-24 真实账号同步 10 个域名，见 [Wix 账号域名资产自动发现与到期续费接入](design/wix-premium-assets.md) 与 [SPEC-0035](specs/0035-wix-premium-assets.md)），`registered-domains` 仍因 Wix 平台内部权限返回 403，NS 写入未验证；Ultahost 已完成真实接入（单个 API Key、分页列表 + 逐域名详情、可写 NS 但无回读接口、专用 `ULTAHOST_PROXY` 应对 Cloudflare 挑战），验证结果见下文与 [Ultahost 真实接入](design/ultahost-live.md)；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**。
 
 ## 当前状态快照
 
@@ -19,6 +19,8 @@
 | `pnpm check` | 通过，0 error；shared 25、server 361 通过 + 2 跳过、desktop 21、web 29、ops 25、windows 5、electron 6；Biome 222 条既有 warning |
 | 生产构建与实际入口 | 通过；`pnpm build` 首屏预算通过；实际入口 `http://192.168.1.22:8765/` 已重启加载新构建，页面无控制台错误 |
 
+2026-12-24 更新：Wix 已改为 Premium Assets 自动发现并真实同步 10 个已购域名（到期 2027-12-17、自动续费开启、隐私关闭）；以下数量快照仍为 2026-12-18 口径，实时数量以实际入口为准。
+
 2026-12-14 已删除 3 个种子 Mock 账号（建站项目、投资组合、个人主账号）和 1,000 条演示域名；`mock.seed_version` 保留，现有数据库重启不会重新生成。Mock 账号仍可在账号页手动新增。
 
 所有 live 账号当前默认**可写**；2026-12-14 通过数据库迁移把原有只读账号切换为可写。NS 写入路径已经实现并有 fixture 测试，但**没有对任何真实域名执行写入**。需要只读保护时可在账号编辑中切回只读。
@@ -31,7 +33,7 @@
 | Hostinger | live | 列表 + 活跃域名详情 | 支持最多 4 个 hosts，写入后回读 | API 不返回，显示 `—` | 35 域名约 35 秒 | 1 个账号、35 域名 |
 | OpenProvider | live | 列表一次返回状态、日期、自动续费、锁定、隐私和 NS；分页 `limit/offset`；详情 `GET /v1/domains/{id}`；只读账单 `GET /v1/resellers?with_settings=true`（余额/预留余额/币种）、`/v1/transactions`、`/v1/payments`、`/v1/invoices`（`limit`/`offset` 分页） | 支持 `PUT /v1/domains/{id}` 的 `name_servers`，写入后回读；使用 `ns_group` 的域名先清空分组，该路径未实测 | API 返回 `autorenew`（on/off/default） | 21 域名一次同步，约数秒；账单摘要与单页列表各 1 次只读请求 | 1 个账号、68 域名；真实只读同步与账单查询（余额/15 支付/73 交易/0 发票），未执行写 |
 | NameSilo | live | 分页 `listDomains?pageSize=1000` + 逐域名 `getDomainInfo`（默认 1000ms 间隔），补全状态、到期、NS、锁定、隐私、自动续费与注册日期；只读账单 `getAccountBalance`、`listOrders`、`orderDetails` | 支持 `changeNameServers` 的 `ns1..ns13`（应用层仍限 2–6 个），写入后等待节流并回读 `getDomainInfo` | API 返回 `auto_renew`（Yes/No） | 1 域名约 2 秒（1 次列表 + 1 次详情）；账单总览约 2 秒（余额 + 订单，各间隔 1 秒） | 1 个账号、1 域名；真实只读同步与账单查询，未执行写 |
-| Wix | live（受限） | **无全量列表端点**；按外部域名清单逐域名 `GET /domains/v1/registered-domains/{domain}`（默认 1000ms 间隔），读取 NS、ICANN 验证状态、隐私/DNSSEC/保险、创建/更新时间 | `PATCH /domains/v1/registered-domains/{domain}` 更新 `nameServers`，**恰好 2 个不同 NS**，写入后回读 | API 不返回，显示 `—` | 清单域名数 × 约 1 秒（每域名 1 次详情） | 1 个 Wix 账号已导入（`domains=brithomehardwareuk.com`，凭据与清单已保存）但同步 403 失败，无真实域名数据；fixture 覆盖读取/映射/NS 写入与回读；全权限 API Key（139 项含 Manage Domains）仍缺 Wix 内部权限 `premium:domains:v1:registered_domain:get_registered_domain` |
+| Wix | live（Premium Assets 自动发现；NS 写入未验证） | `POST /premium-assets/v2/premium-assets/query`（`Manage Premium Subscriptions`，`targetAccountId`，每页 100 条，游标分页）自动发现 `domainsData.domain` 资产，读取状态、到期日、`renewalType` 自动续费、隐私、`validInRegistrar`、DNSSEC/保险购买项、赎回期与账期；按域名过滤/去重，不依赖外部清单 | 保留 `PATCH /domains/v1/registered-domains/{domain}` 更新恰好 2 个 NS 与回读实现，真实写入未验证；不读取当前委派 NS | API 返回 `renewalType`（`AUTO_RENEW_ON`/`AUTO_RENEW_OFF`/`MANUAL`，未知按域名标记未知） | 单页 100 条；10 个域名 1 页约 1 秒内；多页按默认 1000ms 间隔（`WIX_DETAIL_DELAY_MS` 覆盖） | 真实账号 10 个域名只读同步（2026-12-24）；`registered-domains` 仍 403；NS 写入仅 fixture |
 | Ultahost | live（NS 写后无回读） | 分页 `GET ?action=get_domains&limit=100&offset=N`（按 `meta.has_more`/`next_offset` 推进）+ 逐域名 `GET ?action=get_domain&domainid=<id>`（默认 1000ms 间隔）读取状态、注册/到期/续费日期、`donotrenew` 自动续费、`idprotection` 隐私、`is_premium`、`registrar`；**不返回 NS 与锁定** | `POST {action:"update_nameservers", domainid, ns1..ns5}`，支持 2–5 个 NS；**无当前 NS 读取端点、写后无法回读**，操作项标记 `unknown`；HTTP/业务成功校验收货响应 `domainid`/`ns1..ns5` 回显（仅受理确认，非回读） | API 返回 `donotrenew`（0 开启自动续费、1 关闭） | 1 域名约 2 秒（1 次列表 + 1 次详情） | 1 个账号、1 域名（`entryhardware24us.com`，id `117404`）；浏览器与代理只读验证；实际入口经 `.env` 的 `ULTAHOST_PROXY` 完成连接测试与真实只读同步（耗时约 4 秒）；直连被 Cloudflare 挑战；NS 写入仅 fixture 验证，未真实执行 |
 | 西部数码 | 未接入 | 无 | 无 | 无 | 无 | 账号页显示待接入 |
 | Truehost | 未接入（已调研） | 无全量列表端点；按域名 `POST /domains/{domain}/sync` | 官方文档：`GET/POST /domains/{domain}/nameservers`，最多 5 个 | 文档未提供，不能假设 | 未实测；每域名 sync 1 次，读 NS 再加 1 次 | 无真实账号；官方 Reseller API 文档 |
@@ -44,7 +46,7 @@
 - Hostinger 使用 **单个 Bearer Token**，请求头为 `Authorization: Bearer <token>`。表单只显示 API Token，`apiSecret` 存空字符串。
 - OpenProvider 支持两种模式：用户名/密码存 `apiKey` / `apiSecret`，服务端登录换 48 小时 token 并在进程内缓存；API Token 模式把 token 存 `apiKey`，`apiSecret` 为空。表单可切换两种模式。
 - NameSilo 使用**单个 API Key**：`apiKey` 存 key，`apiSecret` 为空字符串；请求按协议以查询参数 `key=<API_KEY>` 传递。表单字段显示“API Key”，不要求 API Secret。
-- Wix 使用 **Account ID + API Key**：`apiKey` 存 API Key，`accountId` 存 Wix Account ID（GUID），`apiSecret` 为空字符串；请求头为 `Authorization: <API_KEY>`（不加 `Bearer`）与 `wix-account-id: <ACCOUNT_ID>`。Wix API Key 实测长度可超过 500 字符，凭据 schema 上限放宽到 4096。表单字段显示“Account ID”“API Key”“域名清单”，不要求 API Secret。
+- Wix 使用 **Account ID + API Key**：`apiKey` 存 API Key，`accountId` 存 Wix Account ID（GUID），`apiSecret` 为空字符串；请求头为 `Authorization: <API_KEY>`（不加 `Bearer`）与 `wix-account-id: <ACCOUNT_ID>`。Wix API Key 实测长度可超过 500 字符，凭据 schema 上限放宽到 4096。配置只需 Account ID 与 API Key，域名由 Premium Assets 自动发现；`domains` 为可选兼容字段，不要求 API Secret。
 - Ultahost 使用**单个 API Key**：`apiKey` 存 key，`apiSecret` 为空字符串；请求头为 `x-api-key: <API_KEY>`（官方文档也接受 `Authorization: Bearer`，本接入使用 `x-api-key`）；`ultahost.csv` 的 `password` 忽略。表单字段显示“API Key”，并提示官方 API 不返回当前 NS/锁定、`ULTAHOST_PROXY` 用途。
 - 凭据用 AES-256-GCM 加密后写入 SQLite；依赖 `data/master.key`。丢失该文件后旧凭据无法解密，需要重新录入；备份数据库时同时备份 `master.key`。
 - API Key / Secret / Token 不进入前端响应、导出文件或应用日志。服务端连接测试和同步都使用数据库中的密文。Wix 联系人、TLD 特定税号/证件数据、待验证邮箱与 `subscriptionId` 也不入库、不写日志或不返回前端。Ultahost 的 `userid`/`orderid`/`subscriptionid`/`additionalnotes`/`reminders`、金额/支付方式与代理 URL 凭据也不入库、不写日志或不返回前端。
@@ -277,9 +279,9 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 - 连接测试返回“凭据有效，账号下共 1 个域名”；手动同步刷新 1 个域名，列表/详情/CSV 与 XLSX 导出使用真实数据。
 - 抽查账号/域名/导出响应与服务端日志均不含 API Key；NS 变更未对真实域名执行。
 
-## Wix API（live，受限：外部域名清单 + 按域名读取/写入 NS）
+## Wix API（live：Premium Assets 自动发现 + 受限的 NS 写入）
 
-2026-12-18 完成受限接入实现：Wix 官方公开 API 没有列出全部已注册域名的端点，`RegisteredDomain` 对象不包含到期日、续费日、自动续费、转移锁或生命周期状态，因此接入以“外部域名清单 + 按域名 `GetRegisteredDomain`”为边界。实现见 [Wix 真实接入（受限）](design/wix-live.md) 与 [SPEC-0011](../specs/0011-wix-live.md)。
+2026-12-24 起 Wix 读取主路径改为官方账号级 Premium Assets V2 API；真实账号实测自动发现 10 个已购域名并同步到期、自动续费、隐私与注册商有效性。实现见 [Wix 账号域名资产自动发现与到期续费接入](design/wix-premium-assets.md) 与 [SPEC-0035](specs/0035-wix-premium-assets.md)；更早的受限清单设计、403 证据与脱敏约束保留在 [Wix 真实接入（受限）](design/wix-live.md) 与 [SPEC-0011](specs/0011-wix-live.md)。
 
 ### 基础信息
 
@@ -287,48 +289,32 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 |---|---|
 | Base URL | `https://www.wixapis.com`（测试用 `WIX_API_BASE` 覆盖） |
 | 认证 | `Authorization: <API_KEY>` + `wix-account-id: <ACCOUNT_ID>`；API Key 不加 `Bearer` |
-| 权限 | 按公开文档，账号级 API Key 需在 Wix API Keys Manager 勾选 **Manage Domains**（`SCOPE.ACC-DC-PREMIUM.MANAGE-DOMAINS`）；读取 `GET /domains/v1/connected-domains` 的 `DOMAINS.READ_CONNECTED_DOMAINS` 与本接入无关。2026-12-18 实测：账号级 Key 全选 139 项权限（All sites，含 Manage Domains 与 Manage Premium Subscriptions）后，`registered-domains` 仍返回 403，要求公开文档与 API Keys Manager 均未列出的内部权限 `premium:domains:v1:registered_domain:get_registered_domain`；同一 Key 调 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；Wix 官方 Domains skills 文档声明这些调用运行在用户上下文、不能用 API key |
-| 单域名读取 | `GET /domains/v1/registered-domains/{domain}`；返回 `registeredDomain`；不存在返回 404 `DOMAINS_NOT_FOUND`；2026-12-18 实测全权限 API Key 仍 403 |
-| 全量列表 | **无**；`GET /domains/v1/registered-domains` 返回 404，SDK `@wix/auto_sdk_domains_registered-domains@1.0.36` 无 list 方法 |
-| NS 写入 | `PATCH /domains/v1/registered-domains/{domain}`，body `{ registeredDomain: { domain, nameServers: [ns1, ns2] }, fieldMask: "nameServers" }`；**恰好 2 个不同 NS**；停放、停用、过期或转移中的域名会被拒绝。注：Wix Domains skills 文档 `change-domain-nameservers` 给出的 `fieldMask` 为 `{ "paths": ["name_servers"] }`（snake_case），与 API Reference 的 `"nameServers"` 不一致，真实写入前需核对 |
-| 限流 | 官方未公布数值；429 表示被限流，建议等待约 1 分钟后重试；本接入不自动重试 |
+| 域名资产列表 | `POST /premium-assets/v2/premium-assets/query`，需要 `Manage Premium Subscriptions`（`SCOPE.PREMIUM.MANAGE-SUBSCRIPTIONS`）并带 `targetAccountId: <ACCOUNT_ID>`；每页最多 100 条，后续页只使用 cursor token（不再带 filter/sort） |
+| 权限 | 当前账号级 Key 实测 `Manage Premium Subscriptions` 即可读取资产；`registered-domains` 仍要求公开文档与 API Keys Manager 均未列出的内部权限 `premium:domains:v1:registered_domain:get_registered_domain`，全权限 Key 仍 403 |
+| 连接测试/列表/详情 | 通过 Premium Assets 查询 `domainsData.domain` 资产并自动发现；不再要求或使用外部 `domains` 清单 |
+| 单域名字段补充 | 不再以 `GetRegisteredDomain` 作为读取前置；Registered Domains 仍 403，无联系人/ICANN 验证状态/转移锁/生命周期数据 |
+| NS 写入 | 保留原 `PATCH /domains/v1/registered-domains/{domain}`（恰好 2 个不同 NS）与回读实现，真实写入未验证；当前 Key 调用仍可能 403 |
+| 限流 | 官方未公布数值；429 表示被限流，等待约 1 分钟后手动重试；本接入不自动重试 |
 
-### 同步与字段映射
+### 自动发现与字段映射
 
-- 域名清单：`provider_accounts.domain_inventory_json`（迁移 `0006_account_domain_inventory.sql`，其他注册商为空）；`AccountSummary.domainInventory` 暴露；每账号最多 1000 个域名，规范化小写、去尾点、去重；不从 `www.` 或 URL 自动猜测域名。
-- 同步按清单顺序串行调用 `GetRegisteredDomain`（默认 `WIX_DETAIL_DELAY_MS=1000ms`，测试可设 0）；进度 `listRequests=0`、`detailRequests/detailTargets/detailFailures/listOnly` 反映详情读取；域名级 404/拒绝保留占位并写 `syncError` 与 `flags.detailMissing=true`，401/403/429/5xx/网络错误终止同步并置账号 `error`。
-- 映射：`nameServers` 小写去尾点、`provider="wix"`；`createdDate`→`flags.registrationDate`（兼容 ISO 与 `{seconds,nanos}`）；`updatedDate`→`flags.updatedDate`；`addons.privacy.enabled`→`privacy`，DNSSEC/保险写入 flags；`tldData.tldType` 仅保留枚举。
-- 生命周期：API 无生命周期状态；`icannVerification.status` 为 `PENDING` → `pending_verification`、`DEACTIVATED` → `suspended`、`VERIFIED`/缺失 → `unknown`，不推断 `active`。`expiresAt`/`renewalAt` 为 `null`；`autoRenew` 与 `locked` 未知（新增 `PROVIDER_LOCK_KNOWN.wix=false`），界面显示 `—`、导出留空、统计不计入关闭/未锁。
-- 脱敏：`registrantContact`、`adminContact`、`techContact`、`tldData`（可能含税号/证件号）、`icannVerification.pending.pendingEmails`、`unverifiedEmails`、`subscriptionId` 在入库前剔除；`raw_json` 仅保存域名、创建/更新时间、NS、ICANN 状态与 addons 布尔值。
-- 连接测试：以清单首个域名调用 `GetRegisteredDomain` 校验 API Key、Account ID、Manage Domains 权限与该域名归属；403 提示缺少 Manage Domains 权限，404 提示域名不存在或不属于账号，清单为空直接失败。
-- NS 变更：预览/计划阶段 Wix 目标 NS 数量不是恰好 2 时标记 `PROVIDER_NAMESERVER_LIMIT` 且不可执行，`applyPreview` 返回 409 `INELIGIBLE_DOMAIN`；适配器再次校验数量与去重，成功后 `GetRegisteredDomain` 回读，回读失败返回空数组由上层标 `unknown`。
+- 首页 body：`{ "cursorQuery": { "filter": { "status": { "$in": ["ACTIVE", "NOT_ACTIVE"] } }, "cursorPaging": { "limit": 100 } }, "includePermitted": false }`；后续页只发送 `{ "cursorQuery": { "cursorPaging": { "limit": 100, "cursor": "<next>" } }, "includePermitted": false }`。
+- 只保留 `domainsData.domain` 为合法域名的资产；非域名资产直接忽略；同一域名多条资产按 `ACTIVE` 优先、`updatedDate` 较新、`expirationDate` 较晚、输入先后稳定选择；最多 20 页（2000 个资产），游标缺失/重复/超限整次同步失败、不写部分数据。
+- 映射：`domainsData.expirationDate` → `expiresAt`；`renewalType` → `autoRenew`（`AUTO_RENEW_ON` true；`AUTO_RENEW_OFF`/`MANUAL` false；`UNKNOWN_RENEWAL_TYPE`/缺失为未知且 `flags.autoRenewKnown=false`）；`privacy` → 隐私（仅 `PRIVACY_TURNED_ON` 为 true，原枚举写入 `flags.privacyRaw`）；`validInRegistrar`、资产 `status`、`dnssecSupported`、`insuranceSupported`/`insuranceActivated`、`redemptionPeriod`、`validExtendPeriod`、`billingCycle`、`createdDate`/`updatedDate` 写入 flags/raw 白名单。
+- 状态：到期日早于同步时间为 `expired`；否则 `status=ACTIVE` 且 `validInRegistrar=true` 时，30 天内为 `expiring`，其余 `active`；其余为 `unknown`。`lifecycle`、`renewalAt` 为 null；`locked` 未知；`autoRenew` 的按域名已知标记写入 `DomainSummary.autoRenewKnown`，列表/详情/导出/统计统一使用。
+- 脱敏：`raw_json`/`flags_json` 不包含 `wixBillingDetails`、`billingReference`、`accountOwnerId`、`premiumId`、资产 `id`、联系人、TLD 数据或凭据。
+- 名称服务器：`nameservers=[]`、`flags.nameserversKnown=false`、`WIX_CAPABILITIES.readNameservers=false`；不从 DNS zone 的 NS 记录推断注册商委派 NS；NS 预览显示 `CURRENT_NAMESERVERS_UNKNOWN` 风险并仍要求恰好 2 个目标 NS。
+- DNS 只读能力（本轮未接入界面）：`GET /domains/v1/dns-zones/{domain}` 与 `/preview` 返回 Wix DNS 区域/记录；`GET /premium/domains/v1/dns-propagations/{domain}` 返回传播状态与 `dnsResolverIncludesWixNs`。2026-12-24 实测三个域名：`brithomehardwareuk.com`、`cloudvapetobaccous.com` 的 `dnsResolverIncludesWixNs=false`（后台标记 `MANAGED EXTERNALLY`），`cuisineprodirectfr.com` 为 true；不将 zone NS 作为当前委派 NS。
+- 配置导入：`wix.csv` 的 `domains` 列可选，`api_key`/`account_id` 必填；带 `domains` 的旧配置仍可导入并保留为兼容字段，但不限制同步结果；账号无域名资产时同步成功写入 0 条并移除陈旧缓存。
+- 2026-12-24 真实账号实测：`testConnection` 返回 10 个域名资产；`listDomains` 同步 10 条，全部 `ACTIVE`、到期 `2027-12-17`、`AUTO_RENEW_ON`、`validInRegistrar=true`、隐私 `NOT_PURCHASED`、DNSSEC/保险未购买；实际入口 `http://192.168.1.23:8765/` 的已导入 Wix 账号连接测试成功、同步 10 个域名，域名列表/详情显示到期、自动续费开启、隐私关闭、NS 未知；CSV 导出 `auto_renew=true`、`expires_at=2027-12-17`，`locked`/`registration_date`/`verification_status`/`ns_provider` 为空。
 
 ### 限制与未覆盖
 
-- **没有全量域名列表**：不能像其他注册商一样自动发现账号下全部域名；必须由配置 `wix.csv` 的 `domains` 列或账号弹窗“域名清单”提供，清单是本地权威来源。清单移除域名后重新同步会删除本地缓存。
-- **缺失字段**：不返回到期日/续费日/自动续费/转移锁/生命周期，UI 与导出保持未知/空，不猜测。
-- **NS 恰好 2 个**：Wix 只接受 2 个不同 NS；现有向导允许 2–6 个，Wix 选择 3–6 个会在预览阶段标记不可执行。
-- **权限合并**：Wix API Key 权限不是读写分离；应用层 `read_only` 仍是安全阀，但无法阻止同 Key 在应用外写入。
-- **当前验证状态**：fixture 覆盖 API 客户端、字段映射、脱敏、清单同步、连接测试与 NS 写入/回读；本机 `wix.csv` 已补 `account_id` 与 `domains=brithomehardwareuk.com`，已导入 1 个 Wix 账号并触发强制同步，但 Wix 平台对 `registered-domains` 返回 403（缺内部权限 `premium:domains:v1:registered_domain:get_registered_domain`，非公开权限列表中的可勾选项），同步失败、无域名入库；真实只读同步/导出与 NS 写入均未执行。QA 探测与 Wix 后台核对见下方“接入结果”。
-
-### 常见失败
-
-| 现象 | 判断与处理 |
-|---|---|
-| HTTP 401/403 或 `DOMAINS_PERMISSION_DENIED` | API Key 无效，或缺少权限；不自动重试。2026-12-18 实测：即使 API Key 全选 139 项权限（含 Manage Domains），Wix 仍可能对 `registered-domains` 返回 403 并要求内部权限 `premium:domains:v1:registered_domain:get_registered_domain`（API Keys Manager 无该项，公开文档也未列为独立 scope）；同一 Key 的其他 Domains 端点可正常返回 200。这是 Wix 平台权限映射/用户上下文限制，补勾选或更换 Key 无法解决，需 Wix 支持修复或确认受支持的认证方式 |
-| HTTP 404 或 `DOMAINS_NOT_FOUND` | 域名不存在、不是 Wix 注册域名或不属于该 Account ID；检查 `domains` 清单 |
-| 同步提示域名清单为空 | 在 `wix.csv` 的 `domains` 列或账号弹窗填写至少一个已注册 Wix 域名 |
-| HTTP 429 | 触发限流；等待后手动重试，不并发重试 |
-| 更新 NS 返回 422/业务拒绝 | Wix 仅支持恰好 2 个不同 NS，且停放/停用/过期/转移中的域名不可改；按提示检查目标 NS 与域名状态 |
-| 自动续费/转移锁/到期显示 `—` | Wix 公开 API 不返回这些字段，不是“关闭/未锁” |
-
-### 接入结果
-
-- 2026-12-18：代码、迁移、导入解析、账号页字段、导出与统计、NS 预览限制与 fixture 测试已落地；`pnpm check` 与 `pnpm build` 通过。
-- 配置目录 `wix.csv` 已补 `account_id=24db35a2-25b0-4445-80cb-df801c3a3540` 与 `domains=brithomehardwareuk.com`；用户已在 `http://192.168.1.22:8765/` 导入 Wix 账号并触发强制同步，Wix 返回 403 导致同步失败（账号行显示 `W Wix` 徽标、失败状态与错误提示，耗时不足 1 秒，无域名入库）；再次打开“账号配置”显示 `wix.csv` 中该行 `account_id`/`domains` 明文、`password`/`api_key` 掩码、操作“未变化”。
-- Wix 后台核对（2026-12-18）：使用的账号级 API Key 139 项权限全部勾选（All sites，含 Manage Domains 与 Manage Premium Subscriptions），`Save & Close` 为禁用状态；`wix-account-id` 与后台账号 ID 一致；`brithomehardwareuk.com` 在该账号 Domains 页未分配域名列表中（Wix 注册，续费日 2027-12-17）。
-- 直接调用同一 Key：`/domains/v1/dns-zones/brithomehardwareuk.com`、`/premium/domains/v1/dns-propagations/brithomehardwareuk.com`、`/domains/v1/connected-domains` 均 HTTP 200；`GET /domains/v1/registered-domains/brithomehardwareuk.com` 返回 403 `DOMAINS_PERMISSION_DENIED` → `Permission denied 'premium:domains:v1:registered_domain:get_registered_domain'`。用户另试的第二个全权限 Key 同样失败，等待约 35 分钟重试仍为 403。Wix 官方 Domains skills 文档声明这些调用运行在用户上下文（不可用 API key/集成 token），Authentication/Admin Operations 文档说明账号级操作与外部集成应使用 API key、OAuth 客户端凭据仅覆盖项目自己的站点、REST 不支持以 Wix 用户身份认证。诊断结论：Wix 平台侧 API Key 权限映射不一致或 Registered Domains API 尚未向 API Key 开放，需 Wix 支持修复/确认受支持的认证方式。
-- 因上述阻塞，真实 Wix 域名列表/详情/导出与 NS 写入未执行；真实 NS 写入仍需测试域名、目标 NS、可写确认，并先核对 `fieldMask` 文档差异（`nameServers` vs `{ paths: ["name_servers"] }`）。
+- `GetRegisteredDomain`/`UpdateRegisteredDomain` 仍返回 403，缺少联系人、ICANN 验证状态、转移锁、生命周期与注册商侧 NS；NS 写入保留但未验证。
+- Premium Assets 不提供当前注册商委派 NS，Wix 域名在控制台显示未知；不把 DNS zone 的 NS 当作委派 NS。
+- 购买、续费、自动续费开关、DNS 写入、联系人/转移操作未提供 API 入口；本轮不接入 DNS 记录/传播界面。
+- Premium Assets 返回的是订阅/资产视图，字段语义不等同注册商 WHOIS；例如 `status` 是资产状态、`createdDate` 是资产创建时间，不冒充域名注册日期。
+- 历史阻塞证据（2026-12-18）：全权限 Key 调 `registered-domains` 返回 403 `DOMAINS_PERMISSION_DENIED`（`premium:domains:v1:registered_domain:get_registered_domain`），同一 Key 调 `dns-zones`/`dns-propagations`/`connected-domains` 均为 200；2026-12-24 已就此向 Wix Support 提交工单。
 
 ## Ultahost Client API（live，可写 NS 但无回读）
 
@@ -506,7 +492,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
   - Hostinger：`account` 或 `label`、`api_token`；文件名 `hostiginer.csv` 也可识别；`password` 是登录密码，不使用。
   - OpenProvider：`account`（登录邮箱）、`password`、可选 `endpoint`；`endpoint` 只允许 `api.openprovider.eu` / `api.sandbox.openprovider.nl`，归一为 `https://<host>/v1`。
   - NameSilo：`account` 或 `label`、`api_key`（也接受 `apiKey`/`key`/`api`）；`password` 是登录密码，不进入凭据；`account` 作为标签来源。
-  - Wix：`account` 或 `label`、`api_key`、`account_id`、`domains`；`password` 是登录密码，不进入凭据；`domains` 支持 `;`、`,`、`|` 或空白分隔，规范化去重后保存到 `domain_inventory_json`；缺少 `api_key`/`account_id`/合法域名或超过 1000 个域名时该行标记 `missing`。
+  - Wix：`account` 或 `label`、`api_key`、`account_id`，可选 `domains`；`password` 是登录密码，不进入凭据；`domains` 存在时支持 `;`、`,`、`|` 或空白分隔，规范化去重后保存到 `domain_inventory_json`，不参与自动发现同步；缺少 `api_key`/`account_id` 或存在无效/超过 1000 个域名时该行标记 `missing`。
   - Ultahost：`account`、`password`、`api_key`；只取 `api_key` 作为单个 API Key，`password` 是登录密码，不进入凭据；`account` 作为标签来源；缺少 `api_key` 时标记 `missing`。
   - 同名 live 账号仅本地更新凭据并标记未测试，保留已有域名与上次同步时间；导入不测试、不同步；OpenProvider、NameSilo 与 Ultahost 支持可写与只读模式。
   - 该目录是账号凭据的唯一配置真源，不再保留单文件或内置账号配置副本。
@@ -543,7 +529,7 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 - **Excel 批量导入**：当前只读取账号凭据目录中的 CSV；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
 - **OpenProvider**：NS 写入与单域名关闭 DNSSEC 已实现并通过 fixture 测试，均未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；DNSSEC 关闭请求体与回读语义待真实测试域名验证，重新开启/编辑未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。只读账单查询已实现并真实只读验证（余额、交易、支付、发票空态），不调用财务写操作，不提供 PDF 下载代理或账单导出；有效账单链接仅以新标签页打开。
 - **NameSilo**：NS 写入（`changeNameServers`）与回读已实现并通过 fixture 测试，未用真实域名验证；逐域名详情串行 1000ms，大账号同步耗时线性增长；不返回续费日期，自动续费/锁定/隐私等写操作未实现；只读账单查询已实现并仅调用 GET，未提供充值/下单/续费等写操作；自动化必须使用 `/apibatch`，不回退 `/api`。
-- **Wix**：受限接入；公开 API 无全量已注册域名列表，需外部域名清单；不返回到期/续费/自动续费/转移锁/生命周期；NS 仅支持恰好 2 个。2026-12-18 实测全权限账号级 API Key（含 Manage Domains）调用 `registered-domains` 仍 403，要求内部权限 `premium:domains:v1:registered_domain:get_registered_domain`（公开文档与 API Keys Manager 无此项）；同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；Wix Domains skills 文档声明这些调用运行在用户上下文、不可用 API key。需 Wix 支持修复/确认后才能完成真实只读同步、连接测试与导出走查；真实 NS 写入未执行。不调用 `manage.wix.com/_api/my-domains`、`premium-assets` 等内部接口。
+- **Wix**：读取使用账号级 Premium Assets V2（`POST /premium-assets/v2/premium-assets/query`，`Manage Premium Subscriptions` + `targetAccountId`，每页 100 条），自动发现域名并同步到期、自动续费、隐私、注册商有效性、DNSSEC/保险购买项、赎回期与账期；不依赖外部域名清单，`wix.csv` 的 `domains` 为可选兼容字段。2026-12-24 真实账号已同步 10 个域名并通过实际入口列表/详情/导出走查；`wix.csv` 的 10 个已购域名全部可发现。`registered-domains` 仍因缺少 Wix 内部权限返回 403，无联系人/ICANN 验证状态/转移锁/生命周期与注册商侧当前委派 NS（NS 显示未知，不从 DNS zone 的 NS 推断）；NS 写入保留恰好 2 个 NS 的 PATCH 路径但真实写入未验证；不接入 DNS 记录/传播界面，不调用 `manage.wix.com/_api/my-domains` 等仅登录会话接口。详见 [Wix 账号域名资产自动发现与到期续费接入](design/wix-premium-assets.md) 与 [SPEC-0035](specs/0035-wix-premium-assets.md)。
 - **Ultahost**：官方 API 不返回当前名称服务器与转移锁，无读取 NS/锁定端点；NS 写入（`update_nameservers`，2–5 个）仅 fixture 验证，未用真实域名执行，写后无法回读，操作项固定为 `unknown`/`READBACK_UNVERIFIED`；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显是否与目标一致，回显只用于确认 API 已受理，不作为回读结果，匹配/不一致均保持 `unknown` 并给出对应安全提示；不实现自动续费/锁定/EPP/联系人/DNS 写操作；直连被 Cloudflare 挑战时需要配置 `ULTAHOST_PROXY`；`donotrenew` 按 WHMCS Do Not Renew 语义映射自动续费（0 开启/1 关闭），未通过真实账号双状态样本核对；`idprotection` 映射隐私；`get_domains` 实测 limit=1000 可用但同步固定 limit=100 分页。
 - **Truehost**：未接入；没有全量域名列表端点、无沙箱、自动续费未知、NS 最多 5 个，且 WHMCS 准入条件在两份官方文档中不一致。接入前先解决域名清单来源与 reseller 资格。
 - **西部数码**：仍待接入；需要正式代理资格后才能评估域名管理 API。
@@ -611,6 +597,8 @@ pnpm start
 - [NameSilo 账单查询](design/namesilo-billing.md)
 - [Wix 真实接入（受限）](design/wix-live.md)
 - [Wix 真实接入（受限）（SPEC-0011）](../specs/0011-wix-live.md)
+- [Wix 账号域名资产自动发现与到期续费接入](design/wix-premium-assets.md)
+- [Wix 账号域名资产自动发现与到期续费接入（SPEC-0035）](../specs/0035-wix-premium-assets.md)
 - [Ultahost 真实接入](design/ultahost-live.md)
 - [Ultahost 真实接入（SPEC-0012）](../specs/0012-ultahost-live.md)
 - [OpenProvider 账单查询](design/openprovider-billing.md)

@@ -1,4 +1,4 @@
-import { normalizeDomainInventory, WIX_CAPABILITIES } from "@domain-dashboard/shared";
+import { WIX_CAPABILITIES } from "@domain-dashboard/shared";
 import {
   isSyncAbortError,
   type ProviderAdapter,
@@ -7,14 +7,26 @@ import {
   SyncAbortError,
   type WriteResult,
 } from "../types.js";
-import { getWixRegisteredDomain, updateWixNameservers, WixApiError } from "./api.js";
-import { mapWixPlaceholder, mapWixRegisteredDomain, normalizeWixHost } from "./map.js";
+import {
+  fetchWixPremiumAssetsPage,
+  getWixRegisteredDomain,
+  updateWixNameservers,
+  WixApiError,
+  type WixPremiumAsset,
+} from "./api.js";
+import {
+  mapWixPremiumAsset,
+  normalizeWixHost,
+  normalizeWixPremiumAsset,
+  selectWixPremiumAsset,
+} from "./map.js";
 
-const DEFAULT_DETAIL_DELAY_MS = 1000;
+const DEFAULT_PAGE_DELAY_MS = 1000;
+const MAX_ASSET_PAGES = 20;
 
-function detailDelayMs(): number {
-  const value = Number(process.env.WIX_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
-  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DETAIL_DELAY_MS;
+function pageDelayMs(): number {
+  const value = Number(process.env.WIX_DETAIL_DELAY_MS ?? DEFAULT_PAGE_DELAY_MS);
+  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_PAGE_DELAY_MS;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -34,16 +46,10 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function connectionMessage(error: unknown, probe: string): string {
+function connectionMessage(error: unknown): string {
   if (error instanceof WixApiError) {
-    if (error.code === "PROVIDER_AUTH") {
-      return "Wix API Key 无效，或缺少 Domains（Manage Domains）权限。";
-    }
     if (error.code === "PROVIDER_RATE_LIMITED") {
       return "Wix API 限流，请稍后重试。";
-    }
-    if (error.code === "DOMAIN_NOT_FOUND") {
-      return `清单中的域名 ${probe} 不存在或不属于该 Wix 账号，无法验证连接。`;
     }
     return error.message;
   }
@@ -61,14 +67,64 @@ function writeFailure(error: unknown): WriteResult {
   };
 }
 
-function isFatalDetailError(error: unknown): boolean {
-  if (!(error instanceof WixApiError)) return true;
-  return (
-    error.code === "PROVIDER_AUTH" ||
-    error.code === "PROVIDER_RATE_LIMITED" ||
-    error.code === "PROVIDER_UNAVAILABLE" ||
-    error.code === "PROVIDER_ERROR"
-  );
+interface WixAssetScan {
+  assets: Map<string, WixPremiumAsset>;
+  pages: number;
+  listRequests: number;
+}
+
+interface WixAssetScanProgress {
+  pages: number;
+  listRequests: number;
+  discovered: number;
+}
+
+async function scanWixPremiumAssets(
+  ctx: ProviderContext,
+  onPage?: (progress: WixAssetScanProgress) => void,
+): Promise<WixAssetScan> {
+  const assets = new Map<string, WixPremiumAsset>();
+  const seenCursors = new Set<string>();
+  const delay = pageDelayMs();
+  let cursor: string | null = null;
+  let pages = 0;
+
+  while (true) {
+    if (ctx.signal?.aborted) throw new SyncAbortError();
+    if (pages > 0) await sleep(delay, ctx.signal);
+    pages += 1;
+    const page = await fetchWixPremiumAssetsPage(ctx.credentials, cursor, {
+      signal: ctx.signal,
+    });
+    for (const rawAsset of page.assets) {
+      const normalized = normalizeWixPremiumAsset(rawAsset);
+      if (!normalized) continue;
+      assets.set(
+        normalized.domain,
+        selectWixPremiumAsset(assets.get(normalized.domain), normalized.asset),
+      );
+    }
+    onPage?.({ pages, listRequests: pages, discovered: assets.size });
+    if (!page.hasNext) break;
+    if (!page.nextCursor || seenCursors.has(page.nextCursor)) {
+      throw new WixApiError(
+        "PROVIDER_ERROR",
+        200,
+        "Wix 域名资产分页游标缺失或重复，无法完整读取域名。",
+      );
+    }
+    if (pages >= MAX_ASSET_PAGES) {
+      throw new WixApiError(
+        "PROVIDER_ERROR",
+        200,
+        `Wix 域名资产超过 ${MAX_ASSET_PAGES * 100} 条上限，无法完整读取域名。`,
+      );
+    }
+    seenCursors.add(page.nextCursor);
+    cursor = page.nextCursor;
+  }
+
+  return { assets, pages, listRequests: pages };
 }
 
 export class WixProvider implements ProviderAdapter {
@@ -78,102 +134,76 @@ export class WixProvider implements ProviderAdapter {
   async testConnection(
     ctx: ProviderContext,
   ): Promise<{ ok: boolean; message: string | null; total?: number }> {
-    const inventory = normalizeDomainInventory(ctx.domainInventory ?? []).domains;
-    const probe = inventory[0];
-    if (!probe) {
-      return {
-        ok: false,
-        message: "Wix 不提供全量域名列表；请至少填写一个域名作为同步清单后再测试连接。",
-      };
-    }
     try {
-      await getWixRegisteredDomain(ctx.credentials, probe, { signal: ctx.signal });
+      const scan = await scanWixPremiumAssets(ctx);
+      const total = scan.assets.size;
       return {
         ok: true,
-        message: `凭据有效，已通过 ${probe} 验证；域名清单共 ${inventory.length} 个域名。`,
-        total: inventory.length,
+        message:
+          total > 0
+            ? `凭据有效，已自动发现 ${total} 个 Wix 域名资产。`
+            : "凭据有效，但该 Wix 账号未发现域名资产。",
+        total,
       };
     } catch (error) {
-      return { ok: false, message: connectionMessage(error, probe) };
+      return { ok: false, message: connectionMessage(error) };
     }
   }
 
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
-    const inventory = normalizeDomainInventory(ctx.domainInventory ?? []).domains;
-    if (inventory.length === 0) {
-      throw new WixApiError(
-        "PROVIDER_REJECTED",
-        0,
-        "Wix 域名清单为空，请先配置至少一个域名后再同步。",
-      );
-    }
-
-    const delay = detailDelayMs();
-    let detailRequests = 0;
-    let detailFailures = 0;
-    let processed = 0;
-    const stats = () => ({
-      pages: 0,
-      listRequests: 0,
-      detailRequests,
-      detailTargets: inventory.length,
-      detailFailures,
-      listOnly: detailFailures,
+    const stats = (pages: number, listRequests: number) => ({
+      pages,
+      listRequests,
+      detailRequests: 0,
+      detailTargets: 0,
+      detailFailures: 0,
+      listOnly: 0,
     });
 
     ctx.onProgress?.({
       phase: "listing",
       processed: 0,
-      total: inventory.length,
+      total: 0,
       current: null,
-      detail: `按域名清单读取 ${inventory.length} 个域名`,
-      stats: stats(),
+      detail: "正在读取 Wix 账号的域名资产",
+      stats: stats(0, 0),
     });
 
-    for (const [index, domain] of inventory.entries()) {
-      if (ctx.signal?.aborted) throw new SyncAbortError();
-      if (index > 0) await sleep(delay, ctx.signal);
-      detailRequests += 1;
+    const scan = await scanWixPremiumAssets(ctx, (progress) => {
       ctx.onProgress?.({
-        phase: "details",
-        processed,
-        total: inventory.length,
-        current: domain,
-        detail: `读取详情 ${processed + 1}/${inventory.length} · 每条间隔 ${delay}ms`,
-        stats: stats(),
+        phase: "listing",
+        processed: progress.discovered,
+        total: progress.discovered,
+        current: null,
+        detail: `已读取 ${progress.pages} 页，发现 ${progress.discovered} 个域名资产`,
+        stats: stats(progress.pages, progress.listRequests),
       });
-      try {
-        const detail = await getWixRegisteredDomain(ctx.credentials, domain, {
-          signal: ctx.signal,
-        });
-        yield mapWixRegisteredDomain(domain, detail, ctx.now);
-      } catch (error) {
-        if (ctx.signal?.aborted) throw error;
-        if (isSyncAbortError(error)) throw error;
-        if (isFatalDetailError(error)) throw error;
-        detailFailures += 1;
-        const message = error instanceof Error ? error.message : "域名详情读取失败。";
-        ctx.onEvent?.({
-          level: "warn",
-          message: `详情读取失败：${domain} · ${message}`,
-        });
-        yield mapWixPlaceholder(domain, message, ctx.now);
-      }
+    });
+
+    let processed = 0;
+    for (const [domain, asset] of scan.assets) {
+      if (ctx.signal?.aborted) throw new SyncAbortError();
+      yield mapWixPremiumAsset(domain, asset, ctx.now);
       processed += 1;
       ctx.onProgress?.({
         phase: "details",
         processed,
-        total: inventory.length,
+        total: scan.assets.size,
         current: null,
-        detail: `已处理 ${processed}/${inventory.length}`,
-        stats: stats(),
+        detail: `已整理 ${processed}/${scan.assets.size} 个 Wix 域名资产`,
+        stats: stats(scan.pages, scan.listRequests),
       });
     }
   }
 
   async getDomain(ctx: ProviderContext, name: string): Promise<ProviderDomain> {
-    const detail = await getWixRegisteredDomain(ctx.credentials, name, { signal: ctx.signal });
-    return mapWixRegisteredDomain(name, detail, ctx.now);
+    const domain = normalizeWixHost(name);
+    const scan = await scanWixPremiumAssets(ctx);
+    const asset = scan.assets.get(domain);
+    if (!asset) {
+      throw new WixApiError("DOMAIN_NOT_FOUND", 404, "未在 Wix 账号资产中找到该域名。");
+    }
+    return mapWixPremiumAsset(domain, asset, ctx.now);
   }
 
   async readNameservers(domain: ProviderDomain): Promise<string[]> {

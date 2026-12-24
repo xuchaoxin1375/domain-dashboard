@@ -5714,6 +5714,9 @@
                           "autoRenew": {
                             "type": "boolean"
                           },
+                          "autoRenewKnown": {
+                            "type": "boolean"
+                          },
                           "locked": {
                             "type": "boolean"
                           },
@@ -5782,6 +5785,7 @@
                           "expiresAt",
                           "renewalAt",
                           "autoRenew",
+                          "autoRenewKnown",
                           "locked",
                           "privacy",
                           "nameservers",
@@ -5986,6 +5990,9 @@
                           "autoRenew": {
                             "type": "boolean"
                           },
+                          "autoRenewKnown": {
+                            "type": "boolean"
+                          },
                           "locked": {
                             "type": "boolean"
                           },
@@ -6054,6 +6061,7 @@
                           "expiresAt",
                           "renewalAt",
                           "autoRenew",
+                          "autoRenewKnown",
                           "locked",
                           "privacy",
                           "nameservers",
@@ -6528,6 +6536,9 @@
                     "autoRenew": {
                       "type": "boolean"
                     },
+                    "autoRenewKnown": {
+                      "type": "boolean"
+                    },
                     "locked": {
                       "type": "boolean"
                     },
@@ -6673,6 +6684,7 @@
                     "expiresAt",
                     "renewalAt",
                     "autoRenew",
+                    "autoRenewKnown",
                     "locked",
                     "privacy",
                     "nameservers",

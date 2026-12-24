@@ -1,6 +1,6 @@
 ## SPEC-0011：Wix 真实接入（受限）
 
-- 状态：Accepted（2026-12-18 用户确认受限范围并开始实现；AC-01–AC-07 已实现并通过 fixture/集成测试，AC-08 的 E1/E2 通过；E3 真实 Wix 只读验证因 Wix 平台 API Key 权限映射阻塞：`wix.csv` 已补齐 `domains` 与权限，`registered-domains` 仍返回 403）
+- 状态：Accepted（2026-12-18 用户确认受限范围并开始实现；AC-01–AC-07 已实现并通过 fixture/集成测试，AC-08 的 E1/E2 通过；E3 真实 Wix 只读验证因 Wix 平台 API Key 权限映射阻塞：`wix.csv` 已补齐 `domains` 与权限，`registered-domains` 仍返回 403）；2026-12-24 起自动发现与到期/续费读取由 [SPEC-0035](0035-wix-premium-assets.md) 取代，本文保留其持久化、脱敏与 NS 写入边界
 - 日期：2026-12-18
 - 关联：[设计说明（兼任机制图）](../design/wix-live.md)、[API 契约](../design/api-contract.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[账号目录导入与批量同步](../design/account-directory-import.md)
 
@@ -123,3 +123,4 @@
 
 - 2026-12-18：新建 SPEC-0011（受限 Wix 真实接入）与设计说明；记录公开 API 无全量列表、缺到期/续费/锁/生命周期字段、NS 恰好 2 个、当前 Key 缺 Manage Domains 权限与 `wix.csv` 字段补齐情况。
 - 2026-12-18：补充 E3 阻塞证据：`wix.csv` 已填 `brithomehardwareuk.com`，API Key 经 Wix 后台核对为 139 项权限全选，但 `registered-domains` 仍 403 缺内部权限 `premium:domains:v1:registered_domain:get_registered_domain`；同一 Key 的 `dns-zones`/`dns-propagations`/`connected-domains` 为 200；用户导入 Wix 账号并强制同步失败（账号行显示失败，无域名入库）；Wix Domains skills 文档声明用户上下文且不可用 API key，Authentication/Admin Operations 文档说明账号级操作应使用 API key、OAuth 客户端凭据仅覆盖项目自己的站点；AC-08/T-03 保持 BLOCKED；记录 PATCH `fieldMask` 文档差异。
+- 2026-12-24：新增 [SPEC-0035](0035-wix-premium-assets.md)，通过官方 Premium Assets V2 自动发现账号域名并同步到期/自动续费/隐私/注册商有效性；原“不自动发现/不获取到期与自动续费/Premium 接口不可用”等非目标由 SPEC-0035 取代，真实账号 10 个域名已通过实际入口同步；原 `registered-domains` 403 与 NS 写入未验证结论仍成立。

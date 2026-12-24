@@ -9,7 +9,7 @@
 
 - 配置文件目录是账号凭据的唯一真源；默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，不保留单文件或内置账号配置副本。
 - 每个文件可代表一个注册商；也允许用 `provider` 列在一个文件里混合多家。
-- 支持 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；按列名映射各自的凭据与 Wix 域名清单。
+- 支持 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；按列名映射各自的凭据与可选 Wix 域名清单。
 - 同名 live 账号仅本地更新凭据或标签改名并标记为未测试，保留账号 ID、已有域名和上次同步时间；仅 CSV 白名单账号资料列变化时只更新资料并保留连接状态、同步时间与错误记录；凭据、标签与本行存在的资料列均一致的既有账号标记为 `unchanged`（未变化），不进入待导入范围；导入不测试、不同步，由用户自行在账号页测试连接或同步。
 - 账号页提供“同步全部”，由服务端同步任务批量拉取并显示进度。
 - 配置文件中已不存在的本地 live 账号在同步弹窗中列为待移除，确认后移除本地账号与域名缓存；弹窗可一次确认按“先导入、后移除”应用配置变更，也可切换“全新导入”模式清空全部本地账号与域名缓存后按配置重建；面板移除 live 账号时可同时删除对应 CSV 行，细节见[账号配置同步与移除账号设计](account-config-sync.md)。
@@ -49,7 +49,7 @@ provider,label,account,password,api_key,api_secret,api_token,endpoint,mode
 | Hostinger | `account` 或 `label`、`api_token` | `api_token` 也接受 `token`/`access_token`；`password` 是登录密码，不用于 API |
 | OpenProvider | `account`、`password`，可选 `endpoint` | `account` 是登录邮箱/用户名；也接受 `username`/`email`；`endpoint` 只允许 `api.openprovider.eu` 或 `api.sandbox.openprovider.nl` |
 | NameSilo | `account` 或 `label`、`api_key` | `account` 仅作账号标签；`api_key` 也接受 `apiKey`/`key`/`api`（归一列名后匹配）；`password` 是登录密码，不进入凭据 |
-| Wix | `account` 或 `label`、`api_key`、`account_id`、`domains` | `api_key` 为 API Key、`account_id` 为 Wix Account ID；`domains` 为同步清单（`;`、`,`、`\|` 或空白分隔，CSV 内逗号需引号），缺少三者任一或含无效域名时标记为 `missing`；`password` 忽略 |
+| Wix | `account` 或 `label`、`api_key`、`account_id`，可选 `domains` | `api_key` 为 API Key、`account_id` 为 Wix Account ID；`domains` 为兼容字段（`;`、`,`、`\|` 或空白分隔，CSV 内逗号需引号），存在时校验、不参与自动发现同步；缺少 `api_key`/`account_id` 或存在无效/超过 1000 个域名时标记 `missing`；`password` 忽略；当前同步见 [SPEC-0035](../specs/0035-wix-premium-assets.md) |
 | Ultahost | `account` 或 `label`、`api_key` | `api_key` 为 API Key（`x-api-key`）；`password` 是登录密码，不进入凭据；`account` 作为标签来源；缺少 `api_key` 时标记为 `missing` |
 
 - OpenProvider 也接受 `api_token`/`token` 列；如果同时有 `password`，优先用户名/密码。

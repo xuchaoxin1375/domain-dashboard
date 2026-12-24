@@ -15,6 +15,7 @@ import {
   type OperationStatus,
   type OperationSummary,
   operationAbortReason,
+  PROVIDER_LABELS,
   PROVIDER_NAMESERVER_LIMITS,
   type ProviderId,
   resolveDomainDnssecStatus,
@@ -239,9 +240,12 @@ function buildPreview(
     });
   }
   if (unknownCurrent.length > 0) {
+    const unknownProviderNames = [
+      ...new Set(unknownCurrent.map((item) => PROVIDER_LABELS[item.provider] ?? item.provider)),
+    ].join("、");
     risks.push({
       code: "CURRENT_NAMESERVERS_UNKNOWN",
-      message: `${unknownCurrent.length} 个域名（Ultahost）当前名称服务器未知：API 不返回当前 NS，无法比较差异；写入后无法回读确认，结果将标记为未知。`,
+      message: `${unknownCurrent.length} 个域名（${unknownProviderNames}）当前名称服务器未知：注册商 API 不返回当前 NS，无法比较差异；写入后无法回读确认，结果将标记为未知。`,
       domainIds: unknownCurrent.map((item) => item.domainId),
     });
   }

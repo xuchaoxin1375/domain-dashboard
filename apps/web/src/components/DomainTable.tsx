@@ -1,7 +1,6 @@
 import {
   type DomainSort,
   type DomainSummary,
-  PROVIDER_AUTO_RENEW_KNOWN,
   PROVIDER_LOCK_KNOWN,
   type SortOrder,
 } from "@domain-dashboard/shared";
@@ -284,7 +283,9 @@ function BodyCell({
         ? domain.nameservers.map((ns) => ns.host).join(", ")
         : domain.provider === "ultahost"
           ? "Ultahost API 不返回当前名称服务器"
-          : undefined;
+          : domain.provider === "wix"
+            ? "Wix 账号资产不返回当前名称服务器"
+            : undefined;
     return (
       <td className="ns-cell" title={nameserverTitle}>
         {domain.nameservers[0]?.host ?? "—"}
@@ -295,7 +296,7 @@ function BodyCell({
     );
   }
   if (column.key === "autoRenew") {
-    const known = PROVIDER_AUTO_RENEW_KNOWN[domain.provider];
+    const known = domain.autoRenewKnown;
     return (
       <td>
         <span className={`bool-cell ${known && !domain.autoRenew ? "off" : ""}`}>
@@ -452,16 +453,16 @@ export function DomainTable({
                 details.push([
                   "名称服务器",
                   domain.nameservers.map((ns) => ns.host).join(", ") ||
-                    (domain.provider === "ultahost" ? "未知（Ultahost API 不返回）" : ""),
+                    (domain.provider === "ultahost"
+                      ? "未知（Ultahost API 不返回）"
+                      : domain.provider === "wix"
+                        ? "未知（Wix 账号资产不返回当前名称服务器）"
+                        : ""),
                 ]);
               else if (key === "autoRenew")
                 details.push([
                   "自动续费",
-                  PROVIDER_AUTO_RENEW_KNOWN[domain.provider]
-                    ? domain.autoRenew
-                      ? "开启"
-                      : "关闭"
-                    : "—",
+                  domain.autoRenewKnown ? (domain.autoRenew ? "开启" : "关闭") : "—",
                 ]);
               else if (key === "locked")
                 details.push([
