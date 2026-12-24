@@ -1,6 +1,6 @@
 # 域名控制台 API 契约
 
-- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义
+- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义；2026-12-24 补充域名列表注册局名称服务器长期缓存与 `/domains/registry-nameservers` 补齐接口
 - 版本：`v1`
 - 日期：2026-12-21
 - 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约工具链与文档一致性治理（SPEC-0022）](../specs/0022-api-contract-tooling.md)
@@ -270,11 +270,29 @@ interface DomainSummary {
   locked: boolean;
   privacy: boolean;
   nameservers: Nameserver[];
+  nameserversKnown: boolean; // flags.nameserversKnown !== false；false 表示 NS 回读受限（Wix/Ultahost）
   lastSyncedAt: string;
   detailSyncedAt: string | null;
   syncError: string | null;
 }
 ```
+
+### RegistryNameservers 与 DomainListItem
+
+```ts
+interface RegistryNameservers {
+  kind: "available" | "empty" | "not_registered";
+  nameservers: string[];
+  source: "rdap" | "whois" | null;
+  fetchedAt: string; // 上次查询时间，列表长期缓存的原始查询时间
+}
+
+interface DomainListItem extends DomainSummary {
+  registryNameservers: RegistryNameservers | null; // 仅 nameserversKnown=false 时可能非 null
+}
+```
+
+`registryNameservers` 只保存注册局 WHOIS/RDAP 的公开、确定性紧凑结论，长期缓存在 SQLite `registry_nameserver_cache`，不设过期时间，不自动刷新；超时/失败/限流不写入也不覆盖旧缓存。`GET /domains` 的 `items` 为 `DomainListItem[]`，`GET /domains/:id`（`DomainDetail`）也返回同一缓存字段；`POST /domains/match`、统计与导出仍使用 `DomainSummary` 形态，不把注册局参考写入 `nameservers` 或任何写入回读字段。详见 [域名列表注册局名称服务器兜底与缓存](domain-list-registry-nameservers.md)与 [注册局名称服务器参考](registry-ns-reference.md)。
 
 ### DomainDetail
 
@@ -293,6 +311,7 @@ interface DomainDetail extends DomainSummary {
     supported: boolean;   // provider 支持 DNSSEC 读取且账号为 live
     canDisable: boolean;  // supported && status === "enabled"
   };
+  registryNameservers: RegistryNameservers | null; // 仅 nameserversKnown=false 时读取长期缓存
 }
 ```
 
@@ -1269,12 +1288,15 @@ interface OpenproviderBillingList<T> {
       "expiresAt": "2027-03-25T00:00:00.000Z",
       "renewalAt": "2026-12-25T00:00:00.000Z",
       "autoRenew": true,
+      "autoRenewKnown": true,
       "locked": true,
       "privacy": true,
       "nameservers": [
         { "host": "ns1.edgehost.net", "provider": "mock" },
         { "host": "ns2.edgehost.net", "provider": "mock" }
       ],
+      "nameserversKnown": true,
+      "registryNameservers": null,
       "lastSyncedAt": "2026-12-13T08:30:00.000Z",
       "detailSyncedAt": "2026-12-13T08:30:00.000Z",
       "syncError": null
@@ -1285,6 +1307,40 @@ interface OpenproviderBillingList<T> {
   "total": 1000
 }
 ```
+
+响应项为 `DomainListItem`。仅 `nameserversKnown=false` 的域名可能带非空 `registryNameservers`（来自本地长期缓存）；列表请求只读 SQLite 缓存，不在请求内访问注册局，也不因缓存时间推移自动刷新。无缓存项返回 `registryNameservers: null`，由前端按当前页调用 `POST /domains/registry-nameservers` 补齐。
+
+### `POST /domains/registry-nameservers`
+
+为当前页 NS 回读受限（`nameserversKnown=false`）的域名补齐注册局名称服务器长期缓存。请求体：
+
+```json
+{ "domainIds": ["d1b2…"] }
+```
+
+- `domainIds` 为 1–200 个域名 ID；未知 ID 与 `nameserversKnown=true` 的域名直接忽略，不产生结果项；空数组或超过 200 个返回 `400 VALIDATION_ERROR`。
+- 已有缓存的域名直接返回缓存，不访问注册局；仅缺失缓存的域名调用现有 `WhoisService.lookup()`（RDAP 优先、WHOIS 回退），同一域名并发补齐去重，实际外部查询并发不超过 2。
+- 确定性结果写入/覆盖 SQLite `registry_nameserver_cache`：`registered` 有 NS → `available`，`registered` 无 NS → `empty`，`not_registered` → `not_registered`；长期有效，不设 TTL。超时、限流、网络失败等不写缓存、不覆盖旧值，在对应项返回 `errorCode`，整批仍返回 `200`。
+- 响应：
+
+```json
+{
+  "items": [
+    {
+      "domainId": "d1b2…",
+      "registryNameservers": {
+        "kind": "available",
+        "nameservers": ["ns1.example.net", "ns2.example.net"],
+        "source": "rdap",
+        "fetchedAt": "2026-12-24T09:00:00.000Z"
+      },
+      "errorCode": null
+    }
+  ]
+}
+```
+
+- 已有缓存只有在用户于域名详情手动刷新 WHOIS（`POST /domains/:id/whois`，`refresh: true`）或详情在无缓存时自动查询得到确定性新结果时才被更新；该路由同时保留完整 `WhoisLookupResult` 返回，失败不覆盖旧缓存。已有缓存时打开详情不自动访问注册局，详情直接展示缓存并要求用户主动点击“刷新参考”。
 
 ### `GET /domains/facets`
 
@@ -1304,7 +1360,7 @@ interface OpenproviderBillingList<T> {
 
 ### `GET /domains/:id`
 
-响应：`DomainDetail`。不存在返回 `404 NOT_FOUND`。
+响应：`DomainDetail`。不存在返回 `404 NOT_FOUND`。`nameserversKnown=false` 时附带 `registryNameservers` 长期缓存（无缓存为 `null`），供详情抽屉直接展示上次查询的注册局参考并跳过自动查询；该端点只读本地缓存，不触发注册局访问。
 
 ### `POST /domains/:id/dnssec/disable`
 
@@ -1770,7 +1826,7 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 
 ## 注册局 WHOIS/RDAP 查询
 
-完整设计与判定规则见 [域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md) 与 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md)。所有端点沿用全局认证与 CSRF 校验；`POST` 与 `DELETE` 需要 `X-CSRF-Token`。单域名查询结果与 1 小时结果缓存只保存在服务端内存；批量任务同时写入内存当前槽位与本地 SQLite 查询历史（`whois_jobs` / `whois_job_items`），服务重启后内存任务丢失但历史可查；历史与内存批量任务项均不保存 `raw` 原始响应和完整联系人对象。
+完整设计与判定规则见 [域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md) 与 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md)。所有端点沿用全局认证与 CSRF 校验；`POST` 与 `DELETE` 需要 `X-CSRF-Token`。单域名完整查询结果与 1 小时结果缓存只保存在服务端内存；域名详情路由另将确定性结果以紧凑结论长期写入 SQLite `registry_nameserver_cache`（供域名列表兜底，不保存 `raw` 或联系人）；批量任务同时写入内存当前槽位与本地 SQLite 查询历史（`whois_jobs` / `whois_job_items`），服务重启后内存任务丢失但历史可查；历史、内存批量任务项与注册局名称服务器缓存均不保存 `raw` 原始响应和完整联系人对象。
 
 ### `POST /whois/lookup`
 
@@ -1778,7 +1834,7 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 
 ### `POST /domains/:id/whois`
 
-同步查询域名详情抽屉当前域名，请求体可选 `{ "refresh": false }`；`refresh: true` 绕过内存缓存强制联网。域名不存在返回 `404 NOT_FOUND`；其余查询结果(包括失败、超时和无效)返回 `200` `WhoisLookupResult`，由 `status` 表达结论，包含 `raw` 原始响应对象或 `null`。
+同步查询域名详情抽屉当前域名，请求体可选 `{ "refresh": false }`；`refresh: true` 绕过内存缓存强制联网。域名不存在返回 `404 NOT_FOUND`；其余查询结果(包括失败、超时和无效)返回 `200` `WhoisLookupResult`，由 `status` 表达结论，包含 `raw` 原始响应对象或 `null`。当该域名 `nameserversKnown=false` 且结果为确定性结论（`registered` 有/无 NS 或 `not_registered`）时，服务端同步写入/覆盖长期缓存 `registry_nameserver_cache`（供域名列表浅色兜底与后续展示）；失败/超时/无效不覆盖旧缓存，缓存写入失败只记录服务端警告、不影响本次 WHOIS 响应返回。
 
 ### `POST /whois/jobs`
 

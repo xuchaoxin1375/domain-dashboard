@@ -8,6 +8,8 @@ import {
   type DomainBucketFilter,
   type DomainFilterField,
   type DomainFilterState,
+  type DomainListItem,
+  type DomainListResponse,
   type DomainSort,
   type DomainSummary,
   EMPTY_DOMAIN_FILTER_STATE,
@@ -19,6 +21,7 @@ import {
   STATUS_LABELS,
   STATUS_ORDER,
 } from "@domain-dashboard/shared";
+import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { DomainExportFormat } from "../api/client.js";
@@ -27,6 +30,7 @@ import {
   useDomainFacets,
   useDomains,
   useExportDomains,
+  useResolveRegistryNameservers,
   useSettings,
   useStats,
 } from "../api/queries.js";
@@ -89,6 +93,10 @@ import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import type { PopoverWidthConfig } from "../lib/popover-width.js";
+import {
+  mergeRegistryNameserverResults,
+  pendingRegistryNameserverDomainIds,
+} from "../lib/registry-ns.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
@@ -157,7 +165,10 @@ export function DomainsPage() {
     () => readDomainFilters(params, defaultListPageSize),
     [params, defaultListPageSize],
   );
+  const queryClient = useQueryClient();
   const query = useDomains(filters, { enabled: !settingsQuery.isPending });
+  const resolveRegistryNameservers = useResolveRegistryNameservers();
+  const registryRequestKeysRef = useRef(new Set<string>());
   const statsQuery = useStats({});
   const accountsQuery = useAccounts();
   const accounts = accountsQuery.data?.items ?? [];
@@ -174,7 +185,7 @@ export function DomainsPage() {
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
   const tableScrollRef = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainSummary>>(new Map());
+  const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainListItem>>(new Map());
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [columnFilter, setColumnFilter] = useState<DomainColumnFilterKey | null>(null);
@@ -588,7 +599,7 @@ export function DomainsPage() {
     navigate(names.length > 0 ? `/whois?domains=${encodeURIComponent(names.join(","))}` : "/whois");
   }
 
-  function toggleSelect(domain: DomainSummary) {
+  function toggleSelect(domain: DomainListItem) {
     const adding = !selected.has(domain.id);
     setSelected((current) => {
       const next = new Set(current);
@@ -645,8 +656,10 @@ export function DomainsPage() {
       return next;
     });
     setSelectedDetails((current) => {
-      const next = replaceExisting ? new Map<string, DomainSummary>() : new Map(current);
-      for (const domain of domains) next.set(domain.id, domain);
+      const next = replaceExisting ? new Map<string, DomainListItem>() : new Map(current);
+      for (const domain of domains) {
+        next.set(domain.id, { ...domain, registryNameservers: null });
+      }
       return next;
     });
     setSelectedOnly(true);
@@ -678,7 +691,7 @@ export function DomainsPage() {
       .catch(() => notify("bad", "复制失败", "请手动选择文本复制。"));
   }
 
-  function buildDomainContextMenu(domain: DomainSummary): RowContextMenuEntry[] {
+  function buildDomainContextMenu(domain: DomainListItem): RowContextMenuEntry[] {
     const selectedDomain = selected.has(domain.id);
     return [
       {
@@ -809,6 +822,51 @@ export function DomainsPage() {
   const lastSeenFilterSignature = useRef(filterSignature);
   const pendingFilterSignature = useRef<string | null>(null);
   const immediateFilterPanelOpen = Boolean(columnFilter) || (isNarrow && fallbackFilterOpen);
+
+  useEffect(() => {
+    if (settingsQuery.isPending || query.isPending || query.isPlaceholderData) return;
+    const pendingIds = pendingRegistryNameserverDomainIds(pageItems);
+    if (pendingIds.length === 0) return;
+    const requestKey = `${JSON.stringify(filters)}::${pendingIds.join("|")}`;
+    if (registryRequestKeysRef.current.has(requestKey)) return;
+    registryRequestKeysRef.current.add(requestKey);
+    const targetKey = ["domains", filters] as const;
+    void resolveRegistryNameservers
+      .mutateAsync(pendingIds)
+      .then((response) => {
+        queryClient.setQueryData<DomainListResponse>(targetKey, (current) => {
+          if (!current) return current;
+          const merged = mergeRegistryNameserverResults(current.items, response);
+          return merged === current.items ? current : { ...current, items: merged };
+        });
+        setSelectedDetails((current) => {
+          let changed = false;
+          const next = new Map(current);
+          for (const item of response.items) {
+            if (!item.registryNameservers) continue;
+            const existing = next.get(item.domainId);
+            if (!existing) continue;
+            next.set(item.domainId, {
+              ...existing,
+              registryNameservers: item.registryNameservers,
+            });
+            changed = true;
+          }
+          return changed ? next : current;
+        });
+      })
+      .catch(() => {
+        // 补齐失败不阻断列表；保留现有 `—` 或旧缓存，下次加载重新尝试。
+      });
+  }, [
+    filters,
+    pageItems,
+    query.isPending,
+    query.isPlaceholderData,
+    queryClient,
+    resolveRegistryNameservers,
+    settingsQuery.isPending,
+  ]);
   useEffect(() => {
     if (lastSeenFilterSignature.current !== filterSignature) {
       lastSeenFilterSignature.current = filterSignature;

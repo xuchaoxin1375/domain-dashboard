@@ -9,6 +9,8 @@ import {
   domainMatchRequestSchema,
   domainMatchResponseSchema,
   idParamSchema,
+  registryNameserverResolveRequestSchema,
+  registryNameserverResolveResponseSchema,
 } from "@domain-dashboard/shared";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
@@ -16,6 +18,7 @@ import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { disableDomainDnssec } from "../dnssec/service.js";
 import { getDomainDetail, getDomainFacets, listDomains, matchDomains } from "../domains/query.js";
+import type { RegistryNameserverService } from "../domains/registry-nameservers.js";
 import { HttpError } from "../http/errors.js";
 import { requireIdempotencyKey } from "../http/idempotency.js";
 
@@ -23,6 +26,7 @@ export function registerDomainRoutes(
   app: FastifyInstance,
   database: AppDatabase,
   config: AppConfig,
+  registryNameservers: RegistryNameserverService,
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
@@ -38,8 +42,14 @@ export function registerDomainRoutes(
     async (request) => {
       const query = request.query;
       const result = listDomains(database, query);
+      const cached = registryNameservers.getMany(
+        result.items.filter((item) => !item.nameserversKnown).map((item) => item.name),
+      );
       return {
-        items: result.items,
+        items: result.items.map((item) => ({
+          ...item,
+          registryNameservers: item.nameserversKnown ? null : (cached.get(item.name) ?? null),
+        })),
         page: query.page,
         pageSize: query.pageSize,
         total: result.total,
@@ -57,6 +67,22 @@ export function registerDomainRoutes(
       },
     },
     async (request) => matchDomains(database, request.body.names, request.body.normalize),
+  );
+
+  typed.post(
+    "/registry-nameservers",
+    {
+      schema: {
+        tags: ["domains"],
+        description:
+          "为当前页 NS 回读受限的域名补齐注册局名称服务器长期缓存；已有缓存直接返回，不访问注册局。",
+        body: registryNameserverResolveRequestSchema,
+        response: { 200: registryNameserverResolveResponseSchema },
+      },
+    },
+    async (request) => ({
+      items: await registryNameservers.resolve(request.body.domainIds),
+    }),
   );
 
   typed.get(
@@ -84,7 +110,10 @@ export function registerDomainRoutes(
     async (request) => {
       const detail = getDomainDetail(database, request.params.id);
       if (!detail) throw new HttpError(404, "NOT_FOUND", "Domain not found.");
-      return detail;
+      return {
+        ...detail,
+        registryNameservers: detail.nameserversKnown ? null : registryNameservers.get(detail.name),
+      };
     },
   );
 

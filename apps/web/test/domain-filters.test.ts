@@ -42,6 +42,7 @@ const baseDomain: DomainSummary = {
   locked: true,
   privacy: true,
   nameservers: [],
+  nameserversKnown: true,
   lastSyncedAt: "2026-12-01T00:00:00.000Z",
   detailSyncedAt: null,
   syncError: null,

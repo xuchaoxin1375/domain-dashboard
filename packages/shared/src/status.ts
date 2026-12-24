@@ -117,6 +117,14 @@ export const PROVIDER_LOCK_KNOWN: Record<ProviderId, boolean> = {
   truehost: false,
 };
 
+/**
+ * 判断域名是否可读取注册商 API 的当前名称服务器。适配器通过 flags.nameserversKnown=false
+ * 标记只读受限（Wix、Ultahost 等），其余按已知处理。
+ */
+export function isNameserversKnown(flags?: Record<string, unknown> | null): boolean {
+  return flags?.nameserversKnown !== false;
+}
+
 export const PROVIDER_NAMESERVER_LIMITS: Record<ProviderId, { min: number; max: number }> = {
   spaceship: { min: 2, max: 6 },
   hostinger: { min: 2, max: 6 },

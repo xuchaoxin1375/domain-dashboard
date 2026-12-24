@@ -10,7 +10,7 @@ import {
   MAX_DOMAIN_FILTER_CONDITIONS,
   validateDomainFilterCondition,
 } from "./domain-filter-conditions.js";
-import { MAX_DOMAIN_MATCH } from "./domains.js";
+import { MAX_DOMAIN_MATCH, MAX_REGISTRY_NAMESERVER_BATCH } from "./domains.js";
 import {
   ACCOUNT_SORTS,
   ACCOUNT_STATUS_FILTER_VALUES,
@@ -30,6 +30,7 @@ import {
   PROVIDERS,
   SORT_ORDERS,
 } from "./status.js";
+import { WHOIS_SOURCES } from "./whois.js";
 
 const isoString = z.string().min(1);
 const nullableIso = isoString.nullable();
@@ -120,11 +121,50 @@ export const domainSummarySchema = z.object({
   locked: z.boolean(),
   privacy: z.boolean(),
   nameservers: z.array(nameserverSchema),
+  nameserversKnown: z.boolean(),
   lastSyncedAt: isoString,
   detailSyncedAt: nullableIso,
   syncError: z.string().nullable(),
 });
 export type DomainSummary = z.infer<typeof domainSummarySchema>;
+
+export const REGISTRY_NAMESERVER_KINDS = ["available", "empty", "not_registered"] as const;
+export type RegistryNameserverKind = (typeof REGISTRY_NAMESERVER_KINDS)[number];
+
+/** 注册局名称服务器兜底缓存：只保存公开、确定性的紧凑结论，不携带完整 WHOIS 记录。 */
+export const registryNameserversSchema = z.object({
+  kind: z.enum(REGISTRY_NAMESERVER_KINDS),
+  nameservers: z.array(z.string().min(1).max(253)),
+  source: z.enum(WHOIS_SOURCES).nullable(),
+  fetchedAt: isoString,
+});
+export type RegistryNameservers = z.infer<typeof registryNameserversSchema>;
+
+export const domainListItemSchema = domainSummarySchema.extend({
+  registryNameservers: registryNameserversSchema.nullable(),
+});
+export type DomainListItem = z.infer<typeof domainListItemSchema>;
+
+export const registryNameserverResolveRequestSchema = z.object({
+  domainIds: z.array(id).min(1).max(MAX_REGISTRY_NAMESERVER_BATCH),
+});
+export type RegistryNameserverResolveRequest = z.infer<
+  typeof registryNameserverResolveRequestSchema
+>;
+
+export const registryNameserverResolveItemSchema = z.object({
+  domainId: id,
+  registryNameservers: registryNameserversSchema.nullable(),
+  errorCode: z.string().nullable(),
+});
+export type RegistryNameserverResolveItem = z.infer<typeof registryNameserverResolveItemSchema>;
+
+export const registryNameserverResolveResponseSchema = z.object({
+  items: z.array(registryNameserverResolveItemSchema),
+});
+export type RegistryNameserverResolveResponse = z.infer<
+  typeof registryNameserverResolveResponseSchema
+>;
 
 export const OPERATION_ACTIONS = ["nameservers.update", "dnssec.disable"] as const;
 export type OperationAction = (typeof OPERATION_ACTIONS)[number];
@@ -149,6 +189,7 @@ export const domainDetailSchema = domainSummarySchema.extend({
   rawStatus: z.string(),
   recentOperations: z.array(recentOperationSchema),
   dnssec: domainDnssecSchema,
+  registryNameservers: registryNameserversSchema.nullable(),
 });
 export type DomainDetail = z.infer<typeof domainDetailSchema>;
 
@@ -258,7 +299,7 @@ export const domainFacetsResponseSchema = z.object({
 export type DomainFacetsResponse = z.infer<typeof domainFacetsResponseSchema>;
 
 export const domainListResponseSchema = z.object({
-  items: z.array(domainSummarySchema),
+  items: z.array(domainListItemSchema),
   page: z.number().int().min(1),
   pageSize: z.number().int().min(1).max(200),
   total: z.number().int().nonnegative(),

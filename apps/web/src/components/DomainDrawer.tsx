@@ -26,7 +26,9 @@ import { createIdempotencyKey } from "../lib/ids.js";
 import { formatOperationItemError } from "../lib/nameserver-batches.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
 import {
+  describeCachedRegistryNameserverReference,
   describeRegistryNameserverReference,
+  needsRegistryNameserverAutoLookup,
   needsRegistryNameserverReference,
   type RegistryNameserverReference,
 } from "../lib/registry-ns.js";
@@ -147,7 +149,7 @@ function RegistryNameserverReferenceBlock({
       ) : null}
       {reference?.fetchedAt ? (
         <div className="meta-line">
-          <span>查询于 {formatDateTime(reference.fetchedAt)}</span>
+          <span>上次查询：{formatDateTime(reference.fetchedAt)}</span>
           {refreshing ? (
             <span role="status" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
               <Icon name="loader" size={12} className="spin" /> 正在刷新参考…
@@ -212,7 +214,8 @@ function RegistryNameserverReferenceBlock({
         </div>
       ) : null}
       <div className="field-help">
-        来自注册局 WHOIS/RDAP，可能有延迟，不能替代注册商回读或作为写入确认依据。
+        来自注册局
+        WHOIS/RDAP，以上为上次查询结果，可能有延迟，不能替代注册商回读或作为写入确认依据。
       </div>
     </div>
   );
@@ -415,6 +418,14 @@ export function DomainDrawer({
         const result = await whoisLookup.mutateAsync({ id: requestedId, refresh });
         if (whoisRequestRef.current !== requestId) return;
         setWhoisResult(result);
+        if (
+          needsRegistryNameserverReference(domain.flags) &&
+          (result.status === "registered" || result.status === "not_registered")
+        ) {
+          // 服务端已把确定性结果同步到长期缓存；重取本地域名与列表，让浅色兜底与上次查询时间即时更新。
+          void queryClient.invalidateQueries({ queryKey: ["domains"] });
+          void queryClient.invalidateQueries({ queryKey: ["domain", requestedId] });
+        }
       } catch (error) {
         if (whoisRequestRef.current !== requestId) return;
         setWhoisError(error instanceof ApiError ? error.message : "查询失败，请稍后重试。");
@@ -422,11 +433,13 @@ export function DomainDrawer({
         if (whoisRequestRef.current === requestId) setWhoisPending(false);
       }
     },
-    [domain, whoisLookup],
+    [domain, queryClient, whoisLookup],
   );
 
   useEffect(() => {
-    if (!domain || !needsRegistryNameserverReference(domain.flags)) return;
+    if (!domain || !needsRegistryNameserverAutoLookup(domain.flags, domain.registryNameservers)) {
+      return;
+    }
     if (autoWhoisRef.current === domain.id) return;
     autoWhoisRef.current = domain.id;
     void queryWhois(false);
@@ -579,11 +592,14 @@ export function DomainDrawer({
 
   const split = domain ? splitDomain(domain.name, domain.tld) : null;
   const showRegistryReference = domain ? needsRegistryNameserverReference(domain.flags) : false;
-  const registryReference = describeRegistryNameserverReference(
-    whoisResult,
-    whoisResult ? "" : whoisError,
-  );
-  const registryRefreshError = whoisResult && whoisError ? whoisError : "";
+  const cachedRegistryReference = domain
+    ? describeCachedRegistryNameserverReference(domain.registryNameservers)
+    : null;
+  const registryReference = whoisResult
+    ? describeRegistryNameserverReference(whoisResult, "")
+    : (cachedRegistryReference ?? describeRegistryNameserverReference(null, whoisError));
+  const registryRefreshError =
+    (whoisResult || cachedRegistryReference) && whoisError ? whoisError : "";
 
   return (
     <dialog
@@ -1101,7 +1117,9 @@ export function DomainDrawer({
                     reference={registryReference}
                     pending={whoisPending}
                     refreshError={registryRefreshError}
-                    onRefresh={() => void queryWhois(Boolean(whoisResult))}
+                    onRefresh={() =>
+                      void queryWhois(Boolean(whoisResult || cachedRegistryReference))
+                    }
                     onCopy={(value) => void copy(value)}
                   />
                 ) : null}

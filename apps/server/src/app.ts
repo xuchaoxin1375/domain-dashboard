@@ -21,6 +21,7 @@ import { SqliteSessionStore } from "./auth/session-store.js";
 import type { AppConfig } from "./config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "./db/client.js";
 import { runMigrations } from "./db/migrations.js";
+import { RegistryNameserverService } from "./domains/registry-nameservers.js";
 import { errorBody, HttpError, sendError, validationErrorDetails } from "./http/errors.js";
 import { decorateOpenApiDocument } from "./http/openapi.js";
 import { recoverInterruptedBatchRuns } from "./nameservers/batches.js";
@@ -74,6 +75,7 @@ export interface BuildAppOptions {
   startedAt?: Date;
   serverBuildDir?: string;
   whoisService?: WhoisService;
+  registryNameserverService?: RegistryNameserverService;
   /** 测试/契约检查用：路由注册时收到实际 method 与完整 URL。 */
   onRoute?: (route: RegisteredRoute) => void;
 }
@@ -269,6 +271,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     onError: (error, runId) => app.log.error({ err: error, runId }, "Sync run failed unexpectedly"),
   });
   const whoisService = options.whoisService ?? new WhoisService();
+  const registryNameservers =
+    options.registryNameserverService ?? new RegistryNameserverService(database, whoisService);
   const whoisHistory = new WhoisHistoryStore(database);
   const whoisJobs = new WhoisJobManager(whoisService, {
     concurrencyProvider: () => readWhoisConcurrency(database),
@@ -330,7 +334,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerDomainRoutes(instance, database, options.config);
+      registerDomainRoutes(instance, database, options.config, registryNameservers);
     },
     { prefix: "/api/v1/domains" },
   );
@@ -378,7 +382,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   await app.register(
     async (instance) => {
-      registerWhoisRoutes(instance, database, whoisService, whoisJobs, whoisHistory);
+      registerWhoisRoutes(
+        instance,
+        database,
+        whoisService,
+        whoisJobs,
+        whoisHistory,
+        registryNameservers,
+      );
     },
     { prefix: "/api/v1" },
   );

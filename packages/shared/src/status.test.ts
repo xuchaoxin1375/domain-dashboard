@@ -6,6 +6,7 @@ import {
   DOMAIN_BUCKET_LABELS,
   DOMAIN_DISPLAY_STATUS_LABELS,
   isAutoRenewKnown,
+  isNameserversKnown,
   NORMALIZED_STATUSES,
   PROVIDER_AUTO_RENEW_KNOWN,
   PROVIDER_LOCK_KNOWN,
@@ -49,6 +50,10 @@ describe("shared status contract", () => {
     expect(isAutoRenewKnown("wix", { autoRenewKnown: false })).toBe(false);
     expect(isAutoRenewKnown("hostinger", { autoRenewKnown: true })).toBe(true);
     expect(isAutoRenewKnown("hostinger", undefined)).toBe(false);
+    expect(isNameserversKnown(undefined)).toBe(true);
+    expect(isNameserversKnown({})).toBe(true);
+    expect(isNameserversKnown({ nameserversKnown: true })).toBe(true);
+    expect(isNameserversKnown({ nameserversKnown: false })).toBe(false);
   });
 
   it("replaces active with data_stale only when the account is blocked", () => {

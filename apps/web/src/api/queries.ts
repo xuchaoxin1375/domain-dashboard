@@ -63,6 +63,7 @@ import {
   planNameservers,
   previewNameservers,
   removeAccount,
+  resolveRegistryNameservers,
   resumeNameserverBatch,
   retryWhoisJob,
   setAccountsSyncPaused,
@@ -519,6 +520,12 @@ export function useDomainWhoisLookup() {
   return useMutation({
     mutationFn: ({ id, refresh }: { id: string; refresh?: boolean }) =>
       lookupDomainWhois(id, refresh === undefined ? {} : { refresh }),
+  });
+}
+
+export function useResolveRegistryNameservers() {
+  return useMutation({
+    mutationFn: (domainIds: string[]) => resolveRegistryNameservers({ domainIds }),
   });
 }
 

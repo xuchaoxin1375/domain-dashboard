@@ -1,8 +1,8 @@
 ## SPEC-0013：注册局名称服务器参考
 
-- 状态：Implemented（2026-12-18 用户确认规格并实现；AC-01–AC-08 已验证；真实 NS 写入未执行）
+- 状态：Implemented（2026-12-18 用户确认规格并实现；AC-01–AC-08 已验证；真实 NS 写入未执行；2026-12-24 列表展示范围由 [SPEC-0037](0037-domain-list-registry-nameservers.md) 扩展，详情参考块行为保持）
 - 日期：2026-12-18
-- 关联：[设计说明（兼任机制图）](../design/registry-ns-reference.md)、[SPEC-0012 Ultahost 真实接入](0012-ultahost-live.md)、[域名注册局 WHOIS/RDAP 查询设计](../design/whois-lookup.md)、[API 契约](../design/api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
+- 关联：[设计说明（兼任机制图）](../design/registry-ns-reference.md)、[SPEC-0012 Ultahost 真实接入](0012-ultahost-live.md)、[域名注册局 WHOIS/RDAP 查询设计](../design/whois-lookup.md)、[API 契约](../design/api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[SPEC-0037 域名列表注册局名称服务器兜底与缓存](0037-domain-list-registry-nameservers.md)
 
 ### 目标与用户结果
 
@@ -106,6 +106,7 @@
 - 2026-12-24：Wix 自动发现路径设置 `flags.nameserversKnown=false`，已按本文触发条件自动继承域名详情抽屉的“注册局参考”；仅同步设计/文档口径与补充实测（见 [SPEC-0035](0035-wix-premium-assets.md)），无代码/接口变更。
 - 2026-12-24：Wix 真实 NS 写入（`epicesensfr.com` 目标 `alexa.ns.cloudflare.com`/`lou.ns.cloudflare.com`）后注册商回读 403，使用本规格注册局参考核对得到上述两个目标 NS；仅验证记录，无代码/接口变更。
 - 2026-12-24：共享 NS 写入语义修订（写请求未报错但回读为空记 `presumed_success`/推测成功，保留 `READBACK_UNVERIFIED`；回读非空不一致仍为 `unknown`）；参考块不自动写入操作结果或替代回读的边界保持不变。`registry-ns-reference` 相关界面代码仅同步文案，无接口变更。
+- 2026-12-24：新建 [SPEC-0037](0037-domain-list-registry-nameservers.md)，扩展域名列表名称服务器列的浅色注册局参考与长期缓存；本规格中“仅详情抽屉、不改列表”的范围由 SPEC-0037 取代，详情块查看/刷新规则继续有效。
 
 ### 验证证据
 

@@ -1,4 +1,5 @@
 export const MAX_DOMAIN_MATCH = 500;
+export const MAX_REGISTRY_NAMESERVER_BATCH = 200;
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 const WWW_PREFIX = /^www\./;

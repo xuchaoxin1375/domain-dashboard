@@ -1,9 +1,9 @@
 # 注册局名称服务器参考
 
-- 状态：Implemented（2026-12-18 用户确认规格并实现验证；`pnpm check`/`pnpm build`、实际入口真实 RDAP 参考、缓存、刷新、失败/刷新失败状态与视口量测通过；原始实现未执行真实 NS 写入；2026-12-24 补充 Wix 自动发现路径因 `flags.nameserversKnown=false` 已继承本参考块，并在 Wix 真实 NS 写入后用作人工核对）
+- 状态：Implemented（2026-12-18 用户确认规格并实现验证；`pnpm check`/`pnpm build`、实际入口真实 RDAP 参考、缓存、刷新、失败/刷新失败状态与视口量测通过；原始实现未执行真实 NS 写入；2026-12-24 补充 Wix 自动发现路径因 `flags.nameserversKnown=false` 已继承本参考块，并在 Wix 真实 NS 写入后用作人工核对；2026-12-24 按 [SPEC-0037](../specs/0037-domain-list-registry-nameservers.md) 扩展域名列表浅色兜底与长期缓存）
 - 日期：2026-12-18
 - 分支：`main`
-- 关联：[SPEC-0013](../specs/0013-registry-ns-reference.md)、[Ultahost 真实接入](ultahost-live.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
+- 关联：[SPEC-0013](../specs/0013-registry-ns-reference.md)、[域名列表注册局名称服务器兜底与缓存](domain-list-registry-nameservers.md)、[域名列表注册局名称服务器兜底与缓存（SPEC-0037）](../specs/0037-domain-list-registry-nameservers.md)、[Ultahost 真实接入](ultahost-live.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
 
 ## 背景与目标
 
@@ -15,10 +15,12 @@ Ultahost 官方 Client API 不返回当前名称服务器（NS），因此域名
 
 本改动把现有 `POST /api/v1/domains/:id/whois` 查询结果以精简形式复用到名称服务器区块旁，作为独立只读参考，不改变注册商 NS、导出字段、统计口径或 NS 写入的未知结果语义。
 
+2026-12-24 扩展（[SPEC-0037](../specs/0037-domain-list-registry-nameservers.md)）：用户进一步确认域名列表也对 `nameserversKnown=false` 的域名显示注册局名称服务器兜底。列表项新增 `registryNameservers` 紧凑缓存（SQLite `registry_nameserver_cache`，长期有效、不自动刷新），表格单元格用更浅的 `--c-text-3` 区分非 API 结果并注明“注册局参考”和上次查询时间，窄屏卡片追加“（注册局参考）”；无缓存项由当前页调用 `POST /api/v1/domains/registry-nameservers` 异步补齐。详情抽屉继续作为查看完整来源/时间与手动刷新的入口：已有长期缓存时直接展示缓存并跳过自动查询，仅无缓存时自动查询一次；用户点击“刷新参考”才以 `refresh: true` 重新访问注册局，确定性结果同步更新该缓存并刷新详情与列表。本节以下 2026-12-18 正文保留作当时实现与验证记录，涉及“不改列表”与详情自动查询的范围以 SPEC-0037 为准。
+
 ## 非目标
 
 - 不新增后端接口、数据库表/迁移或持久化字段；不修改 `domains` 表、导出或统计口径。
-- 不改域名列表、移动卡片或列表 NS 列（仍显示 `—` 并带 API 限制说明）。
+- ~~不改域名列表、移动卡片或列表 NS 列（仍显示 `—` 并带 API 限制说明）。~~（2026-12-18 初版范围；2026-12-24 已由 [SPEC-0037](../specs/0037-domain-list-registry-nameservers.md) 扩展为列表浅色注册局参考与长期缓存，列表仍不改主 NS、导出、统计与写入回读语义。）
 - 不把参考值写入 `domain.nameservers`、NS 预览的当前值、操作结果或 `READBACK_UNVERIFIED` 判定。
 - 不增加 DNS NS 解析、第三方 WHOIS API 或浏览器自动化作为运行时数据源。
 - 不改变其他注册商的详情加载行为；`nameserversKnown !== false` 的域名打开详情不自动查询 WHOIS/RDAP。
@@ -113,7 +115,7 @@ sequenceDiagram
 ## 关键决策与替代方案
 
 - 复用现有单域名 WHOIS 接口而不是新增“registry NS”接口：现有接口已返回 `source`、`fetchedAt`、`cached`、`nameserverDetails`、失败/超时状态，且已有内存缓存和完整脱敏边界；新增接口会重复契约与缓存逻辑。
-- 只在详情抽屉而不是列表：列表加载不得触发外部查询，887+ 域名批量访问注册局会放大请求量并受各 TLD 限流/可用性影响；用户已确认仅详情。
+- 2026-12-18 初版只在详情抽屉而不是列表：列表加载不得触发外部查询，887+ 域名批量访问注册局会放大请求量并受各 TLD 限流/可用性影响；2026-12-24 用户确认调整为列表仅展示长期缓存的浅色参考、当前页缺失项按需补齐，列表请求本身仍不访问注册局（详见 SPEC-0037）。
 - 自动查询而非仅手动：可写 Ultahost 账号打开详情会直接进入 NS 编辑态（主值未知），自动查询能让参考在打开时自然出现；通过一次打开只查一次与 1 小时缓存控制成本。
 - 不把参考值作为回写确认：注册局数据可能延迟，且用户在确认界面需要看到明确区分；保持 `unknown` 与导出不变，避免把过期参考误报为生效结果。
 - 不采用 DNS 解析：用户要求“来自注册局”，现有 WHOIS/RDAP 链路直接读取注册局数据，避免引入额外的解析缓存语义。

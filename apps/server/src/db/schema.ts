@@ -176,6 +176,15 @@ export const nameserverBatchOperations = sqliteTable(
   ],
 );
 
+export const registryNameserverCache = sqliteTable("registry_nameserver_cache", {
+  domain: text("domain").primaryKey(),
+  kind: text("kind").notNull(),
+  nameserversJson: text("nameservers_json").notNull().default("[]"),
+  source: text("source"),
+  fetchedAt: integer("fetched_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 export const whoisJobs = sqliteTable(
   "whois_jobs",
   {

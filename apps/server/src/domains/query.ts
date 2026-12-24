@@ -13,6 +13,7 @@ import {
   type DomainSummary,
   domainFilterStateFromQueryInput,
   isAutoRenewKnown,
+  isNameserversKnown,
   matchesDomainExpiry,
   type Nameserver,
   NORMALIZED_STATUSES,
@@ -344,6 +345,7 @@ function toSummary(row: DomainRow): DomainSummary {
     locked: row.locked,
     privacy: row.privacy,
     nameservers: parseNameservers(row.nameserversJson),
+    nameserversKnown: isNameserversKnown(parseRecord(row.flagsJson)),
     lastSyncedAt: row.lastSyncedAt.toISOString(),
     detailSyncedAt: iso(row.detailSyncedAt),
     syncError: row.syncError,
@@ -558,6 +560,7 @@ export function getDomainDetail(database: AppDatabase, id: string): DomainDetail
       supported,
       canDisable: supported && dnssecStatus === "enabled",
     },
+    registryNameservers: null,
   };
 }
 

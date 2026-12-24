@@ -28,6 +28,7 @@ function summary(overrides: Partial<DomainSummary> = {}): DomainSummary {
     locked: false,
     privacy: true,
     nameservers: [],
+    nameserversKnown: false,
     lastSyncedAt: "2026-12-18T05:00:00.000Z",
     detailSyncedAt: "2026-12-18T05:00:00.000Z",
     syncError: null,

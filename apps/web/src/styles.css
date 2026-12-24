@@ -4042,6 +4042,33 @@ body.col-reordering * {
   text-overflow: ellipsis;
 }
 
+.ns-cell.is-registry-fallback {
+  color: var(--c-text-3);
+}
+
+.ns-fallback {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ns-fallback-host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-fallback-more {
+  flex: none;
+  white-space: nowrap;
+}
+
+.detail-pairs dd.ns-registry-fallback-text {
+  color: var(--c-text-3);
+}
+
 .bool-cell {
   font-size: 12px;
   color: var(--c-text-2);

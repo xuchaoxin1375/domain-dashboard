@@ -39,6 +39,7 @@ function domain(overrides: Partial<DomainSummary> = {}): DomainSummary {
     locked: true,
     privacy: true,
     nameservers: [],
+    nameserversKnown: true,
     lastSyncedAt: "2026-12-24T00:00:00.000Z",
     detailSyncedAt: null,
     syncError: null,

@@ -1,4 +1,5 @@
 import {
+  type DomainListItem,
   type DomainSort,
   type DomainSummary,
   PROVIDER_LOCK_KNOWN,
@@ -23,6 +24,7 @@ import {
   splitDomain,
 } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { describeDomainListRegistryFallback } from "../lib/registry-ns.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import {
   type ColumnConfig,
@@ -226,7 +228,7 @@ function BodyCell({
   onCopy,
 }: {
   column: ColumnConfig;
-  domain: DomainSummary;
+  domain: DomainListItem;
   onOpen: () => void;
   onCopy: () => void;
 }) {
@@ -278,6 +280,20 @@ function BodyCell({
       </td>
     );
   if (column.key === "nameservers") {
+    const fallback = describeDomainListRegistryFallback(domain);
+    if (fallback) {
+      return (
+        <td className="ns-cell is-registry-fallback" title={fallback.title}>
+          <span className="ns-fallback" aria-hidden="true">
+            <span className="ns-fallback-host">{fallback.primaryHost}</span>
+            {fallback.extraCount > 0 ? (
+              <span className="subtle ns-fallback-more"> +{fallback.extraCount}</span>
+            ) : null}
+          </span>
+          <span className="sr-only">{fallback.srText}</span>
+        </td>
+      );
+    }
     const nameserverTitle =
       domain.nameservers.length > 0
         ? domain.nameservers.map((ns) => ns.host).join(", ")
@@ -357,7 +373,7 @@ export function DomainTable({
   onFilterButtonRef,
   scrollRef,
 }: {
-  items: DomainSummary[];
+  items: DomainListItem[];
   selected: Set<string>;
   activeId?: string | null;
   prefs: TablePrefsController;
@@ -366,16 +382,16 @@ export function DomainTable({
   selectAllLabel?: string;
   onSort: (sort: DomainSort) => void;
   onOpen: (id: string) => void;
-  onToggleSelect: (domain: DomainSummary) => void;
+  onToggleSelect: (domain: DomainListItem) => void;
   onTogglePage: () => void;
   onCopy: (domain: DomainSummary) => void;
   isNarrow: boolean;
-  rowContextMenu?: (domain: DomainSummary) => RowContextMenuEntry[];
+  rowContextMenu?: (domain: DomainListItem) => RowContextMenuEntry[];
   scrollRef?: Ref<HTMLElement>;
 } & HeaderFilterProps) {
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
-    domain: DomainSummary;
+    domain: DomainListItem;
     x: number;
     y: number;
     focusMode: "pointer" | "keyboard";
@@ -390,7 +406,7 @@ export function DomainTable({
   const allSelected = items.length > 0 && items.every((domain) => selected.has(domain.id));
   const someSelected = items.some((domain) => selected.has(domain.id));
 
-  function openRowContextMenu(event: ReactMouseEvent<HTMLTableRowElement>, domain: DomainSummary) {
+  function openRowContextMenu(event: ReactMouseEvent<HTMLTableRowElement>, domain: DomainListItem) {
     if (!rowContextMenu) return;
     const target = event.target;
     if (
@@ -412,7 +428,7 @@ export function DomainTable({
 
   function handleRowContextKeyDown(
     event: ReactKeyboardEvent<HTMLTableRowElement>,
-    domain: DomainSummary,
+    domain: DomainListItem,
   ) {
     if (!rowContextMenu) return;
     if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
@@ -446,36 +462,44 @@ export function DomainTable({
           {items.map((domain) => {
             const open = openCardId === domain.id;
             const { base, suffix } = splitDomain(domain.name, domain.tld);
-            const details: Array<[string, string]> = [];
+            const details: Array<{ label: string; value: string; className?: string }> = [];
+            const registryFallback = describeDomainListRegistryFallback(domain);
             for (const key of prefs.prefs.columnOrder) {
               if (key === "account" || !prefs.prefs.columns[key as OptionalColumnKey]) continue;
               if (key === "nameservers")
-                details.push([
-                  "名称服务器",
-                  domain.nameservers.map((ns) => ns.host).join(", ") ||
-                    (domain.provider === "ultahost"
-                      ? "未知（Ultahost API 不返回）"
-                      : domain.provider === "wix"
-                        ? "未知（Wix 账号资产不返回当前名称服务器）"
-                        : ""),
-                ]);
+                details.push({
+                  label: "名称服务器",
+                  value:
+                    registryFallback?.cardText ??
+                    (domain.nameservers.map((ns) => ns.host).join(", ") ||
+                      (domain.provider === "ultahost"
+                        ? "未知（Ultahost API 不返回）"
+                        : domain.provider === "wix"
+                          ? "未知（Wix 账号资产不返回当前名称服务器）"
+                          : "")),
+                  className: registryFallback ? "mono ns-registry-fallback-text" : "mono",
+                });
               else if (key === "autoRenew")
-                details.push([
-                  "自动续费",
-                  domain.autoRenewKnown ? (domain.autoRenew ? "开启" : "关闭") : "—",
-                ]);
+                details.push({
+                  label: "自动续费",
+                  value: domain.autoRenewKnown ? (domain.autoRenew ? "开启" : "关闭") : "—",
+                });
               else if (key === "locked")
-                details.push([
-                  "转移锁",
-                  PROVIDER_LOCK_KNOWN[domain.provider] ? (domain.locked ? "已锁" : "未锁") : "—",
-                ]);
+                details.push({
+                  label: "转移锁",
+                  value: PROVIDER_LOCK_KNOWN[domain.provider]
+                    ? domain.locked
+                      ? "已锁"
+                      : "未锁"
+                    : "—",
+                });
               else if (key === "privacy")
-                details.push(["隐私保护", domain.privacy ? "开启" : "关闭"]);
+                details.push({ label: "隐私保护", value: domain.privacy ? "开启" : "关闭" });
               else if (key === "lastSync")
-                details.push([
-                  "最后同步",
-                  `${relativeTime(domain.lastSyncedAt)} · ${formatDateTime(domain.lastSyncedAt)}`,
-                ]);
+                details.push({
+                  label: "最后同步",
+                  value: `${relativeTime(domain.lastSyncedAt)} · ${formatDateTime(domain.lastSyncedAt)}`,
+                });
             }
             return (
               <article
@@ -551,10 +575,10 @@ export function DomainTable({
                 </button>
                 <div className="domain-card-details">
                   <dl className="detail-pairs">
-                    {details.map(([label, value]) => (
-                      <div key={label} style={{ display: "contents" }}>
-                        <dt>{label}</dt>
-                        <dd className={label === "名称服务器" ? "mono" : undefined}>{value}</dd>
+                    {details.map((detail) => (
+                      <div key={detail.label} style={{ display: "contents" }}>
+                        <dt>{detail.label}</dt>
+                        <dd className={detail.className}>{detail.value}</dd>
                       </div>
                     ))}
                     <dt>原始状态</dt>

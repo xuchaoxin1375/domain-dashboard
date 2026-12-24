@@ -79,6 +79,7 @@ function summary(overrides: Partial<DomainSummary> = {}): DomainSummary {
       { host: "ns1.example.com", provider: "custom" },
       { host: "ns2.example.com", provider: "custom" },
     ],
+    nameserversKnown: true,
     lastSyncedAt: "2026-12-16T05:00:00.000Z",
     detailSyncedAt: "2026-12-16T05:00:00.000Z",
     syncError: null,

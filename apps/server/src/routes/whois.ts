@@ -1,6 +1,7 @@
 import {
   domainWhoisLookupRequestSchema,
   idParamSchema,
+  isNameserversKnown,
   whoisHistoryClearAllRequestSchema,
   whoisHistoryDeleteBatchRequestSchema,
   whoisHistoryDeleteResponseSchema,
@@ -17,6 +18,7 @@ import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { AppDatabase } from "../db/client.js";
 import { domains } from "../db/schema.js";
+import type { RegistryNameserverService } from "../domains/registry-nameservers.js";
 import { HttpError } from "../http/errors.js";
 import { optionalJsonBody } from "../http/schemas.js";
 import { whoisCsvFilename, whoisJobCsv } from "../whois/csv.js";
@@ -26,12 +28,24 @@ import type { WhoisService } from "../whois/lookup.js";
 
 type WhoisRouteService = Pick<WhoisService, "lookup">;
 
+function parseDomainFlags(value: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 export function registerWhoisRoutes(
   app: FastifyInstance,
   database: AppDatabase,
   whoisService: WhoisRouteService,
   whoisJobs: WhoisJobManager,
   whoisHistory: WhoisHistoryStore,
+  registryNameservers?: RegistryNameserverService,
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
@@ -62,14 +76,22 @@ export function registerWhoisRoutes(
     },
     async (request) => {
       const row = database.db
-        .select({ name: domains.name })
+        .select({ name: domains.name, flagsJson: domains.flagsJson })
         .from(domains)
         .where(eq(domains.id, request.params.id))
         .get();
       if (!row) throw new HttpError(404, "NOT_FOUND", "Domain not found.");
-      return whoisService.lookup(row.name, {
+      const result = await whoisService.lookup(row.name, {
         forceRefresh: request.body.refresh === true,
       });
+      if (!isNameserversKnown(parseDomainFlags(row.flagsJson))) {
+        try {
+          registryNameservers?.rememberLookup(row.name, result);
+        } catch (error) {
+          request.log.warn({ err: error }, "Failed to update registry nameserver cache");
+        }
+      }
+      return result;
     },
   );
 

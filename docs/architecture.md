@@ -60,7 +60,7 @@ flowchart LR
 - `sync`：列表同步、详情补全、同步任务状态、断点续跑。
 - `nameservers`：预览、校验、执行、回读、回滚。
 - `operations`：写操作账本、逐域名结果、审计。
-- `whois`：RDAP 优先/WHOIS 回退的注册局查询封装、注册局/注册商公开字段映射、IANA Bootstrap 与结果内存缓存、单槽内存批量任务、并发状态（任务创建时读取 `whois.concurrency`）、SQLite 查询历史（`whois_jobs` / `whois_job_items`，保存结构化公开结果但不含 `raw` 与完整联系人）与 CSV 导出；单域名结果与缓存不落库。
+- `whois`：RDAP 优先/WHOIS 回退的注册局查询封装、注册局/注册商公开字段映射、IANA Bootstrap 与 1 小时内存结果缓存、单槽内存批量任务、并发状态（任务创建时读取 `whois.concurrency`）、SQLite 查询历史（`whois_jobs` / `whois_job_items`，保存结构化公开结果但不含 `raw` 与完整联系人）与 CSV 导出；单域名完整结果与内存缓存不落库；域名列表另以 `registry_nameserver_cache` 长期保存公开、确定性的名称服务器紧凑结论（供 NS 回读受限域名兜底，不设 TTL，仅由域名详情查询/手动刷新更新）。
 - `auth`：免密本地会话与可选密码模式（首次设置、登录、会话、CSRF、登录限流）。
 - `jobs`：Croner 调度、进程内任务锁、启动时中断恢复。
 
@@ -81,6 +81,7 @@ flowchart LR
 | `operation_items` | `id`、`operation_id`、`domain_id`、`status`、`before_json`、`after_json`、`error`、`attempts`、`provider_request_id` | 逐域名结果；部分成功必须可见 |
 | `sessions` | `id`、`user_id`、`data`、`expires_at` | 会话表；`@fastify/session` 的 SQLite store；退出时删除 |
 | `settings` | `key`、`value` | 同步周期、批量上限、通知配置等 |
+| `registry_nameserver_cache` | `domain`、`kind`、`nameservers_json`、`source`、`fetched_at`、`updated_at` | 注册局名称服务器长期兜底缓存（仅 `available`/`empty`/`not_registered` 确定性结论，不含完整 WHOIS/联系人；不自动过期） |
 | `dns_zones` | `id`、`domain_id`、`provider`、`authoritative`、`last_synced_at` | P1；记录当前权威 DNS 托管商 |
 | `dns_records` | `id`、`zone_id`、`type`、`name`、`value`、`ttl`、`priority`、`raw_json` | P1；缓存，写操作以 API 为准 |
 
@@ -90,7 +91,7 @@ flowchart LR
 - `domains(status_norm)`、`domains(expires_at)`、`domains(provider)`、`domains(tld)` 普通索引。
 - `sync_runs(account_id, started_at)`、`operations(created_at)`、`operation_items(operation_id, status)`。
 - SQLite 开启 WAL(Write-Ahead Logging, 预写日志) 与 `busy_timeout`；写操作串行化。
-- 单域名 WHOIS/RDAP 结果、IANA Bootstrap 与内存结果缓存保存在服务端内存且不创建数据表；批量任务同时写入本地 SQLite `whois_jobs` / `whois_job_items` 查询历史（不保存 `raw` 与完整联系人，不写 `domains` 表），服务重启后历史仍可查看，运行中记录标记为 `interrupted` 并把未完成项记为 `failed(INTERRUPTED)`。设计与状态判定见[域名注册局 WHOIS/RDAP 查询设计](design/whois-lookup.md)、[注册局查询并发状态与查询历史设计](design/whois-history-concurrency.md)与 [API 契约](design/api-contract.md)。
+- 单域名 WHOIS/RDAP 完整结果、IANA Bootstrap 与 1 小时内存结果缓存保存在服务端内存；批量任务同时写入本地 SQLite `whois_jobs` / `whois_job_items` 查询历史（不保存 `raw` 与完整联系人，不写 `domains` 表），服务重启后历史仍可查看，运行中记录标记为 `interrupted` 并把未完成项记为 `failed(INTERRUPTED)`；域名详情查询的确定性结论另写入 `registry_nameserver_cache` 长期缓存，供域名列表名称服务器列浅色兜底（缺失项由当前页批量补齐，不自动刷新）。设计与状态判定见[域名注册局 WHOIS/RDAP 查询设计](design/whois-lookup.md)、[注册局查询并发状态与查询历史设计](design/whois-history-concurrency.md)、[域名列表注册局名称服务器兜底与缓存](design/domain-list-registry-nameservers.md)与 [API 契约](design/api-contract.md)。
 
 ### 状态模型
 

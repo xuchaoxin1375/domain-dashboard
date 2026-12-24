@@ -5769,6 +5769,9 @@
                               "additionalProperties": false
                             }
                           },
+                          "nameserversKnown": {
+                            "type": "boolean"
+                          },
                           "lastSyncedAt": {
                             "type": "string",
                             "minLength": 1
@@ -5788,6 +5791,59 @@
                             "type": [
                               "string",
                               "null"
+                            ]
+                          },
+                          "registryNameservers": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "available",
+                                      "empty",
+                                      "not_registered"
+                                    ]
+                                  },
+                                  "nameservers": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 253
+                                    }
+                                  },
+                                  "source": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "rdap",
+                                          "whois"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "fetchedAt": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "nameservers",
+                                  "source",
+                                  "fetchedAt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           }
                         },
@@ -5813,9 +5869,11 @@
                           "locked",
                           "privacy",
                           "nameservers",
+                          "nameserversKnown",
                           "lastSyncedAt",
                           "detailSyncedAt",
-                          "syncError"
+                          "syncError",
+                          "registryNameservers"
                         ],
                         "additionalProperties": false
                       }
@@ -6045,6 +6103,9 @@
                               "additionalProperties": false
                             }
                           },
+                          "nameserversKnown": {
+                            "type": "boolean"
+                          },
                           "lastSyncedAt": {
                             "type": "string",
                             "minLength": 1
@@ -6089,6 +6150,7 @@
                           "locked",
                           "privacy",
                           "nameservers",
+                          "nameserversKnown",
                           "lastSyncedAt",
                           "detailSyncedAt",
                           "syncError"
@@ -6107,6 +6169,135 @@
                   "required": [
                     "items",
                     "missing"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/domains/registry-nameservers": {
+      "post": {
+        "tags": [
+          "domains"
+        ],
+        "description": "为当前页 NS 回读受限的域名补齐注册局名称服务器长期缓存；已有缓存直接返回，不访问注册局。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domainIds": {
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "required": [
+                  "domainIds"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "domainId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "registryNameservers": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "available",
+                                      "empty",
+                                      "not_registered"
+                                    ]
+                                  },
+                                  "nameservers": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 253
+                                    }
+                                  },
+                                  "source": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "rdap",
+                                          "whois"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "fetchedAt": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "nameservers",
+                                  "source",
+                                  "fetchedAt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "errorCode": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "domainId",
+                          "registryNameservers",
+                          "errorCode"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
                   ],
                   "additionalProperties": false
                 }
@@ -6615,6 +6806,9 @@
                         "additionalProperties": false
                       }
                     },
+                    "nameserversKnown": {
+                      "type": "boolean"
+                    },
                     "lastSyncedAt": {
                       "type": "string",
                       "minLength": 1
@@ -6713,6 +6907,59 @@
                         "canDisable"
                       ],
                       "additionalProperties": false
+                    },
+                    "registryNameservers": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "available",
+                                "empty",
+                                "not_registered"
+                              ]
+                            },
+                            "nameservers": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 253
+                              }
+                            },
+                            "source": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "rdap",
+                                    "whois"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "nameservers",
+                            "source",
+                            "fetchedAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -6737,13 +6984,15 @@
                     "locked",
                     "privacy",
                     "nameservers",
+                    "nameserversKnown",
                     "lastSyncedAt",
                     "detailSyncedAt",
                     "syncError",
                     "flags",
                     "rawStatus",
                     "recentOperations",
-                    "dnssec"
+                    "dnssec",
+                    "registryNameservers"
                   ],
                   "additionalProperties": false
                 }
