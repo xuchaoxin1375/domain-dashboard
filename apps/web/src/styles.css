@@ -2962,6 +2962,10 @@ body.sidebar-collapsed .main {
   color: var(--c-primary);
 }
 
+.filter-popover-footer .btn-primary svg {
+  color: currentColor;
+}
+
 .filter-popover-footer .filter-clear-button svg {
   color: var(--c-text-2);
 }
