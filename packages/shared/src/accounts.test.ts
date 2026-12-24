@@ -176,7 +176,7 @@ describe("account profile and export query contracts", () => {
     ).toBe(false);
   });
 
-  it("parses account export query defaults, condition filters and legacy single values", () => {
+  it("parses account export query defaults, condition filters and repeatable column values", () => {
     expect(accountExportQuerySchema.parse({})).toEqual({ sort: "provider", order: "asc" });
     expect(
       accountExportQuerySchema.parse({
@@ -210,9 +210,24 @@ describe("account profile and export query contracts", () => {
         sync: "fresh",
       }),
     ).toEqual({
-      provider: "spaceship",
-      status: "attention",
-      sync: "fresh",
+      provider: ["spaceship"],
+      status: ["attention"],
+      sync: ["fresh"],
+      sort: "provider",
+      order: "asc",
+    });
+    expect(
+      accountExportQuerySchema.parse({
+        accountId: ["a1", "a2"],
+        provider: ["spaceship", "openprovider"],
+        status: ["attention", "unknown"],
+        sync: ["fresh", "paused"],
+      }),
+    ).toEqual({
+      accountId: ["a1", "a2"],
+      provider: ["spaceship", "openprovider"],
+      status: ["attention", "unknown"],
+      sync: ["fresh", "paused"],
       sort: "provider",
       order: "asc",
     });
@@ -221,6 +236,7 @@ describe("account profile and export query contracts", () => {
         provider: "",
         status: "",
         sync: "",
+        accountId: "",
         sort: "",
         order: "",
       }),
@@ -230,7 +246,9 @@ describe("account profile and export query contracts", () => {
     });
     for (const invalid of [
       { provider: "unknown" },
-      { provider: ["spaceship", "openprovider"] },
+      { provider: ["spaceship", "unknown"] },
+      { accountId: "x".repeat(81) },
+      { accountId: ["a1", "x".repeat(81)] },
       { status: "bogus" },
       { sync: "affected" },
       { match: "all maybe" },
@@ -381,7 +399,7 @@ describe("account filter condition model", () => {
     expect(validateAccountFilterCondition("account:startsWith:alpha")).toBeNull();
   });
 
-  it("parses new and legacy URL params, normalizes match and ignores invalid values", () => {
+  it("parses condition URL params, normalizes match and leaves column-layer params to the column layer", () => {
     const parsed = parseAccountFilterParams(
       queryParams(
         "condition=provider%3Aequals%3Aspaceship&condition=account%3Acontains%3Aa%3Ab&condition=bogus&match=any",
@@ -400,9 +418,10 @@ describe("account filter condition model", () => {
       match: "all",
       conditions: [{ field: "provider", operator: "equals", value: "spaceship" }],
     });
+    // 旧单值 provider/status/sync 现由列头层解析，条件层只读 condition/match。
     expect(parseAccountFilterParams(queryParams("status=attention&kind=mock"))).toEqual({
       match: "all",
-      conditions: [{ field: "status", operator: "equals", value: "attention" }],
+      conditions: [],
     });
     expect(
       parseAccountFilterParams(
@@ -410,11 +429,7 @@ describe("account filter condition model", () => {
       ),
     ).toEqual({
       match: "all",
-      conditions: [
-        { field: "provider", operator: "equals", value: "hostinger" },
-        { field: "status", operator: "equals", value: "auth_failed" },
-        { field: "sync", operator: "equals", value: "fresh" },
-      ],
+      conditions: [],
     });
     expect(
       parseAccountFilterParams(
@@ -422,9 +437,8 @@ describe("account filter condition model", () => {
       ),
     ).toEqual({
       match: "all",
-      conditions: [{ field: "status", operator: "equals", value: "unknown" }],
+      conditions: [],
     });
-    // 有 condition 参数时不再回退旧参数，非法 condition 全部忽略。
     expect(parseAccountFilterParams(queryParams("condition=bogus&provider=spaceship"))).toEqual({
       match: "all",
       conditions: [],

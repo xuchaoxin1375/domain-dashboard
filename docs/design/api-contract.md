@@ -1,6 +1,6 @@
 # 域名控制台 API 契约
 
-- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义；2026-12-24 补充域名列表注册局名称服务器长期缓存与 `/domains/registry-nameservers` 补齐接口
+- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义；2026-12-24 补充域名列表注册局名称服务器长期缓存与 `/domains/registry-nameservers` 补齐接口；2026-12-24 账号导出升级为双筛选入口：重复 `provider`/`status`/`sync`/`accountId` 列头层与 `condition`/`match` 条件层按 AND 叠加，旧单值参数由列头层承接
 - 版本：`v1`
 - 日期：2026-12-21
 - 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约工具链与文档一致性治理（SPEC-0022）](../specs/0022-api-contract-tooling.md)
@@ -1486,16 +1486,17 @@ interface OpenproviderBillingList<T> {
 | `q` | string | 关键词，匹配账号标签/ID/注册商及四个资料字段 |
 | `match` | `all\|any` | 条件匹配方式，默认 `all`；合法值仅 `all`/`any`；有效条件不超过 1 条时归一为 `all` |
 | `condition` | `field:operator:value`，可重复（最多 5 条） | Cloudflare 条件筛选：`field` 为 `account\|provider\|status\|sync`；`account` 支持 `contains\|equals\|startsWith\|endsWith`（值首尾去空白、保留内部冒号，最长 200 字符）；`provider` 仅 `equals` 且值为 `ProviderId`；`status` 仅 `equals` 且值为 `normal\|auth_failed\|error\|unknown\|attention`；`sync` 仅 `equals` 且值为 `participating\|paused\|auth_blocked\|fresh`；`sync=fresh` 按 `sync.skipFreshMinutes` 计算，阈值为 0 时不匹配任何账号 |
-| `provider` | `ProviderId` | 旧单值兼容：省略 `condition` 时映射为 `provider:equals:<ProviderId>`；空值等同省略；重复键不再支持 |
-| `status` | `normal\|auth_failed\|error\|unknown\|attention` | 旧单值兼容：省略 `condition` 时映射为 `status:equals:<value>`；空值等同省略；重复键不再支持 |
-| `sync` | `participating\|paused\|auth_blocked\|fresh` | 旧单值兼容：省略 `condition` 时映射为 `sync:equals:<value>`；空值等同省略；重复键不再支持 |
+| `accountId` | string 或 string[] | Excel 列头层账号筛选：重复键多选（字段内 OR），单值兼容；账号 ID 非空、≤80，未知 ID 匹配 0 条；空值忽略 |
+| `provider` | `ProviderId` 或 `ProviderId[]` | Excel 列头层注册商筛选：重复键多选（字段内 OR），单值兼容；空值忽略；与 `condition`/`match` 条件层按 AND 叠加 |
+| `status` | `normal\|auth_failed\|error\|unknown\|attention` 或数组 | Excel 列头层连接状态筛选：重复键多选（字段内 OR），单值兼容；`attention` 命中认证失败或需要处理；空值忽略 |
+| `sync` | `participating\|paused\|auth_blocked\|fresh` 或数组 | Excel 列头层全量刷新筛选：重复键多选（字段内 OR），单值兼容；按 `sync.skipFreshMinutes` 判定，阈值为 0 时 `fresh` 不匹配任何账号；空值忽略 |
 | `sort` | `AccountSort` | 排序键（同账号表列 key），默认 `provider` |
 | `order` | `asc\|desc` | 默认 `asc` |
 
 - 响应 `200`：CSV 为 `Content-Type: text/csv; charset=utf-8`、UTF-8 BOM；XLSX 为 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`；两者均为 `Cache-Control: no-store`，`Content-Disposition: attachment; filename="domain-dashboard_accounts_YYYY-MM-DD_HHmm.csv|xlsx"`。
 - 列（共 16 列）：`id,account,login_name,email,name,external_id,provider,kind,status,account_blocked,sync_paused,domain_count,last_checked_at,last_list_sync_at,last_error_code,exported_at`；`account_blocked` 为 `status=error && lastErrorCode=PROVIDER_AUTH`，`sync_paused` 与 `account_blocked` 为布尔、`domain_count` 为数值，其余为文本/空值；`exported_at` 为同一次导出共用的 ISO 8601 UTC 时间。不导出凭据、地址、电话、税号、内部用户/订单/订阅 ID 或 `lastErrorMessage` 自由文本。
 - XLSX 工作表名 `accounts`，首行加粗冻结，`autoFilter` 覆盖 `A1:P{最后一行}`（空结果 `A1:P1`），文本不写公式；空结果 CSV/XLSX 均返回仅表头 `200`。
-- 校验与兼容：存在 `condition` 时忽略旧 `provider/status/sync` 与旧 `kind`；省略 `condition` 时旧单值映射为 `equals` 条件、旧 `kind` 忽略；非法 `condition` 格式/未知字段/不支持操作符/非法枚举值/空值/超长值/超过 5 条或非法 `match` 返回 `400 VALIDATION_ERROR`；非法旧枚举或重复旧键同样返回 `400 VALIDATION_ERROR`。筛选/排序复用共享 `filterAccounts`/`sortAccounts`，与账号页条件匹配与排序结果一致（详见 [账号页 Cloudflare 风格条件筛选设计](account-cloudflare-filters.md) 与 [账号资料字段与账号列表/导出设计](account-profile-and-export.md)）。
+- 校验与兼容：列头层重复参数（`accountId`/`provider`/`status`/`sync`）字段内多选 OR、字段间 AND，并与 `q`、`condition`/`match` 条件层按 AND 叠加；`condition` 存在时列头参数继续生效，不再被忽略；旧单值 `provider/status/sync` 链接由列头层承接、筛选结果与旧映射等价，旧 `kind` 忽略；空字符串参数忽略。非法枚举、超长/非法 `accountId`、非法 `condition` 格式/未知字段/不支持操作符/非法枚举值/空值/超长值/超过 5 条或非法 `match` 返回 `400 VALIDATION_ERROR`。筛选/排序复用共享 `filterAccounts`/`sortAccounts`，与账号页两层筛选和排序结果一致（详见 [账号列表双筛选入口设计](account-dual-filter-entry.md)、[账号页 Cloudflare 风格条件筛选设计](account-cloudflare-filters.md) 与 [账号资料字段与账号列表/导出设计](account-profile-and-export.md)）。
 
 ## 名称服务器变更
 

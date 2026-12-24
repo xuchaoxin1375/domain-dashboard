@@ -1,7 +1,14 @@
 import {
+  ACCOUNT_STATUS_FILTER_VALUES,
+  ACCOUNT_SYNC_FILTER_VALUES,
+  type AccountStatusFilter,
   type AccountSummary,
+  type AccountSyncFilter,
   LIST_PAGE_SIZE_OPTIONS,
   type ListPageSize,
+  PROVIDER_LABELS,
+  PROVIDERS,
+  type ProviderId,
   type SyncRunCreateRequest,
   type SyncRunSkipReason,
   sortAccounts,
@@ -22,6 +29,8 @@ import {
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { AccountRemoveDialog } from "../components/AccountRemoveDialog.js";
 import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
+import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
+import { Chip } from "../components/Chip.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { EmptyState } from "../components/EmptyState.js";
@@ -37,6 +46,10 @@ import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { useToast } from "../components/ToastProvider.js";
+import {
+  type ColumnFilterOption,
+  ColumnFilterPopover,
+} from "../components/table/ColumnFilterPopover.js";
 import { ColumnResizer } from "../components/table/ColumnResizer.js";
 import { FilterConditionChips } from "../components/table/FilterConditionChips.js";
 import {
@@ -44,6 +57,10 @@ import {
   FilterConditionsPanel,
   type FilterConditionsPanelCloseReason,
 } from "../components/table/FilterConditionsPanel.js";
+import {
+  type FilterGroupTab,
+  FilterGroupTabsPanel,
+} from "../components/table/FilterGroupTabsPanel.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import {
   FillerBodyCell,
@@ -53,18 +70,39 @@ import {
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
 import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import {
+  ACCOUNT_COLUMN_FILTERS,
+  ACCOUNT_CONDITION_PANEL_COLUMN_OVERLAP_NOTE,
   ACCOUNT_FILTER_SPEC,
+  ACCOUNT_STATUS_FILTER_LABELS,
+  ACCOUNT_SYNC_FILTER_LABELS,
+  type AccountColumnFilterKey,
+  type AccountColumnFilterState,
   type AccountFilterDraft,
   type AccountFilterState,
+  accountColumnConditionOverlapNote,
+  accountColumnFilterFacets,
+  accountColumnFilterParamUpdates,
+  accountColumnFilterQueryValues,
+  accountColumnFilterValues,
   accountFilterDraftContainsSyncFresh,
   accountFilterParamUpdates,
   accountFilterQueryValues,
   accountFilterStateContainsSyncFresh,
+  accountFilterStateTouchesColumn,
+  countSelectedAccountColumnFilterValues,
   createAccountFilterDraft,
+  EMPTY_ACCOUNT_COLUMN_FILTER_STATE,
   filterAccounts,
+  getAccountColumnFilter,
+  hasAccountColumnFilters,
   hasAccountFilters,
+  isAccountColumnFilterKey,
+  normalizeOrderedFilterValues,
+  parseAccountColumnFilterParams,
   parseAccountFilterParams,
   removeAccountFilterCondition,
+  summarizeFilterValues,
+  toggleOrderedFilterValue,
 } from "../lib/account-filters.js";
 import { accountProfileCellDisplay } from "../lib/account-profile-display.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
@@ -77,6 +115,7 @@ import {
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import { supportsNamesiloBilling } from "../lib/namesilo-billing.js";
 import { supportsOpenproviderBilling } from "../lib/openprovider-billing.js";
+import type { PopoverWidthConfig } from "../lib/popover-width.js";
 import { syncItemShortLabel } from "../lib/sync-runs.js";
 import {
   accountSkipPreview,
@@ -90,6 +129,7 @@ import {
   type AccountColumnKey,
   useAccountTablePrefs,
 } from "../lib/table-prefs.js";
+import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 
 const ACCOUNT_ACTIONS_COLUMN_WIDTH = 280;
@@ -97,10 +137,26 @@ const ACCOUNT_SELECT_COLUMN_WIDTH = 44;
 type AccountSortOrder = "asc" | "desc";
 const ACCOUNT_DEFAULT_SORT: AccountColumnKey = "provider";
 const ACCOUNT_DEFAULT_ORDER: AccountSortOrder = "asc";
+const ACCOUNT_COLUMN_FILTER_RESIZE = {
+  storageKey: "domain-dashboard.account-filter-popover-width:column",
+  label: "调整筛选面板宽度",
+  defaultWidth: 320,
+  minWidth: 280,
+  maxWidth: 720,
+} satisfies PopoverWidthConfig;
+const ACCOUNT_GROUP_FILTER_RESIZE = {
+  storageKey: "domain-dashboard.account-filter-popover-width:group",
+  label: "调整筛选面板宽度",
+  defaultWidth: 520,
+  minWidth: 360,
+  maxWidth: 760,
+} satisfies PopoverWidthConfig;
+const ACCOUNT_SYNC_FRESH_NOTE = "未启用全量刷新新鲜度阈值，因此“近期已同步”不会匹配任何账号。";
 
 interface AccountFilters {
   q: string;
   filter: AccountFilterState;
+  columnFilters: AccountColumnFilterState;
   sort: AccountColumnKey;
   order: AccountSortOrder;
   page: number;
@@ -116,6 +172,7 @@ function readAccountFilters(
   return {
     q: params.get("q") ?? "",
     filter: parseAccountFilterParams(params),
+    columnFilters: parseAccountColumnFilterParams(params),
     sort: ACCOUNT_TABLE_COLUMNS.some((column) => column.key === sort)
       ? (sort as AccountColumnKey)
       : ACCOUNT_DEFAULT_SORT,
@@ -126,6 +183,10 @@ function readAccountFilters(
 }
 
 const EMPTY_ACCOUNT_FILTER_STATE: AccountFilterState = { match: "all", conditions: [] };
+
+function joinNotices(notes: readonly string[]): string | undefined {
+  return notes.length > 0 ? notes.join(" ") : undefined;
+}
 
 export function AccountsPage() {
   const accountsQuery = useAccounts();
@@ -144,10 +205,17 @@ export function AccountsPage() {
     getLabel: (key) => ACCOUNT_TABLE_COLUMNS.find((column) => column.key === key)?.label ?? key,
     onMove: prefs.moveColumnTo,
   });
+  const isNarrow = useMediaQuery("(max-width: 800px)");
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
   const tableScrollRef = useRef<HTMLElement>(null);
   const [displayOpen, setDisplayOpen] = useState(false);
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
+  const [columnFilter, setColumnFilter] = useState<AccountColumnFilterKey | null>(null);
+  const filterAnchorsRef = useRef<
+    Partial<Record<AccountColumnFilterKey, HTMLButtonElement | null>>
+  >({});
+  const [fallbackFilterOpen, setFallbackFilterOpen] = useState(false);
+  const fallbackFilterTriggerRef = useRef<HTMLButtonElement>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -182,7 +250,10 @@ export function AccountsPage() {
   const [search, setSearch] = useState(filters.q);
 
   const updateParams = useCallback(
-    (values: Record<string, string | readonly string[] | undefined>) => {
+    (
+      values: Record<string, string | readonly string[] | undefined>,
+      options: { preservePopovers?: boolean } = {},
+    ) => {
       setParams(
         (current) => {
           const next = new URLSearchParams(current);
@@ -200,6 +271,11 @@ export function AccountsPage() {
         },
         { replace: true },
       );
+      if (!options.preservePopovers) {
+        setColumnFilter(null);
+        setFallbackFilterOpen(false);
+        setDisplayOpen(false);
+      }
     },
     [setParams],
   );
@@ -232,6 +308,16 @@ export function AccountsPage() {
     }
   }, [filters.filter]);
 
+  useEffect(() => {
+    if (columnFilter && !prefs.visibleColumns.some((column) => column.key === columnFilter)) {
+      setColumnFilter(null);
+    }
+  }, [columnFilter, prefs.visibleColumns]);
+
+  useEffect(() => {
+    if (!isNarrow) setFallbackFilterOpen(false);
+  }, [isNarrow]);
+
   const accounts = accountsQuery.data?.items ?? [];
   const runItemByAccount = useMemo(
     () => new Map((run?.items ?? []).map((item) => [item.accountId, item])),
@@ -254,8 +340,22 @@ export function AccountsPage() {
   const showPendingSyncNotice =
     pendingSyncAccounts.length > 0 && pendingSyncDismissedKey !== pendingSyncKey;
   const filteredAccounts = useMemo(
-    () => filterAccounts(accounts, { q: filters.q, filter: filters.filter }, skipFreshMinutes),
-    [accounts, filters.q, filters.filter, skipFreshMinutes],
+    () =>
+      filterAccounts(
+        accounts,
+        { q: filters.q, filter: filters.filter, columnFilters: filters.columnFilters },
+        skipFreshMinutes,
+      ),
+    [accounts, filters.q, filters.filter, filters.columnFilters, skipFreshMinutes],
+  );
+  const accountColumnFacets = useMemo(
+    () =>
+      accountColumnFilterFacets(
+        accounts,
+        { q: filters.q, filter: filters.filter, columnFilters: filters.columnFilters },
+        skipFreshMinutes,
+      ),
+    [accounts, filters.q, filters.filter, filters.columnFilters, skipFreshMinutes],
   );
   const sortedAccounts = useMemo(
     () => sortAccounts(filteredAccounts, filters.sort, filters.order),
@@ -267,7 +367,23 @@ export function AccountsPage() {
   const start = (page - 1) * filters.pageSize;
   const pageAccounts = sortedAccounts.slice(start, start + filters.pageSize);
   const activeFilterCount = filters.filter.conditions.length;
-  const hasFilters = hasAccountFilters({ q: filters.q, filter: filters.filter });
+  const activeColumnFilterValueCount = countSelectedAccountColumnFilterValues(
+    filters.columnFilters,
+  );
+  const hasActiveColumnFilterLayer = hasAccountColumnFilters(filters.columnFilters);
+  const hasFilters = hasAccountFilters({
+    q: filters.q,
+    filter: filters.filter,
+    columnFilters: filters.columnFilters,
+  });
+  const activeFilterAnchorRef = useMemo(
+    () => ({
+      get current() {
+        return columnFilter ? (filterAnchorsRef.current[columnFilter] ?? null) : null;
+      },
+    }),
+    [columnFilter],
+  );
   const lastAccountColumnKey = prefs.visibleColumns[prefs.visibleColumns.length - 1]?.key;
   const selectedAccounts = useMemo(
     () => accounts.filter((account) => selectedIds.has(account.id)),
@@ -406,18 +522,60 @@ export function AccountsPage() {
     }
   }
 
-  function clearSearchAndFilters() {
+  function clearAllFilters(options: { focusSearch?: boolean } = {}) {
     setSearch("");
     setBulkError(null);
     setFilterOpen(false);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
     setFilterDraft(createAccountFilterDraft(EMPTY_ACCOUNT_FILTER_STATE));
     setFilterFocusConditionId(null);
     updateParams({
       q: undefined,
       ...accountFilterParamUpdates(EMPTY_ACCOUNT_FILTER_STATE),
+      ...accountColumnFilterParamUpdates(EMPTY_ACCOUNT_COLUMN_FILTER_STATE),
       page: "1",
     });
-    window.requestAnimationFrame(() => searchInputRef.current?.focus());
+    if (options.focusSearch !== false) {
+      window.requestAnimationFrame(() => searchInputRef.current?.focus());
+    }
+  }
+
+  function clearSearchAndFilters() {
+    clearAllFilters();
+  }
+
+  function registerFilterAnchor(key: AccountColumnFilterKey, element: HTMLButtonElement | null) {
+    filterAnchorsRef.current[key] = element;
+  }
+
+  function closeColumnFilter(key: AccountColumnFilterKey, reason?: PopoverDismissReason) {
+    setColumnFilter(null);
+    if (reason !== "outside") {
+      window.requestAnimationFrame(() => filterAnchorsRef.current[key]?.focus());
+    }
+  }
+
+  function toggleColumnFilter(key: AccountColumnFilterKey) {
+    setColumnFilter((current) => (current === key ? null : key));
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
+    setFilterOpen(false);
+  }
+
+  function closeFallbackFilter(reason?: PopoverDismissReason) {
+    setFallbackFilterOpen(false);
+    if (reason !== "outside") {
+      window.requestAnimationFrame(() => fallbackFilterTriggerRef.current?.focus());
+    }
+  }
+
+  function toggleFallbackFilter() {
+    setFallbackFilterOpen((value) => !value);
+    setColumnFilter(null);
+    setDisplayOpen(false);
+    setFilterOpen(false);
   }
 
   function openFilterPanel() {
@@ -429,6 +587,8 @@ export function AccountsPage() {
     setFilterFocusConditionId(null);
     setFilterPanelVersion((value) => value + 1);
     setFilterOpen(true);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
     setDisplayOpen(false);
   }
 
@@ -438,6 +598,8 @@ export function AccountsPage() {
     setFilterDraft(draft);
     setFilterFocusConditionId(target?.id ?? null);
     setFilterPanelVersion((value) => value + 1);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
     setDisplayOpen(false);
     setFilterOpen(true);
   }
@@ -451,30 +613,39 @@ export function AccountsPage() {
 
   function applyFilterState(next: AccountFilterState) {
     setBulkError(null);
-    updateParams({
-      ...accountFilterParamUpdates(next),
-      page: "1",
-    });
+    updateParams(
+      {
+        ...accountFilterParamUpdates(next),
+        page: "1",
+      },
+      { preservePopovers: true },
+    );
     closeFilterPanel("close");
   }
 
   function clearAppliedFromPanel() {
     setBulkError(null);
     if (filters.filter.conditions.length > 0) {
-      updateParams({
-        ...accountFilterParamUpdates(EMPTY_ACCOUNT_FILTER_STATE),
-        page: "1",
-      });
+      updateParams(
+        {
+          ...accountFilterParamUpdates(EMPTY_ACCOUNT_FILTER_STATE),
+          page: "1",
+        },
+        { preservePopovers: true },
+      );
     }
     setFilterDraft(createAccountFilterDraft(EMPTY_ACCOUNT_FILTER_STATE));
   }
 
   function clearAppliedFromChips() {
     setBulkError(null);
-    updateParams({
-      ...accountFilterParamUpdates(EMPTY_ACCOUNT_FILTER_STATE),
-      page: "1",
-    });
+    updateParams(
+      {
+        ...accountFilterParamUpdates(EMPTY_ACCOUNT_FILTER_STATE),
+        page: "1",
+      },
+      { preservePopovers: true },
+    );
     if (filterOpen) {
       setFilterDraft(createAccountFilterDraft(EMPTY_ACCOUNT_FILTER_STATE));
       setFilterFocusConditionId(null);
@@ -487,10 +658,13 @@ export function AccountsPage() {
   function removeConditionAt(index: number) {
     setBulkError(null);
     const next = removeAccountFilterCondition(filters.filter, index);
-    updateParams({
-      ...accountFilterParamUpdates(next),
-      page: "1",
-    });
+    updateParams(
+      {
+        ...accountFilterParamUpdates(next),
+        page: "1",
+      },
+      { preservePopovers: true },
+    );
     if (filterOpen) {
       setFilterDraft(createAccountFilterDraft(next));
       setFilterFocusConditionId(null);
@@ -498,6 +672,135 @@ export function AccountsPage() {
       return;
     }
     pendingChipFocusRef.current = index;
+  }
+
+  function columnFilterValues(key: AccountColumnFilterKey): string[] {
+    return accountColumnFilterValues(filters.columnFilters, key);
+  }
+
+  function columnFilterOptionOrder(key: AccountColumnFilterKey): readonly string[] {
+    switch (key) {
+      case "account":
+        return accounts.map((account) => account.id);
+      case "provider":
+        return PROVIDERS;
+      case "status":
+        return ACCOUNT_STATUS_FILTER_VALUES;
+      case "skipSync":
+        return ACCOUNT_SYNC_FILTER_VALUES;
+    }
+  }
+
+  function columnFilterChipLabels(key: AccountColumnFilterKey): string[] {
+    switch (key) {
+      case "account":
+        return columnFilterValues(key).map(
+          (id) => accounts.find((account) => account.id === id)?.label ?? id,
+        );
+      case "provider":
+        return columnFilterValues(key).map((id) => PROVIDER_LABELS[id as ProviderId] ?? id);
+      case "status":
+        return columnFilterValues(key).map(
+          (id) => ACCOUNT_STATUS_FILTER_LABELS[id as AccountStatusFilter] ?? id,
+        );
+      case "skipSync":
+        return columnFilterValues(key).map(
+          (id) => ACCOUNT_SYNC_FILTER_LABELS[id as AccountSyncFilter] ?? id,
+        );
+    }
+  }
+
+  function toggleColumnFilterValue(key: AccountColumnFilterKey, value: string) {
+    const meta = getAccountColumnFilter(key);
+    const next = toggleOrderedFilterValue(
+      columnFilterValues(key),
+      value,
+      columnFilterOptionOrder(key),
+    );
+    updateParams({ [meta.param]: next, page: "1" }, { preservePopovers: true });
+  }
+
+  function setColumnFilterValues(key: AccountColumnFilterKey, values: readonly string[]) {
+    const meta = getAccountColumnFilter(key);
+    const next = normalizeOrderedFilterValues(values, columnFilterOptionOrder(key));
+    updateParams({ [meta.param]: next, page: "1" }, { preservePopovers: true });
+  }
+
+  function clearColumnFilter(
+    key: AccountColumnFilterKey,
+    options: { preservePopovers?: boolean } = {},
+  ) {
+    const meta = getAccountColumnFilter(key);
+    updateParams(
+      { [meta.param]: undefined, page: "1" },
+      { preservePopovers: options.preservePopovers },
+    );
+  }
+
+  function clearAllColumnFilters() {
+    updateParams(
+      {
+        accountId: undefined,
+        provider: undefined,
+        status: undefined,
+        sync: undefined,
+        page: "1",
+      },
+      { preservePopovers: true },
+    );
+  }
+
+  function buildColumnFilterOptions(key: AccountColumnFilterKey): ColumnFilterOption[] {
+    const selected = columnFilterValues(key);
+    const selectedSet = new Set(selected);
+    const counts = accountColumnFacets[key] ?? {};
+    const visible = (id: string) => selectedSet.has(id) || (counts[id] ?? 0) > 0;
+    if (key === "account") {
+      const labels = new Map<string, string>();
+      for (const account of accounts) labels.set(account.id, account.label);
+      for (const id of selected) {
+        if (!labels.has(id)) labels.set(id, id);
+      }
+      return [...labels.entries()]
+        .filter(([id]) => visible(id))
+        .map(([id, label]) => ({ id, label, count: counts[id] ?? 0 }));
+    }
+    let entries: ReadonlyArray<readonly [string, string]> = [];
+    if (key === "provider") {
+      entries = PROVIDERS.map((value) => [value, PROVIDER_LABELS[value]] as const);
+    } else if (key === "status") {
+      entries = ACCOUNT_STATUS_FILTER_VALUES.map(
+        (value) => [value, ACCOUNT_STATUS_FILTER_LABELS[value]] as const,
+      );
+    } else {
+      entries = ACCOUNT_SYNC_FILTER_VALUES.map(
+        (value) => [value, ACCOUNT_SYNC_FILTER_LABELS[value]] as const,
+      );
+    }
+    return entries
+      .filter(([id]) => visible(id))
+      .map(([id, label]) => ({ id, label, count: counts[id] ?? 0 }));
+  }
+
+  function syncFreshColumnNote(key: AccountColumnFilterKey): string | undefined {
+    if (
+      key === "skipSync" &&
+      skipFreshMinutes <= 0 &&
+      columnFilterValues("skipSync").includes("fresh")
+    ) {
+      return ACCOUNT_SYNC_FRESH_NOTE;
+    }
+    return undefined;
+  }
+
+  function columnFilterNotices(key: AccountColumnFilterKey): string | undefined {
+    const notes: string[] = [];
+    if (accountFilterStateTouchesColumn(filters.filter, key)) {
+      notes.push(accountColumnConditionOverlapNote(getAccountColumnFilter(key).columnLabel));
+    }
+    const freshNote = syncFreshColumnNote(key);
+    if (freshNote) notes.push(freshNote);
+    return joinNotices(notes);
   }
 
   function togglePageSelection() {
@@ -619,10 +922,15 @@ export function AccountsPage() {
     if (filteredAccounts.length === 0 || exportAccountsMutation.isPending) return;
     try {
       const filterQuery = accountFilterQueryValues(filters.filter);
+      const columnQuery = accountColumnFilterQueryValues(filters.columnFilters);
       const result = await exportAccountsMutation.mutateAsync({
         q: filters.q || undefined,
         condition: filterQuery.condition,
         match: filterQuery.match,
+        accountId: columnQuery.accountId,
+        provider: columnQuery.provider,
+        status: columnQuery.status,
+        sync: columnQuery.sync,
         sort: filters.sort,
         order: filters.order,
         format,
@@ -635,6 +943,12 @@ export function AccountsPage() {
     } catch (error) {
       notify("bad", "导出账号失败", error instanceof Error ? error.message : "请稍后重试。");
     }
+  }
+
+  function exportFilteredFromPopover() {
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    void exportAccountsNow("xlsx");
   }
 
   function openImport() {
@@ -690,6 +1004,33 @@ export function AccountsPage() {
       setRemoveError(error instanceof ApiError ? error.message : "移除失败，请重试。");
     }
   }
+
+  const activeColumnFilterMeta = columnFilter ? getAccountColumnFilter(columnFilter) : null;
+  const columnFilterGroups: FilterGroupTab[] = ACCOUNT_COLUMN_FILTERS.map((meta) => {
+    const selected = columnFilterValues(meta.key);
+    return {
+      key: meta.key,
+      label: meta.columnLabel,
+      options: buildColumnFilterOptions(meta.key),
+      selected,
+      onToggle: (id: string) => toggleColumnFilterValue(meta.key, id),
+      onSelectionChange: (ids: readonly string[]) => setColumnFilterValues(meta.key, ids),
+      notice: syncFreshColumnNote(meta.key),
+    };
+  });
+  const conditionNoticeNotes: string[] = [];
+  if (hasActiveColumnFilterLayer) {
+    conditionNoticeNotes.push(ACCOUNT_CONDITION_PANEL_COLUMN_OVERLAP_NOTE);
+  }
+  if (
+    skipFreshMinutes <= 0 &&
+    (accountFilterDraftContainsSyncFresh(filterDraft) ||
+      accountFilterStateContainsSyncFresh(filters.filter) ||
+      (filters.columnFilters.sync?.includes("fresh") ?? false))
+  ) {
+    conditionNoticeNotes.push(ACCOUNT_SYNC_FRESH_NOTE);
+  }
+  const conditionPanelNotice = joinNotices(conditionNoticeNotes);
 
   const bulkBar =
     selectedAccounts.length > 0 ? (
@@ -867,16 +1208,41 @@ export function AccountsPage() {
             aria-haspopup="dialog"
             aria-expanded={filterOpen}
             aria-controls={ACCOUNT_FILTER_PANEL_ID}
-            aria-label={activeFilterCount > 0 ? `筛选，${activeFilterCount} 条已生效` : "筛选"}
+            aria-label={
+              activeFilterCount > 0 ? `条件筛选，${activeFilterCount} 条条件已生效` : "条件筛选"
+            }
+            title="按字段、操作符和值组合筛选账号，与列筛选同时生效"
             onClick={openFilterPanel}
           >
-            <Icon name="filter" size={15} /> 筛选
+            <Icon name="filter" size={15} /> 条件筛选
             {activeFilterCount > 0 ? (
               <span className="filter-trigger-count" aria-hidden="true">
                 {activeFilterCount}
               </span>
             ) : null}
           </button>
+          {isNarrow ? (
+            <button
+              ref={fallbackFilterTriggerRef}
+              className="btn btn-secondary"
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={fallbackFilterOpen}
+              aria-label={
+                activeColumnFilterValueCount > 0
+                  ? `列筛选，已选 ${activeColumnFilterValueCount} 项`
+                  : "列筛选"
+              }
+              onClick={toggleFallbackFilter}
+            >
+              <Icon name="filter" size={15} /> 列筛选
+              {activeColumnFilterValueCount > 0 ? (
+                <span className="filter-trigger-count" aria-hidden="true">
+                  {activeColumnFilterValueCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
           <button
             ref={displayTriggerRef}
             className="btn btn-secondary"
@@ -885,6 +1251,8 @@ export function AccountsPage() {
             aria-expanded={displayOpen}
             onClick={() => {
               setDisplayOpen((value) => !value);
+              setColumnFilter(null);
+              setFallbackFilterOpen(false);
               setFilterOpen(false);
             }}
           >
@@ -946,34 +1314,53 @@ export function AccountsPage() {
           </span>
         </div>
         <span className="sr-only" role="status" aria-live="polite">
-          {activeFilterCount > 0
-            ? `已应用 ${activeFilterCount} 条筛选条件，共 ${total} 个账号`
+          {activeFilterCount + activeColumnFilterValueCount > 0
+            ? `已应用 ${activeFilterCount + activeColumnFilterValueCount} 项筛选，共 ${total} 个账号`
             : `共 ${total} 个账号`}
         </span>
         {hasFilters ? (
           <div className="chips-row" ref={chipsRowRef}>
             {filters.q ? (
-              <span className="chip">
-                搜索：{filters.q}
-                <button
-                  type="button"
-                  aria-label="移除搜索筛选"
-                  onClick={() => {
-                    setSearch("");
-                    updateParams({ q: undefined, page: "1" });
-                  }}
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              </span>
+              <Chip
+                label="搜索"
+                value={filters.q}
+                onRemove={() => {
+                  setSearch("");
+                  updateParams({ q: undefined, page: "1" });
+                }}
+              />
             ) : null}
-            <FilterConditionChips
-              state={filters.filter}
-              spec={ACCOUNT_FILTER_SPEC}
-              onEdit={openFilterFromChip}
-              onRemove={removeConditionAt}
-              onClearAll={clearAppliedFromChips}
-            />
+            {activeFilterCount > 0 ? (
+              <FilterConditionChips
+                state={filters.filter}
+                spec={ACCOUNT_FILTER_SPEC}
+                onEdit={openFilterFromChip}
+                onRemove={removeConditionAt}
+                onClearAll={clearAppliedFromChips}
+                showClearAll={false}
+              />
+            ) : null}
+            {ACCOUNT_COLUMN_FILTERS.map((meta) => {
+              const labels = columnFilterChipLabels(meta.key);
+              if (labels.length === 0) return null;
+              const summary = summarizeFilterValues(labels);
+              return (
+                <Chip
+                  key={meta.key}
+                  label={meta.chipLabel}
+                  value={summary.text}
+                  title={`${meta.chipLabel}：${summary.title}`}
+                  onRemove={() => clearColumnFilter(meta.key, { preservePopovers: true })}
+                />
+              );
+            })}
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              onClick={() => clearAllFilters({ focusSearch: false })}
+            >
+              <Icon name="x" size={12} /> 清除全部
+            </button>
           </div>
         ) : null}
         {filterOpen ? (
@@ -986,17 +1373,24 @@ export function AccountsPage() {
             draft={filterDraft}
             appliedCount={activeFilterCount}
             focusConditionId={filterFocusConditionId}
-            notice={
-              skipFreshMinutes <= 0 &&
-              (accountFilterDraftContainsSyncFresh(filterDraft) ||
-                accountFilterStateContainsSyncFresh(filters.filter))
-                ? "未启用全量刷新新鲜度阈值，因此“近期已同步”不会匹配任何账号。"
-                : undefined
-            }
+            notice={conditionPanelNotice}
             onChange={setFilterDraft}
             onApply={applyFilterState}
             onClearAll={clearAppliedFromPanel}
             onClose={closeFilterPanel}
+          />
+        ) : null}
+        {isNarrow && fallbackFilterOpen ? (
+          <FilterGroupTabsPanel
+            anchorRef={fallbackFilterTriggerRef}
+            label="筛选账号"
+            groups={columnFilterGroups}
+            onClose={closeFallbackFilter}
+            onClearAll={clearAllColumnFilters}
+            exportCount={total}
+            onExport={exportFilteredFromPopover}
+            entityNoun="账号"
+            resize={ACCOUNT_GROUP_FILTER_RESIZE}
           />
         ) : null}
         {displayOpen ? (
@@ -1094,6 +1488,8 @@ export function AccountsPage() {
                         ? "ascending"
                         : "descending"
                       : "none";
+                    const filterKey = isAccountColumnFilterKey(column.key) ? column.key : null;
+                    const filterCount = filterKey ? columnFilterValues(filterKey).length : 0;
                     return (
                       <th
                         scope="col"
@@ -1124,6 +1520,33 @@ export function AccountsPage() {
                               />
                             </span>
                           </button>
+                          {filterKey ? (
+                            <button
+                              ref={(element) => registerFilterAnchor(filterKey, element)}
+                              className="th-filter"
+                              type="button"
+                              aria-label={
+                                filterCount > 0
+                                  ? `筛选${column.label}，已选 ${filterCount} 项`
+                                  : `筛选${column.label}`
+                              }
+                              aria-haspopup="dialog"
+                              aria-expanded={columnFilter === filterKey}
+                              aria-pressed={filterCount > 0}
+                              title={
+                                filterCount > 0
+                                  ? `筛选${column.label}（已选 ${filterCount} 项）`
+                                  : `筛选${column.label}`
+                              }
+                              data-filter-key={filterKey}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                toggleColumnFilter(filterKey);
+                              }}
+                            >
+                              <Icon name="filter" size={14} />
+                            </button>
+                          ) : null}
                         </div>
                         <ColumnResizer
                           label={column.label}
@@ -1436,6 +1859,25 @@ export function AccountsPage() {
       </p>
 
       {!tableShown ? bulkBar : null}
+
+      {columnFilter && activeColumnFilterMeta ? (
+        <ColumnFilterPopover
+          key={columnFilter}
+          columnLabel={activeColumnFilterMeta.columnLabel}
+          anchorRef={activeFilterAnchorRef}
+          options={buildColumnFilterOptions(columnFilter)}
+          selected={columnFilterValues(columnFilter)}
+          onToggle={(id) => toggleColumnFilterValue(columnFilter, id)}
+          onSelectionChange={(ids) => setColumnFilterValues(columnFilter, ids)}
+          onClear={() => clearColumnFilter(columnFilter, { preservePopovers: true })}
+          onClose={(reason) => closeColumnFilter(columnFilter, reason)}
+          exportCount={total}
+          onExport={exportFilteredFromPopover}
+          entityNoun="账号"
+          resize={ACCOUNT_COLUMN_FILTER_RESIZE}
+          notice={columnFilterNotices(columnFilter)}
+        />
+      ) : null}
 
       <Dialog
         open={forceConfirmOpen}

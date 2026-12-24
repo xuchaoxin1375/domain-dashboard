@@ -105,11 +105,11 @@ export const ACCOUNT_TABLE_COLUMNS: AccountColumnConfig[] = [
   { key: "email", label: "注册邮箱", width: 220, min: 184, max: 320 },
   { key: "name", label: "账号名称", width: 152, min: 128, max: 260 },
   { key: "externalId", label: "外部 ID", width: 140, min: 120, max: 260 },
-  { key: "provider", label: "注册商", width: 130, min: 120, max: 220, required: true },
-  { key: "status", label: "连接状态", width: 120, min: 108, max: 180, required: true },
+  { key: "provider", label: "注册商", width: 148, min: 140, max: 220, required: true },
+  { key: "status", label: "连接状态", width: 156, min: 148, max: 200, required: true },
   { key: "domainCount", label: "域名数", width: 100, min: 96, max: 140 },
   { key: "lastSync", label: "最后同步", width: 196, min: 112, max: 260 },
-  { key: "skipSync", label: "跳过全量", width: 112, min: 108, max: 140 },
+  { key: "skipSync", label: "跳过全量", width: 156, min: 148, max: 180 },
 ];
 
 export const ACCOUNT_OPTIONAL_COLUMNS: AccountOptionalColumnKey[] = [

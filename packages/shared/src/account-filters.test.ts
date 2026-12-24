@@ -1,10 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
+  type AccountColumnFilterState,
   type AccountFilterState,
+  accountColumnConditionOverlapNote,
+  accountColumnFilterFacets,
+  accountColumnFilterParamUpdates,
+  accountColumnFilterQueryValues,
+  accountColumnFilterStateFromQueryInput,
+  accountColumnFilterValues,
   accountFilterStateFromQueryInput,
+  accountFilterStateTouchesColumn,
+  accountMatchesColumnFilterState,
+  countSelectedAccountColumnFilterValues,
   filterAccounts,
+  hasAccountColumnFilters,
   hasAccountFilters,
+  normalizeAccountColumnFilterState,
   normalizeAccountFilterState,
+  parseAccountColumnFilterParams,
+  parseAccountFilterParams,
 } from "./account-filters.js";
 import type { AccountSummary } from "./schemas.js";
 import { SPACESHIP_CAPABILITIES } from "./status.js";
@@ -274,12 +288,11 @@ describe("account condition filtering", () => {
     });
   });
 
-  it("builds filter state from export query input with new conditions and legacy single values", () => {
+  it("builds condition state from query input without reading column-layer params", () => {
     expect(
       accountFilterStateFromQueryInput({
         match: "any",
         condition: ["provider:equals:spaceship", "account:startsWith:alpha"],
-        provider: "hostinger",
       }),
     ).toEqual({
       match: "any",
@@ -291,17 +304,256 @@ describe("account condition filtering", () => {
     expect(
       accountFilterStateFromQueryInput({
         match: "any",
-        provider: "spaceship",
-        status: "attention",
-        sync: "",
+        condition: ["provider:equals:hostinger"],
       }),
     ).toEqual({
       match: "all",
-      conditions: [
-        { field: "provider", operator: "equals", value: "spaceship" },
-        { field: "status", operator: "equals", value: "attention" },
-      ],
+      conditions: [{ field: "provider", operator: "equals", value: "hostinger" }],
     });
     expect(accountFilterStateFromQueryInput({})).toEqual({ match: "all", conditions: [] });
+  });
+});
+
+function columnState(state: AccountColumnFilterState): AccountColumnFilterState {
+  return normalizeAccountColumnFilterState(state);
+}
+
+function columnIds(
+  columnFilters: AccountColumnFilterState,
+  options: {
+    q?: string;
+    filter?: AccountFilterState;
+    skipFreshMinutes?: number;
+  } = {},
+): string[] {
+  return filterAccounts(
+    rows,
+    { q: options.q ?? "", filter: options.filter ?? state([]), columnFilters },
+    options.skipFreshMinutes ?? 60,
+    NOW,
+  ).map((item) => item.id);
+}
+
+function queryParams(entries: Record<string, string | string[]>) {
+  return {
+    get(name: string): string | null {
+      const value = entries[name];
+      if (value === undefined) return null;
+      return Array.isArray(value) ? (value[0] ?? null) : value;
+    },
+    getAll(name: string): string[] {
+      const value = entries[name];
+      if (value === undefined) return [];
+      return Array.isArray(value) ? [...value] : [value];
+    },
+  };
+}
+
+describe("account column filtering", () => {
+  it("parses repeated and single URL params with canonical order and ignores invalid values", () => {
+    const params = queryParams({
+      provider: ["openprovider", "spaceship", "bogus", "spaceship"],
+      status: ["attention", "unknown", "bogus"],
+      sync: ["paused", "fresh", "bad"],
+      accountId: [" a1 ", "a1", ""],
+      kind: "mock",
+    });
+    expect(parseAccountColumnFilterParams(params)).toEqual({
+      accountId: ["a1"],
+      provider: ["spaceship", "openprovider"],
+      status: ["unknown", "attention"],
+      sync: ["paused", "fresh"],
+    });
+    expect(parseAccountColumnFilterParams(queryParams({ provider: "", kind: "mock" }))).toEqual({});
+    expect(parseAccountColumnFilterParams(queryParams({ accountId: "x".repeat(81) }))).toEqual({});
+    expect(parseAccountFilterParams(params)).toEqual({ match: "all", conditions: [] });
+  });
+
+  it("normalizes column state, query values, URL updates and value helpers", () => {
+    const input = columnState({
+      accountId: [" b2 ", "a1", "a1", ""],
+      provider: ["openprovider", "spaceship", "spaceship", "bogus" as never],
+      status: ["attention", "normal", "bogus" as never],
+      sync: ["fresh", "paused"],
+    });
+    expect(input).toEqual({
+      accountId: ["b2", "a1"],
+      provider: ["spaceship", "openprovider"],
+      status: ["normal", "attention"],
+      sync: ["paused", "fresh"],
+    });
+    expect(accountColumnFilterQueryValues(input)).toEqual({
+      accountId: ["b2", "a1"],
+      provider: ["spaceship", "openprovider"],
+      status: ["normal", "attention"],
+      sync: ["paused", "fresh"],
+    });
+    expect(accountColumnFilterParamUpdates(input)).toEqual({
+      accountId: ["b2", "a1"],
+      provider: ["spaceship", "openprovider"],
+      status: ["normal", "attention"],
+      sync: ["paused", "fresh"],
+    });
+    expect(accountColumnFilterParamUpdates({})).toEqual({
+      accountId: undefined,
+      provider: undefined,
+      status: undefined,
+      sync: undefined,
+    });
+    expect(accountColumnFilterQueryValues({})).toEqual({});
+    expect(accountColumnFilterValues(input, "account")).toEqual(["b2", "a1"]);
+    expect(accountColumnFilterValues(input, "skipSync")).toEqual(["paused", "fresh"]);
+    expect(hasAccountColumnFilters(input)).toBe(true);
+    expect(hasAccountColumnFilters({})).toBe(false);
+    expect(countSelectedAccountColumnFilterValues(input)).toBe(8);
+    expect(
+      accountColumnFilterStateFromQueryInput({
+        provider: "openprovider",
+        status: ["attention", "bogus"],
+        accountId: "a1",
+        sync: "",
+      }),
+    ).toEqual({
+      accountId: ["a1"],
+      provider: ["openprovider"],
+      status: ["attention"],
+    });
+  });
+
+  it("matches field-level OR, cross-field AND, attention aggregation and fresh threshold", () => {
+    expect(columnIds({ provider: ["spaceship", "namesilo"] })).toEqual([
+      "s-normal",
+      "s-unknown",
+      "n-fresh",
+      "m-mock",
+    ]);
+    expect(columnIds({ provider: ["spaceship"], status: ["attention"] })).toEqual([]);
+    expect(columnIds({ status: ["attention"] })).toEqual(["h-auth", "o-error"]);
+    expect(columnIds({ status: ["normal", "unknown"] })).toEqual([
+      "s-normal",
+      "s-unknown",
+      "n-fresh",
+      "m-mock",
+    ]);
+    expect(columnIds({ sync: ["paused", "auth_blocked"] })).toEqual(["h-auth", "o-error"]);
+    expect(columnIds({ sync: ["fresh"] })).toEqual(["n-fresh"]);
+    expect(columnIds({ sync: ["fresh"] }, { skipFreshMinutes: 0 })).toEqual([]);
+    expect(columnIds({ accountId: ["o-error", "n-fresh"] })).toEqual(["o-error", "n-fresh"]);
+    expect(columnIds({ accountId: ["missing-id"] })).toEqual([]);
+    expect(
+      accountMatchesColumnFilterState(
+        rows[0] as (typeof rows)[number],
+        { provider: ["openprovider", "spaceship"] },
+        60,
+        NOW,
+      ),
+    ).toBe(true);
+  });
+
+  it("combines q, column layer and condition layer with AND and reports active filters", () => {
+    const filter = state([{ field: "status", operator: "equals", value: "normal" }]);
+    expect(columnIds({ provider: ["spaceship"] }, { filter })).toEqual(["s-normal", "m-mock"]);
+    expect(columnIds({ provider: ["spaceship"] }, { filter, q: "unknown" })).toEqual([]);
+    expect(
+      columnIds(
+        { provider: ["spaceship"] },
+        {
+          filter: state(
+            [
+              { field: "provider", operator: "equals", value: "spaceship" },
+              { field: "provider", operator: "equals", value: "namesilo" },
+            ],
+            "any",
+          ),
+        },
+      ),
+    ).toEqual(["s-normal", "s-unknown", "m-mock"]);
+    expect(
+      columnIds(
+        { provider: ["namesilo"] },
+        { filter: state([{ field: "provider", operator: "equals", value: "spaceship" }]) },
+      ),
+    ).toEqual([]);
+    expect(hasAccountFilters({ q: " ", filter: state([]), columnFilters: {} })).toBe(false);
+    expect(hasAccountFilters({ filter: state([]), columnFilters: { sync: ["paused"] } })).toBe(
+      true,
+    );
+  });
+
+  it("counts facets excluding only the current column while keeping q, conditions and other columns", () => {
+    const facets = accountColumnFilterFacets(
+      rows,
+      {
+        q: "",
+        filter: state([]),
+        columnFilters: { provider: ["spaceship"] },
+      },
+      60,
+      NOW,
+    );
+    expect(facets.account).toEqual({
+      "s-normal": 1,
+      "h-auth": 0,
+      "o-error": 0,
+      "s-unknown": 1,
+      "n-fresh": 0,
+      "m-mock": 1,
+    });
+    expect(facets.provider).toMatchObject({
+      spaceship: 3,
+      hostinger: 1,
+      openprovider: 1,
+      namesilo: 1,
+      wix: 0,
+      ultahost: 0,
+    });
+    expect(facets.status).toMatchObject({
+      normal: 2,
+      auth_failed: 0,
+      error: 0,
+      unknown: 1,
+      attention: 0,
+    });
+    expect(facets.skipSync).toMatchObject({
+      participating: 3,
+      paused: 0,
+      auth_blocked: 0,
+      fresh: 0,
+    });
+    const withCondition = accountColumnFilterFacets(
+      rows,
+      {
+        q: "",
+        filter: state([{ field: "status", operator: "equals", value: "attention" }]),
+        columnFilters: { sync: ["auth_blocked"] },
+      },
+      60,
+      NOW,
+    );
+    expect(withCondition.provider).toMatchObject({
+      spaceship: 0,
+      hostinger: 1,
+      openprovider: 0,
+      namesilo: 0,
+    });
+    expect(withCondition.skipSync).toMatchObject({
+      auth_blocked: 1,
+      paused: 1,
+      fresh: 0,
+      participating: 0,
+    });
+  });
+
+  it("detects overlapping condition fields and builds overlap notes", () => {
+    const filter = state([
+      { field: "account", operator: "contains", value: "space" },
+      { field: "sync", operator: "equals", value: "fresh" },
+    ]);
+    expect(accountFilterStateTouchesColumn(filter, "account")).toBe(true);
+    expect(accountFilterStateTouchesColumn(filter, "skipSync")).toBe(true);
+    expect(accountFilterStateTouchesColumn(filter, "provider")).toBe(false);
+    expect(accountColumnConditionOverlapNote("跳过全量")).toBe(
+      "条件筛选也在约束“跳过全量”字段，结果需同时满足两层条件。",
+    );
   });
 });

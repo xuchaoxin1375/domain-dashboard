@@ -367,10 +367,6 @@ export const exportQuerySchema = domainListQuerySchema.omit({ page: true, pageSi
 });
 export type ExportQuery = z.infer<typeof exportQuerySchema>;
 
-function dropEmptyLegacyEnum<T extends z.ZodType>(schema: T) {
-  return z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
-}
-
 const accountExportConditionSchema = z.string().superRefine((value, ctx) => {
   const message = validateAccountFilterCondition(value);
   if (message) {
@@ -387,9 +383,10 @@ export const accountExportQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   match: z.enum(ACCOUNT_FILTER_MATCHES).optional(),
   condition: accountConditionQuery,
-  provider: dropEmptyLegacyEnum(z.enum(PROVIDERS)),
-  status: dropEmptyLegacyEnum(z.enum(ACCOUNT_STATUS_FILTER_VALUES)),
-  sync: dropEmptyLegacyEnum(z.enum(ACCOUNT_SYNC_FILTER_VALUES)),
+  accountId: repeatableQuery(id),
+  provider: repeatableQuery(z.enum(PROVIDERS)),
+  status: repeatableQuery(z.enum(ACCOUNT_STATUS_FILTER_VALUES)),
+  sync: repeatableQuery(z.enum(ACCOUNT_SYNC_FILTER_VALUES)),
   sort: z.union([z.enum(ACCOUNT_SORTS), z.literal("")]).default("provider"),
   order: z.union([z.enum(SORT_ORDERS), z.literal("")]).default("asc"),
 });

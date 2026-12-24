@@ -1,6 +1,6 @@
 # 账号页 Cloudflare 风格条件筛选设计
 
-- 状态：Implemented（2026-12-24 用户确认规格并纳入 T-05；实现、隔离验证、用户验收与生产 8765 同模式重启加载最新构建均已完成；2026-12-24 通用条件核心与 `FilterConditionsPanel`/`FilterConditionChips` 已抽为共享可复用原语并由账号页与域名双入口共用，账号页行为/URL/导出保持不变，见 [双筛选入口设计](dual-filter-entry.md) 与 [SPEC-0036](../specs/0036-dual-filter-entry.md)）
+- 状态：Implemented（2026-12-24 用户确认规格并纳入 T-05；实现、隔离验证、用户验收与生产 8765 同模式重启加载最新构建均已完成；2026-12-24 通用条件核心与 `FilterConditionsPanel`/`FilterConditionChips` 已抽为共享可复用原语并由账号页与域名双入口共用，账号页条件层行为保持；2026-12-24 按 [SPEC-0038](../specs/0038-account-dual-filter-entry.md) 升级为双入口高标准：保留本 Cloudflare 条件层，新增 Excel 列头漏斗层（账号/注册商/连接状态/跳过全量），旧单值 `provider/status/sync` 链接改由列头层承接且结果等价，条件层只解析 `condition`/`match`，详见 [账号列表双筛选入口设计](account-dual-filter-entry.md)）
 - 日期：2026-12-24
 - 关联：[SPEC-0034：账号页 Cloudflare 风格条件筛选](../specs/0034-account-cloudflare-filters.md)、[前端表格设计与开发规范](frontend-table-design.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 规范依据：`admin-console-design` 技能的 `references/cloudflare-filter.md`（Cloudflare 筛选器标准）与 `references/table-operation-styles.md`（表格数据操作风格）；完整版参考实现为技能内的 `assets/sources/fable5.1-high/src/components/filter/FiltersPanel.tsx` 与 `filterModel.ts`
@@ -18,12 +18,12 @@
 
 - 账号页采用 Cloudflare 完整版筛选形态：工具栏一个 `筛选` 按钮打开锚定面板，用户通过“字段 / 操作符 / 值”条件行构造多条件筛选；生效后在工具栏下方显示可编辑、可逐条移除、可全部清除的条件 chips，以及两行以上条件时的匹配方式（全部满足 AND / 任一满足 OR）。
 - 草稿与生效状态分离：打开面板编辑草稿不改变表格、URL、chips 与计数；点击 `应用筛选` 才一次写入 URL/查询并回到第 1 页；关闭、Esc、点击外部丢弃草稿；chips 文本点击编辑对应条件，chip 移除按钮与面板 `清除全部` 立即生效。
-- 账号表保持原有排序、列宽/列顺序、选择/批量、分页与导出协议；表头只保留排序、帮助/状态说明与列宽把手，不再新增列头漏斗。账号页移除 Mock/账号类型展示与筛选入口，默认呈现真实数据。
+- 账号表保持原有排序、列宽/列顺序、选择/批量、分页与导出协议；表头原先只保留排序、帮助/状态说明与列宽把手；2026-12-24 按 SPEC-0038 为 `账号 / 注册商 / 连接状态 / 跳过全量` 4 列补齐 32px 列头漏斗与值筛气泡（其余列仍无漏斗，见 [账号列表双筛选入口设计](account-dual-filter-entry.md)）。账号页移除 Mock/账号类型展示与筛选入口，默认呈现真实数据。
 - 窄屏（视口 ≤640px 或面板可用宽度不足）使用同一套条件行与底栏，但条件行重排为两行布局，值控件不被压缩；不使用 Excel 风格底部抽屉与左滑。
 
 ## 非目标
 
-- 不复刻 Excel 列头漏斗、值清单、出现次数、全选/反选/“仅看此项”、底部抽屉、左滑防漏色；本设计确认撤销此前的 Excel 轻量版账号筛选方向。
+- 不复刻 Excel 底部抽屉、左滑防漏色与电子表格专有能力；2026-12-24 按 SPEC-0038 已为 4 个可筛选列新增 Excel 轻量版列头值筛层（列头漏斗、值清单、出现次数、全选/反选/“仅看此项”），与条件层按 AND 叠加，详见 [账号列表双筛选入口设计](account-dual-filter-entry.md)。
 - 不实现 Cloudflare 完整字段构建器以外的数值/日期/范围操作符，不做分组嵌套条件（仅全局 AND/OR），不新增服务端 facets 接口或账号列表服务端分页。
 - 不改变账号数据模型、导出列/文件名/响应格式、注册商适配器、同步任务、CSV 配置导入、Mock 后端能力与数据库结构；不重新引入账号页 Mock 入口。
 - 不更改域名页现有列头筛选入口与交互模型；共享 `FilterOptionList` 的桌面悬停推开计数修复作为 T-05 纳入并回归域名表列头筛选（行内展开 0→58px、6px 间距、计数保持可见、reduced-motion 收敛、触屏不常显）。
@@ -53,8 +53,8 @@
   - `/accounts?condition=provider%3Aequals%3Aspaceship&condition=status%3Aequals%3Anormal&page=1`（等价于解码后的 `condition=provider:equals:spaceship&condition=status:equals:normal`）
   - `/accounts?condition=account%3Acontains%3Aalpha&condition=sync%3Aequals%3Afresh&match=any&page=1`
 - 值的第一个、第二个冒号用于分隔字段与操作符，后续冒号属于值（如 `account:contains:a:b` 的值为 `a:b`）；未知字段/操作符/枚举值、空值、超长值与超过 5 条的额外条件在 URL 解析时忽略；未知 `match` 回退 `all`。
-- 兼容旧账号链接：当 URL 没有 `condition` 参数时，旧单值 `provider`、`status`、`sync` 参数映射为对应的 `equals` 条件（`match=all`），旧 `kind` 参数因移除账号类型/Mock 入口而忽略；`q`、`sort`、`order`、`page`、`pageSize` 语义不变。应用、清除、移除 chip 时写入规范 `condition`/`match` 并移除旧 `provider`/`kind`/`status`/`sync` 参数，重置 `page=1` 且保留 `q`/排序/每页条数。
-- `GET /api/v1/export/accounts.csv|xlsx`：新增 `match` 与可重复 `condition` 查询参数，严格校验：格式错误、未知字段/操作符、非法枚举值、空值、超长值、超过 5 条或非法 `match` 返回 `400 VALIDATION_ERROR`；省略 `condition` 时兼容旧单值 `provider`/`status`/`sync` 映射为 `equals` 条件，旧 `kind` 参数不再支持。导出仍调用共享 `filterAccounts({ q, filter }, skipFreshMinutes)` 与排序函数，结果与账号页一致；响应格式、16 列、文件名与缓存头不变；OpenAPI 快照与 `docs/design/api-contract.md` 同步更新。
+- 兼容旧账号链接：旧单值 `provider`、`status`、`sync` 参数现由 Excel 列头层承接（重复参数与单值等价，筛选结果与旧 `equals` 条件映射一致），旧 `kind` 参数仍忽略；`condition`/`match` 只表示条件层，与列头层按 AND 叠加，`q`、`sort`、`order`、`page`、`pageSize` 语义不变。条件层写入/清除只写规范 `condition`/`match` 并重置 `page=1`，不删除列头参数、`q`、排序与每页条数；列头层写入/清除只写对应列参数且保留条件层。
+- `GET /api/v1/export/accounts.csv|xlsx`：保留 `match` 与可重复 `condition` 查询参数（严格校验：格式错误、未知字段/操作符、非法枚举值、空值、超长值、超过 5 条或非法 `match` 返回 `400 VALIDATION_ERROR`），并按 SPEC-0038 增加重复 `accountId`/`provider`/`status`/`sync` 列头层参数（兼容单值、空值忽略、非法枚举/超过 80 字符的账号 ID 返回 400，旧 `kind` 忽略）。导出调用共享 `filterAccounts` 同时应用 `q`、列头层与条件层及 `skipFreshMinutes` 与排序函数，结果与账号页当前筛选/排序一致；响应格式、16 列、文件名与缓存头不变；OpenAPI 快照与 `docs/design/api-contract.md` 同步更新。
 
 ## Mock 数据处理
 

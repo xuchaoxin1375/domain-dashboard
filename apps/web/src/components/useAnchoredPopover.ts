@@ -41,7 +41,16 @@ export function useAnchoredPopover({
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    const container = panel.offsetParent instanceof HTMLElement ? panel.offsetParent : null;
+    const offsetParent = panel.offsetParent;
+    // 只有真正的定位祖先才按容器内绝对坐标计算；body/静态祖先会让绝对定位参照
+    // 初始包含块而不是页面容器，改为视口 fixed 坐标避免气泡跑到视口外。
+    const container =
+      offsetParent instanceof HTMLElement &&
+      offsetParent !== document.body &&
+      offsetParent !== document.documentElement &&
+      getComputedStyle(offsetParent).position !== "static"
+        ? offsetParent
+        : null;
     let frame = 0;
 
     const updatePosition = () => {

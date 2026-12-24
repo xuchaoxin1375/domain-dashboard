@@ -47,5 +47,21 @@ describe("account table profile columns", () => {
       { key: "name", label: "账号名称", width: 152, min: 128, max: 260 },
       { key: "externalId", label: "外部 ID", width: 140, min: 120, max: 260 },
     ]);
+    expect(
+      ACCOUNT_TABLE_COLUMNS.filter((column) =>
+        ["account", "provider", "status", "skipSync"].includes(column.key),
+      ),
+    ).toEqual([
+      { key: "account", label: "账号", width: 200, min: 180, max: 360, required: true },
+      { key: "provider", label: "注册商", width: 148, min: 140, max: 220, required: true },
+      { key: "status", label: "连接状态", width: 156, min: 148, max: 200, required: true },
+      { key: "skipSync", label: "跳过全量", width: 156, min: 148, max: 180 },
+    ]);
+    // 带 32px 列头漏斗的列需要额外容纳漏斗命中区与把手安全区。
+    for (const column of ACCOUNT_TABLE_COLUMNS.filter((item) =>
+      ["account", "provider", "status", "skipSync"].includes(item.key),
+    )) {
+      expect(column.min).toBeGreaterThanOrEqual(headerFitWidth(column.label) + 60);
+    }
   });
 });

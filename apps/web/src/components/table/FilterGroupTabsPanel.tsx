@@ -22,6 +22,7 @@ export interface FilterGroupTab {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  notice?: string;
 }
 
 /**
@@ -134,6 +135,7 @@ export function FilterGroupTabsPanel({
             loading={group.loading}
             error={group.error}
             onRetry={group.onRetry}
+            notice={group.notice}
           />
         </div>
       ))}

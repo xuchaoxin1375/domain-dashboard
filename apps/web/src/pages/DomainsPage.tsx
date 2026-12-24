@@ -35,6 +35,7 @@ import {
   useStats,
 } from "../api/queries.js";
 import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
+import { Chip } from "../components/Chip.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
 import { DomainDrawer } from "../components/DomainDrawer.js";
@@ -1796,26 +1797,5 @@ export function DomainsPage() {
         </div>
       </Dialog>
     </div>
-  );
-}
-
-function Chip({
-  label,
-  value,
-  title,
-  onRemove,
-}: {
-  label: string;
-  value: string;
-  title?: string;
-  onRemove: () => void;
-}) {
-  return (
-    <span className="chip" title={title ?? `${label}：${value}`}>
-      {label}：{value}
-      <button type="button" aria-label={`移除筛选 ${label}`} onClick={onRemove}>
-        <Icon name="x" size={11} />
-      </button>
-    </span>
   );
 }

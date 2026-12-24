@@ -1,6 +1,6 @@
 # 域名列表双筛选入口与可复用筛选原语设计
 
-- 状态：Implemented（2026-12-24 用户确认设计与规格；T-01..T-05 实现、隔离 45/45 走查、生产 8765 同模式重启加载最新构建与用户验收均通过）
+- 状态：Implemented（2026-12-24 用户确认设计与规格；T-01..T-05 实现、隔离 45/45 走查、生产 8765 同模式重启加载最新构建与用户验收均通过；2026-12-24 按 [SPEC-0038](../specs/0038-account-dual-filter-entry.md) 将账号页也升级为双入口高标准，复用本页抽出的筛选原语并在账号页落地列头/分组层，详见 [账号列表双筛选入口设计](account-dual-filter-entry.md)）
 - 日期：2026-12-24
 - 关联：[域名列表列头多选筛选设计](domain-column-filters.md)、[域名筛选器统一搜索与全选/反选设计](domain-filter-search-bulk.md)、[域名筛选器固定外框与图标化操作布局设计](filter-popover-fixed-frame.md)、[账号页 Cloudflare 风格条件筛选设计](account-cloudflare-filters.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[前端表格设计与开发规范](frontend-table-design.md)、[表格组件说明](../../apps/web/src/components/table/README.md)、[API 契约](api-contract.md)、[SPEC-0036](../specs/0036-dual-filter-entry.md)
 - 标准套餐：skills `admin-console-design` 新增 `references/filter-presets.md`，预设三档套餐：普通标准（默认 Excel 轻量版）、双入口高标准（Cloudflare 完整版 + Excel 轻量版）、仅 Cloudflare 完整版。
@@ -10,7 +10,7 @@
 | 类型 | 参考实现 / 共享原语 | 本次复用与差异 |
 | --- | --- | --- |
 | 参考实现 | 域名页 `DomainsPage.tsx`、`DomainTable.tsx`、`ColumnFilterPopover.tsx`、`FilterOptionList.tsx`、`FilterOptionRow.tsx`、`FilterPopoverFooter.tsx`、`DomainFilterPanel.tsx` | 保留现有 4 个列头值筛字段、即时生效、固定外框气泡、窄屏字段页签面板、行悬停“仅看此项”和导出计数；在此之上增加 Cloudflare 条件层与统一摘要 |
-| 参考实现 | 账号页 `AccountsPage.tsx`、`FilterConditionsPanel.tsx`、`FilterConditionChips.tsx`、`apps/web/src/lib/account-filters.ts`、`packages/shared/src/account-filters.ts` | 抽出通用条件状态与通用面板/chips，账号页改用通用原语但保持现有 CF 完整版行为、URL/API 与视觉不变；账号页不增加 Excel 列头筛选 |
+| 参考实现 | 账号页 `AccountsPage.tsx`、`FilterConditionsPanel.tsx`、`FilterConditionChips.tsx`、`apps/web/src/lib/account-filters.ts`、`packages/shared/src/account-filters.ts` | 抽出通用条件状态与通用面板/chips，账号页改用通用原语并保持条件层行为、URL/API 与视觉不变；SPEC-0036 时账号页不增加 Excel 列头筛选，2026-12-24 起由 SPEC-0038 升级为双入口高标准（见 [账号列表双筛选入口设计](account-dual-filter-entry.md)） |
 | 复用外壳与样式 | `AnchoredPopover`、`useAnchoredPopover`、`.popover-panel`、`.popover-arrow`、`.popover-body`、`.panel-actions`、`.filter-condition-*`、`.filter-option-*`、`.chip`、`.chips-row`、`.th-filter` | 双入口共用同一锚定三段式外壳与现有条件行/值清单样式；仅新增少量层级说明样式（如 `.filter-layer-note`），不新增近似表格或私有单元格样式 |
 | 复用表格协议 | `.data-table`、`ResizableColgroup`、`ColumnResizer`、`useColumnOrderDrag`、`DisplayPanel`、`TablePagination`、`TableScrollbar`、填充列与粘性选择/操作列 | 不改表体、列宽、排序、分页、选择与吸底表尾协议；只增加工具栏入口、chips 摘要与气泡交互 |
 | 复用数据层 | `domainFilterQuerySchema`、`domainListQuerySchema`、`exportQuerySchema`、`readDomainFilters`、`domainWhere`、`getDomainFacets`、`matchesDomainClientFilters`、`queryString` | 在现有域名查询参数上增加 `condition`/`match` 条件层；列表、分面计数、统计、导出与客户端“仅看已选”共用同一层叠语义 |
@@ -29,7 +29,7 @@
 ## 非目标
 
 - 不替换或弱化域名页现有 Excel 轻量版列头值筛；不把普通标准默认改为 Cloudflare 完整版。
-- 不在账号页增加 Excel 列头值筛或其他第二入口；账号页保持仅 Cloudflare 完整版。
+- 不在本次域名为中心的改动中调整账号页筛选入口（历史范围）；2026-12-24 随后按 SPEC-0038 将账号页升级为双入口高标准，账号页字段/URL 细节见 [账号列表双筛选入口设计](account-dual-filter-entry.md)。
 - 不新增域名可选列/属性条件字段（如自动续费、锁定、隐私、名称服务器、最后同步、TLD 等）；本轮条件字段限定为下文 6 个，后续通过字段配置扩展，不改变分层模型。
 - 不复刻 Excel 完整版的颜色/条件格式、重复项/唯一项、协作可见性等电子表格专有能力。
 - 不改变域名表列宽、列顺序、显隐、排序、分页、选择/批量操作、吸底横向滚动条、右键菜单、详情抽屉或导出文件列/格式。
@@ -44,7 +44,7 @@
 | 双入口高标准：Cloudflare 完整版 + Excel 轻量版 | 普通标准层保留；工具栏增加 CF 条件层（纵向下拉、字段/操作符/值、草稿/应用） | 列多需横滚且同时需要全量字段/多条件串联与可见列快速值筛的宽表 | 两层按 AND 叠加；统一摘要/chips/计数/清除；URL/API 同时表达两层；工作流与验收成本更大，仅在双侧需求明确时启用 |
 | 仅 Cloudflare 完整版 | 工具栏筛选按钮 + 锚定三段式条件面板；表头仅排序/帮助/列宽 | 需要动态字段/操作符/值、文本操作符或多条件串联，且不需要列头值清单的表 | 草稿/应用分离；chips 可编辑/移除/清除；不叠加列头漏斗；账号页为当前落地参考 |
 
-普通表默认采用 Excel 轻量版；域名页是双入口高标准的首个落地页；账号页沿用仅 Cloudflare 完整版。三档套餐及其验收清单在 skills 中统一维护，项目内组件说明只记录实现接口与示例。
+普通表默认采用 Excel 轻量版；域名页是双入口高标准的首个落地页，2026-12-24 起账号页也按 SPEC-0038 使用双入口高标准（4 列漏斗 + 条件层）；仅 Cloudflare 完整版保留给不需要列头值清单的动态条件表。三档套餐及其验收清单在 skills 中统一维护，项目内组件说明只记录实现接口与示例。
 
 ## 域名页字段与分层语义
 
@@ -183,7 +183,7 @@ sequenceDiagram
 - **通用条件核心 + 字段配置（采用）** vs 域名/账号各自复制一套：通用 shared 模型与面板/chips 减少重复与漂移，确保两种页面与客户端/服务端共享解析、摘要与匹配语义；账号页行为作为回归保护。代价是一次有边界的重构，需补账号与域名共同测试。
 - **域名条件字段首期 6 个（采用）** vs 纳入所有可选列属性：先覆盖域名文本（唯一文本操作符）、既有 4 个枚举维度与到期时间，全部可映射到现有 SQL 与客户端语义；自动续费/锁定/隐私存在注册商未知与并发 Wix 元数据差异，最后同步/名称服务器/NS 表达复杂，先不纳入，保留字段配置扩展点。
 - **API 严格 / URL 宽松（采用）**：页面 URL 可含旧参数、未知字段或用户手改内容，客户端忽略非法项并规范化；服务端 API 对非法 `condition`/`match` 返回 400，避免导出与列表使用不同规则；与账号导出严格校验一致。
-- **普通标准默认 Excel；双入口为可选高标准**：避免所有表都承担双入口工作流成本；域名页作为宽表双入口参考，账号页保留仅 CF 完整版。
+- **普通标准默认 Excel；双入口为可选高标准**：避免所有表都承担双入口工作流成本；域名页作为宽表双入口参考；账号页最初保留仅 CF 完整版，后按 SPEC-0038 用户确认升级为双入口高标准。
 
 ## 失败与回滚
 

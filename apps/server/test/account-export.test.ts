@@ -445,8 +445,11 @@ describe("account export routes", () => {
     ).join("&");
     for (const query of [
       "provider=bogus",
-      "provider=spaceship&provider=openprovider",
+      "provider=spaceship&provider=bogus",
+      `accountId=${"x".repeat(81)}`,
+      `accountId=acct-op&accountId=${"x".repeat(81)}`,
       "status=bogus",
+      "status=attention&status=bogus",
       "sync=bogus",
       "match=bogus",
       "match=",
@@ -527,10 +530,20 @@ describe("account export routes", () => {
     expect(await ids(`${condition("provider:equals:openprovider")}&sync=fresh`)).toEqual([
       "acct-op",
     ]);
-    // 存在 condition 时忽略旧单值参数（status=attention 若生效会得到空结果）。
-    expect(await ids(`${condition("provider:equals:openprovider")}&status=attention`)).toEqual([
+    // 两层按 AND 叠加：列头层与条件层同时约束，不再忽略列头参数。
+    expect(await ids(`${condition("provider:equals:openprovider")}&status=attention`)).toEqual([]);
+    expect(await ids("provider=openprovider&status=attention")).toEqual([]);
+    expect(await ids("provider=openprovider&provider=spaceship")).toEqual([
       "acct-op",
+      "acct-space",
     ]);
+    expect(await ids("status=attention&status=unknown")).toEqual(["acct-space"]);
+    expect(await ids("sync=fresh&sync=paused")).toEqual(["acct-mock", "acct-op"]);
+    expect(await ids("accountId=acct-space&accountId=acct-op")).toEqual(["acct-op", "acct-space"]);
+    expect(
+      await ids(`${condition("status:equals:attention")}&accountId=acct-op&accountId=acct-space`),
+    ).toEqual(["acct-space"]);
+    expect(await ids("provider=openprovider&status=normal")).toEqual(["acct-op"]);
     expect(await ids("q=OP+STUDIO")).toEqual(["acct-op"]);
     expect(await ids("q=login-space")).toEqual(["acct-space"]);
     expect(await ids("q=7001")).toEqual(["acct-op"]);

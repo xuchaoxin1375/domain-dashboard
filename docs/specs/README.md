@@ -86,3 +86,4 @@
 | [SPEC-0035](0035-wix-premium-assets.md) | Wix 账号域名资产自动发现与到期续费接入 | Implemented | 2026-12-24 | [设计说明](../design/wix-premium-assets.md) |
 | [SPEC-0036](0036-dual-filter-entry.md) | 域名列表双筛选入口与可复用筛选原语 | Implemented | 2026-12-24 | [设计说明](../design/dual-filter-entry.md) |
 | [SPEC-0037](0037-domain-list-registry-nameservers.md) | 域名列表注册局名称服务器兜底与缓存 | Implemented | 2026-12-24 | [设计说明](../design/domain-list-registry-nameservers.md) |
+| [SPEC-0038](0038-account-dual-filter-entry.md) | 账号列表双筛选入口（双入口高标准） | Implemented | 2026-12-24 | [设计说明](../design/account-dual-filter-entry.md) |

@@ -1,5 +1,6 @@
 import {
   type AccountSummary,
+  accountColumnFilterStateFromQueryInput,
   accountExportQuerySchema,
   accountFilterStateFromQueryInput,
   exportQuerySchema,
@@ -107,11 +108,18 @@ function accountsForQuery(
   const filter = accountFilterStateFromQueryInput({
     match: query.match,
     condition: query.condition,
+  });
+  const columnFilters = accountColumnFilterStateFromQueryInput({
+    accountId: query.accountId,
     provider: query.provider,
     status: query.status,
     sync: query.sync,
   });
-  const filtered = filterAccounts(accounts, { q: query.q ?? "", filter }, skipFreshMinutes);
+  const filtered = filterAccounts(
+    accounts,
+    { q: query.q ?? "", filter, columnFilters },
+    skipFreshMinutes,
+  );
   return sortAccounts(
     filtered,
     query.sort === "" ? "provider" : query.sort,

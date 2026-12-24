@@ -196,49 +196,19 @@ function readAllParams(params: AccountQueryParams, key: string): string[] {
   return value === null ? [] : [value];
 }
 
-function legacyConditionsFromParams(params: AccountQueryParams): AccountFilterCondition[] {
-  const conditions: AccountFilterCondition[] = [];
-  const fields: Array<{
-    field: "provider" | "status" | "sync";
-    options: readonly AccountFilterOption[];
-  }> = [
-    { field: "provider", options: ACCOUNT_FILTER_FIELD_MAP.provider.options },
-    { field: "status", options: ACCOUNT_FILTER_FIELD_MAP.status.options },
-    { field: "sync", options: ACCOUNT_FILTER_FIELD_MAP.sync.options },
-  ];
-  for (const { field, options } of fields) {
-    const seen = new Set<string>();
-    for (const raw of readAllParams(params, field)) {
-      const value = raw.trim();
-      if (!value || seen.has(value)) continue;
-      if (!options.some((option) => option.value === value)) continue;
-      seen.add(value);
-      conditions.push({ field, operator: "equals", value });
-      if (conditions.length >= MAX_ACCOUNT_FILTER_CONDITIONS) return conditions;
-    }
-  }
-  return conditions;
-}
-
 /**
- * 从 URL 读取账号条件筛选（宽松模式）：新 condition 参数优先；没有 condition 时
- * 兼容旧单值 provider/status/sync（映射为 equals 条件），旧 kind 及非法项忽略。
+ * 从 URL 读取账号 Cloudflare 条件层（宽松模式）：只解析 condition 与 match。
+ * 旧单值 provider/status/sync 已由列头层承接，由 parseAccountColumnFilterParams 解析。
  */
 export function parseAccountFilterParams(params: AccountQueryParams): AccountFilterState {
   const rawConditions = readAllParams(params, "condition");
-  if (rawConditions.length > 0) {
-    return filterConditionStateFromQueryInput(
-      {
-        condition: rawConditions,
-        match: params.get("match") ?? undefined,
-      },
-      ACCOUNT_FILTER_SPEC,
-    );
-  }
-  return normalizeAccountFilterState({
-    match: "all",
-    conditions: legacyConditionsFromParams(params),
-  });
+  return filterConditionStateFromQueryInput(
+    {
+      condition: rawConditions,
+      match: params.get("match") ?? undefined,
+    },
+    ACCOUNT_FILTER_SPEC,
+  );
 }
 
 export interface AccountFilterQueryValues {
@@ -259,81 +229,330 @@ export function serializeAccountFilterParams(state: AccountFilterState): Account
 export interface AccountFilterParamUpdates {
   condition: string[];
   match: "any" | undefined;
-  provider: undefined;
-  kind: undefined;
-  status: undefined;
-  sync: undefined;
 }
 
-/** 应用/移除/清除条件时写入的 URL 参数集合；显式删除旧单值参数与 kind。 */
+/** 应用/移除/清除条件层时写入的 URL 参数集合；不触碰列头层、搜索与排序分页参数。 */
 export function accountFilterParamUpdates(state: AccountFilterState): AccountFilterParamUpdates {
   const values = accountFilterQueryValues(state);
   return {
     condition: values.condition,
     match: values.match,
-    provider: undefined,
-    kind: undefined,
-    status: undefined,
-    sync: undefined,
   };
 }
 
-export interface AccountFilterQueryInput extends FilterConditionQueryInput {
+/** 从已校验的查询输入生成规范化条件状态（只解析 condition/match）。 */
+export function accountFilterStateFromQueryInput(
+  input: FilterConditionQueryInput,
+): AccountFilterState {
+  return filterConditionStateFromQueryInput(
+    { condition: input.condition, match: input.match },
+    ACCOUNT_FILTER_SPEC,
+  );
+}
+
+export const ACCOUNT_COLUMN_FILTERS = [
+  {
+    key: "account",
+    param: "accountId",
+    columnLabel: "账号",
+    chipLabel: "账号",
+    conditionField: "account",
+  },
+  {
+    key: "provider",
+    param: "provider",
+    columnLabel: "注册商",
+    chipLabel: "注册商",
+    conditionField: "provider",
+  },
+  {
+    key: "status",
+    param: "status",
+    columnLabel: "连接状态",
+    chipLabel: "连接状态",
+    conditionField: "status",
+  },
+  {
+    key: "skipSync",
+    param: "sync",
+    columnLabel: "跳过全量",
+    chipLabel: "跳过全量",
+    conditionField: "sync",
+  },
+] as const;
+
+export type AccountColumnFilterMetadata = (typeof ACCOUNT_COLUMN_FILTERS)[number];
+export type AccountColumnFilterKey = AccountColumnFilterMetadata["key"];
+export type AccountColumnFilterParamKey = AccountColumnFilterMetadata["param"];
+
+export interface AccountColumnFilterState {
+  accountId?: string[];
+  provider?: ProviderId[];
+  status?: AccountStatusFilter[];
+  sync?: AccountSyncFilter[];
+}
+
+export const EMPTY_ACCOUNT_COLUMN_FILTER_STATE: AccountColumnFilterState = {};
+
+export const ACCOUNT_CONDITION_PANEL_COLUMN_OVERLAP_NOTE =
+  "列筛选也会同时生效，结果需同时满足列筛选与条件筛选。";
+
+export function accountColumnConditionOverlapNote(columnLabel: string): string {
+  return `条件筛选也在约束“${columnLabel}”字段，结果需同时满足两层条件。`;
+}
+
+export function isAccountColumnFilterKey(value: string): value is AccountColumnFilterKey {
+  return ACCOUNT_COLUMN_FILTERS.some((meta) => meta.key === value);
+}
+
+export function getAccountColumnFilter(key: AccountColumnFilterKey): AccountColumnFilterMetadata {
+  const found = ACCOUNT_COLUMN_FILTERS.find((meta) => meta.key === key);
+  if (!found) throw new Error(`Unknown account column filter: ${key}`);
+  return found;
+}
+
+export function accountColumnFilterParamKey(
+  key: AccountColumnFilterKey,
+): AccountColumnFilterParamKey {
+  return getAccountColumnFilter(key).param;
+}
+
+export function accountColumnFilterConditionField(key: AccountColumnFilterKey): AccountFilterField {
+  return getAccountColumnFilter(key).conditionField;
+}
+
+interface AccountColumnFilterStateInput {
+  accountId?: readonly string[];
+  provider?: readonly string[];
+  status?: readonly string[];
+  sync?: readonly string[];
+}
+
+function normalizeEnumValues<T extends string>(
+  values: readonly string[] | undefined,
+  order: readonly T[],
+): T[] | undefined {
+  if (!values || values.length === 0) return undefined;
+  const present = new Set<string>();
+  for (const raw of values) {
+    if (typeof raw !== "string") continue;
+    const value = raw.trim();
+    if (value && (order as readonly string[]).includes(value)) present.add(value);
+  }
+  const ordered = order.filter((value) => present.has(value));
+  return ordered.length > 0 ? ordered : undefined;
+}
+
+function normalizeAccountIdValues(values: readonly string[] | undefined): string[] | undefined {
+  if (!values || values.length === 0) return undefined;
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    if (typeof raw !== "string") continue;
+    const value = raw.trim();
+    if (!value || value.length > 80 || seen.has(value)) continue;
+    seen.add(value);
+    result.push(value);
+  }
+  return result.length > 0 ? result : undefined;
+}
+
+function normalizeAccountColumnFilterStateInput(
+  input: AccountColumnFilterStateInput,
+): AccountColumnFilterState {
+  const accountId = normalizeAccountIdValues(input.accountId);
+  const provider = normalizeEnumValues(input.provider, PROVIDERS);
+  const status = normalizeEnumValues(input.status, ACCOUNT_STATUS_FILTER_VALUES);
+  const sync = normalizeEnumValues(input.sync, ACCOUNT_SYNC_FILTER_VALUES);
+  const normalized: AccountColumnFilterState = {};
+  if (accountId) normalized.accountId = accountId;
+  if (provider) normalized.provider = provider;
+  if (status) normalized.status = status;
+  if (sync) normalized.sync = sync;
+  return normalized;
+}
+
+export function normalizeAccountColumnFilterState(
+  state: AccountColumnFilterState,
+): AccountColumnFilterState {
+  return normalizeAccountColumnFilterStateInput(state);
+}
+
+export function parseAccountColumnFilterParams(
+  params: AccountQueryParams,
+): AccountColumnFilterState {
+  return normalizeAccountColumnFilterStateInput({
+    accountId: readAllParams(params, "accountId"),
+    provider: readAllParams(params, "provider"),
+    status: readAllParams(params, "status"),
+    sync: readAllParams(params, "sync"),
+  });
+}
+
+export interface AccountColumnFilterQueryInput {
+  accountId?: string | readonly string[];
   provider?: string | readonly string[];
   status?: string | readonly string[];
   sync?: string | readonly string[];
 }
 
-function asValueList(value: string | readonly string[] | undefined): string[] {
+function asStringList(value: string | readonly string[] | undefined): string[] {
   if (value === undefined) return [];
   return typeof value === "string" ? [value] : [...value];
 }
 
-function legacyConditionsFromInput(input: AccountFilterQueryInput): AccountFilterCondition[] {
-  const conditions: AccountFilterCondition[] = [];
-  const fields: Array<{
-    field: "provider" | "status" | "sync";
-    options: readonly AccountFilterOption[];
-    raw: string | readonly string[] | undefined;
-  }> = [
-    { field: "provider", options: ACCOUNT_FILTER_FIELD_MAP.provider.options, raw: input.provider },
-    { field: "status", options: ACCOUNT_FILTER_FIELD_MAP.status.options, raw: input.status },
-    { field: "sync", options: ACCOUNT_FILTER_FIELD_MAP.sync.options, raw: input.sync },
-  ];
-  for (const { field, options, raw } of fields) {
-    const seen = new Set<string>();
-    for (const entry of asValueList(raw)) {
-      const value = entry.trim();
-      if (!value || seen.has(value)) continue;
-      if (!options.some((option) => option.value === value)) continue;
-      seen.add(value);
-      conditions.push({ field, operator: "equals", value });
-      if (conditions.length >= MAX_ACCOUNT_FILTER_CONDITIONS) return conditions;
-    }
-  }
-  return conditions;
+export function accountColumnFilterStateFromQueryInput(
+  input: AccountColumnFilterQueryInput,
+): AccountColumnFilterState {
+  return normalizeAccountColumnFilterStateInput({
+    accountId: asStringList(input.accountId),
+    provider: asStringList(input.provider),
+    status: asStringList(input.status),
+    sync: asStringList(input.sync),
+  });
 }
 
-/** 从已校验的导出查询输入生成规范化条件状态（兼容旧单值参数）。 */
-export function accountFilterStateFromQueryInput(
-  input: AccountFilterQueryInput,
-): AccountFilterState {
-  if (input.condition !== undefined) {
-    return filterConditionStateFromQueryInput(
-      { condition: input.condition, match: input.match },
-      ACCOUNT_FILTER_SPEC,
-    );
+export interface AccountColumnFilterQueryValues {
+  accountId?: string[];
+  provider?: ProviderId[];
+  status?: AccountStatusFilter[];
+  sync?: AccountSyncFilter[];
+}
+
+/** 生成导出用的规范查询值（只包含已生效字段）。 */
+export function accountColumnFilterQueryValues(
+  state: AccountColumnFilterState,
+): AccountColumnFilterQueryValues {
+  const normalized = normalizeAccountColumnFilterState(state);
+  const values: AccountColumnFilterQueryValues = {};
+  if (normalized.accountId) values.accountId = normalized.accountId;
+  if (normalized.provider) values.provider = normalized.provider;
+  if (normalized.status) values.status = normalized.status;
+  if (normalized.sync) values.sync = normalized.sync;
+  return values;
+}
+
+export interface AccountColumnFilterParamUpdates {
+  accountId: string[] | undefined;
+  provider: ProviderId[] | undefined;
+  status: AccountStatusFilter[] | undefined;
+  sync: AccountSyncFilter[] | undefined;
+}
+
+/** 写入 URL 的参数集合：未生效字段为 undefined，用于删除对应重复参数。 */
+export function accountColumnFilterParamUpdates(
+  state: AccountColumnFilterState,
+): AccountColumnFilterParamUpdates {
+  const normalized = normalizeAccountColumnFilterState(state);
+  return {
+    accountId: normalized.accountId,
+    provider: normalized.provider,
+    status: normalized.status,
+    sync: normalized.sync,
+  };
+}
+
+function selectedColumnValues(
+  normalized: AccountColumnFilterState,
+  key: AccountColumnFilterKey,
+): readonly string[] {
+  const param = getAccountColumnFilter(key).param;
+  return normalized[param] ?? [];
+}
+
+export function accountColumnFilterValues(
+  state: AccountColumnFilterState,
+  key: AccountColumnFilterKey,
+): string[] {
+  return [...selectedColumnValues(normalizeAccountColumnFilterState(state), key)];
+}
+
+export function countSelectedAccountColumnFilterValues(state: AccountColumnFilterState): number {
+  const normalized = normalizeAccountColumnFilterState(state);
+  return ACCOUNT_COLUMN_FILTERS.reduce(
+    (total, meta) => total + selectedColumnValues(normalized, meta.key).length,
+    0,
+  );
+}
+
+export function hasAccountColumnFilters(state: AccountColumnFilterState): boolean {
+  return countSelectedAccountColumnFilterValues(state) > 0;
+}
+
+export function accountFilterStateTouchesColumn(
+  state: AccountFilterState,
+  key: AccountColumnFilterKey,
+): boolean {
+  const field = accountColumnFilterConditionField(key);
+  return normalizeAccountFilterState(state).conditions.some(
+    (condition) => condition.field === field,
+  );
+}
+
+function accountMatchesColumnFilterValue(
+  account: AccountSummary,
+  key: AccountColumnFilterKey,
+  value: string,
+  skipFreshMinutes: number,
+  nowMs: number,
+): boolean {
+  switch (key) {
+    case "account":
+      return account.id === value;
+    case "provider":
+      return account.provider === value;
+    case "status": {
+      const displayStatus = accountDisplayStatus(account);
+      if (value === "attention") {
+        return displayStatus === "auth_failed" || displayStatus === "error";
+      }
+      return displayStatus === value;
+    }
+    case "skipSync": {
+      const reason = accountSkipPreview(account, skipFreshMinutes, nowMs);
+      return value === "participating" ? reason === null : reason === value;
+    }
   }
-  return normalizeAccountFilterState({
-    match: "all",
-    conditions: legacyConditionsFromInput(input),
-  });
+}
+
+function accountMatchesNormalizedColumnFilters(
+  account: AccountSummary,
+  normalized: AccountColumnFilterState,
+  skipFreshMinutes: number,
+  nowMs: number,
+): boolean {
+  for (const meta of ACCOUNT_COLUMN_FILTERS) {
+    const values = selectedColumnValues(normalized, meta.key);
+    if (values.length === 0) continue;
+    const matched = values.some((value) =>
+      accountMatchesColumnFilterValue(account, meta.key, value, skipFreshMinutes, nowMs),
+    );
+    if (!matched) return false;
+  }
+  return true;
+}
+
+export function accountMatchesColumnFilterState(
+  account: AccountSummary,
+  state: AccountColumnFilterState,
+  skipFreshMinutes: number,
+  nowMs = Date.now(),
+): boolean {
+  return accountMatchesNormalizedColumnFilters(
+    account,
+    normalizeAccountColumnFilterState(state),
+    skipFreshMinutes,
+    nowMs,
+  );
 }
 
 export interface AccountFilterInput {
   q?: string;
-  filter: AccountFilterState;
+  filter?: AccountFilterState;
+  columnFilters?: AccountColumnFilterState;
 }
+
+export type AccountColumnFilterFacets = Record<AccountColumnFilterKey, Record<string, number>>;
 
 export function accountMatchesCondition(
   account: AccountSummary,
@@ -387,7 +606,11 @@ export function hasAccountFilterConditions(state: AccountFilterState): boolean {
 }
 
 export function hasAccountFilters(input: AccountFilterInput): boolean {
-  return Boolean(input.q?.trim() || hasAccountFilterConditions(input.filter));
+  return Boolean(
+    input.q?.trim() ||
+      hasAccountFilterConditions(input.filter ?? EMPTY_ACCOUNT_FILTER_STATE) ||
+      hasAccountColumnFilters(input.columnFilters ?? EMPTY_ACCOUNT_COLUMN_FILTER_STATE),
+  );
 }
 
 function matchesAccountSearch(account: AccountSummary, query: string): boolean {
@@ -408,17 +631,76 @@ function matchesAccountSearch(account: AccountSummary, query: string): boolean {
     .includes(needle);
 }
 
-/** 账号列表与导出共用的筛选入口：顶部搜索命中 AND 条件筛选状态命中。 */
+/**
+ * 每个列头字段的出现次数：在当前 q、完整条件层与其他列头字段选择下统计，
+ * 只排除当前字段自身的列头选择（与域名 facets 口径一致）。
+ */
+export function accountColumnFilterFacets(
+  accounts: readonly AccountSummary[],
+  input: AccountFilterInput,
+  skipFreshMinutes: number,
+  nowMs = Date.now(),
+): AccountColumnFilterFacets {
+  const normalizedFilter = normalizeAccountFilterState(input.filter ?? EMPTY_ACCOUNT_FILTER_STATE);
+  const normalizedColumns = normalizeAccountColumnFilterState(
+    input.columnFilters ?? EMPTY_ACCOUNT_COLUMN_FILTER_STATE,
+  );
+  const search = input.q ?? "";
+  const facets: AccountColumnFilterFacets = {
+    account: {},
+    provider: {},
+    status: {},
+    skipSync: {},
+  };
+  for (const meta of ACCOUNT_COLUMN_FILTERS) {
+    const baseState: AccountColumnFilterState = { ...normalizedColumns };
+    delete baseState[meta.param];
+    const baseAccounts = accounts.filter(
+      (account) =>
+        matchesAccountSearch(account, search) &&
+        accountFilterStateMatches(account, normalizedFilter, skipFreshMinutes, nowMs) &&
+        accountMatchesNormalizedColumnFilters(account, baseState, skipFreshMinutes, nowMs),
+    );
+    const counts = facets[meta.key];
+    if (meta.key === "account") {
+      const ids = new Set<string>();
+      for (const account of accounts) ids.add(account.id);
+      for (const id of selectedColumnValues(normalizedColumns, "account")) ids.add(id);
+      for (const id of ids) {
+        counts[id] = baseAccounts.filter((account) => account.id === id).length;
+      }
+      continue;
+    }
+    const values: readonly string[] =
+      meta.key === "provider"
+        ? PROVIDERS
+        : meta.key === "status"
+          ? ACCOUNT_STATUS_FILTER_VALUES
+          : ACCOUNT_SYNC_FILTER_VALUES;
+    for (const value of values) {
+      counts[value] = baseAccounts.filter((account) =>
+        accountMatchesColumnFilterValue(account, meta.key, value, skipFreshMinutes, nowMs),
+      ).length;
+    }
+  }
+  return facets;
+}
+
+/** 账号列表与导出共用的筛选入口：顶部搜索命中 AND 列头值筛选 AND 条件筛选状态命中。 */
 export function filterAccounts(
   accounts: readonly AccountSummary[],
   input: AccountFilterInput,
   skipFreshMinutes: number,
   nowMs = Date.now(),
 ): AccountSummary[] {
-  const normalized = normalizeAccountFilterState(input.filter);
+  const normalizedFilter = normalizeAccountFilterState(input.filter ?? EMPTY_ACCOUNT_FILTER_STATE);
+  const normalizedColumns = normalizeAccountColumnFilterState(
+    input.columnFilters ?? EMPTY_ACCOUNT_COLUMN_FILTER_STATE,
+  );
   return accounts.filter(
     (account) =>
       matchesAccountSearch(account, input.q ?? "") &&
-      accountFilterStateMatches(account, normalized, skipFreshMinutes, nowMs),
+      accountFilterStateMatches(account, normalizedFilter, skipFreshMinutes, nowMs) &&
+      accountMatchesNormalizedColumnFilters(account, normalizedColumns, skipFreshMinutes, nowMs),
   );
 }

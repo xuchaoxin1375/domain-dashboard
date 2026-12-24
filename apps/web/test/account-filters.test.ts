@@ -13,6 +13,7 @@ import {
   draftToAccountFilterState,
   EMPTY_ACCOUNT_FILTER_STATE,
   filterAccounts,
+  parseAccountColumnFilterParams,
   parseAccountFilterParams,
   removeAccountFilterCondition,
 } from "../src/lib/account-filters.js";
@@ -151,17 +152,15 @@ describe("account filter draft helpers", () => {
     expect(accountFilterParamUpdates(EMPTY_ACCOUNT_FILTER_STATE)).toEqual({
       condition: [],
       match: undefined,
-      provider: undefined,
-      kind: undefined,
-      status: undefined,
-      sync: undefined,
     });
 
-    const legacy = parseAccountFilterParams(new URLSearchParams("status=attention&kind=mock"));
-    expect(legacy).toEqual({
-      match: "all",
-      conditions: [{ field: "status", operator: "equals", value: "attention" }],
-    });
+    const conditionOnly = parseAccountFilterParams(
+      new URLSearchParams("status=attention&kind=mock"),
+    );
+    expect(conditionOnly).toEqual({ match: "all", conditions: [] });
+    expect(
+      parseAccountColumnFilterParams(new URLSearchParams("status=attention&kind=mock")),
+    ).toEqual({ status: ["attention"] });
     expect(
       accountFilterStateFromQueryInput({
         condition: ["provider:equals:hostinger"],
