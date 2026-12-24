@@ -1,6 +1,6 @@
 # 注册局名称服务器参考
 
-- 状态：Accepted（2026-12-18 用户确认规格并实现验证；`pnpm check`/`pnpm build`、实际入口真实 RDAP 参考、缓存、刷新、失败/刷新失败状态与视口量测通过；真实 NS 写入未执行）
+- 状态：Implemented（2026-12-18 用户确认规格并实现验证；`pnpm check`/`pnpm build`、实际入口真实 RDAP 参考、缓存、刷新、失败/刷新失败状态与视口量测通过；原始实现未执行真实 NS 写入；2026-12-24 补充 Wix 自动发现路径因 `flags.nameserversKnown=false` 已继承本参考块，并在 Wix 真实 NS 写入后用作人工核对）
 - 日期：2026-12-18
 - 分支：`main`
 - 关联：[SPEC-0013](../specs/0013-registry-ns-reference.md)、[Ultahost 真实接入](ultahost-live.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
@@ -26,7 +26,8 @@ Ultahost 官方 Client API 不返回当前名称服务器（NS），因此域名
 
 ## 触发条件与数据来源
 
-- 触发条件：域名详情加载完成且 `domain.flags.nameserversKnown === false`（当前为 Ultahost；后续注册商若采用同一标志自动继承）。
+- 触发条件：域名详情加载完成且 `domain.flags.nameserversKnown === false`（当前为 Ultahost、Wix；Wix 自动发现路径已采用同一标志，自动继承本行为）。
+- Wix 继承（2026-12-24）：`WixProvider` 在当前自动发现路径写入 `flags.nameserversKnown=false`，前端未按注册商分支处理，因此打开 Wix 域名详情同样自动查询一次并在 NS 区块显示“注册局参考”，主 NS、导出、统计与写入回读语义不变。使用现有服务端 WHOIS 链路实测 `brithomehardwareuk.com`、`cloudvapetobaccous.com` 返回 `source=rdap` 及 `chuck.ns.cloudflare.com`、`cloe.ns.cloudflare.com`。同日 `epicesensfr.com` 真实 NS 写入（目标 `alexa.ns.cloudflare.com`/`lou.ns.cloudflare.com`）后注册商 API 回读仍 403、当时操作项记录为 `unknown`（现行规则同类结果记 `presumed_success` 推测成功），用同一注册局查询链路得到上述两个目标 NS，验证了“只读参考可用于人工核对、不替代回读”的定位。
 - 数据源：复用现有 `useDomainWhoisLookup()` → `POST /api/v1/domains/:id/whois`，请求体 `{ "refresh": false }`；服务端继续使用 RDAP 优先、WHOIS 回退，并沿用 1 小时内存缓存。
 - 自动查询：每次打开域名详情（`domainId` 从空变为该域名，或切换到另一域名）最多自动发起一次；同一次打开期间不因渲染或详情刷新重复发起。关闭或切换域名后旧响应必须被丢弃。
 - 手动刷新：参考区块与现有“注册局数据”区块共用 `queryWhois(Boolean(whoisResult))`；已有结果时点击“刷新参考/重新查询”传 `refresh: true` 绕过缓存；请求期间保留旧结果并显示刷新中状态。
@@ -49,7 +50,7 @@ Ultahost 官方 Client API 不返回当前名称服务器（NS），因此域名
 - 元信息：`查询于 {formatDateTime(result.fetchedAt)}`；若结果来自缓存可显示“缓存命中”；有查询时间即可判断延迟风险。
 - 名称服务器列表：复用 `.ns-list` / `.ns-row`，每个 host 显示 `title` 并带复制按钮（`aria-label` 含 host），长 host 省略且可复制完整值；不展示 IP（完整 IP 在下方注册局数据区块查看）。
 - 说明文字：始终可见“来自注册局 WHOIS/RDAP，可能有延迟，不能替代注册商回读或作为写入确认依据。”
-- 主值保持未知：现有“当前名称服务器未知（Ultahost API 不返回）”与编辑提示保留；参考块不替换主值、不自动填充编辑输入框、不参与预览差异计算。
+- 主值保持未知：现有“当前名称服务器未知（如 `Ultahost API 不返回`、`Wix 当前 API 不返回注册商委派 NS`）”与编辑提示保留；参考块不替换主值、不自动填充编辑输入框、不参与预览差异计算。
 
 ### 状态矩阵
 
@@ -66,7 +67,7 @@ Ultahost 官方 Client API 不返回当前名称服务器（NS），因此域名
 
 - 自动查询只尝试一次；失败后不自动重试，等待用户点击“重新查询”。
 - 参考块只在 `nameserversKnown === false` 时渲染；手动 WHOIS 查询结果仍按现有 `WhoisDetails` 完整展示。
-- 写操作语义不变：NS 写入成功仍为 `unknown` / `READBACK_UNVERIFIED`；写入后不自动改写参考块，用户可手动刷新注册局参考。
+- 写操作语义：NS 写入请求未报错但无法回读时按 `presumed_success`（推测成功）/`READBACK_UNVERIFIED` 记录，不等于已验证成功；回读非空但不一致仍为 `unknown`；写入后不自动改写参考块，用户可手动刷新注册局参考。
 
 ## 机制图
 

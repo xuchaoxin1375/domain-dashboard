@@ -20,7 +20,7 @@
   - 连接测试、`listDomains`、`getDomain` 改用 Premium Assets；不再用 `GetRegisteredDomain` 作为连接测试/列表/详情前置。
   - 账号配置与导入：Wix 不再要求 `domains` 清单；`wix.csv` 无 `domains` 列也可导入；已有清单保留兼容但不参与同步；账号页帮助文案同步更新。
   - 自动续费未知语义：支持按域名 `flags.autoRenewKnown` 覆盖 provider 级已知标记，并统一用于列表、详情、统计与导出。
-  - 名称服务器在自动发现路径下未知：Wix 域名 `nameservers=[]`、`flags.nameserversKnown=false`、`readNameservers` 能力为 false；NS 预览/统计/导出明确按未知处理；现有 `PATCH` 写入路径保留但真实写入仍未验证。
+  - 名称服务器在自动发现路径下未知：Wix 域名 `nameservers=[]`、`flags.nameserversKnown=false`、`readNameservers` 能力为 false；NS 预览/统计/导出明确按未知处理；现有 `PATCH` 写入路径保留；2026-12-24 已在 `epicesensfr.com` 真实验证 `PATCH` 生效，`GET` 回读仍 403（见变更记录）。
   - 文档更新：Wix 调研结论、SPEC-0011 的边界说明与 README 的 Wix 能力描述；补充本次 Wix 支持工单证据摘要（不含凭据）。
 - 不包含：
   - 修复或绕过 Wix `GetRegisteredDomain` / `UpdateRegisteredDomain` 的 403 权限限制；调用 `manage.wix.com/_api/my-domains` 等仅登录会话可用的内部接口。
@@ -55,7 +55,7 @@
 - AC-03 [MUST]：Given Premium Assets 返回域名资产，When 映射入库，Then `expiresAt` 来自合法 `expirationDate`；`autoRenew` 按 `AUTO_RENEW_ON/OFF/MANUAL/UNKNOWN` 映射并写 `flags.autoRenewKnown`/`autoRenewRaw`；`privacy` 由 `PRIVACY_TURNED_ON` 为 true，其余枚举为 false 且保留 `privacyRaw`；`validInRegistrar`、资产状态、`dnssecSupported`、`insuranceSupported`、`insuranceActivated`、赎回期/可续期区间、账期、资产创建/更新时间进入 flags/raw；`renewalAt=null`、`locked=false` 且锁定未知、`lifecycle=null`；被禁止的账单/联系/ID 字段不出现在数据库、日志、接口响应与导出。
 - AC-04 [MUST]：Given 资产 `ACTIVE` + `validInRegistrar=true` 且到期日未来，When 同步，Then 映射 `active`（30 天内为 `expiring`）；到期日早于同步时间为 `expired`；`NOT_ACTIVE`、`validInRegistrar=false` 或缺少有效性时为 `unknown`。不凭枚举之外的信息推断被停止解析、宽限期或赎回期。
 - AC-05 [MUST]：Given Wix 域名由 Premium Assets 发现，When 打开域名列表、详情、统计与导出，Then 自动续费在 `autoRenewKnown=true` 时显示开启/关闭并导出布尔值，`autoRenewKnown=false` 时显示 `—`、导出留空且不计入 `autoRenewOff`；转移锁按未知显示 `—`、导出留空且不计入 `lockOff`；到期日/隐私/注册商有效性按真实字段展示；不新增表格结构或私有样式。
-- AC-06 [MUST]：Given 自动发现路径不返回名称服务器，When 读取 Wix 域名与进入 NS 变更预览，Then 域名 `nameservers=[]`、`flags.nameserversKnown=false`、`readNameservers` 能力为 false；预览对 Wix 给出 `CURRENT_NAMESERVERS_UNKNOWN` 风险并仍要求恰好 2 个目标 NS；不把 DNS zone 的 NS 当成当前委派 NS；现有 Wix 写入路径不自动重试，真实写入仍未执行。
+- AC-06 [MUST]：Given 自动发现路径不返回名称服务器，When 读取 Wix 域名与进入 NS 变更预览，Then 域名 `nameservers=[]`、`flags.nameserversKnown=false`、`readNameservers` 能力为 false；预览对 Wix 给出 `CURRENT_NAMESERVERS_UNKNOWN` 风险并仍要求恰好 2 个目标 NS；不把 DNS zone 的 NS 当成当前委派 NS；现有 Wix 写入路径不自动重试；验收时未执行真实写入，后续 2026-12-24 已由用户在 `epicesensfr.com` 真实验证 `PATCH` 生效、`GET` 回读仍 403（见变更记录）。
 - AC-07 [MUST]：Given 配置目录 `wix.csv` 不含 `domains` 列或 `domains` 为空，When 读取/导入配置，Then 只要 `api_key` 与 `account_id` 合法即可导入为可同步的 Wix 账号；已有带 `domains` 的 `wix.csv` 仍可导入且结果不被清单限制；账号页帮助文案不再要求提供 Wix 域名清单；旧缓存仅在同步成功后按账号真实资产集合更新/删除，认证失败不删除旧缓存。
 - AC-08 [MUST]：Given 实现完成，When 执行 `pnpm check`、`pnpm build` 并在当前常驻实例（`lan`、`0.0.0.0:8765`、`password`，运行模式保持不变）加载最新构建后触发 Wix 账号强制同步，Then 实际入口账号状态恢复 `connected`，10 个 Wix 域名入库，列表/详情显示到期日 `2027-12-17`、自动续费开启、隐私关闭，导出包含到期与 `auto_renew`；浏览器控制台与服务端日志无错误且不包含 API Key/密码；证据截图与日志摘要保存仓库外并记录路径。
 
@@ -124,3 +124,6 @@
 
 - 2026-12-24：新建 SPEC-0035 草案，记录真实只读探测结论并提出用 Premium Assets V2 取代人工 Wix 域名清单读取；取代 SPEC-0011 中“不自动列出全部域名/不接入到期与自动续费/Premium 接口不可用”的相关边界，其余受限写入与脱敏约束保持有效。
 - 2026-12-24：用户确认默认取舍并实现 T-01–T-04：Premium Assets 自动发现、到期/自动续费/隐私/注册商有效性映射、按域名 `autoRenewKnown`、NS 未知语义、无清单导入与实际入口真实同步 10 个域名均已完成并验证；证据见 `C:/Users/Administrator/Desktop/code_demo/wix-evidence-20261224/`。
+- 2026-12-24：复核成果、可用能力、文档、NS 写入与兜底策略：确认 Wix 自动发现路径因 `flags.nameserversKnown=false` 已自动继承现有注册局 WHOIS/RDAP 只读参考（服务端现有链路实测 `brithomehardwareuk.com`、`cloudvapetobaccous.com` 返回 `source=rdap` 与 Cloudflare NS）；补充可用接口采用情况、NS 写入权限现状与文档口径修正，无代码/接口/数据库变更。
+- 2026-12-24：用户经实际入口对 `epicesensfr.com` 执行真实 NS 变更：`PATCH` 被 Wix 接受并实际生效（`fieldMask: "nameServers"`），`GET` 回读仍 403，操作项 `unknown`/`READBACK_UNVERIFIED`；约 7 分钟后注册局 RDAP 返回目标 NS `alexa.ns.cloudflare.com`、`lou.ns.cloudflare.com`。据此把文档口径由“NS 写入未验证”更正为“`PATCH` 已真实验证生效、回读仍不可用，可用注册局参考人工核对”，无代码变更。
+- 2026-12-24：共享 NS 写入语义修订（用户确认）：写入请求未报错但回读为空时操作项与顶层操作状态记 `presumed_success`（推测成功），保留 `errorCode=READBACK_UNVERIFIED`，汇总计入 `succeeded`；回读非空但不一致仍记 `unknown`。Wix `UpdateNameservers` 回读不可用返回 `unverifiedMessage`；共享/服务端/Web/OpenAPI 与测试同步，Wix `wix-account.test.ts` 增加读回 403 → `presumed_success` 用例；迁移 `0011_presumed_success_nameserver_ops.sql` 将历史 `unknown`+`READBACK_UNVERIFIED`+空回读项转换为 `presumed_success` 并重算对应汇总/状态（如 `epicesensfr.com` 操作），不修改表结构与其他操作。

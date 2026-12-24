@@ -123,6 +123,7 @@
 - 2026-12-18：实现并验证；补充 `ultahost.csv` 无 `label` 列场景：账号身份改为按“注册商 + 标签”区分，同一邮箱跨注册商不冲突（通过配置文件/`provider` 区分，导入时隐式生成账号标签）；E1/E2/E3 记录见设计文档。
 - 2026-12-18：证据回写：E1 `pnpm check` 退出码 0（共享 25、server 361 通过 + 2 跳过、desktop 21、web 29、ops 25、windows 5、electron 6，Biome 0 error）；E2 `pnpm build` 退出码 0（`assets/index-6-39XXK2.js` 357.13 kB minified / 110.30 kB gzip）；E3 实际入口 `http://192.168.1.22:8765/` 经 `.env` 的 `ULTAHOST_PROXY=http://127.0.0.1:7897` 完成真实只读同步、连接测试、页面/详情/导出/1280 量测与日志检查；真实 NS 写入未执行。
 - 2026-12-18：写入回执优化：保持操作项 `unknown`/`READBACK_UNVERIFIED`，增加 HTTP/业务成功响应的 `domainid`/`ns1..ns5` 回显校验与 `unverifiedMessage`，明确“API 已接受请求 / 回显不一致，需控制台核对”提示；回显仅作受理确认，不作回读，不改变 `nameservers=[]` 与未执行真实写入边界；E4 记录回显匹配/不一致、apply 消息测试通过。
+- 2026-12-24：共享 NS 写入语义修订：写入请求未报错（适配器 `ok=true`）但回读为空时，操作项与顶层操作状态记 `presumed_success`（推测成功），保留 `errorCode=READBACK_UNVERIFIED`，汇总计入 `succeeded`，不记为已验证成功；回读非空但不一致仍记 `unknown`。Ultahost 回显匹配与不一致两种成功响应均按 `presumed_success` 记录并保留对应核对提示，`ultahost-account.test.ts` 已按新语义更新；本文历史验证记录中的 `unknown` 为修订前旧语义。
 
 ### 验证证据
 

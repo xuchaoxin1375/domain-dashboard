@@ -527,7 +527,7 @@ describe("WixProvider", () => {
     });
   });
 
-  it("returns empty readback on failure and maps write errors", async () => {
+  it("returns empty readback with presumed-success message on failure and maps write errors", async () => {
     const provider = new WixProvider();
     state.details["example.com"] = {
       status: 200,
@@ -538,7 +538,12 @@ describe("WixProvider", () => {
       "ns1.example.net",
       "ns2.example.net",
     ]);
-    expect(readbackFailed).toEqual({ ok: true, nameservers: [] });
+    expect(readbackFailed).toEqual({
+      ok: true,
+      nameservers: [],
+      unverifiedMessage:
+        "Wix API 已接受名称服务器更新请求（未报错），但注册商回读接口当前不可用；按推测成功处理，请用详情“注册局参考”或到 Wix 后台核对。",
+    });
 
     state.patchResult = {
       status: 422,

@@ -36,6 +36,7 @@ let csrf = "";
 let accountId = "";
 let domainId = "";
 let lastPatchBody: unknown = null;
+let forbidRegisteredDomainGet = false;
 
 function authHeaders() {
   return { cookie, "x-csrf-token": csrf };
@@ -95,6 +96,26 @@ async function readBody(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+async function waitForOperation(id: string) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/operations/${id}`,
+      headers: { cookie },
+    });
+    const operation = response.json();
+    if (
+      ["succeeded", "presumed_success", "partial", "failed", "interrupted"].includes(
+        operation.status,
+      )
+    ) {
+      return operation;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  throw new Error(`Operation ${id} did not finish.`);
+}
+
 beforeAll(async () => {
   server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
@@ -119,6 +140,21 @@ beforeAll(async () => {
     }
     const domain = decodeURIComponent(url.pathname.slice(prefix.length));
     if (request.method === "GET") {
+      if (forbidRegisteredDomainGet) {
+        response.statusCode = 403;
+        response.end(
+          JSON.stringify({
+            message: "permission denied",
+            details: {
+              applicationError: {
+                code: "DOMAINS_PERMISSION_DENIED",
+                description: "permission denied",
+              },
+            },
+          }),
+        );
+        return;
+      }
       if (domain === "example.com") {
         response.end(
           JSON.stringify({
@@ -377,5 +413,71 @@ describe("Wix account integration", () => {
       expect.arrayContaining(["CURRENT_NAMESERVERS_UNKNOWN"]),
     );
     expect(lastPatchBody).toBeNull();
+  });
+
+  it("marks an accepted Wix write as presumed success when readback is forbidden", async () => {
+    forbidRegisteredDomainGet = true;
+    try {
+      const preview = await app.inject({
+        method: "POST",
+        url: "/api/v1/nameservers/preview",
+        headers: authHeaders(),
+        payload: {
+          domainIds: [domainId],
+          targetNameservers: ["ns1.example.net", "ns2.example.net"],
+        },
+      });
+      expect(preview.statusCode).toBe(201);
+      const previewBody = preview.json();
+      expect(previewBody.items[0]).toMatchObject({
+        eligible: true,
+        currentNameservers: [],
+        riskCodes: expect.arrayContaining(["CURRENT_NAMESERVERS_UNKNOWN"]),
+      });
+
+      const applied = await app.inject({
+        method: "POST",
+        url: "/api/v1/nameservers/apply",
+        headers: { ...authHeaders(), "idempotency-key": "wix-presumed-1" },
+        payload: {
+          previewId: previewBody.id,
+          confirmed: true,
+          acknowledgedRiskCodes: ["DNSSEC_STATUS_UNKNOWN"],
+        },
+      });
+      expect(applied.statusCode).toBe(202);
+      const operation = await waitForOperation(applied.json().operationId as string);
+      expect(operation.status).toBe("presumed_success");
+      expect(operation.summary).toMatchObject({
+        total: 1,
+        succeeded: 1,
+        failed: 0,
+        unknown: 0,
+        skipped: 0,
+      });
+      expect(operation.items[0]).toMatchObject({
+        status: "presumed_success",
+        errorCode: "READBACK_UNVERIFIED",
+        errorMessage:
+          "Wix API 已接受名称服务器更新请求（未报错），但注册商回读接口当前不可用；按推测成功处理，请用详情“注册局参考”或到 Wix 后台核对。",
+        readback: { verified: false, nameservers: [] },
+      });
+      expect(lastPatchBody).toEqual({
+        registeredDomain: {
+          domain: "example.com",
+          nameServers: ["ns1.example.net", "ns2.example.net"],
+        },
+        fieldMask: "nameServers",
+      });
+      const after = await app.inject({
+        method: "GET",
+        url: `/api/v1/domains/${domainId}`,
+        headers: { cookie },
+      });
+      expect(after.json().nameservers).toEqual([]);
+      expect(JSON.stringify(operation)).not.toContain("wix-secret-key");
+    } finally {
+      forbidRegisteredDomainGet = false;
+    }
   });
 });

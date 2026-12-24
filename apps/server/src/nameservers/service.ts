@@ -245,7 +245,7 @@ function buildPreview(
     ].join("、");
     risks.push({
       code: "CURRENT_NAMESERVERS_UNKNOWN",
-      message: `${unknownCurrent.length} 个域名（${unknownProviderNames}）当前名称服务器未知：注册商 API 不返回当前 NS，无法比较差异；写入后无法回读确认，结果将标记为未知。`,
+      message: `${unknownCurrent.length} 个域名（${unknownProviderNames}）当前名称服务器未知：注册商 API 不返回当前 NS，无法比较差异；写入请求未报错但无法回读时结果按“推测成功”记录，仍需人工核对。`,
       domainIds: unknownCurrent.map((item) => item.domainId),
     });
   }
@@ -561,12 +561,15 @@ async function processOperation(
         const expected = new Set(targetNameservers.map((host) => host.toLowerCase()));
         const actual = new Set(readback.map((host) => host.toLowerCase()));
         const verified =
-          actual.size === expected.size && [...expected].every((host) => actual.has(host));
+          readback.length > 0 &&
+          actual.size === expected.size &&
+          [...expected].every((host) => actual.has(host));
+        const presumedSuccess = !verified && readback.length === 0;
         const now = new Date();
         const unverifiedMessage =
           result.unverifiedMessage ??
           (readback.length === 0
-            ? "注册商未返回回读结果，无法确认名称服务器是否生效。"
+            ? "名称服务器更新请求未报错，但注册商未返回回读结果；按推测成功处理，请人工核对是否生效。"
             : "Readback did not match the requested nameservers.");
         database.db
           .update(domains)
@@ -583,7 +586,7 @@ async function processOperation(
         database.db
           .update(operationItems)
           .set({
-            status: verified ? "succeeded" : "unknown",
+            status: verified ? "succeeded" : presumedSuccess ? "presumed_success" : "unknown",
             readbackJson: JSON.stringify({ verified, nameservers: readback }),
             afterJson: JSON.stringify({ nameservers: readback }),
             providerRequestId: result.providerRequestId ?? null,
@@ -638,7 +641,9 @@ async function processOperation(
   const summary = summarizeOperationItems(finalItems as Array<Pick<OperationItem, "status">>);
   const status: OperationStatus =
     finalItems.length > 0 && summary.succeeded === finalItems.length
-      ? "succeeded"
+      ? finalItems.some((item) => item.status === "presumed_success")
+        ? "presumed_success"
+        : "succeeded"
       : summary.succeeded > 0
         ? "partial"
         : "failed";

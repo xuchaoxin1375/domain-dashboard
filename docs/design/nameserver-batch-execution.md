@@ -48,9 +48,9 @@
 | `running` | 有批次在推进，或等待下一次 `advance` |
 | `paused` | 因限流、认证失败、服务中断或提交失败暂停 |
 | `stopped` | 用户停止后续批次，当前批可能仍在服务端执行 |
-| `completed` | 所有子批次成功 |
+| `completed` | 所有子批次成功（含推测成功） |
 | `partial` | 部分子批次或逐域名失败/未知 |
-| `failed` | 没有任何成功项 |
+| `failed` | 没有任何成功项（含推测成功） |
 
 ## 数据模型
 
@@ -72,7 +72,7 @@
 | `pause_code` | `rate_limited` / `auth` / `interrupted` / `apply_failed` |
 | `pause_message` | 可展示的暂停原因 |
 | `stop_requested` | 用户请求停止后续批次 |
-| `summary_json` | 已完成批次的聚合 `{ total, succeeded, failed, unknown }` |
+| `summary_json` | 已完成批次的聚合 `{ total, succeeded, failed, unknown }`；`succeeded` 含推测成功（`presumed_success`） |
 | `idempotency_key` | 创建批次幂等键，唯一 |
 | `created_at` / `updated_at` / `started_at` / `finished_at` | 时间 |
 
@@ -249,7 +249,7 @@ sequenceDiagram
 - 顶部摘要：状态、目标 NS、总域名、已处理、成功/失败/未知、当前批次 i/M。
 - 进度条：已处理 / 总数。
 - 批次列表：每批状态、域名数、成功/失败/未知；当前批高亮。
-- 逐域名结果：合并各子 operation 的 items，支持“全部/失败/未知”筛选；超过 50 行分页。
+- 逐域名结果：合并各子 operation 的 items，支持“全部/失败/未知”筛选；超过 50 行分页。逐域名状态含 `presumed_success`（推测成功）：写入请求未报错但注册商未返回回读结果，计入成功汇总、不进入“重试未成功项”；`unknown` 仅用于回读与目标不一致等无法确认情况。
 - 操作：
   - `paused` / `stopped`：继续剩余批次。
   - `pending` / `running`：停止后续批次。

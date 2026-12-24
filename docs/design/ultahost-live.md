@@ -1,9 +1,11 @@
 # Ultahost 真实接入
 
-- 状态：Accepted（2026-12-18 用户确认并实现；fixture/集成、`pnpm check`/`pnpm build` 与实际入口真实只读同步验证通过；真实 NS 写入未执行）
+- 状态：Accepted（2026-12-18 用户确认并实现；fixture/集成、`pnpm check`/`pnpm build` 与实际入口真实只读同步验证通过；真实 NS 写入未执行；2026-12-24 NS 写入结果语义修订为写入未报错但无法回读时记 `presumed_success`（推测成功））
 - 日期：2026-12-18
 - 分支：`main`
 - 关联：[SPEC-0012](../specs/0012-ultahost-live.md)、[API 契约](api-contract.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[账号目录导入与批量同步](account-directory-import.md)
+
+> 2026-12-24 语义修订：NS 写入请求未报错但注册商未返回回读结果时，操作项与操作顶层状态按 `presumed_success`（推测成功）记录，保留 `errorCode = READBACK_UNVERIFIED`，不记为已验证成功；文末 2026-12-18 验证记录中的 `unknown/未确认` 为修订前旧语义。
 
 ## 目标
 
@@ -13,7 +15,7 @@
 - 从 `ultahost.csv` 导入 `account`、`password`、`api_key`；`password` 忽略，`api_key` 作为唯一凭据。
 - 分页读取 `get_domains`，逐域名读取 `get_domain` 补全状态、注册日期、到期/续费日期、自动续费、隐私等字段。
 - 域名列表、概览、详情与导出使用真实字段；API 不返回的字段按未知/空处理，不猜测。
-- 名称服务器变更通过 `update_nameservers` 提交（2–5 个 NS）；因官方 API 不提供回读接口，写入结果无法回读确认，操作项以 `unknown` 收尾并在界面与文档中说明；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显是否与目标一致，回显只作为 API 受理确认，不作为回读。
+- 名称服务器变更通过 `update_nameservers` 提交（2–5 个 NS）；因官方 API 不提供回读接口，写入请求未报错时操作项以 `presumed_success`（推测成功，保留 `READBACK_UNVERIFIED`）收尾并在界面与文档中说明；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显是否与目标一致，回显只作为 API 受理确认，不作为回读。
 - 通过 `ULTAHOST_PROXY`（回退 `HTTPS_PROXY` / `HTTP_PROXY`）解决 Cloudflare 挑战导致的直连失败；其他注册商请求不受影响。
 
 ## 非目标
@@ -180,7 +182,7 @@ sequenceDiagram
     API-->>Provider: {data:{domainid, ns1..}}
     Provider->>Provider: 校验 data.domainid 与 ns1..ns5 回显是否与目标一致（仅受理确认，不作回读）
     Provider-->>Svc: ok=true，nameservers=[]，unverifiedMessage（已受理 / 回显不一致）
-    Svc->>Svc: 标记操作项 unknown（READBACK_UNVERIFIED），清空当前 NS 缓存；不把响应回显当回读
+    Svc->>Svc: 标记操作项 presumed_success（推测成功，保留 READBACK_UNVERIFIED），清空当前 NS 缓存；不把响应回显当回读
   else 4xx/429/5xx/挑战/网络错误
     API-->>Provider: 错误
     Provider-->>Svc: ok=false + 错误码与安全消息（操作项 failed）
@@ -188,9 +190,9 @@ sequenceDiagram
 ```
 
 - `PROVIDER_NAMESERVER_LIMITS.ultahost = { min: 2, max: 5 }`；预览/计划阶段超过 5 个或少于 2 个目标 NS 标记不可执行（风险码 `PROVIDER_NAMESERVER_LIMIT`，文案改为按注册商说明通用限制）；适配器层再次校验，返回 `TOO_FEW_NAMESERVERS` / `TOO_MANY_NAMESERVERS`。
-- 官方 API 没有读取当前 NS 的端点：同步后所有 Ultahost 域名 `nameservers=[]` 且 `flags.nameserversKnown=false`；预览无法比较旧值/新值（`currentNameservers=[]`、`changes.added` 等于目标数、`removed=0`、`unchanged=0`），不显示 `ALREADY_MATCHING`，额外增加风险码 `CURRENT_NAMESERVERS_UNKNOWN` 提示“Ultahost API 不返回当前名称服务器，无法比较差异；写入后也无法回读确认，结果将标记为未知。”该风险不阻止可写账号在 2–5 个 NS 范围内执行。
+- 官方 API 没有读取当前 NS 的端点：同步后所有 Ultahost 域名 `nameservers=[]` 且 `flags.nameserversKnown=false`；预览无法比较旧值/新值（`currentNameservers=[]`、`changes.added` 等于目标数、`removed=0`、`unchanged=0`），不显示 `ALREADY_MATCHING`，额外增加风险码 `CURRENT_NAMESERVERS_UNKNOWN` 提示“当前名称服务器未知：注册商 API 不返回当前 NS，无法比较差异；写入请求未报错但无法回读时结果按“推测成功”记录，仍需人工核对。”该风险不阻止可写账号在 2–5 个 NS 范围内执行。
 - 适配器从 `domain.flags.ultahostDomainId`（回退 `raw.id`）取 `domainid`；缺失时返回 `PROVIDER_REJECTED` 并要求先同步。
-- 写入成功后调用方无法回读：适配器校验收货响应 `domainid` 与 `ns1..ns5` 回显与目标一致后返回 `{ ok: true, nameservers: [], unverifiedMessage }`；服务优先采用 `unverifiedMessage`，但仍将 `readback` 置空并标记操作项 `status="unknown"`、`errorCode="READBACK_UNVERIFIED"`，不伪报成功；同时把域名 `nameserversJson` 更新为空（保持未知）。回显匹配时消息为“Ultahost API 已接受名称服务器更新请求（响应回显与目标一致），但无回读接口；是否生效需到 Ultahost 控制台核对。”；回显不一致时消息为“Ultahost API 返回成功，但响应回显与目标不一致，无法确认是否已提交目标名称服务器；请到 Ultahost 控制台核对。”。响应回显只确认请求已受理及回显一致，不写入 `nameservers`，也不参与回读验证。
+- 写入成功后调用方无法回读：适配器校验收货响应 `domainid` 与 `ns1..ns5` 回显与目标一致后返回 `{ ok: true, nameservers: [], unverifiedMessage }`；服务优先采用 `unverifiedMessage`，因回读为空且写请求未报错，将操作项标记为 `status="presumed_success"`（推测成功）、`errorCode="READBACK_UNVERIFIED"`，不记为已验证成功；同时把域名 `nameserversJson` 更新为空（保持未知）。回显匹配时消息为“Ultahost API 已接受名称服务器更新请求（响应回显与目标一致），但无回读接口；是否生效需到 Ultahost 控制台核对。”；回显不一致时消息为“Ultahost API 返回成功，但响应回显与目标不一致，无法确认是否已提交目标名称服务器；请到 Ultahost 控制台核对。”。响应回显只确认请求已受理及回显一致，不写入 `nameservers`，也不参与回读验证。
 - 写操作沿用每域名 2 秒串行间隔、`Idempotency-Key`、批次暂停/恢复和逐项结果；4xx/429/5xx 不自动重试。
 - 单域名详情抽屉编辑态 `maxNameservers` 改为读取 `PROVIDER_NAMESERVER_LIMITS[provider].max`（回退 6），并在 Ultahost 域名抽屉显示说明；NS 向导说明文案补充 Hostinger ≤4、Ultahost ≤5、Wix 恰好 2 的限制。
 
@@ -198,7 +200,7 @@ sequenceDiagram
 
 - 账号页顶部与表单说明更新为包含 Ultahost；选择 Ultahost 时凭据字段标签为“API Key”，下方帮助文字说明“Ultahost 使用单个 API Key（`x-api-key`）；官方 API 不返回当前名称服务器与转移锁；如直连被 Cloudflare 挑战，请在 `.env` 配置 `ULTAHOST_PROXY`（例如本机代理 `http://127.0.0.1:7897`）后重试。”
 - 域名表名称服务器单元格：Ultahost 域名无 NS 时 `title` 提示“Ultahost API 不返回当前名称服务器”；单元格仍显示 `—`。转移锁列按未知显示 `—`。
-- 域名详情抽屉：Ultahost 域名的“名称服务器”区块显示信息提示：“Ultahost 官方 API 不返回当前名称服务器与转移锁；NS 预览无法比较旧值，提交后也无法回读验证，操作结果会标记为未知/待确认。最多支持 5 个名称服务器。”空列表文案显示“当前名称服务器未知（Ultahost API 不返回）”；转移锁显示 `—`。打开详情时复用现有单域名 WHOIS/RDAP 查询并自动查询一次，在 NS 区块显示只读“注册局参考”（来源、查询时间、host 列表、复制与手动刷新，标注“可能有延迟，不能替代注册商回读或作为写入确认依据”）；主 NS、编辑输入、列表、导出、统计与写入结果仍按未知语义，详见 [注册局名称服务器参考](registry-ns-reference.md)。
+- 域名详情抽屉：Ultahost 域名的“名称服务器”区块显示信息提示：“Ultahost 官方 API 不返回当前名称服务器与转移锁；NS 预览无法比较旧值，提交后也无法回读验证；写入请求未报错时结果按“推测成功”记录，仍需人工核对。最多支持 5 个名称服务器。”空列表文案显示“当前名称服务器未知（Ultahost API 不返回）”；转移锁显示 `—`。打开详情时复用现有单域名 WHOIS/RDAP 查询并自动查询一次，在 NS 区块显示只读“注册局参考”（来源、查询时间、host 列表、复制与手动刷新，标注“可能有延迟，不能替代注册商回读或作为写入确认依据”）；主 NS、编辑输入、列表、导出、统计与写入结果仍按未知语义，详见 [注册局名称服务器参考](registry-ns-reference.md)。
 - NS 向导与批次页限制说明：统一写“Hostinger 最多 4 个，Ultahost 最多 5 个，Wix 仅支持恰好 2 个”；预览风险列表显示通用数量限制与 Ultahost 未知结果提示。
 - 权限与只读：Ultahost 账号默认 `read_write`，可切回 `read_only`；只读账号不执行 NS 写入（沿用现有拦截）。
 
@@ -218,7 +220,7 @@ sequenceDiagram
 - 无数据库迁移，仅新增 provider 枚举值、适配器与前端文案；代码回滚不影响既有账号与域名数据。
 - 同步失败保留旧域名缓存并置账号 `error`；修复网络/代理或凭据后手动同步即可恢复。Cloudflare 挑战错误码为 `PROVIDER_EGRESS_BLOCKED`，不会触发认证失败自动跳过。
 - 代理配置无效时不发起外部请求，错误提示明确且不回显代理地址中的凭据；可移除 `ULTAHOST_PROXY` 回退直连或修复 URL。
-- NS 写入失败标记 `failed`；HTTP/业务成功但无法回读标记 `unknown`，回显匹配只表示 API 已受理请求，不把未知显示为成功；回显不一致同样保持 `unknown` 并提示控制台核对；最终均需在 Ultahost 控制台人工核对。
+- NS 写入失败标记 `failed`；HTTP/业务成功但无法回读标记 `presumed_success`（推测成功），回显匹配只表示 API 已受理请求，不记为已验证成功；回显不一致同样保持 `presumed_success` 并提示控制台核对；最终均需在 Ultahost 控制台人工核对。
 - 真实 NS 写入只在用户指定测试域名、目标 NS 与可写确认后执行；未验证前只做 fixture 测试并在文档中标注。
 
 ## 验证结果

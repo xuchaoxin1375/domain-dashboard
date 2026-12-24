@@ -34,14 +34,27 @@
 - 官方 API Reference 说明 `QueryPremiumAssets` 需要 `Manage Premium Subscriptions`（`SCOPE.PREMIUM.MANAGE-SUBSCRIPTIONS`）、必须带 `targetAccountId` 头、每页最多 100 条、默认 50 条；`renewalType` 枚举为 `AUTO_RENEW_ON`、`AUTO_RENEW_OFF`、`MANUAL`、`UNKNOWN_RENEWAL_TYPE`；`subscriptionEndDate` 仅 `AUTO_RENEW_OFF` 时表示资产到期；`domainsData` 含 `domain`、`privacy`、`expirationDate`、`validInRegistrar`、`redemptionPeriod`、`dnssecSupported`、`insuranceSupported`、`insuranceActivated`、`validExtendPeriod`。
 - 官方 `wix-manage` 的 `Analyse Domain` 技能同样通过 `premium-assets/v2/premium-assets/query` 分页读取资产，并过滤 `domainsData.domain`；本次结论与官方实现路径一致。
 - 已向 Wix Support 提交工单（2026-12-24，草稿见本机外部目录 `wix-support-ticket.md`，不在仓库内保存凭据）；工单结论不阻塞本规格实现。
-- 尚未实测：真实 NS 写入、Registered Domains 更新、真实登录会话 MCP 路径、Premium Assets 在 `AUTO_RENEW_OFF`/`MANUAL` 账户上的返回形态（fixture 覆盖）。DNS 记录/传播本轮只记录调研结论，不做界面与 API 功能。
+- 尚未实测：Registered Domains `GET` 读取（仍 403）、真实登录会话 MCP 路径、Premium Assets 在 `AUTO_RENEW_OFF`/`MANUAL` 账户上的返回形态（fixture 覆盖）。DNS 记录/传播本轮只记录调研结论，不做界面与 API 功能。
+- 真实 NS 写入（2026-12-24，用户经实际入口触发）：`epicesensfr.com`（Wix）目标 `alexa.ns.cloudflare.com`、`lou.ns.cloudflare.com`，预览风险为 `CURRENT_NAMESERVERS_UNKNOWN`、`DNSSEC_STATUS_UNKNOWN`；提交后 `PATCH /domains/v1/registered-domains/epicesensfr.com` 被接受，随后回读 `GET` 仍 403，操作项为 `unknown`/`READBACK_UNVERIFIED`（操作汇总 `failed`，明细“未确认”）；约 7 分钟后注册局 RDAP 查询返回的委派 NS 正是上述两个目标 NS（`fetchedAt=2026-12-24T08:52:09.719Z`）。结论：`PATCH` 与 `fieldMask: "nameServers"` 在该域名上实际生效；回读仍受 Registered Domains `GET` 403 限制，可用详情“注册局参考”人工核对（可能延迟，非注册商回读）。该次操作产生于“推测成功”语义修订前，因此历史记录为 `unknown`；修订后写入未报错但回读为空时，操作项与顶层操作状态记 `presumed_success`（推测成功），保留 `errorCode=READBACK_UNVERIFIED`，仍不是已验证成功。
+
+#### 可用能力采用情况
+
+| 能力或数据 | 当前状态 | 采用情况 |
+| --- | --- | --- |
+| Premium Assets V2 `POST /premium-assets/v2/premium-assets/query` | 可用（真实账号 10 条域名资产） | 已接入连接测试、`listDomains`、`getDomain`；到期日、自动续费、隐私、资产状态与注册商有效性用于展示、状态推导、统计和导出 |
+| Premium Assets 附加字段（DNSSEC/保险购买项、赎回期、可续期区间、账期、资产创建/更新时间） | 可用 | 已按白名单写入 `flags_json`/`raw_json`；未展示或导出，DNSSEC 购买项不等同已启用 |
+| Registered Domains `GET /domains/v1/registered-domains/{domain}` | 403（缺少 Wix 内部权限） | 未接入；联系人、ICANN 验证状态、转移锁、生命周期与注册商委派 NS 不可得 |
+| Registered Domains `PATCH /domains/v1/registered-domains/{domain}`（NS 写入） | 已真实执行一次并生效 | 2026-12-24 实际入口对 `epicesensfr.com` 提交恰好 2 个 NS：`PATCH` 被接受并生效，`GET` 回读仍 403；现行规则为写请求未报错但回读为空时记 `presumed_success`（推测成功）+ `READBACK_UNVERIFIED`（该次操作在修订前，历史记录仍为 `unknown`）；约 7 分钟后注册局 RDAP 返回相同 NS，证明 `fieldMask: "nameServers"` 生效；当前无法用注册商 API 自动回读确认 |
+| DNS zone / DNS propagation 只读接口 | 200 | 按用户确认不接入界面；DNS zone 的 NS 记录不代表注册商委派 NS，不能用于当前 NS 或回读 |
+| `connected-domains`、`domain-assignments`、`site-list`、`domain-search` | 可读（当前账号 0 个站点） | 不接入：属于站点绑定或域名可用性信息，不直接服务账号域名资产、到期与续费管理 |
+| 注册局 WHOIS/RDAP 只读参考 | 复用既有 `/api/v1/domains/:id/whois` | 已自动继承（`nameserversKnown=false`）：详情抽屉查询一次并标注来源、查询时间与延迟说明，不改变主 NS、导出、统计或写入回读语义 |
 
 ### 非目标
 
 - 不实现自动续费/锁定/联系人/TLD/ICANN 验证状态/转移/续费/删除；不调用 `GetRegisteredDomain` 作为读取前置。
 - 不做 DNS 记录列表、DNS 传播状态展示或 DNS 写入；不将 DNS zone 的 `NS` 记录当作注册商当前委派 NS。
 - 不改变数据库表结构；不新增前端表格/弹窗/列模板。
-- 不执行真实域名 NS 写入或任何 Wix 账号设置修改。
+- 实现阶段不自动执行真实域名 NS 写入或任何 Wix 账号设置修改；真实写入仅由用户在界面确认后执行（2026-12-24 首次真实验证见上）。
 
 ### 架构与数据流
 
@@ -136,8 +149,10 @@ sequenceDiagram
 #### NS 与 DNSSEC 边界
 
 - 自动发现路径下没有注册商委派 NS；`nameservers=[]`、`flags.nameserversKnown=false`、`WIX_CAPABILITIES.readNameservers=false`。DNS zone 的 `NS` 记录是 Wix DNS 区域内容，不代表注册商当前委派（实测两个 `MANAGED EXTERNALLY` 域名与解析器不一致），不采用。
-- `updateNameservers` 保留现有 `PATCH /domains/v1/registered-domains/{domain}` + `GetRegisteredDomain` 回读；因 Registered Domains 当前 403，真实写入仍未验证，不自动重试；写前预览按 `CURRENT_NAMESERVERS_UNKNOWN` 风险处理并仍强制恰好 2 个不同目标 NS。
-- `nameservers/service.ts` 的 `CURRENT_NAMESERVERS_UNKNOWN` 风险文案不再只写 Ultahost：按存在该风险的域名 provider 动态生成（至少覆盖 Ultahost 与 Wix）；其余写入流程与 `READBACK_UNVERIFIED` 不变。
+- `updateNameservers` 使用现有 `PATCH /domains/v1/registered-domains/{domain}` + `GetRegisteredDomain` 回读；`PATCH` 已用真实域名验证可执行并生效（2026-12-24 `epicesensfr.com`，`fieldMask: "nameServers"` 实际生效），但回读 `GET` 仍因 403 失败；写请求未报错而回读为空时，操作项与顶层操作状态按 `presumed_success`（推测成功）记录并保留 `READBACK_UNVERIFIED`（见共享 NS 写入规则；`epicesensfr.com` 实测产生于修订前，历史记录为 `unknown`），不自动重试；写前预览按 `CURRENT_NAMESERVERS_UNKNOWN` 风险处理并仍强制恰好 2 个不同目标 NS。
+- 详情抽屉兜底：Wix 自动发现路径写入 `flags.nameserversKnown=false`，复用现有注册局 WHOIS/RDAP 只读“注册局参考”（打开详情查询一次，命中 1 小时内存缓存，可手动刷新，标注来源、查询时间与可能有延迟）；它只作人工核对线索，不写入主 NS、不参与导出/统计或回读判定。2026-12-24 用服务端现有 WHOIS 链路实测 `brithomehardwareuk.com`、`cloudvapetobaccous.com` 返回 `source=rdap` 与 `chuck.ns.cloudflare.com`、`cloe.ns.cloudflare.com`（两个域名在 DNS propagation 中标记 `MANAGED EXTERNALLY`）；同日 `epicesensfr.com` 真实 NS 写入后以同一注册局查询核对，RDAP 返回目标 `alexa.ns.cloudflare.com`、`lou.ns.cloudflare.com`（作为不替代回读的人工核验示例）。详见 [注册局名称服务器参考](registry-ns-reference.md)。
+- 历史数据兼容：迁移 `apps/server/drizzle/0011_presumed_success_nameserver_ops.sql` 仅将历史 `nameservers.update` 操作中 `status=unknown`、`errorCode=READBACK_UNVERIFIED` 且回读为空（`readback_json.verified=false`、`nameservers=[]`）的项转换为 `presumed_success`，并重算受影响 operation 的 `summary_json`（计入 `succeeded`）与顶层状态；不修改其他操作或表结构，回滚代码前需备份数据库。
+- `nameservers/service.ts` 的 `CURRENT_NAMESERVERS_UNKNOWN` 风险文案不再只写 Ultahost：按存在该风险的域名 provider 动态生成（至少覆盖 Ultahost 与 Wix）；写入未报错但回读为空时统一记 `presumed_success`（推测成功）并保留 `READBACK_UNVERIFIED`，回读非空但不一致仍记 `unknown`。
 - DNSSEC 仍保持不支持（`dnssecSupported` 是购买项，不是启用状态）。
 
 #### 配置导入与兼容
@@ -167,4 +182,4 @@ sequenceDiagram
 
 #### 已确认取舍
 
-- 2026-12-24 用户确认：到期前 30 天内显示 `expiring`；`renewalAt=null`；Wix 自动发现路径下 `nameserversKnown=false`、`readNameservers=false`，仅保留未验证的 NS 写入路径；本轮不把 DNS zone / DNS 传播状态做进界面（仅作为调研记录和后续候选）。
+- 2026-12-24 用户确认：到期前 30 天内显示 `expiring`；`renewalAt=null`；Wix 自动发现路径下 `nameserversKnown=false`、`readNameservers=false`，保留 NS 写入路径（2026-12-24 真实写入已验证 `PATCH` 生效，回读仍 403）；本轮不把 DNS zone / DNS 传播状态做进界面（仅作为调研记录和后续候选）。

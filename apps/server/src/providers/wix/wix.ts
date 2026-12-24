@@ -247,7 +247,15 @@ export class WixProvider implements ProviderAdapter {
     }
 
     const readback = await this.readback(ctx, domain.name);
-    return { ok: true, nameservers: readback ?? [] };
+    if (readback === null) {
+      return {
+        ok: true,
+        nameservers: [],
+        unverifiedMessage:
+          "Wix API 已接受名称服务器更新请求（未报错），但注册商回读接口当前不可用；按推测成功处理，请用详情“注册局参考”或到 Wix 后台核对。",
+      };
+    }
+    return { ok: true, nameservers: readback };
   }
 
   private async readback(ctx: ProviderContext, name: string): Promise<string[] | null> {

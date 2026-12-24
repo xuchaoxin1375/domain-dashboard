@@ -107,6 +107,22 @@ describe("aggregateOperationSummaries", () => {
 });
 
 describe("operation item summaries", () => {
+  it("counts presumed_success under succeeded in summaries", () => {
+    const summary = summarizeOperationItems([
+      { status: "succeeded" },
+      { status: "presumed_success" },
+      { status: "unknown" },
+    ]);
+    expect(summary).toEqual({
+      total: 3,
+      succeeded: 2,
+      failed: 0,
+      unknown: 1,
+      skipped: 0,
+    });
+    expect(operationAttemptedCount(summary)).toBe(3);
+  });
+
   it("counts succeeded, failed, unknown and skipped terminal items", () => {
     const summary = summarizeOperationItems([
       { status: "succeeded" },

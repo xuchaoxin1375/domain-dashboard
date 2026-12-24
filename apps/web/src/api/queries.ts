@@ -485,7 +485,8 @@ export function useOperation(id: string | null) {
     enabled: Boolean(id),
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      return status && ["succeeded", "partial", "failed", "interrupted"].includes(status)
+      return status &&
+        ["succeeded", "presumed_success", "partial", "failed", "interrupted"].includes(status)
         ? false
         : 1000;
     },

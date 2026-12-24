@@ -6669,6 +6669,7 @@
                               "queued",
                               "running",
                               "succeeded",
+                              "presumed_success",
                               "partial",
                               "failed",
                               "interrupted"
@@ -11247,6 +11248,7 @@
                             "queued",
                             "running",
                             "succeeded",
+                            "presumed_success",
                             "partial",
                             "failed",
                             "interrupted"
@@ -11560,6 +11562,7 @@
                                   "queued",
                                   "running",
                                   "succeeded",
+                                  "presumed_success",
                                   "partial",
                                   "failed",
                                   "interrupted"
@@ -11865,6 +11868,7 @@
                             "queued",
                             "running",
                             "succeeded",
+                            "presumed_success",
                             "partial",
                             "failed",
                             "interrupted"
@@ -12032,6 +12036,7 @@
                               "queued",
                               "running",
                               "succeeded",
+                              "presumed_success",
                               "partial",
                               "failed",
                               "interrupted"
@@ -12098,6 +12103,7 @@
                                       "queued",
                                       "running",
                                       "succeeded",
+                                      "presumed_success",
                                       "partial",
                                       "failed",
                                       "interrupted"
@@ -12199,6 +12205,7 @@
                                             "queued",
                                             "running",
                                             "succeeded",
+                                            "presumed_success",
                                             "failed",
                                             "unknown",
                                             "skipped"
@@ -12358,6 +12365,7 @@
                                 "queued",
                                 "running",
                                 "succeeded",
+                                "presumed_success",
                                 "partial",
                                 "failed",
                                 "interrupted"
@@ -12459,6 +12467,7 @@
                                       "queued",
                                       "running",
                                       "succeeded",
+                                      "presumed_success",
                                       "failed",
                                       "unknown",
                                       "skipped"
@@ -12721,6 +12730,7 @@
                             "queued",
                             "running",
                             "succeeded",
+                            "presumed_success",
                             "partial",
                             "failed",
                             "interrupted"
@@ -12875,6 +12885,7 @@
                             "queued",
                             "running",
                             "succeeded",
+                            "presumed_success",
                             "partial",
                             "failed",
                             "interrupted"
@@ -13020,6 +13031,7 @@
                             "queued",
                             "running",
                             "succeeded",
+                            "presumed_success",
                             "partial",
                             "failed",
                             "interrupted"
@@ -13300,6 +13312,7 @@
                             "queued",
                             "running",
                             "succeeded",
+                            "presumed_success",
                             "partial",
                             "failed",
                             "interrupted"
@@ -13809,6 +13822,7 @@
                         "queued",
                         "running",
                         "succeeded",
+                        "presumed_success",
                         "partial",
                         "failed",
                         "interrupted"
@@ -13868,6 +13882,7 @@
                         "queued",
                         "running",
                         "succeeded",
+                        "presumed_success",
                         "partial",
                         "failed",
                         "interrupted"
@@ -13969,6 +13984,7 @@
                               "queued",
                               "running",
                               "succeeded",
+                              "presumed_success",
                               "failed",
                               "unknown",
                               "skipped"

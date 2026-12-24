@@ -133,6 +133,7 @@ type OperationStatus =
   | "queued"
   | "running"
   | "succeeded"
+  | "presumed_success"
   | "partial"
   | "failed"
   | "interrupted";
@@ -141,6 +142,7 @@ type OperationItemStatus =
   | "queued"
   | "running"
   | "succeeded"
+  | "presumed_success"
   | "failed"
   | "unknown"
   | "skipped";
@@ -162,6 +164,8 @@ type NameserverBatchPauseCode =
 ```
 
 `unknown` 永远不并入 `active`。`expiring` 是派生状态，不覆盖注册商原始状态；`statusRaw` 始终保留。
+
+名称服务器写入补充规则：写请求成功（适配器返回 `ok=true`）但注册商未返回回读结果（`nameservers` 为空）时，操作项状态为 `presumed_success`（推测成功），保留 `errorCode=READBACK_UNVERIFIED` 与可读说明；不得记为已验证的 `succeeded`。`OperationSummary.succeeded` 计入 `presumed_success`；操作顶层的最终状态在全部项为成功类（`succeeded`/`presumed_success`）且至少一项为 `presumed_success` 时为 `presumed_success`，全部为 `succeeded` 时为 `succeeded`，存在成功类与失败/未知/跳过混合时为 `partial`，无成功类时为 `failed`。回读返回非空但与目标不一致时仍为 `unknown`（`errorCode=READBACK_UNVERIFIED`）。
 
 域名分类过滤 `bucket` 由派生标记 `accountBlocked`、`stopped` 与设置 `domains.ignoreAuthFailedAccounts` 计算，不落库；省略 `bucket` 时按默认口径解析(忽略开启为 `active`，关闭为 `all`)，显式传值时覆盖默认口径：
 
@@ -1506,7 +1510,7 @@ interface OpenproviderBillingList<T> {
 | `ABNORMAL_STATUS` | 域名处于被停止解析、待验证、宽限或赎回等异常状态 |
 | `ALREADY_MATCHING` | 当前 NS 与目标一致 |
 | `NS_GROUP_RESET` | OpenProvider 域名使用 NS 分组，切换会解除分组；该路径尚未真实验证 |
-| `CURRENT_NAMESERVERS_UNKNOWN` | Ultahost 等接口不返回当前 NS，无法比较差异且写后无法回读 |
+| `CURRENT_NAMESERVERS_UNKNOWN` | Ultahost、Wix 等接口不返回当前 NS，无法比较差异；写请求未报错但无法回读时结果按 `presumed_success`（推测成功）记录，需人工核对 |
 | `PROVIDER_NAMESERVER_LIMIT` | 目标 NS 数量不满足该注册商限制（如 Wix 仅支持 2 个） |
 | `DNSSEC_ENABLED` | live 域名（当前为 OpenProvider）已启用 DNSSEC；切 NS 可能导致解析失败 |
 | `DNSSEC_STATUS_UNKNOWN` | live 域名所属注册商 API 不返回 DNSSEC 状态，或字段缺失/冲突；切 NS 前需人工确认 |
@@ -1594,7 +1598,7 @@ DNSSEC 风险仅对 live 账号域名计算，Mock 账号不产生；最近关�
 }
 ```
 
-轮询建议：客户端每 1 秒拉取一次，终态为 `succeeded`、`partial`、`failed`、`interrupted`；页面离开后任务继续，返回时按 `operationId` 恢复。
+轮询建议：客户端每 1 秒拉取一次，终态为 `succeeded`、`presumed_success`、`partial`、`failed`、`interrupted`；页面离开后任务继续，返回时按 `operationId` 恢复。
 
 ## 名称服务器批次
 
@@ -1606,7 +1610,7 @@ interface NameserverBatchCore {
   status: NameserverBatchStatus;
   targetNameservers: string[];
   totalDomains: number;
-  /** 已尝试的域名数（成功 + 失败 + 未知），不含 skipped。 */
+  /** 已尝试的域名数（成功含推测成功 + 失败 + 未知），不含 skipped。 */
   processedDomains: number;
   batchSize: number;
   totalBatches: number;
@@ -1626,6 +1630,7 @@ interface NameserverBatchCore {
 
 interface OperationSummary {
   total: number;
+  /** 已验证成功与推测成功（presumed_success）的合计。 */
   succeeded: number;
   failed: number;
   unknown: number;
@@ -1640,9 +1645,9 @@ interface OperationSummary {
 | `running` | 有批次在推进，或等待下一次 `advance` |
 | `paused` | 因限流、认证失败、服务中断或提交失败暂停 |
 | `stopped` | 用户停止后续批次，当前批可能仍在服务端执行 |
-| `completed` | 所有子批次成功 |
+| `completed` | 所有子批次成功（含推测成功） |
 | `partial` | 部分子批次或逐域名失败/未知 |
-| `failed` | 没有任何成功项 |
+| `failed` | 没有任何成功项（含推测成功） |
 
 ### `POST /nameservers/batches`
 

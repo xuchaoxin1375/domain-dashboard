@@ -44,6 +44,7 @@ export const OPERATION_STATUS_LABELS: Record<OperationStatus, string> = {
   queued: "排队中",
   running: "执行中",
   succeeded: "成功",
+  presumed_success: "推测成功",
   partial: "部分成功",
   failed: "失败",
   interrupted: "已中断",
@@ -61,6 +62,8 @@ export function childBatchStatus(status: OperationStatus): NameserverBatchStatus
     case "running":
       return "running";
     case "succeeded":
+      return "completed";
+    case "presumed_success":
       return "completed";
     case "partial":
       return "partial";

@@ -265,7 +265,11 @@ async function waitForOperation(id: string): Promise<{
       headers: { cookie },
     });
     const operation = response.json();
-    if (["succeeded", "partial", "failed", "interrupted"].includes(operation.status)) {
+    if (
+      ["succeeded", "presumed_success", "partial", "failed", "interrupted"].includes(
+        operation.status,
+      )
+    ) {
       return operation;
     }
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -503,14 +507,14 @@ describe("Ultahost account integration", () => {
     expect(applied.statusCode).toBe(202);
     const operation = await waitForOperation(applied.json().operationId as string);
     expect(operation.items[0]).toMatchObject({
-      status: "unknown",
+      status: "presumed_success",
       errorCode: "READBACK_UNVERIFIED",
       errorMessage:
         "Ultahost API 已接受名称服务器更新请求（响应回显与目标一致），但无回读接口；是否生效需到 Ultahost 控制台核对。",
       readback: { verified: false, nameservers: [] },
     });
-    expect(operation.summary).toMatchObject({ succeeded: 0, failed: 0, unknown: 1, total: 1 });
-    expect(operation.status).not.toBe("succeeded");
+    expect(operation.summary).toMatchObject({ succeeded: 1, failed: 0, unknown: 0, total: 1 });
+    expect(operation.status).toBe("presumed_success");
     expect(lastWriteBody).toEqual({
       action: "update_nameservers",
       domainid: 101,

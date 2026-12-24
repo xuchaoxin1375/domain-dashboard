@@ -46,6 +46,7 @@ const OPERATION_STATUS_LABELS: Record<string, string> = {
   queued: "排队中",
   running: "执行中",
   succeeded: "成功",
+  presumed_success: "推测成功",
   partial: "部分成功",
   failed: "失败",
   interrupted: "已中断",
@@ -378,7 +379,12 @@ export function DomainDrawer({
   const operationStatus = operation.data?.status;
   useEffect(() => {
     if (!operationId || !operationStatus) return;
-    if (!["succeeded", "partial", "failed", "interrupted"].includes(operationStatus)) return;
+    if (
+      !["succeeded", "presumed_success", "partial", "failed", "interrupted"].includes(
+        operationStatus,
+      )
+    )
+      return;
     if (completedOperationRef.current === operationId) return;
     completedOperationRef.current = operationId;
     setNsMode("done");
@@ -657,8 +663,8 @@ export function DomainDrawer({
                     <strong>Ultahost API 限制</strong>
                     <br />
                     官方 API 不返回当前名称服务器与转移锁（锁定显示为未知）；NS
-                    预览无法比较旧值，提交后也无法回读验证，操作结果会标记为“未确认”。最多支持 5
-                    个名称服务器。
+                    预览无法比较旧值，提交后也无法回读验证；写入请求未报错时结果按“推测成功”记录，仍需人工核对。最多支持
+                    5 个名称服务器。
                   </div>
                 </div>
               ) : null}
@@ -669,7 +675,8 @@ export function DomainDrawer({
                     <strong>Wix API 限制</strong>
                     <br />
                     Wix 账号资产不返回当前名称服务器与转移锁（显示为未知）；NS 写入仅支持恰好 2
-                    个名称服务器，并可能因 Wix 账号权限被拒绝，结果不会自动确认。
+                    个名称服务器；写入请求被拒绝时记为失败，未报错但当前无法回读时按“推测成功”记录，需用下方注册局参考或到
+                    Wix 后台核对。
                   </div>
                 </div>
               ) : null}
@@ -973,7 +980,7 @@ export function DomainDrawer({
                     <p className="field-help" style={{ marginTop: 8 }}>
                       {nameserversKnown
                         ? "保存后会先显示一次确认；确认后才写入注册商并回读。"
-                        : `保存后会先显示一次确认；确认后提交到注册商。${nameserversUnknownReason}，结果会标记为“未确认”。`}
+                        : `保存后会先显示一次确认；确认后提交到注册商。${nameserversUnknownReason}；写入请求未报错但无法回读时按“推测成功”记录，需人工核对。`}
                     </p>
                   </>
                 ) : null}
@@ -1053,13 +1060,20 @@ export function DomainDrawer({
                         className={`alert ${
                           operation.data.status === "succeeded"
                             ? "alert-success"
-                            : operation.data.status === "partial"
+                            : operation.data.status === "partial" ||
+                                operation.data.status === "presumed_success"
                               ? "alert-warning"
                               : "alert-danger"
                         }`}
                       >
                         <Icon
-                          name={operation.data.status === "succeeded" ? "checkCircle" : "alert"}
+                          name={
+                            operation.data.status === "succeeded"
+                              ? "checkCircle"
+                              : operation.data.status === "presumed_success"
+                                ? "alertCircle"
+                                : "alert"
+                          }
                           size={16}
                         />
                         <div>

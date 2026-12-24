@@ -70,43 +70,29 @@ function ChildStatusBadge({ status }: { status: OperationStatus | null }) {
   );
 }
 
+const RESULT_STATE_PRESENTATION: Record<
+  OperationItem["status"],
+  {
+    icon: "checkCircle" | "xCircle" | "alertCircle" | "minus" | "loader";
+    className: string;
+    label: string;
+  }
+> = {
+  succeeded: { icon: "checkCircle", className: "ok", label: "成功" },
+  presumed_success: { icon: "alertCircle", className: "presumed", label: "推测成功" },
+  failed: { icon: "xCircle", className: "bad", label: "失败" },
+  unknown: { icon: "alertCircle", className: "unknown", label: "未知" },
+  skipped: { icon: "minus", className: "skipped", label: "未执行" },
+  queued: { icon: "loader", className: "running", label: "排队中" },
+  running: { icon: "loader", className: "running", label: "执行中" },
+};
+
 function ResultState({ status }: { status: OperationItem["status"] }) {
-  const icon =
-    status === "succeeded"
-      ? "checkCircle"
-      : status === "failed"
-        ? "xCircle"
-        : status === "unknown"
-          ? "alertCircle"
-          : status === "skipped"
-            ? "minus"
-            : "loader";
-  const className =
-    status === "succeeded"
-      ? "ok"
-      : status === "failed"
-        ? "bad"
-        : status === "unknown"
-          ? "unknown"
-          : status === "skipped"
-            ? "skipped"
-            : "running";
-  const label =
-    status === "succeeded"
-      ? "成功"
-      : status === "failed"
-        ? "失败"
-        : status === "unknown"
-          ? "未知"
-          : status === "skipped"
-            ? "未执行"
-            : status === "queued"
-              ? "排队中"
-              : "执行中";
+  const state = RESULT_STATE_PRESENTATION[status];
   return (
-    <span className={`result-state ${className}`}>
-      <Icon name={icon} size={13} className={status === "running" ? "spin" : undefined} />
-      {label}
+    <span className={`result-state ${state.className}`}>
+      <Icon name={state.icon} size={13} className={status === "running" ? "spin" : undefined} />
+      {state.label}
     </span>
   );
 }
@@ -288,7 +274,7 @@ export function NameserverBatchPage() {
   const currentBatchItems = currentOperation?.items ?? [];
   const runningItem = currentBatchItems.find((item) => item.status === "running");
   const currentBatchTerminal = currentBatchItems.filter((item) =>
-    ["succeeded", "failed", "unknown", "skipped"].includes(item.status),
+    ["succeeded", "presumed_success", "failed", "unknown", "skipped"].includes(item.status),
   ).length;
   const remainingBatches = Math.max(0, batch.totalBatches - batch.nextBatchIndex);
   const nextBatchNumber = batch.nextBatchIndex + 1;
@@ -766,7 +752,7 @@ export function NameserverBatchPage() {
         <div>
           <h2 className="section-title">逐域名结果</h2>
           <p className="section-sub">
-            合并已归档批次与当前批的逐域名结果；未知表示写入后回读未通过，需要人工核对；未执行表示因限流或认证失败提前停止而未尝试。
+            合并已归档批次与当前批的逐域名结果；成功数含“推测成功”（写入请求未报错但注册商未返回回读结果，需要人工核对）；未知表示写入后回读与目标不一致；未执行表示因限流或认证失败提前停止而未尝试。
           </p>
         </div>
         <span className="toolbar-count">

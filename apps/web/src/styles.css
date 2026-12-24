@@ -6760,6 +6760,10 @@ dialog.modal.modal-import {
   color: var(--c-warning);
 }
 
+.result-state.presumed {
+  color: var(--c-warning);
+}
+
 .result-state.running {
   color: var(--c-primary);
 }

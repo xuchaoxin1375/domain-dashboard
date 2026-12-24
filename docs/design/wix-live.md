@@ -5,7 +5,7 @@
 - 分支：`main`
 - 关联：[SPEC-0011](../specs/0011-wix-live.md)、[API 契约](api-contract.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[账号目录导入与批量同步](account-directory-import.md)
 
-> 2026-12-24 演进：自动发现、到期/自动续费/隐私读取已由 [Wix 账号域名资产自动发现与到期续费接入](wix-premium-assets.md)（[SPEC-0035](../specs/0035-wix-premium-assets.md)）实现；本文保留原始受限接入设计与 403/NS 限制背景。
+> 2026-12-24 演进：自动发现、到期/自动续费/隐私读取已由 [Wix 账号域名资产自动发现与到期续费接入](wix-premium-assets.md)（[SPEC-0035](../specs/0035-wix-premium-assets.md)）实现；NS 写入 `PATCH` 已于 2026-12-24 在 `epicesensfr.com` 真实验证生效、`GET` 回读仍 403（见该设计文档）；本文保留原始受限接入设计与当时 403/NS 限制背景。
 
 ## 目标
 

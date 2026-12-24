@@ -302,7 +302,7 @@ sequenceDiagram
   - 名称服务器：主机名与 IPv4/IPv6 glue 地址；DNSSEC DS 记录展开为列表行（keyTag / 算法 / 摘要类型 / 摘要），不另建近似表格。
   - 排障与原始数据：`warnings` 提示；`attempts` 以折叠的结构化有序列表展示阶段、服务器、成功/失败、耗时、错误码/说明与连接/读取阶段；`raw` 存在时以折叠区展示 JSON 或等宽文本。
 - 域名详情抽屉：
-  - 保留“注册局数据”区块（位于名称服务器之后、账号之前），默认首次不自动查询；缺少注册商 NS 的域名（当前为 Ultahost，`flags.nameserversKnown === false`）打开抽屉时自动调用一次 `POST /domains/:id/whois`，并在 NS 区块显示精简“注册局参考”（来源、查询时间、host、复制、手动刷新及“可能有延迟，不能替代注册商回读或作为写入确认依据”说明）；自动查询与手动查询/重新查询共用同一结果状态与 1 小时内存缓存，不改变主 NS、导出、统计或写入回读语义。详见 [注册局名称服务器参考](registry-ns-reference.md)。
+  - 保留“注册局数据”区块（位于名称服务器之后、账号之前），默认首次不自动查询；缺少注册商 NS 的域名（当前为 Ultahost、Wix，`flags.nameserversKnown === false`）打开抽屉时自动调用一次 `POST /domains/:id/whois`，并在 NS 区块显示精简“注册局参考”（来源、查询时间、host、复制、手动刷新及“可能有延迟，不能替代注册商回读或作为写入确认依据”说明）；自动查询与手动查询/重新查询共用同一结果状态与 1 小时内存缓存，不改变主 NS、导出、统计或写入回读语义。详见 [注册局名称服务器参考](registry-ns-reference.md)。
   - 查询/重新查询调用 `POST /domains/:id/whois`，已有结果时传 `refresh: true`；标题右侧提供“在工具页打开”链接跳转 `/whois?domain=<name>`。
   - 查询结果复用 `WhoisDetails`，切换或关闭域名时重置并忽略先前请求。
 - 域名页批量条：

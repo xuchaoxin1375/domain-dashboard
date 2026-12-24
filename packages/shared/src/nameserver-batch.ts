@@ -44,13 +44,13 @@ export function normalizeOperationSummary(
   };
 }
 
-/** Count operation items by terminal state; queued and running items are not counted. */
+/** Count operation items by terminal state; queued and running items are not counted. `presumed_success` is counted under `succeeded`. */
 export function summarizeOperationItems(
   items: ReadonlyArray<Pick<OperationItem, "status">>,
 ): OperationSummary {
   const summary = emptyOperationSummary(items.length);
   for (const item of items) {
-    if (item.status === "succeeded") summary.succeeded += 1;
+    if (item.status === "succeeded" || item.status === "presumed_success") summary.succeeded += 1;
     else if (item.status === "failed") summary.failed += 1;
     else if (item.status === "unknown") summary.unknown += 1;
     else if (item.status === "skipped") summary.skipped += 1;
