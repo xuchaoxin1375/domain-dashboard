@@ -103,6 +103,7 @@ import {
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
+import { useStickyTableHead } from "../lib/use-sticky-table-head.js";
 
 const EXPORT_FORMAT_LABELS: Record<DomainExportFormat, string> = {
   xlsx: "XLSX",
@@ -178,7 +179,6 @@ export function DomainsPage() {
 
   const [search, setSearch] = useState(filters.q ?? "");
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
-  const tableScrollRef = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainListItem>>(new Map());
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -1131,6 +1131,9 @@ export function DomainsPage() {
   const tableShown = selectedOnly
     ? viewTotal > 0
     : !query.isPending && !query.isError && items.length > 0;
+  const { stickyDockRef, tableScrollRef, setTableScrollElement } = useStickyTableHead(
+    !isNarrow && tableShown,
+  );
 
   const tableCard = (
     <div className="domains-table-region">
@@ -1160,7 +1163,7 @@ export function DomainsPage() {
           filterValueCounts={filterValueCounts}
           onToggleFilter={toggleColumnFilter}
           onFilterButtonRef={registerFilterAnchor}
-          scrollRef={tableScrollRef}
+          scrollRef={setTableScrollElement}
         />
         {bulkBar}
         <TableFooter
@@ -1339,269 +1342,271 @@ export function DomainsPage() {
         </section>
       ) : null}
 
-      <div className="toolbar-card">
-        <div className="toolbar">
-          <label className="bucket-select">
-            <span className="sr-only">域名分类</span>
-            <select
-              className="select"
-              aria-label="域名分类"
-              title="切换域名分类"
-              value={effectiveBucket}
-              onChange={(event) => {
-                const next = event.target.value as DomainBucketFilter;
-                updateParams({
-                  bucket: next === defaultBucket ? undefined : next,
-                  page: "1",
-                });
-              }}
-            >
-              {DOMAIN_BUCKET_FILTERS.map((value) => {
-                const count = bucketCount(value);
-                return (
-                  <option key={value} value={value}>
-                    {DOMAIN_BUCKET_LABELS[value]}
-                    {count !== undefined ? `（${count.toLocaleString("zh-CN")}）` : null}
-                  </option>
-                );
-              })}
-            </select>
-          </label>
-          <label className="search-field">
-            <span className="sr-only">搜索域名</span>
-            <Icon name="search" size={15} />
-            <input
-              type="search"
-              placeholder="搜索域名或 Unicode 名称"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            {search ? (
-              <button
-                className="search-clear"
-                type="button"
-                aria-label="清除搜索"
-                onClick={() => setSearch("")}
+      <div className="domains-toolbar-dock" ref={stickyDockRef}>
+        <div className="toolbar-card">
+          <div className="toolbar">
+            <label className="bucket-select">
+              <span className="sr-only">域名分类</span>
+              <select
+                className="select"
+                aria-label="域名分类"
+                title="切换域名分类"
+                value={effectiveBucket}
+                onChange={(event) => {
+                  const next = event.target.value as DomainBucketFilter;
+                  updateParams({
+                    bucket: next === defaultBucket ? undefined : next,
+                    page: "1",
+                  });
+                }}
               >
-                <Icon name="x" size={14} />
-              </button>
-            ) : null}
-          </label>
-          <button
-            ref={filterTriggerRef}
-            className="btn btn-secondary filter-trigger"
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={filterOpen}
-            aria-controls={DOMAIN_CONDITION_PANEL_ID}
-            aria-label={
-              activeConditionCount > 0
-                ? `条件筛选，${activeConditionCount} 条条件已生效`
-                : "条件筛选"
-            }
-            title="按字段、操作符和值组合筛选域名，与列筛选同时生效"
-            onClick={openConditionFilterPanel}
-          >
-            <Icon name="filter" size={15} /> 条件筛选
-            {activeConditionCount > 0 ? (
-              <span className="filter-trigger-count" aria-hidden="true">
-                {activeConditionCount}
-              </span>
-            ) : null}
-          </button>
-          {isNarrow ? (
+                {DOMAIN_BUCKET_FILTERS.map((value) => {
+                  const count = bucketCount(value);
+                  return (
+                    <option key={value} value={value}>
+                      {DOMAIN_BUCKET_LABELS[value]}
+                      {count !== undefined ? `（${count.toLocaleString("zh-CN")}）` : null}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+            <label className="search-field">
+              <span className="sr-only">搜索域名</span>
+              <Icon name="search" size={15} />
+              <input
+                type="search"
+                placeholder="搜索域名或 Unicode 名称"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {search ? (
+                <button
+                  className="search-clear"
+                  type="button"
+                  aria-label="清除搜索"
+                  onClick={() => setSearch("")}
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              ) : null}
+            </label>
             <button
-              ref={fallbackFilterTriggerRef}
-              className="btn btn-secondary"
+              ref={filterTriggerRef}
+              className="btn btn-secondary filter-trigger"
               type="button"
               aria-haspopup="dialog"
-              aria-expanded={fallbackFilterOpen}
+              aria-expanded={filterOpen}
+              aria-controls={DOMAIN_CONDITION_PANEL_ID}
               aria-label={
-                countSelectedColumnFilterValues(filters) > 0
-                  ? `列筛选，已选 ${countSelectedColumnFilterValues(filters)} 项`
-                  : "列筛选"
+                activeConditionCount > 0
+                  ? `条件筛选，${activeConditionCount} 条条件已生效`
+                  : "条件筛选"
               }
-              onClick={toggleFallbackFilter}
+              title="按字段、操作符和值组合筛选域名，与列筛选同时生效"
+              onClick={openConditionFilterPanel}
             >
-              <Icon name="filter" size={15} /> 列筛选
-              {countSelectedColumnFilterValues(filters) > 0 ? (
+              <Icon name="filter" size={15} /> 条件筛选
+              {activeConditionCount > 0 ? (
                 <span className="filter-trigger-count" aria-hidden="true">
-                  {countSelectedColumnFilterValues(filters)}
+                  {activeConditionCount}
                 </span>
               ) : null}
             </button>
-          ) : null}
-          <button
-            ref={displayTriggerRef}
-            className="btn btn-secondary"
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={displayOpen}
-            onClick={() => {
-              setDisplayOpen((value) => !value);
-              setColumnFilter(null);
-              setFallbackFilterOpen(false);
-              setFilterOpen(false);
-            }}
-          >
-            <Icon name="columns" size={15} /> 显示选项
-          </button>
-          <button
-            className="btn btn-secondary"
-            type="button"
-            title="粘贴或导入域名清单，批量勾选匹配域名"
-            onClick={() => setPasteOpen(true)}
-          >
-            <Icon name="check" size={15} /> 按清单勾选
-          </button>
-          <select
-            className="select mobile-sort"
-            aria-label="排序"
-            value={`${filters.sort}:${filters.order}`}
-            onChange={(event) => {
-              const [sort, order] = event.target.value.split(":");
-              updateParams({ sort, order, page: "1" });
-            }}
-          >
-            {[
-              ["name:asc", "域名 A→Z"],
-              ["name:desc", "域名 Z→A"],
-              ["expiresAt:asc", "到期最近"],
-              ["expiresAt:desc", "到期最远"],
-              ["status:asc", "状态"],
-              ["provider:asc", "注册商"],
-              ["updatedAt:desc", "最后同步（最近优先）"],
-              ["updatedAt:asc", "最后同步（最久优先）"],
-            ].map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <button
-            className="btn btn-secondary mobile-select-all"
-            type="button"
-            onClick={togglePage}
-          >
-            {selectedOnly ? "取消本页已选" : "选择本页全部域名"}
-          </button>
-          <div className="toolbar-spacer" />
-          <span className="toolbar-count">
-            {selectedOnly
-              ? `仅看已选 · ${viewTotal.toLocaleString("zh-CN")} 个`
-              : `共 ${total.toLocaleString("zh-CN")} 个域名`}
-          </span>
-        </div>
-        {hasFilters || selectedOnly ? (
-          <div className="chips-row" ref={conditionChipsRowRef}>
-            {selectedOnly ? (
-              <Chip label="视图" value="仅看已选" onRemove={() => setSelectedOnly(false)} />
-            ) : null}
-            {filters.q ? (
-              <Chip
-                label="搜索"
-                value={filters.q}
-                onRemove={() => updateParams({ q: undefined, page: "1" })}
-              />
-            ) : null}
-            {activeConditionCount > 0 ? (
-              <FilterConditionChips
-                state={appliedConditionState}
-                spec={domainFilterChipsSpec}
-                onEdit={openConditionFilterFromChip}
-                onRemove={removeConditionFilterAt}
-                onClearAll={clearConditionFilterFromChips}
-                showClearAll={false}
-              />
-            ) : null}
-            {getChipOrder().map((key) => {
-              const labels = columnFilterChipLabels(key);
-              if (labels.length === 0) return null;
-              const meta = getDomainColumnFilter(key);
-              const summary = summarizeFilterValues(labels);
-              return (
-                <Chip
-                  key={key}
-                  label={meta.chipLabel}
-                  value={summary.text}
-                  title={summary.title}
-                  onRemove={() => clearColumnFilter(key)}
-                />
-              );
-            })}
-            {expiryChipSummary ? (
-              <Chip
-                label="到期时间"
-                value={expiryChipSummary.text}
-                title={expiryChipSummary.title}
-                onRemove={() => updateParams({ expiry: undefined, page: "1" })}
-              />
-            ) : null}
-            {filters.attention ? (
-              <Chip
-                label="视图"
-                value="需要关注"
-                onRemove={() => updateParams({ attention: undefined, page: "1" })}
-              />
-            ) : null}
-            {filters.bucket && filters.bucket !== defaultBucket ? (
-              <Chip
-                label="分类"
-                value={DOMAIN_BUCKET_LABELS[filters.bucket]}
-                onRemove={() => updateParams({ bucket: undefined, page: "1" })}
-              />
+            {isNarrow ? (
+              <button
+                ref={fallbackFilterTriggerRef}
+                className="btn btn-secondary"
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={fallbackFilterOpen}
+                aria-label={
+                  countSelectedColumnFilterValues(filters) > 0
+                    ? `列筛选，已选 ${countSelectedColumnFilterValues(filters)} 项`
+                    : "列筛选"
+                }
+                onClick={toggleFallbackFilter}
+              >
+                <Icon name="filter" size={15} /> 列筛选
+                {countSelectedColumnFilterValues(filters) > 0 ? (
+                  <span className="filter-trigger-count" aria-hidden="true">
+                    {countSelectedColumnFilterValues(filters)}
+                  </span>
+                ) : null}
+              </button>
             ) : null}
             <button
-              className="btn btn-secondary btn-sm"
+              ref={displayTriggerRef}
+              className="btn btn-secondary"
               type="button"
-              onClick={clearAllFiltersAndSearch}
+              aria-haspopup="dialog"
+              aria-expanded={displayOpen}
+              onClick={() => {
+                setDisplayOpen((value) => !value);
+                setColumnFilter(null);
+                setFallbackFilterOpen(false);
+                setFilterOpen(false);
+              }}
             >
-              <Icon name="x" size={12} /> 清除全部
+              <Icon name="columns" size={15} /> 显示选项
             </button>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              title="粘贴或导入域名清单，批量勾选匹配域名"
+              onClick={() => setPasteOpen(true)}
+            >
+              <Icon name="check" size={15} /> 按清单勾选
+            </button>
+            <select
+              className="select mobile-sort"
+              aria-label="排序"
+              value={`${filters.sort}:${filters.order}`}
+              onChange={(event) => {
+                const [sort, order] = event.target.value.split(":");
+                updateParams({ sort, order, page: "1" });
+              }}
+            >
+              {[
+                ["name:asc", "域名 A→Z"],
+                ["name:desc", "域名 Z→A"],
+                ["expiresAt:asc", "到期最近"],
+                ["expiresAt:desc", "到期最远"],
+                ["status:asc", "状态"],
+                ["provider:asc", "注册商"],
+                ["updatedAt:desc", "最后同步（最近优先）"],
+                ["updatedAt:asc", "最后同步（最久优先）"],
+              ].map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn btn-secondary mobile-select-all"
+              type="button"
+              onClick={togglePage}
+            >
+              {selectedOnly ? "取消本页已选" : "选择本页全部域名"}
+            </button>
+            <div className="toolbar-spacer" />
+            <span className="toolbar-count">
+              {selectedOnly
+                ? `仅看已选 · ${viewTotal.toLocaleString("zh-CN")} 个`
+                : `共 ${total.toLocaleString("zh-CN")} 个域名`}
+            </span>
           </div>
-        ) : null}
-        {isNarrow && fallbackFilterOpen ? (
-          <FilterGroupTabsPanel
-            label="筛选域名"
-            groups={columnFilterGroups}
-            onClose={closeFallbackFilter}
-            onClearAll={clearAllColumnFilters}
-            exportCount={total}
-            onExportCounts={exportColumnCounts}
-            onExportResults={exportFilteredFromPopover}
-            entityNoun="域名"
-          />
-        ) : null}
-        {filterOpen ? (
-          <FilterConditionsPanel
-            key={filterPanelVersion}
-            anchorRef={filterTriggerRef}
-            spec={domainFilterPanelSpec}
-            panelId={DOMAIN_CONDITION_PANEL_ID}
-            title="条件筛选"
-            draft={filterDraft}
-            appliedCount={activeConditionCount}
-            focusConditionId={filterFocusConditionId}
-            notice={
-              countSelectedColumnFilterValues(filters) > 0
-                ? CONDITION_PANEL_COLUMN_OVERLAP_NOTE
-                : undefined
-            }
-            onChange={setFilterDraft}
-            onApply={applyConditionFilterState}
-            onClearAll={clearConditionFilterFromPanel}
-            onClose={closeConditionFilterPanel}
-          />
-        ) : null}
-        {displayOpen ? (
-          <DisplayPanel
-            prefs={prefs}
-            columns={TABLE_COLUMNS}
-            optionalColumns={OPTIONAL_COLUMNS}
-            anchorRef={displayTriggerRef}
-            onClose={() => setDisplayOpen(false)}
-          />
-        ) : null}
+          {hasFilters || selectedOnly ? (
+            <div className="chips-row" ref={conditionChipsRowRef}>
+              {selectedOnly ? (
+                <Chip label="视图" value="仅看已选" onRemove={() => setSelectedOnly(false)} />
+              ) : null}
+              {filters.q ? (
+                <Chip
+                  label="搜索"
+                  value={filters.q}
+                  onRemove={() => updateParams({ q: undefined, page: "1" })}
+                />
+              ) : null}
+              {activeConditionCount > 0 ? (
+                <FilterConditionChips
+                  state={appliedConditionState}
+                  spec={domainFilterChipsSpec}
+                  onEdit={openConditionFilterFromChip}
+                  onRemove={removeConditionFilterAt}
+                  onClearAll={clearConditionFilterFromChips}
+                  showClearAll={false}
+                />
+              ) : null}
+              {getChipOrder().map((key) => {
+                const labels = columnFilterChipLabels(key);
+                if (labels.length === 0) return null;
+                const meta = getDomainColumnFilter(key);
+                const summary = summarizeFilterValues(labels);
+                return (
+                  <Chip
+                    key={key}
+                    label={meta.chipLabel}
+                    value={summary.text}
+                    title={summary.title}
+                    onRemove={() => clearColumnFilter(key)}
+                  />
+                );
+              })}
+              {expiryChipSummary ? (
+                <Chip
+                  label="到期时间"
+                  value={expiryChipSummary.text}
+                  title={expiryChipSummary.title}
+                  onRemove={() => updateParams({ expiry: undefined, page: "1" })}
+                />
+              ) : null}
+              {filters.attention ? (
+                <Chip
+                  label="视图"
+                  value="需要关注"
+                  onRemove={() => updateParams({ attention: undefined, page: "1" })}
+                />
+              ) : null}
+              {filters.bucket && filters.bucket !== defaultBucket ? (
+                <Chip
+                  label="分类"
+                  value={DOMAIN_BUCKET_LABELS[filters.bucket]}
+                  onRemove={() => updateParams({ bucket: undefined, page: "1" })}
+                />
+              ) : null}
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                onClick={clearAllFiltersAndSearch}
+              >
+                <Icon name="x" size={12} /> 清除全部
+              </button>
+            </div>
+          ) : null}
+          {isNarrow && fallbackFilterOpen ? (
+            <FilterGroupTabsPanel
+              label="筛选域名"
+              groups={columnFilterGroups}
+              onClose={closeFallbackFilter}
+              onClearAll={clearAllColumnFilters}
+              exportCount={total}
+              onExportCounts={exportColumnCounts}
+              onExportResults={exportFilteredFromPopover}
+              entityNoun="域名"
+            />
+          ) : null}
+          {filterOpen ? (
+            <FilterConditionsPanel
+              key={filterPanelVersion}
+              anchorRef={filterTriggerRef}
+              spec={domainFilterPanelSpec}
+              panelId={DOMAIN_CONDITION_PANEL_ID}
+              title="条件筛选"
+              draft={filterDraft}
+              appliedCount={activeConditionCount}
+              focusConditionId={filterFocusConditionId}
+              notice={
+                countSelectedColumnFilterValues(filters) > 0
+                  ? CONDITION_PANEL_COLUMN_OVERLAP_NOTE
+                  : undefined
+              }
+              onChange={setFilterDraft}
+              onApply={applyConditionFilterState}
+              onClearAll={clearConditionFilterFromPanel}
+              onClose={closeConditionFilterPanel}
+            />
+          ) : null}
+          {displayOpen ? (
+            <DisplayPanel
+              prefs={prefs}
+              columns={TABLE_COLUMNS}
+              optionalColumns={OPTIONAL_COLUMNS}
+              anchorRef={displayTriggerRef}
+              onClose={() => setDisplayOpen(false)}
+            />
+          ) : null}
+        </div>
       </div>
 
       {selectedOnly ? (

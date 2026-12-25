@@ -90,3 +90,4 @@
 | [SPEC-0037](0037-domain-list-registry-nameservers.md) | 域名列表注册局名称服务器兜底与缓存 | Implemented | 2026-12-24 | [设计说明](../design/domain-list-registry-nameservers.md) |
 | [SPEC-0038](0038-account-dual-filter-entry.md) | 账号列表双筛选入口（双入口高标准） | Implemented | 2026-12-24 | [设计说明](../design/account-dual-filter-entry.md) |
 | [SPEC-0039](0039-filter-popover-prototype-alignment.md) | 列头值筛选弹窗原型对齐与窄屏底部抽屉 | Implemented | 2026-12-24 | [设计说明](../design/filter-popover-prototype-alignment.md) |
+| [SPEC-0040](0040-domain-list-sticky-header.md) | 域名列表吸顶工具栏与表头 | Implemented | 2026-12-25 | [设计说明](../design/domain-list-sticky-header.md) |

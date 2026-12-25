@@ -1,5 +1,8 @@
 import { type RefObject, useLayoutEffect } from "react";
-import { computeAnchoredPopoverHorizontal } from "../lib/popover-position.js";
+import {
+  ANCHORED_POPOVER_REFRESH_EVENT,
+  computeAnchoredPopoverHorizontal,
+} from "../lib/popover-position.js";
 
 type AnchoredTarget = { readonly current: HTMLElement | null };
 
@@ -52,6 +55,7 @@ export function useAnchoredPopover({
         ? offsetParent
         : null;
     let frame = 0;
+    let refreshFrame = 0;
 
     const updatePosition = () => {
       frame = 0;
@@ -133,9 +137,21 @@ export function useAnchoredPopover({
     };
 
     updatePosition();
+    const refreshAfterLayout = () => {
+      if (refreshFrame) window.cancelAnimationFrame(refreshFrame);
+      refreshFrame = window.requestAnimationFrame(() => {
+        // 等粘顶表头的 translateY 完成一次布局/绘制后再读取锚点矩形，避免用旧偏移定位。
+        refreshFrame = window.requestAnimationFrame(() => {
+          refreshFrame = 0;
+          updatePosition();
+        });
+      });
+    };
     window.addEventListener("resize", schedule);
     // 表格容器横滚或页面滚动时锚点会相对定位容器移动，捕获阶段监听所有滚动重算位置。
     window.addEventListener("scroll", schedule, true);
+    // 页面级粘顶表头或工具栏高度变化时，锚点会受吸顶偏移移动，布局应用后再刷新气泡位置。
+    window.addEventListener(ANCHORED_POPOVER_REFRESH_EVENT, refreshAfterLayout);
     const observer = new ResizeObserver(schedule);
     const anchor = anchorRef?.current ?? fallbackAnchorRef?.current;
     if (anchor) observer.observe(anchor);
@@ -146,8 +162,10 @@ export function useAnchoredPopover({
     if (document.body) observer.observe(document.body);
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
+      if (refreshFrame) window.cancelAnimationFrame(refreshFrame);
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener(ANCHORED_POPOVER_REFRESH_EVENT, refreshAfterLayout);
       observer.disconnect();
     };
   }, [

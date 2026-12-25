@@ -13,7 +13,7 @@
 ### 范围
 
 - 包含：新增共享 `TableScrollbar` 组件与样式；`DomainTable`/`DomainsPage` 与 `AccountsPage` 接入 `scrollRef` 和表尾顶部滚动条行；两张主表隐藏原生横向条；`toast-region` 表尾偏移同步；`DESIGN.md`、`frontend-table-design.md`、`components/table/README.md`、设计说明与规格清单更新；web 单元测试与浏览器走查。
-- 不包含：其他页面/弹窗/抽屉内表格的滚动条改造；表头吸顶；表格容器内纵向滚动；移动端卡片与表格切换逻辑；分页、筛选、排序、导出、列宽持久化与列顺序协议调整。
+- 不包含：其他页面/弹窗/抽屉内表格的滚动条改造；表头吸顶（2026-12-25 已由 [SPEC-0040](0040-domain-list-sticky-header.md) 单独扩展域名列表吸顶工具栏与表头，本规格的横向滚动同步契约继续适用）；表格容器内纵向滚动；移动端卡片与表格切换逻辑；分页、筛选、排序、导出、列宽持久化与列顺序协议调整。
 
 ### 约束与正确结果依据
 
@@ -68,3 +68,4 @@
 
 - 2026-12-23：新建 SPEC-0029；用户确认方案 A（域名表与账号表共享吸底横向滚动条代理，查看效果后验收）。
 - 2026-12-23：实现共享 `TableScrollbar`、接入两张主表与表尾顶部滚动条行、隐藏主表原生横向条并同步 toast 偏移；完成文档、`pnpm check`、最终 `pnpm build`、隔离实例 42/42、实际入口 12/12 与用户验收，状态更新为 Implemented。
+- 2026-12-25：新增 [SPEC-0040](0040-domain-list-sticky-header.md) 为域名列表增加吸顶工具栏与表头（`useStickyTableHead` + 原生 `th translateY`）；本规格的 `.table-scroll` 原生横滚、代理条同步、表尾高度与批量条停靠契约保持不变并继续适用，原“表头吸顶”非目标由 SPEC-0040 明确接管。

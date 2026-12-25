@@ -1,3 +1,5 @@
+export const ANCHORED_POPOVER_REFRESH_EVENT = "domain-dashboard:refresh-anchored-popover";
+
 export interface AnchoredPopoverHorizontalInput {
   anchorLeft: number | null;
   containerLeft: number | null;

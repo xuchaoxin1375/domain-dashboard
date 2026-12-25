@@ -3713,8 +3713,36 @@ body.popover-resizing {
   }
 }
 
+.domains-toolbar-dock {
+  margin-bottom: 4px;
+  padding-bottom: 12px;
+}
+
+.domains-toolbar-dock > .toolbar-card {
+  margin-bottom: 0;
+}
+
 .domains-table-region {
   position: relative;
+}
+
+@media (min-width: 801px) {
+  .domains-toolbar-dock {
+    position: sticky;
+    top: var(--topbar-h);
+    z-index: 20;
+    background: var(--c-bg);
+  }
+
+  .domains-table-scroll thead th {
+    z-index: 4;
+    transform: translateY(var(--domains-thead-offset, 0px));
+  }
+
+  .domains-table-scroll thead .col-check,
+  .domains-table-scroll thead .col-actions {
+    z-index: 5;
+  }
 }
 
 .display-panel {
