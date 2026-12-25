@@ -92,3 +92,4 @@
 | [SPEC-0039](0039-filter-popover-prototype-alignment.md) | 列头值筛选弹窗原型对齐与窄屏底部抽屉 | Implemented | 2026-12-24 | [设计说明](../design/filter-popover-prototype-alignment.md) |
 | [SPEC-0040](0040-domain-list-sticky-header.md) | 域名列表吸顶工具栏与表头 | Implemented | 2026-12-25 | [设计说明](../design/domain-list-sticky-header.md) |
 | [SPEC-0041](0041-dynadot-live.md) | Dynadot 真实接入（基于官方文档，未用真实账号验证） | Accepted（AC-09 待复跑 pnpm check） | 2026-12-25 | [设计说明](../design/dynadot-live.md) |
+| [SPEC-0042](0042-account-list-sticky-header.md) | 账号列表吸顶工具栏与表头 | Implemented | 2026-12-25 | [设计说明](../design/account-list-sticky-header.md) |

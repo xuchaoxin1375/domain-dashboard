@@ -128,6 +128,7 @@ import {
 } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
+import { useStickyTableHead } from "../lib/use-sticky-table-head.js";
 
 const ACCOUNT_ACTIONS_COLUMN_WIDTH = 280;
 const ACCOUNT_SELECT_COLUMN_WIDTH = 44;
@@ -197,7 +198,6 @@ export function AccountsPage() {
   });
   const isNarrow = useMediaQuery("(max-width: 800px)");
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
-  const tableScrollRef = useRef<HTMLElement>(null);
   const [displayOpen, setDisplayOpen] = useState(false);
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const [columnFilter, setColumnFilter] = useState<AccountColumnFilterKey | null>(null);
@@ -380,6 +380,10 @@ export function AccountsPage() {
   const allFilteredSelected =
     filteredAccounts.length > 0 && filteredAccounts.every((account) => selectedIds.has(account.id));
   const pageIds = pageAccounts.map((account) => account.id);
+  const tableShown = accounts.length > 0 && pageAccounts.length > 0;
+  const { stickyDockRef, tableScrollRef, setTableScrollElement } = useStickyTableHead(
+    !isNarrow && tableShown,
+  );
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
   const somePageSelected = pageIds.some((id) => selectedIds.has(id));
   const bulkBusyReason = activeRun
@@ -1079,8 +1083,6 @@ export function AccountsPage() {
         </div>
       </section>
     ) : null;
-  const tableShown = accounts.length > 0 && pageAccounts.length > 0;
-
   return (
     <div
       className={`page ${selectedAccounts.length > 0 ? "page-with-bulk" : ""}`}
@@ -1156,230 +1158,232 @@ export function AccountsPage() {
         </div>
       </div>
 
-      <div className="toolbar-card">
-        <div className="toolbar">
-          <label className="search-field">
-            <span className="sr-only">搜索账号</span>
-            <Icon name="search" size={15} />
-            <input
-              ref={searchInputRef}
-              type="search"
-              placeholder="搜索账号标签、资料、ID 或注册商"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            {search ? (
-              <button
-                className="search-clear"
-                type="button"
-                aria-label="清除搜索"
-                onClick={() => setSearch("")}
-              >
-                <Icon name="x" size={14} />
-              </button>
-            ) : null}
-          </label>
-          <button
-            ref={filterTriggerRef}
-            className="btn btn-secondary filter-trigger"
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={filterOpen}
-            aria-controls={ACCOUNT_FILTER_PANEL_ID}
-            aria-label={
-              activeFilterCount > 0 ? `条件筛选，${activeFilterCount} 条条件已生效` : "条件筛选"
-            }
-            title="按字段、操作符和值组合筛选账号，与列筛选同时生效"
-            onClick={openFilterPanel}
-          >
-            <Icon name="filter" size={15} /> 条件筛选
-            {activeFilterCount > 0 ? (
-              <span className="filter-trigger-count" aria-hidden="true">
-                {activeFilterCount}
-              </span>
-            ) : null}
-          </button>
-          {isNarrow ? (
+      <div className="table-toolbar-dock" ref={stickyDockRef}>
+        <div className="toolbar-card">
+          <div className="toolbar">
+            <label className="search-field">
+              <span className="sr-only">搜索账号</span>
+              <Icon name="search" size={15} />
+              <input
+                ref={searchInputRef}
+                type="search"
+                placeholder="搜索账号标签、资料、ID 或注册商"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {search ? (
+                <button
+                  className="search-clear"
+                  type="button"
+                  aria-label="清除搜索"
+                  onClick={() => setSearch("")}
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              ) : null}
+            </label>
             <button
-              ref={fallbackFilterTriggerRef}
-              className="btn btn-secondary"
+              ref={filterTriggerRef}
+              className="btn btn-secondary filter-trigger"
               type="button"
               aria-haspopup="dialog"
-              aria-expanded={fallbackFilterOpen}
+              aria-expanded={filterOpen}
+              aria-controls={ACCOUNT_FILTER_PANEL_ID}
               aria-label={
-                activeColumnFilterValueCount > 0
-                  ? `列筛选，已选 ${activeColumnFilterValueCount} 项`
-                  : "列筛选"
+                activeFilterCount > 0 ? `条件筛选，${activeFilterCount} 条条件已生效` : "条件筛选"
               }
-              onClick={toggleFallbackFilter}
+              title="按字段、操作符和值组合筛选账号，与列筛选同时生效"
+              onClick={openFilterPanel}
             >
-              <Icon name="filter" size={15} /> 列筛选
-              {activeColumnFilterValueCount > 0 ? (
+              <Icon name="filter" size={15} /> 条件筛选
+              {activeFilterCount > 0 ? (
                 <span className="filter-trigger-count" aria-hidden="true">
-                  {activeColumnFilterValueCount}
+                  {activeFilterCount}
                 </span>
               ) : null}
             </button>
-          ) : null}
-          <button
-            ref={displayTriggerRef}
-            className="btn btn-secondary"
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={displayOpen}
-            onClick={() => {
-              setDisplayOpen((value) => !value);
-              setColumnFilter(null);
-              setFallbackFilterOpen(false);
-              setFilterOpen(false);
-            }}
-          >
-            <Icon name="columns" size={15} /> 显示选项
-          </button>
-          <button
-            className="btn btn-secondary"
-            type="button"
-            disabled={filteredAccounts.length === 0}
-            onClick={toggleFilteredSelection}
-          >
-            {allFilteredSelected
-              ? `取消当前筛选选择（${filteredAccounts.length}）`
-              : `全选当前筛选（${filteredAccounts.length}）`}
-          </button>
-          <div className="toolbar-spacer" />
-          <SplitButton
-            buttonClassName="btn-secondary"
-            label={exportAccountsMutation.isPending ? "正在导出…" : "导出账号 XLSX"}
-            icon="fileDown"
-            menuLabel="选择导出账号格式"
-            primaryTitle={
-              exportAccountsMutation.isPending
-                ? "正在导出，请稍候"
-                : filteredAccounts.length === 0
-                  ? accounts.length === 0
-                    ? "还没有可导出的账号"
-                    : "当前筛选结果没有可导出的账号"
-                  : `导出当前筛选与排序的全部 ${filteredAccounts.length} 个账号（XLSX，不受分页/已选/隐藏列影响）`
-            }
-            menuTitle={
-              exportAccountsMutation.isPending
-                ? "正在导出，请稍候"
-                : filteredAccounts.length === 0
-                  ? "当前筛选结果没有可导出的账号"
-                  : "选择导出账号格式（默认 XLSX）"
-            }
-            disabled={filteredAccounts.length === 0 || exportAccountsMutation.isPending}
-            onPrimary={() => void exportAccountsNow("xlsx")}
-            items={[
-              {
-                id: "export-accounts-xlsx",
-                label: "导出账号 XLSX",
-                description: `Excel 工作簿（全部 ${filteredAccounts.length} 个匹配账号，默认）`,
-                badge: "默认",
-                onSelect: () => void exportAccountsNow("xlsx"),
-              },
-              {
-                id: "export-accounts-csv",
-                label: "导出账号 CSV",
-                description: `UTF-8 BOM（全部 ${filteredAccounts.length} 个匹配账号）`,
-                onSelect: () => void exportAccountsNow("csv"),
-              },
-            ]}
-          />
-          <span className="toolbar-count">
-            共 {total.toLocaleString("zh-CN")} 个账号
-            {hasFilters ? `（全部 ${accounts.length} 个）` : ""}
-          </span>
-        </div>
-        <span className="sr-only" role="status" aria-live="polite">
-          {activeFilterCount + activeColumnFilterValueCount > 0
-            ? `已应用 ${activeFilterCount + activeColumnFilterValueCount} 项筛选，共 ${total} 个账号`
-            : `共 ${total} 个账号`}
-        </span>
-        {hasFilters ? (
-          <div className="chips-row" ref={chipsRowRef}>
-            {filters.q ? (
-              <Chip
-                label="搜索"
-                value={filters.q}
-                onRemove={() => {
-                  setSearch("");
-                  updateParams({ q: undefined, page: "1" });
-                }}
-              />
+            {isNarrow ? (
+              <button
+                ref={fallbackFilterTriggerRef}
+                className="btn btn-secondary"
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={fallbackFilterOpen}
+                aria-label={
+                  activeColumnFilterValueCount > 0
+                    ? `列筛选，已选 ${activeColumnFilterValueCount} 项`
+                    : "列筛选"
+                }
+                onClick={toggleFallbackFilter}
+              >
+                <Icon name="filter" size={15} /> 列筛选
+                {activeColumnFilterValueCount > 0 ? (
+                  <span className="filter-trigger-count" aria-hidden="true">
+                    {activeColumnFilterValueCount}
+                  </span>
+                ) : null}
+              </button>
             ) : null}
-            {activeFilterCount > 0 ? (
-              <FilterConditionChips
-                state={filters.filter}
-                spec={ACCOUNT_FILTER_SPEC}
-                onEdit={openFilterFromChip}
-                onRemove={removeConditionAt}
-                onClearAll={clearAppliedFromChips}
-                showClearAll={false}
-              />
-            ) : null}
-            {ACCOUNT_COLUMN_FILTERS.map((meta) => {
-              const labels = columnFilterChipLabels(meta.key);
-              if (labels.length === 0) return null;
-              const summary = summarizeFilterValues(labels);
-              return (
-                <Chip
-                  key={meta.key}
-                  label={meta.chipLabel}
-                  value={summary.text}
-                  title={`${meta.chipLabel}：${summary.title}`}
-                  onRemove={() => clearColumnFilter(meta.key, { preservePopovers: true })}
-                />
-              );
-            })}
             <button
-              className="btn btn-secondary btn-sm"
+              ref={displayTriggerRef}
+              className="btn btn-secondary"
               type="button"
-              onClick={() => clearAllFilters({ focusSearch: false })}
+              aria-haspopup="dialog"
+              aria-expanded={displayOpen}
+              onClick={() => {
+                setDisplayOpen((value) => !value);
+                setColumnFilter(null);
+                setFallbackFilterOpen(false);
+                setFilterOpen(false);
+              }}
             >
-              <Icon name="x" size={12} /> 清除全部
+              <Icon name="columns" size={15} /> 显示选项
             </button>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              disabled={filteredAccounts.length === 0}
+              onClick={toggleFilteredSelection}
+            >
+              {allFilteredSelected
+                ? `取消当前筛选选择（${filteredAccounts.length}）`
+                : `全选当前筛选（${filteredAccounts.length}）`}
+            </button>
+            <div className="toolbar-spacer" />
+            <SplitButton
+              buttonClassName="btn-secondary"
+              label={exportAccountsMutation.isPending ? "正在导出…" : "导出账号 XLSX"}
+              icon="fileDown"
+              menuLabel="选择导出账号格式"
+              primaryTitle={
+                exportAccountsMutation.isPending
+                  ? "正在导出，请稍候"
+                  : filteredAccounts.length === 0
+                    ? accounts.length === 0
+                      ? "还没有可导出的账号"
+                      : "当前筛选结果没有可导出的账号"
+                    : `导出当前筛选与排序的全部 ${filteredAccounts.length} 个账号（XLSX，不受分页/已选/隐藏列影响）`
+              }
+              menuTitle={
+                exportAccountsMutation.isPending
+                  ? "正在导出，请稍候"
+                  : filteredAccounts.length === 0
+                    ? "当前筛选结果没有可导出的账号"
+                    : "选择导出账号格式（默认 XLSX）"
+              }
+              disabled={filteredAccounts.length === 0 || exportAccountsMutation.isPending}
+              onPrimary={() => void exportAccountsNow("xlsx")}
+              items={[
+                {
+                  id: "export-accounts-xlsx",
+                  label: "导出账号 XLSX",
+                  description: `Excel 工作簿（全部 ${filteredAccounts.length} 个匹配账号，默认）`,
+                  badge: "默认",
+                  onSelect: () => void exportAccountsNow("xlsx"),
+                },
+                {
+                  id: "export-accounts-csv",
+                  label: "导出账号 CSV",
+                  description: `UTF-8 BOM（全部 ${filteredAccounts.length} 个匹配账号）`,
+                  onSelect: () => void exportAccountsNow("csv"),
+                },
+              ]}
+            />
+            <span className="toolbar-count">
+              共 {total.toLocaleString("zh-CN")} 个账号
+              {hasFilters ? `（全部 ${accounts.length} 个）` : ""}
+            </span>
           </div>
-        ) : null}
-        {filterOpen ? (
-          <FilterConditionsPanel
-            key={filterPanelVersion}
-            anchorRef={filterTriggerRef}
-            spec={ACCOUNT_FILTER_SPEC}
-            panelId={ACCOUNT_FILTER_PANEL_ID}
-            title="筛选账号"
-            draft={filterDraft}
-            appliedCount={activeFilterCount}
-            focusConditionId={filterFocusConditionId}
-            notice={conditionPanelNotice}
-            onChange={setFilterDraft}
-            onApply={applyFilterState}
-            onClearAll={clearAppliedFromPanel}
-            onClose={closeFilterPanel}
-          />
-        ) : null}
-        {isNarrow && fallbackFilterOpen ? (
-          <FilterGroupTabsPanel
-            label="筛选账号"
-            groups={columnFilterGroups}
-            onClose={closeFallbackFilter}
-            onClearAll={clearAllColumnFilters}
-            exportCount={total}
-            onExportCounts={exportColumnCounts}
-            onExportResults={exportFilteredFromPopover}
-            entityNoun="账号"
-          />
-        ) : null}
-        {displayOpen ? (
-          <DisplayPanel
-            prefs={prefs}
-            columns={ACCOUNT_TABLE_COLUMNS}
-            optionalColumns={ACCOUNT_OPTIONAL_COLUMNS}
-            icon="users"
-            anchorRef={displayTriggerRef}
-            onClose={() => setDisplayOpen(false)}
-          />
-        ) : null}
+          <span className="sr-only" role="status" aria-live="polite">
+            {activeFilterCount + activeColumnFilterValueCount > 0
+              ? `已应用 ${activeFilterCount + activeColumnFilterValueCount} 项筛选，共 ${total} 个账号`
+              : `共 ${total} 个账号`}
+          </span>
+          {hasFilters ? (
+            <div className="chips-row" ref={chipsRowRef}>
+              {filters.q ? (
+                <Chip
+                  label="搜索"
+                  value={filters.q}
+                  onRemove={() => {
+                    setSearch("");
+                    updateParams({ q: undefined, page: "1" });
+                  }}
+                />
+              ) : null}
+              {activeFilterCount > 0 ? (
+                <FilterConditionChips
+                  state={filters.filter}
+                  spec={ACCOUNT_FILTER_SPEC}
+                  onEdit={openFilterFromChip}
+                  onRemove={removeConditionAt}
+                  onClearAll={clearAppliedFromChips}
+                  showClearAll={false}
+                />
+              ) : null}
+              {ACCOUNT_COLUMN_FILTERS.map((meta) => {
+                const labels = columnFilterChipLabels(meta.key);
+                if (labels.length === 0) return null;
+                const summary = summarizeFilterValues(labels);
+                return (
+                  <Chip
+                    key={meta.key}
+                    label={meta.chipLabel}
+                    value={summary.text}
+                    title={`${meta.chipLabel}：${summary.title}`}
+                    onRemove={() => clearColumnFilter(meta.key, { preservePopovers: true })}
+                  />
+                );
+              })}
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                onClick={() => clearAllFilters({ focusSearch: false })}
+              >
+                <Icon name="x" size={12} /> 清除全部
+              </button>
+            </div>
+          ) : null}
+          {filterOpen ? (
+            <FilterConditionsPanel
+              key={filterPanelVersion}
+              anchorRef={filterTriggerRef}
+              spec={ACCOUNT_FILTER_SPEC}
+              panelId={ACCOUNT_FILTER_PANEL_ID}
+              title="筛选账号"
+              draft={filterDraft}
+              appliedCount={activeFilterCount}
+              focusConditionId={filterFocusConditionId}
+              notice={conditionPanelNotice}
+              onChange={setFilterDraft}
+              onApply={applyFilterState}
+              onClearAll={clearAppliedFromPanel}
+              onClose={closeFilterPanel}
+            />
+          ) : null}
+          {isNarrow && fallbackFilterOpen ? (
+            <FilterGroupTabsPanel
+              label="筛选账号"
+              groups={columnFilterGroups}
+              onClose={closeFallbackFilter}
+              onClearAll={clearAllColumnFilters}
+              exportCount={total}
+              onExportCounts={exportColumnCounts}
+              onExportResults={exportFilteredFromPopover}
+              entityNoun="账号"
+            />
+          ) : null}
+          {displayOpen ? (
+            <DisplayPanel
+              prefs={prefs}
+              columns={ACCOUNT_TABLE_COLUMNS}
+              optionalColumns={ACCOUNT_OPTIONAL_COLUMNS}
+              icon="users"
+              anchorRef={displayTriggerRef}
+              onClose={() => setDisplayOpen(false)}
+            />
+          ) : null}
+        </div>
       </div>
 
       {bulkError ? (
@@ -1421,8 +1425,8 @@ export function AccountsPage() {
             {drag.liveMessage}
           </span>
           <section
-            ref={tableScrollRef}
-            className="table-scroll"
+            ref={setTableScrollElement}
+            className="table-scroll accounts-table-scroll"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
             tabIndex={0}
             aria-label="账号列表，可横向滚动"

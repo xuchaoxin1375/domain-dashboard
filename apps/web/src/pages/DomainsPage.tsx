@@ -1342,7 +1342,7 @@ export function DomainsPage() {
         </section>
       ) : null}
 
-      <div className="domains-toolbar-dock" ref={stickyDockRef}>
+      <div className="table-toolbar-dock" ref={stickyDockRef}>
         <div className="toolbar-card">
           <div className="toolbar">
             <label className="bucket-select">

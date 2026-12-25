@@ -215,6 +215,8 @@ pnpm start
 - [域名列表注册局名称服务器兜底与缓存](docs/design/domain-list-registry-nameservers.md)
 - [域名列表吸顶工具栏与表头设计](docs/design/domain-list-sticky-header.md)
 - [域名列表吸顶工具栏与表头（SPEC-0040）](docs/specs/0040-domain-list-sticky-header.md)
+- [账号列表吸顶工具栏与表头设计](docs/design/account-list-sticky-header.md)
+- [账号列表吸顶工具栏与表头（SPEC-0042）](docs/specs/0042-account-list-sticky-header.md)
 - [域名列表注册局名称服务器兜底与缓存（SPEC-0037）](docs/specs/0037-domain-list-registry-nameservers.md)
 - [前端构建版本检测与资源加载失败恢复设计](docs/design/frontend-build-recovery.md)
 - [前端构建版本检测与资源加载失败恢复（SPEC-0019）](docs/specs/0019-frontend-build-recovery.md)

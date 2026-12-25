@@ -3713,12 +3713,12 @@ body.popover-resizing {
   }
 }
 
-.domains-toolbar-dock {
+.table-toolbar-dock {
   margin-bottom: 4px;
   padding-bottom: 12px;
 }
 
-.domains-toolbar-dock > .toolbar-card {
+.table-toolbar-dock > .toolbar-card {
   margin-bottom: 0;
 }
 
@@ -3726,36 +3726,38 @@ body.popover-resizing {
   position: relative;
 }
 
+/* 页面级宽表吸顶：域名列表与账号列表共用 .table-toolbar-dock；
+   表头仅当 useStickyTableHead 启用并写入 data-sticky-head 后生效：
+   native（单轴滚动容器）用原生 sticky，fallback 用缓存几何 translateY。 */
 @media (min-width: 801px) {
-  .domains-toolbar-dock {
+  .table-toolbar-dock {
     position: sticky;
     top: var(--topbar-h);
     z-index: 20;
     background: var(--c-bg);
   }
 
-  .domains-table-scroll thead th {
+  .table-scroll[data-sticky-head] thead th {
     z-index: 4;
-    transform: translateY(var(--domains-thead-offset, 0px));
   }
 
-  .domains-table-scroll thead .col-check,
-  .domains-table-scroll thead .col-actions {
+  .table-scroll[data-sticky-head="fallback"] thead th {
+    transform: translateY(var(--table-sticky-head-offset, 0px));
+  }
+
+  .table-scroll[data-sticky-head] thead .col-check,
+  .table-scroll[data-sticky-head] thead .col-actions {
     z-index: 5;
   }
-}
 
-/* 单轴滚动容器：仅当 useStickyTableHead 检测支持后写入 data-sticky-head="native"；
-   表头 th 纵向跟随视口吸在工具栏下，粘列继续跟随 .table-scroll 横滚。 */
-@media (min-width: 801px) {
-  .domains-table-scroll[data-sticky-head="native"] {
+  .table-scroll[data-sticky-head="native"] {
     overflow-y: clip;
   }
 
-  .domains-table-scroll[data-sticky-head="native"] .data-table thead th,
-  .domains-table-scroll[data-sticky-head="native"] .data-table thead th.data-col {
+  .table-scroll[data-sticky-head="native"] .data-table thead th,
+  .table-scroll[data-sticky-head="native"] .data-table thead th.data-col {
     position: sticky;
-    top: var(--domains-thead-sticky-top, calc(var(--topbar-h, 56px) + 74px));
+    top: var(--table-sticky-head-top, calc(var(--topbar-h, 56px) + 74px));
     transform: none;
   }
 }

@@ -33,6 +33,10 @@ type CssSupportsProbe = {
   supports?: (conditionText: string) => boolean;
 };
 
+const STICKY_HEAD_ATTRIBUTE = "data-sticky-head";
+const STICKY_HEAD_TOP_PROPERTY = "--table-sticky-head-top";
+const STICKY_HEAD_OFFSET_PROPERTY = "--table-sticky-head-offset";
+
 /**
  * 检测 Chromium 单轴滚动容器（`overflow: auto clip` 让横向滚动容器不再成为纵向 sticky 参照）。
  * 先查 named-feature，再用 `overflow: auto clip` 的计算值确认：特性未生效的引擎会把
@@ -72,16 +76,16 @@ function readTopbarHeight(): number {
 }
 
 function clearStickyHeadState(scroll: HTMLElement): void {
-  scroll.style.removeProperty("--domains-thead-offset");
-  scroll.style.removeProperty("--domains-thead-sticky-top");
-  scroll.removeAttribute("data-sticky-head");
+  scroll.style.removeProperty(STICKY_HEAD_OFFSET_PROPERTY);
+  scroll.style.removeProperty(STICKY_HEAD_TOP_PROPERTY);
+  scroll.removeAttribute(STICKY_HEAD_ATTRIBUTE);
 }
 
 /**
- * 页面级宽表吸顶表头与粘顶工具栏的滚动联动：
+ * 页面级宽表吸顶表头与粘顶工具栏的滚动联动（域名列表、账号列表共用）：
  * 支持单轴滚动容器的浏览器（Chromium 156+，含 Electron 45）由原生 `position: sticky` 负责纵向吸顶，
- * 只用 ResizeObserver 在顶栏/工具栏高度变化时更新 `--domains-thead-sticky-top`；
- * 未支持的浏览器回退到页面滚动监听计算 `--domains-thead-offset`，并通过缓存几何避免滚动回调内读取布局。
+ * 只用 ResizeObserver 在顶栏/工具栏高度变化时更新 `--table-sticky-head-top`；
+ * 未支持的浏览器回退到页面滚动监听计算 `--table-sticky-head-offset`，并通过缓存几何避免滚动回调内读取布局。
  * 水平滚动仍由原生 `.table-scroll` 处理，表头与表体列保持天然对齐。
  */
 export function useStickyTableHead(enabled: boolean) {
@@ -109,7 +113,7 @@ export function useStickyTableHead(enabled: boolean) {
 
     if (native) {
       clearStickyHeadState(scroll);
-      scroll.setAttribute("data-sticky-head", "native");
+      scroll.setAttribute(STICKY_HEAD_ATTRIBUTE, "native");
       let lastStickyTop: number | null = null;
 
       const apply = () => {
@@ -117,7 +121,7 @@ export function useStickyTableHead(enabled: boolean) {
         const stickyTop = readTopbarHeight() + dock.offsetHeight;
         if (!Number.isFinite(stickyTop) || stickyTop === lastStickyTop) return;
         lastStickyTop = stickyTop;
-        scroll.style.setProperty("--domains-thead-sticky-top", `${stickyTop}px`);
+        scroll.style.setProperty(STICKY_HEAD_TOP_PROPERTY, `${stickyTop}px`);
         dispatchRefresh();
       };
 
@@ -135,6 +139,7 @@ export function useStickyTableHead(enabled: boolean) {
     }
 
     clearStickyHeadState(scroll);
+    scroll.setAttribute(STICKY_HEAD_ATTRIBUTE, "fallback");
     let lastOffset: number | null = null;
     let geometry: {
       stickyTop: number;
@@ -166,7 +171,7 @@ export function useStickyTableHead(enabled: boolean) {
       });
       if (offset === lastOffset) return;
       lastOffset = offset;
-      scroll.style.setProperty("--domains-thead-offset", `${offset}px`);
+      scroll.style.setProperty(STICKY_HEAD_OFFSET_PROPERTY, `${offset}px`);
       dispatchRefresh();
     };
 

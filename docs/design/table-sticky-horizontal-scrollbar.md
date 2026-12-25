@@ -33,7 +33,7 @@
 
 ### 结构
 
-- `DomainTable` 的 `<section className="table-scroll domains-table-scroll">` 与 `AccountsPage` 的账号表 `<section className="table-scroll">` 接收父页面传入的 `scrollRef`。
+- `DomainTable` 的 `<section className="table-scroll domains-table-scroll">` 与 `AccountsPage` 的账号表 `<section className="table-scroll accounts-table-scroll">` 接收父页面传入的 ref（域名经 `scrollRef` 回调，账号经 `useStickyTableHead` 的 `setTableScrollElement`；同一对象 ref 传给 `TableScrollbar`）。表头吸顶由共享 `useStickyTableHead` 与 `data-sticky-head` 属性层管理，不改变本规格的横滚同步、显隐与高度计入规则。
 - 页面在吸底 `.table-footer` 内、原底栏内容之前渲染共享 `<TableScrollbar targetRef={scrollRef} label="..." />`；原底栏内容放入 `.table-footer-main`，保留原有文字、每页条数选择与 `TablePagination`。
 - `.domains-table-footer` / `.accounts-table-footer` 改为由 `TableFooter` 组合：滚动条行在上（`scrollbar` 槽位），底栏内容行在下（`.table-footer-main`）；整块仍由 `.table-footer-sticky` 的 `position: sticky; bottom: 0` 吸底，`useStickyFooterHeight` 测量到的高度自动包含滚动条行，`.table-card .bulk-bar` 的 `bottom: calc(var(--sticky-footer-height) + 12px)` 无需新变量即可停靠在滚动条上方。
 - 仅对 `.domains-table-card .table-scroll` 与 `.accounts-table-card .table-scroll` 隐藏原生横向条（保留 `overflow-x: auto`），避免页面底部出现两条滚动条。
