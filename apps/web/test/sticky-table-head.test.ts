@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { computeStickyTableHeadOffset } from "../src/lib/use-sticky-table-head.js";
+import {
+  computeStickyTableHeadOffset,
+  supportsSingleAxisScrollContainers,
+} from "../src/lib/use-sticky-table-head.js";
 
 describe("computeStickyTableHeadOffset", () => {
   it("keeps the header in flow before it reaches the sticky line", () => {
@@ -59,7 +62,7 @@ describe("computeStickyTableHeadOffset", () => {
     ).toBe(0);
   });
 
-  it("rounds fractional offsets to keep header text crisp", () => {
+  it("keeps fractional offsets for smooth fallback tracking instead of snapping to whole pixels", () => {
     expect(
       computeStickyTableHeadOffset({
         stickyTop: 130,
@@ -67,6 +70,32 @@ describe("computeStickyTableHeadOffset", () => {
         scrollBottom: 2000,
         headerHeight: 39.6,
       }),
-    ).toBe(135);
+    ).toBeCloseTo(135.4, 5);
+  });
+});
+
+describe("supportsSingleAxisScrollContainers", () => {
+  it("detects the named feature through CSS.supports", () => {
+    const queries: string[] = [];
+    const supported = supportsSingleAxisScrollContainers({
+      supports: (conditionText: string) => {
+        queries.push(conditionText);
+        return conditionText === "named-feature(single-axis-scroll-container)";
+      },
+    });
+    expect(supported).toBe(true);
+    expect(queries).toEqual(["named-feature(single-axis-scroll-container)"]);
+  });
+
+  it("fails closed when the probe is unavailable or throws", () => {
+    expect(supportsSingleAxisScrollContainers({})).toBe(false);
+    expect(supportsSingleAxisScrollContainers({ supports: () => false })).toBe(false);
+    expect(
+      supportsSingleAxisScrollContainers({
+        supports: () => {
+          throw new Error("unsupported query");
+        },
+      }),
+    ).toBe(false);
   });
 });

@@ -13,7 +13,7 @@ export interface StickyTableHeadOffsetInput {
 }
 
 /**
- * 计算页面级宽表吸顶表头所需的纵向平移量。
+ * 计算页面级宽表吸顶表头所需的纵向平移量（未启用单轴滚动容器时的回退路径）。
  * 表头通过 `translateY` 保持在粘顶线下方，并在表格末尾归还到流内，
  * 因此不需要把横向滚动容器变成纵向滚动容器，也不会破坏表头与横滚列的对齐。
  */
@@ -26,13 +26,62 @@ export function computeStickyTableHeadOffset({
   const raw = stickyTop - scrollTop;
   if (raw <= 0) return 0;
   const max = Math.max(0, scrollBottom - headerHeight - scrollTop);
-  return Math.round(Math.min(raw, max));
+  return Math.min(raw, max);
+}
+
+type CssSupportsProbe = {
+  supports?: (conditionText: string) => boolean;
+};
+
+/**
+ * 检测 Chromium 单轴滚动容器（`overflow: auto clip` 让横向滚动容器不再成为纵向 sticky 参照）。
+ * 先查 named-feature，再用 `overflow: auto clip` 的计算值确认：特性未生效的引擎会把
+ * `overflow-y: clip` 计算为 `hidden`，避免把此类引擎误判为原生吸顶可用。
+ */
+export function supportsSingleAxisScrollContainers(css?: CssSupportsProbe): boolean {
+  const probe =
+    css ?? (typeof CSS === "undefined" ? undefined : (CSS as unknown as CssSupportsProbe));
+  if (!probe || typeof probe.supports !== "function") return false;
+  try {
+    if (!probe.supports("named-feature(single-axis-scroll-container)")) return false;
+  } catch {
+    return false;
+  }
+  if (css) return true;
+  if (typeof document === "undefined" || !document.body) return false;
+  const element = document.createElement("div");
+  element.setAttribute("aria-hidden", "true");
+  element.style.cssText =
+    "position:absolute;width:0;height:0;visibility:hidden;pointer-events:none;" +
+    "overflow-x:auto;overflow-y:clip;";
+  document.body.appendChild(element);
+  try {
+    const style = window.getComputedStyle(element);
+    return style.overflowX === "auto" && style.overflowY === "clip";
+  } finally {
+    element.remove();
+  }
+}
+
+function readTopbarHeight(): number {
+  return (
+    Number.parseFloat(
+      window.getComputedStyle(document.documentElement).getPropertyValue("--topbar-h"),
+    ) || 56
+  );
+}
+
+function clearStickyHeadState(scroll: HTMLElement): void {
+  scroll.style.removeProperty("--domains-thead-offset");
+  scroll.style.removeProperty("--domains-thead-sticky-top");
+  scroll.removeAttribute("data-sticky-head");
 }
 
 /**
  * 页面级宽表吸顶表头与粘顶工具栏的滚动联动：
- * 固定顶栏下的工具栏由 CSS `position: sticky` 粘顶，
- * 表头按工具栏实际高度计算纵向偏移并写入 `--domains-thead-offset`，
+ * 支持单轴滚动容器的浏览器（Chromium 156+，含 Electron 45）由原生 `position: sticky` 负责纵向吸顶，
+ * 只用 ResizeObserver 在顶栏/工具栏高度变化时更新 `--domains-thead-sticky-top`；
+ * 未支持的浏览器回退到页面滚动监听计算 `--domains-thead-offset`，并通过缓存几何避免滚动回调内读取布局。
  * 水平滚动仍由原生 `.table-scroll` 处理，表头与表体列保持天然对齐。
  */
 export function useStickyTableHead(enabled: boolean) {
@@ -49,49 +98,101 @@ export function useStickyTableHead(enabled: boolean) {
     if (!scroll) return;
     const dock = stickyDockRef.current;
     if (!enabled || !dock) {
-      scroll.style.removeProperty("--domains-thead-offset");
+      clearStickyHeadState(scroll);
       return;
     }
 
+    const native = supportsSingleAxisScrollContainers();
+    const dispatchRefresh = () => {
+      window.dispatchEvent(new Event(ANCHORED_POPOVER_REFRESH_EVENT));
+    };
+
+    if (native) {
+      clearStickyHeadState(scroll);
+      scroll.setAttribute("data-sticky-head", "native");
+      let lastStickyTop: number | null = null;
+
+      const apply = () => {
+        if (!scroll.isConnected || !dock.isConnected) return;
+        const stickyTop = readTopbarHeight() + dock.offsetHeight;
+        if (!Number.isFinite(stickyTop) || stickyTop === lastStickyTop) return;
+        lastStickyTop = stickyTop;
+        scroll.style.setProperty("--domains-thead-sticky-top", `${stickyTop}px`);
+        dispatchRefresh();
+      };
+
+      apply();
+      window.addEventListener("resize", apply);
+      const resizeObserver =
+        typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
+      resizeObserver?.observe(dock);
+      return () => {
+        window.removeEventListener("resize", apply);
+        resizeObserver?.disconnect();
+        clearStickyHeadState(scroll);
+        if (lastStickyTop !== null) dispatchRefresh();
+      };
+    }
+
+    clearStickyHeadState(scroll);
     let lastOffset: number | null = null;
-    const apply = () => {
+    let geometry: {
+      stickyTop: number;
+      headerHeight: number;
+      tableTopDoc: number;
+      tableBottomDoc: number;
+    } | null = null;
+
+    const measure = () => {
       if (!scroll.isConnected || !dock.isConnected) return;
       const scrollRect = scroll.getBoundingClientRect();
       const headerHeight = scroll.querySelector("thead")?.getBoundingClientRect().height ?? 0;
       if (scrollRect.width <= 0 || headerHeight <= 0) return;
-      const topbarHeight =
-        Number.parseFloat(
-          window.getComputedStyle(document.documentElement).getPropertyValue("--topbar-h"),
-        ) || 56;
-      const offset = computeStickyTableHeadOffset({
-        stickyTop: topbarHeight + dock.offsetHeight,
-        scrollTop: scrollRect.top,
-        scrollBottom: scrollRect.bottom,
+      geometry = {
+        stickyTop: readTopbarHeight() + dock.offsetHeight,
         headerHeight,
-      });
-      if (offset !== lastOffset) {
-        lastOffset = offset;
-        scroll.style.setProperty("--domains-thead-offset", `${offset}px`);
-        window.dispatchEvent(new Event(ANCHORED_POPOVER_REFRESH_EVENT));
-      }
+        tableTopDoc: scrollRect.top + window.scrollY,
+        tableBottomDoc: scrollRect.bottom + window.scrollY,
+      };
     };
 
-    apply();
-    window.addEventListener("scroll", apply, { passive: true });
-    window.addEventListener("resize", apply);
-    const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
+    const applyFallbackOffset = () => {
+      if (!geometry) return;
+      const offset = computeStickyTableHeadOffset({
+        stickyTop: geometry.stickyTop,
+        scrollTop: geometry.tableTopDoc - window.scrollY,
+        scrollBottom: geometry.tableBottomDoc - window.scrollY,
+        headerHeight: geometry.headerHeight,
+      });
+      if (offset === lastOffset) return;
+      lastOffset = offset;
+      scroll.style.setProperty("--domains-thead-offset", `${offset}px`);
+      dispatchRefresh();
+    };
+
+    const remeasure = () => {
+      measure();
+      applyFallbackOffset();
+    };
+
+    remeasure();
+    window.addEventListener("scroll", applyFallbackOffset, { passive: true });
+    window.addEventListener("resize", remeasure);
+    const resizeObserver =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(remeasure);
     resizeObserver?.observe(scroll);
     resizeObserver?.observe(dock);
     const table = scroll.querySelector("table");
     if (table) resizeObserver?.observe(table);
     const page = scroll.closest(".page");
     if (page) resizeObserver?.observe(page);
+    resizeObserver?.observe(document.documentElement);
     return () => {
-      window.removeEventListener("scroll", apply);
-      window.removeEventListener("resize", apply);
+      window.removeEventListener("scroll", applyFallbackOffset);
+      window.removeEventListener("resize", remeasure);
       resizeObserver?.disconnect();
-      scroll.style.removeProperty("--domains-thead-offset");
-      window.dispatchEvent(new Event(ANCHORED_POPOVER_REFRESH_EVENT));
+      clearStickyHeadState(scroll);
+      dispatchRefresh();
     };
   }, [enabled, scrollElement]);
 
