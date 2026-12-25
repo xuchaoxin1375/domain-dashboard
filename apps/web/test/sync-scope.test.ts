@@ -12,6 +12,7 @@ import {
   providerSelectionState,
   sortSyncScopeAccounts,
   summarizeSyncScope,
+  summarizeSyncScopeFilteredSelection,
   toggleSyncScopeSelection,
 } from "../src/lib/sync-scope.js";
 
@@ -292,6 +293,54 @@ describe("sync scope helpers", () => {
     expect([...removed]).toEqual(["h1"]);
     const unchanged = toggleSyncScopeSelection(selected, []);
     expect([...unchanged].sort()).toEqual(["h1", "s1"]);
+  });
+
+  it("reports filtered selection scope so only-filtered accounts can be narrowed in one step", () => {
+    const liveAccounts = accounts.filter((item) => item.kind === "live");
+    const allSelected = new Set(liveAccounts.map((item) => item.id));
+    const hostFilteredIds = ["h1"];
+    const hostAllSelected = summarizeSyncScopeFilteredSelection(
+      hostFilteredIds,
+      liveAccounts,
+      allSelected,
+    );
+    expect(hostAllSelected).toEqual({
+      filteredCount: 1,
+      selectedInFilter: 1,
+      selectedOutsideFilter: 2,
+      allFilteredSelected: true,
+      selectionMatchesFilter: false,
+    });
+
+    const narrowed = new Set(hostFilteredIds);
+    expect(summarizeSyncScopeFilteredSelection(hostFilteredIds, liveAccounts, narrowed)).toEqual({
+      filteredCount: 1,
+      selectedInFilter: 1,
+      selectedOutsideFilter: 0,
+      allFilteredSelected: true,
+      selectionMatchesFilter: true,
+    });
+    expect(buildSyncScopeRequest(accounts, narrowed, false)).toEqual({
+      providerIds: ["hostinger"],
+      force: false,
+    });
+
+    expect(summarizeSyncScopeFilteredSelection([], liveAccounts, allSelected)).toEqual({
+      filteredCount: 0,
+      selectedInFilter: 0,
+      selectedOutsideFilter: 3,
+      allFilteredSelected: false,
+      selectionMatchesFilter: false,
+    });
+    expect(
+      summarizeSyncScopeFilteredSelection(["h1", "s1"], liveAccounts, new Set(["h1", "o1"])),
+    ).toEqual({
+      filteredCount: 2,
+      selectedInFilter: 1,
+      selectedOutsideFilter: 1,
+      allFilteredSelected: false,
+      selectionMatchesFilter: false,
+    });
   });
 
   it("keeps skip rule counts when forced so the risk confirmation can explain them", () => {

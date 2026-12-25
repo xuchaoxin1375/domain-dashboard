@@ -192,6 +192,39 @@ export function providerSelectionState(
   return selected === accounts.length ? "all" : "partial";
 }
 
+export interface SyncScopeFilteredSelection {
+  filteredCount: number;
+  selectedInFilter: number;
+  selectedOutsideFilter: number;
+  allFilteredSelected: boolean;
+  selectionMatchesFilter: boolean;
+}
+
+export function summarizeSyncScopeFilteredSelection(
+  filteredIds: readonly string[],
+  liveAccounts: readonly AccountSummary[],
+  selectedIds: ReadonlySet<string>,
+): SyncScopeFilteredSelection {
+  const filteredSet = new Set(filteredIds);
+  let selectedInFilter = 0;
+  for (const id of filteredSet) {
+    if (selectedIds.has(id)) selectedInFilter += 1;
+  }
+  let selectedOutsideFilter = 0;
+  for (const account of liveAccounts) {
+    if (selectedIds.has(account.id) && !filteredSet.has(account.id)) selectedOutsideFilter += 1;
+  }
+  const filteredCount = filteredSet.size;
+  const allFilteredSelected = filteredCount > 0 && selectedInFilter === filteredCount;
+  return {
+    filteredCount,
+    selectedInFilter,
+    selectedOutsideFilter,
+    allFilteredSelected,
+    selectionMatchesFilter: allFilteredSelected && selectedOutsideFilter === 0,
+  };
+}
+
 export function summarizeSyncScope(
   accounts: AccountSummary[],
   selectedIds: ReadonlySet<string>,

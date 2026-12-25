@@ -21,6 +21,7 @@ import {
   type SyncScopeSortOrder,
   sortSyncScopeAccounts,
   summarizeSyncScope,
+  summarizeSyncScopeFilteredSelection,
   toggleSyncScopeSelection,
 } from "../lib/sync-scope.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
@@ -48,9 +49,19 @@ function previewReasonLabel(reason: SyncRunSkipReason | null): string {
   return "已跳过";
 }
 
-function primaryLabelFor(selectedCount: number, force: boolean, starting: boolean): string {
+function primaryLabelFor(
+  selectedCount: number,
+  force: boolean,
+  starting: boolean,
+  filteredOnly = false,
+): string {
   if (starting) return "启动中…";
   if (selectedCount === 0) return force ? "强制同步" : "刷新所选账号";
+  if (filteredOnly) {
+    return force
+      ? `强制同步筛选出的 ${selectedCount} 个账号`
+      : `刷新筛选出的 ${selectedCount} 个账号`;
+  }
   return force ? `强制同步 ${selectedCount} 个账号` : `刷新 ${selectedCount} 个账号`;
 }
 
@@ -76,6 +87,8 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   const wasOpenRef = useRef(false);
   const initializedRef = useRef(false);
   const initialFocusRef = useRef<HTMLElement | null>(null);
+  const primaryButtonRef = useRef<HTMLButtonElement>(null);
+  const focusPrimaryAfterNarrowRef = useRef(false);
   const filterId = useId();
   const columns = SYNC_SCOPE_COLUMNS;
   const { widths, setWidth } = useColumnWidths("sync-scope-dialog:accounts", columns);
@@ -105,15 +118,45 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     if (onlySelected && selectedIds.size === 0) setOnlySelected(false);
   }, [onlySelected, selectedIds]);
 
-  const filteredAccounts = useMemo(() => {
-    const base = filterSyncScopeAccounts(liveAccounts, filters, skipFreshMinutes);
-    const visible = onlySelected ? base.filter((account) => selectedIds.has(account.id)) : base;
-    return sortSyncScopeAccounts(visible, sortKey, sortOrder, skipFreshMinutes);
-  }, [liveAccounts, filters, skipFreshMinutes, onlySelected, selectedIds, sortKey, sortOrder]);
+  const baseFilteredAccounts = useMemo(
+    () =>
+      sortSyncScopeAccounts(
+        filterSyncScopeAccounts(liveAccounts, filters, skipFreshMinutes),
+        sortKey,
+        sortOrder,
+        skipFreshMinutes,
+      ),
+    [liveAccounts, filters, skipFreshMinutes, sortKey, sortOrder],
+  );
+  const filteredAccounts = useMemo(
+    () =>
+      onlySelected
+        ? baseFilteredAccounts.filter((account) => selectedIds.has(account.id))
+        : baseFilteredAccounts,
+    [baseFilteredAccounts, onlySelected, selectedIds],
+  );
   const filteredIdSet = useMemo(
     () => new Set(filteredAccounts.map((account) => account.id)),
     [filteredAccounts],
   );
+  const baseFilteredIds = useMemo(
+    () => baseFilteredAccounts.map((account) => account.id),
+    [baseFilteredAccounts],
+  );
+  const filteredSelection = useMemo(
+    () => summarizeSyncScopeFilteredSelection(baseFilteredIds, liveAccounts, selectedIds),
+    [baseFilteredIds, liveAccounts, selectedIds],
+  );
+  const filtersActive = Boolean(
+    filters.query.trim() || filters.provider || filters.status || filters.skip,
+  );
+  const filteredScopeActive =
+    filtersActive && !onlySelected && filteredSelection.selectionMatchesFilter;
+  useEffect(() => {
+    if (!focusPrimaryAfterNarrowRef.current || !filteredScopeActive) return;
+    focusPrimaryAfterNarrowRef.current = false;
+    primaryButtonRef.current?.focus();
+  }, [filteredScopeActive]);
   const hiddenSelectedCount = useMemo(
     () =>
       liveAccounts.filter(
@@ -135,9 +178,6 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   );
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
   const someVisibleSelected = visibleIds.some((id) => selectedIds.has(id));
-  const filtersActive = Boolean(
-    filters.query.trim() || filters.provider || filters.status || filters.skip,
-  );
   const viewFiltersActive = filtersActive || onlySelected;
   const skipParts = [
     summary.skipCounts.paused > 0 ? `${summary.skipCounts.paused} 个手动跳过` : null,
@@ -146,7 +186,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       : null,
     summary.skipCounts.fresh > 0 ? `${summary.skipCounts.fresh} 个近期已同步` : null,
   ].filter(Boolean);
-  const primaryLabel = primaryLabelFor(summary.selectedCount, force, starting);
+  const primaryLabel = primaryLabelFor(summary.selectedCount, force, starting, filteredScopeActive);
   const primaryDisabled = !request || starting || accountsQuery.isPending || accountsQuery.isError;
   const footerHint = accountsQuery.isPending
     ? "正在加载账号…"
@@ -212,6 +252,12 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
 
   function clearAll() {
     setSelectedIds(new Set());
+    setError(null);
+  }
+
+  function narrowToFiltered() {
+    focusPrimaryAfterNarrowRef.current = true;
+    setSelectedIds(new Set(baseFilteredIds));
     setError(null);
   }
 
@@ -316,6 +362,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
             取消
           </button>
           <button
+            ref={primaryButtonRef}
             className="btn btn-primary"
             type="button"
             onClick={() => void submit()}
@@ -366,10 +413,35 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                 </strong>
                 <span>
                   本地域名 {summary.domainCount.toLocaleString("zh-CN")} 个
-                  {hiddenSelectedCount > 0 ? ` · 当前筛选外已选 ${hiddenSelectedCount} 个` : ""}
+                  {filtersActive && !onlySelected ? (
+                    <>
+                      {" "}
+                      · 当前筛选出 {filteredSelection.filteredCount} 个（筛选内已选{" "}
+                      {filteredSelection.selectedInFilter} 个，筛选外已选{" "}
+                      {filteredSelection.selectedOutsideFilter} 个）
+                      {filteredScopeActive ? " · 同步范围已收窄为当前筛选结果" : ""}
+                    </>
+                  ) : hiddenSelectedCount > 0 ? (
+                    ` · 当前筛选外已选 ${hiddenSelectedCount} 个`
+                  ) : (
+                    ""
+                  )}
                 </span>
               </div>
               <div className="sync-scope-summary-actions">
+                {filtersActive &&
+                !onlySelected &&
+                filteredSelection.filteredCount > 0 &&
+                !filteredScopeActive ? (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    onClick={narrowToFiltered}
+                  >
+                    <Icon name="filter" size={13} /> 仅保留当前筛选结果（
+                    {filteredSelection.filteredCount}）
+                  </button>
+                ) : null}
                 <button
                   className="btn btn-secondary btn-sm"
                   type="button"
