@@ -2,14 +2,37 @@ import {
   type AccountSummary,
   accountDisplayStatus,
   accountSkipPreview,
+  createFilterConditionSpec,
+  DOMAIN_ACCOUNT_STATUS_LABELS,
   type DomainAccountDisplayStatus,
+  FILTER_CONDITION_OPERATORS,
+  type FilterCondition,
+  type FilterConditionFieldConfig,
+  type FilterConditionOperator,
+  type FilterConditionSpec,
+  type FilterConditionState,
+  filterConditionStateMatches,
+  filterOptionsFromEnum,
+  MAX_FILTER_CONDITIONS,
+  MAX_FILTER_TEXT_LENGTH,
+  matchesFilterText,
+  normalizeFilterConditionState,
+  PROVIDER_LABELS,
   PROVIDERS,
   type ProviderId,
+  parseFilterCondition,
   type SyncRunCreateRequest,
   type SyncRunSkipReason,
 } from "@domain-dashboard/shared";
+import {
+  createFilterConditionDraft,
+  draftToFilterConditionState,
+  type FilterConditionDraft,
+  type FilterConditionDraftRow,
+  removeFilterConditionAt,
+} from "./filter-conditions.js";
 
-export { accountDisplayStatus, accountSkipPreview };
+export { accountDisplayStatus, accountSkipPreview } from "@domain-dashboard/shared";
 
 export interface ProviderAccountGroup {
   provider: ProviderId;
@@ -23,21 +46,176 @@ export interface SyncScopeSummary {
   skipTotal: number;
 }
 
-export type SyncScopeSkipFilter = "" | "none" | SyncRunSkipReason;
+export const SYNC_SCOPE_FILTER_FIELDS = ["account", "provider", "status", "skip"] as const;
+export type SyncScopeFilterField = (typeof SYNC_SCOPE_FILTER_FIELDS)[number];
+export type SyncScopeFilterOperator = FilterConditionOperator;
+export type SyncScopeFilterCondition = FilterCondition<SyncScopeFilterField>;
+export type SyncScopeFilterState = FilterConditionState<SyncScopeFilterField>;
+export type SyncScopeFilterFieldConfig = FilterConditionFieldConfig<SyncScopeFilterField>;
+export type SyncScopeFilterDraftRow = FilterConditionDraftRow<SyncScopeFilterField>;
+export type SyncScopeFilterDraft = FilterConditionDraft<SyncScopeFilterField>;
 
-export interface SyncScopeFilters {
-  query: string;
-  provider: "" | ProviderId;
-  status: "" | DomainAccountDisplayStatus;
-  skip: SyncScopeSkipFilter;
+export const EMPTY_SYNC_SCOPE_FILTER_STATE: SyncScopeFilterState = {
+  match: "all",
+  conditions: [],
+};
+
+const SYNC_SCOPE_FILTER_STATUS_VALUES: readonly DomainAccountDisplayStatus[] = [
+  "normal",
+  "auth_failed",
+  "error",
+  "unknown",
+];
+
+const SYNC_SCOPE_FILTER_SKIP_VALUES = ["none", "paused", "auth_blocked", "fresh"] as const;
+type SyncScopeFilterSkipValue = (typeof SYNC_SCOPE_FILTER_SKIP_VALUES)[number];
+
+const SYNC_SCOPE_FILTER_SKIP_LABELS: Record<SyncScopeFilterSkipValue, string> = {
+  none: "不会跳过",
+  paused: "手动跳过",
+  auth_blocked: "认证失败阻断",
+  fresh: "近期已同步",
+};
+
+const SYNC_SCOPE_FILTER_OPERATORS_BY_KIND: Record<
+  "text" | "enum",
+  readonly FilterConditionOperator[]
+> = {
+  text: FILTER_CONDITION_OPERATORS,
+  enum: ["equals"],
+};
+
+export const SYNC_SCOPE_FILTER_FIELD_CONFIGS: readonly SyncScopeFilterFieldConfig[] = [
+  {
+    field: "account",
+    label: "账号",
+    kind: "text",
+    defaultOperator: "contains",
+    operators: SYNC_SCOPE_FILTER_OPERATORS_BY_KIND.text,
+    placeholder: "账号名称或 ID",
+    options: [],
+    maxLength: MAX_FILTER_TEXT_LENGTH,
+  },
+  {
+    field: "provider",
+    label: "注册商",
+    kind: "enum",
+    defaultOperator: "equals",
+    operators: SYNC_SCOPE_FILTER_OPERATORS_BY_KIND.enum,
+    placeholder: "选择注册商",
+    options: filterOptionsFromEnum(PROVIDERS, PROVIDER_LABELS),
+  },
+  {
+    field: "status",
+    label: "账号状态",
+    kind: "enum",
+    defaultOperator: "equals",
+    operators: SYNC_SCOPE_FILTER_OPERATORS_BY_KIND.enum,
+    placeholder: "选择账号状态",
+    options: filterOptionsFromEnum(SYNC_SCOPE_FILTER_STATUS_VALUES, DOMAIN_ACCOUNT_STATUS_LABELS),
+  },
+  {
+    field: "skip",
+    label: "跳过预览",
+    kind: "enum",
+    defaultOperator: "equals",
+    operators: SYNC_SCOPE_FILTER_OPERATORS_BY_KIND.enum,
+    placeholder: "选择跳过预览",
+    options: filterOptionsFromEnum(SYNC_SCOPE_FILTER_SKIP_VALUES, SYNC_SCOPE_FILTER_SKIP_LABELS),
+  },
+];
+
+export const SYNC_SCOPE_FILTER_FIELD_MAP = Object.fromEntries(
+  SYNC_SCOPE_FILTER_FIELD_CONFIGS.map((config) => [config.field, config]),
+) as Record<SyncScopeFilterField, SyncScopeFilterFieldConfig>;
+
+export const SYNC_SCOPE_FILTER_SPEC: FilterConditionSpec<SyncScopeFilterField> =
+  createFilterConditionSpec<SyncScopeFilterField>(SYNC_SCOPE_FILTER_FIELD_CONFIGS, {
+    maxConditions: MAX_FILTER_CONDITIONS,
+  });
+
+const SYNC_SCOPE_FILTER_DEFAULT_FIELD: SyncScopeFilterField = "account";
+
+export function normalizeSyncScopeFilterState(state: SyncScopeFilterState): SyncScopeFilterState {
+  return normalizeFilterConditionState(state, SYNC_SCOPE_FILTER_SPEC);
 }
 
-export const EMPTY_SYNC_SCOPE_FILTERS: SyncScopeFilters = {
-  query: "",
-  provider: "",
-  status: "",
-  skip: "",
-};
+/** 打开面板时从生效条件深拷贝草稿；无生效条件时保留一行默认空白行。 */
+export function createSyncScopeFilterDraft(applied: SyncScopeFilterState): SyncScopeFilterDraft {
+  return createFilterConditionDraft(applied, SYNC_SCOPE_FILTER_SPEC);
+}
+
+export function draftToSyncScopeFilterState(draft: SyncScopeFilterDraft): SyncScopeFilterState {
+  return draftToFilterConditionState(draft, SYNC_SCOPE_FILTER_SPEC);
+}
+
+export function removeSyncScopeFilterCondition(
+  state: SyncScopeFilterState,
+  index: number,
+): SyncScopeFilterState {
+  return removeFilterConditionAt(state, index, SYNC_SCOPE_FILTER_SPEC);
+}
+
+export function syncScopeFilterDraftContainsSkipFresh(draft: SyncScopeFilterDraft): boolean {
+  return draft.conditions.some(
+    (row) => row.field === "skip" && row.operator === "equals" && row.value.trim() === "fresh",
+  );
+}
+
+export function syncScopeFilterStateContainsSkipFresh(state: SyncScopeFilterState): boolean {
+  return normalizeSyncScopeFilterState(state).conditions.some(
+    (condition) =>
+      condition.field === "skip" && condition.operator === "equals" && condition.value === "fresh",
+  );
+}
+
+export interface SyncScopeFilterInput {
+  query: string;
+  filter: SyncScopeFilterState;
+}
+
+function matchesSyncScopeFilterCondition(
+  account: AccountSummary,
+  condition: SyncScopeFilterCondition,
+  skipFreshMinutes: number,
+  nowMs: number,
+): boolean {
+  const normalized = parseFilterCondition(
+    `${condition.field}:${condition.operator}:${condition.value}`,
+    SYNC_SCOPE_FILTER_SPEC,
+  );
+  if (!normalized) return true;
+  switch (normalized.field) {
+    case "account": {
+      const needle = normalized.value.toLowerCase();
+      return (
+        matchesFilterText(account.label, normalized.operator, needle) ||
+        matchesFilterText(account.id, normalized.operator, needle)
+      );
+    }
+    case "provider":
+      return account.provider === normalized.value;
+    case "status":
+      return accountDisplayStatus(account) === normalized.value;
+    case "skip": {
+      const reason = accountSkipPreview(account, skipFreshMinutes, nowMs);
+      return normalized.value === "none" ? reason === null : reason === normalized.value;
+    }
+  }
+}
+
+export function syncScopeFilterStateMatchesAccount(
+  account: AccountSummary,
+  state: SyncScopeFilterState,
+  skipFreshMinutes: number,
+  nowMs = Date.now(),
+): boolean {
+  return filterConditionStateMatches(
+    state,
+    (condition) => matchesSyncScopeFilterCondition(account, condition, skipFreshMinutes, nowMs),
+    SYNC_SCOPE_FILTER_SPEC,
+  );
+}
 
 export function availableScopeProviders(accounts: AccountSummary[]): ProviderId[] {
   return groupLiveAccountsByProvider(accounts).map((group) => group.provider);
@@ -45,27 +223,24 @@ export function availableScopeProviders(accounts: AccountSummary[]): ProviderId[
 
 export function filterSyncScopeAccounts(
   accounts: AccountSummary[],
-  filters: SyncScopeFilters,
+  input: SyncScopeFilterInput,
   skipFreshMinutes: number,
   nowMs = Date.now(),
 ): AccountSummary[] {
-  const needle = filters.query.trim().toLowerCase();
+  const needle = input.query.trim().toLowerCase();
+  const normalizedFilter = normalizeSyncScopeFilterState(input.filter);
   return accounts.filter((account) => {
     if (account.kind !== "live") return false;
-    if (filters.provider && account.provider !== filters.provider) return false;
-    if (filters.status && accountDisplayStatus(account) !== filters.status) return false;
-    if (filters.skip) {
-      const reason = accountSkipPreview(account, skipFreshMinutes, nowMs);
-      if (filters.skip === "none") {
-        if (reason !== null) return false;
-      } else if (reason !== filters.skip) {
-        return false;
-      }
-    }
     if (
       needle &&
       !account.label.toLowerCase().includes(needle) &&
       !account.id.toLowerCase().includes(needle)
+    ) {
+      return false;
+    }
+    if (
+      normalizedFilter.conditions.length > 0 &&
+      !syncScopeFilterStateMatchesAccount(account, normalizedFilter, skipFreshMinutes, nowMs)
     ) {
       return false;
     }

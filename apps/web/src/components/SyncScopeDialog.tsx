@@ -1,46 +1,49 @@
-import type { SyncRunSkipReason } from "@domain-dashboard/shared";
-import {
-  type AccountSummary,
-  DOMAIN_ACCOUNT_STATUS_LABELS,
-  type DomainAccountDisplayStatus,
-  PROVIDER_LABELS,
-} from "@domain-dashboard/shared";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { AccountSummary, SyncRunSkipReason } from "@domain-dashboard/shared";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccounts, useSettings } from "../api/queries.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import {
   accountSkipPreview,
-  availableScopeProviders,
   buildSyncScopeRequest,
+  createSyncScopeFilterDraft,
   DEFAULT_SYNC_SCOPE_SORT,
-  EMPTY_SYNC_SCOPE_FILTERS,
+  EMPTY_SYNC_SCOPE_FILTER_STATE,
   filterSyncScopeAccounts,
-  type SyncScopeFilters,
+  removeSyncScopeFilterCondition,
+  SYNC_SCOPE_FILTER_SPEC,
+  type SyncScopeFilterDraft,
+  type SyncScopeFilterState,
   type SyncScopeSortKey,
   type SyncScopeSortOrder,
   sortSyncScopeAccounts,
   summarizeSyncScope,
   summarizeSyncScopeFilteredSelection,
+  syncScopeFilterDraftContainsSkipFresh,
+  syncScopeFilterStateContainsSkipFresh,
   toggleSyncScopeSelection,
 } from "../lib/sync-scope.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import { SYNC_SCOPE_COLUMNS, type SyncScopeColumnKey } from "../lib/table-prefs.js";
 import { useColumnWidths } from "../lib/use-column-widths.js";
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
+import { Chip } from "./Chip.js";
 import { Dialog } from "./Dialog.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { useSyncRunContext } from "./SyncRunProvider.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
+import { FilterConditionChips } from "./table/FilterConditionChips.js";
+import {
+  FilterConditionsPanel,
+  type FilterConditionsPanelCloseReason,
+} from "./table/FilterConditionsPanel.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
 const SELECT_COLUMN_WIDTH = 44;
-const STATUS_FILTER_ORDER: DomainAccountDisplayStatus[] = [
-  "normal",
-  "auth_failed",
-  "error",
-  "unknown",
-];
+const SYNC_SCOPE_FILTER_PANEL_ID = "sync-scope-filter-panel";
+const SYNC_SCOPE_SKIP_FRESH_NOTE = "未启用全量刷新新鲜度阈值，因此“近期已同步”不会匹配任何账号。";
+const SYNC_SCOPE_ACCOUNT_SEARCH_OVERLAP_NOTE =
+  "工具栏搜索与“账号”条件同时生效，结果需同时满足两者。";
 
 function previewReasonLabel(reason: SyncRunSkipReason | null): string {
   if (reason === "paused") return "手动跳过";
@@ -75,10 +78,19 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     [accounts],
   );
   const liveIds = useMemo(() => liveAccounts.map((account) => account.id), [liveAccounts]);
-  const providerOptions = useMemo(() => availableScopeProviders(accounts), [accounts]);
   const skipFreshMinutes = settingsQuery.data?.sync.skipFreshMinutes ?? 0;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [filters, setFilters] = useState<SyncScopeFilters>({ ...EMPTY_SYNC_SCOPE_FILTERS });
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<SyncScopeFilterState>({
+    ...EMPTY_SYNC_SCOPE_FILTER_STATE,
+    conditions: [],
+  });
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterDraft, setFilterDraft] = useState<SyncScopeFilterDraft>(() =>
+    createSyncScopeFilterDraft(EMPTY_SYNC_SCOPE_FILTER_STATE),
+  );
+  const [filterFocusConditionId, setFilterFocusConditionId] = useState<number | null>(null);
+  const [filterPanelVersion, setFilterPanelVersion] = useState(0);
   const [onlySelected, setOnlySelected] = useState(false);
   const [sortKey, setSortKey] = useState<SyncScopeSortKey>(DEFAULT_SYNC_SCOPE_SORT.key);
   const [sortOrder, setSortOrder] = useState<SyncScopeSortOrder>(DEFAULT_SYNC_SCOPE_SORT.order);
@@ -88,8 +100,10 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   const initializedRef = useRef(false);
   const initialFocusRef = useRef<HTMLElement | null>(null);
   const primaryButtonRef = useRef<HTMLButtonElement>(null);
+  const filterTriggerRef = useRef<HTMLButtonElement>(null);
+  const chipsRowRef = useRef<HTMLDivElement>(null);
+  const pendingChipFocusRef = useRef<number | null>(null);
   const focusPrimaryAfterNarrowRef = useRef(false);
-  const filterId = useId();
   const columns = SYNC_SCOPE_COLUMNS;
   const { widths, setWidth } = useColumnWidths("sync-scope-dialog:accounts", columns);
 
@@ -97,13 +111,18 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     if (!open) {
       wasOpenRef.current = false;
       initializedRef.current = false;
+      setFilterOpen(false);
       return;
     }
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
       setForce(false);
       setError(null);
-      setFilters({ ...EMPTY_SYNC_SCOPE_FILTERS });
+      setQuery("");
+      setFilter({ ...EMPTY_SYNC_SCOPE_FILTER_STATE, conditions: [] });
+      setFilterOpen(false);
+      setFilterDraft(createSyncScopeFilterDraft(EMPTY_SYNC_SCOPE_FILTER_STATE));
+      setFilterFocusConditionId(null);
       setOnlySelected(false);
       setSortKey(DEFAULT_SYNC_SCOPE_SORT.key);
       setSortOrder(DEFAULT_SYNC_SCOPE_SORT.order);
@@ -118,15 +137,44 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     if (onlySelected && selectedIds.size === 0) setOnlySelected(false);
   }, [onlySelected, selectedIds]);
 
+  useEffect(() => {
+    if (!filterOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setFilterOpen(false);
+      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    };
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [filterOpen]);
+
+  useEffect(() => {
+    const pendingIndex = pendingChipFocusRef.current;
+    if (pendingIndex === null) return;
+    pendingChipFocusRef.current = null;
+    const remaining = filter.conditions.length;
+    if (remaining > 0) {
+      const chips = chipsRowRef.current?.querySelectorAll<HTMLElement>(
+        ".filter-condition-chip .chip-edit",
+      );
+      const targetIndex = Math.min(pendingIndex, remaining - 1);
+      chips?.[targetIndex]?.focus();
+    } else {
+      filterTriggerRef.current?.focus();
+    }
+  }, [filter]);
+
   const baseFilteredAccounts = useMemo(
     () =>
       sortSyncScopeAccounts(
-        filterSyncScopeAccounts(liveAccounts, filters, skipFreshMinutes),
+        filterSyncScopeAccounts(liveAccounts, { query, filter }, skipFreshMinutes),
         sortKey,
         sortOrder,
         skipFreshMinutes,
       ),
-    [liveAccounts, filters, skipFreshMinutes, sortKey, sortOrder],
+    [liveAccounts, query, filter, skipFreshMinutes, sortKey, sortOrder],
   );
   const filteredAccounts = useMemo(
     () =>
@@ -147,9 +195,25 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     () => summarizeSyncScopeFilteredSelection(baseFilteredIds, liveAccounts, selectedIds),
     [baseFilteredIds, liveAccounts, selectedIds],
   );
-  const filtersActive = Boolean(
-    filters.query.trim() || filters.provider || filters.status || filters.skip,
-  );
+  const activeFilterCount = filter.conditions.length;
+  const filtersActive = Boolean(query.trim() || activeFilterCount > 0);
+  const filterPanelNoticeParts: string[] = [];
+  if (
+    query.trim() &&
+    (filterDraft.conditions.some((row) => row.field === "account") ||
+      filter.conditions.some((condition) => condition.field === "account"))
+  ) {
+    filterPanelNoticeParts.push(SYNC_SCOPE_ACCOUNT_SEARCH_OVERLAP_NOTE);
+  }
+  if (
+    skipFreshMinutes <= 0 &&
+    (syncScopeFilterDraftContainsSkipFresh(filterDraft) ||
+      syncScopeFilterStateContainsSkipFresh(filter))
+  ) {
+    filterPanelNoticeParts.push(SYNC_SCOPE_SKIP_FRESH_NOTE);
+  }
+  const filterPanelNotice =
+    filterPanelNoticeParts.length > 0 ? filterPanelNoticeParts.join(" ") : undefined;
   const filteredScopeActive =
     filtersActive && !onlySelected && filteredSelection.selectionMatchesFilter;
   useEffect(() => {
@@ -178,7 +242,6 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   );
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
   const someVisibleSelected = visibleIds.some((id) => selectedIds.has(id));
-  const viewFiltersActive = filtersActive || onlySelected;
   const skipParts = [
     summary.skipCounts.paused > 0 ? `${summary.skipCounts.paused} 个手动跳过` : null,
     summary.skipCounts.auth_blocked > 0
@@ -201,6 +264,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
 
   function handleClose() {
     if (starting) return;
+    setFilterOpen(false);
     onClose();
   }
 
@@ -216,15 +280,74 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     if (run) onClose();
   }
 
-  function updateFilters(patch: Partial<SyncScopeFilters>) {
-    setFilters((current) => ({ ...current, ...patch }));
+  function updateQuery(value: string) {
+    setQuery(value);
     setError(null);
   }
 
-  function resetFilters() {
-    setFilters({ ...EMPTY_SYNC_SCOPE_FILTERS });
+  function applyFilterState(next: SyncScopeFilterState) {
+    setFilter(next);
+    setError(null);
+    closeFilterPanel("close");
+  }
+
+  function resetFilters(focusSearch = false) {
+    setQuery("");
+    setFilter({ ...EMPTY_SYNC_SCOPE_FILTER_STATE, conditions: [] });
+    setFilterDraft(createSyncScopeFilterDraft(EMPTY_SYNC_SCOPE_FILTER_STATE));
+    setFilterFocusConditionId(null);
+    setFilterOpen(false);
     setOnlySelected(false);
     setError(null);
+    if (focusSearch) {
+      window.requestAnimationFrame(() => initialFocusRef.current?.focus());
+    }
+  }
+
+  function openFilterPanel() {
+    if (filterOpen) {
+      setFilterOpen(false);
+      return;
+    }
+    setFilterDraft(createSyncScopeFilterDraft(filter));
+    setFilterFocusConditionId(null);
+    setFilterPanelVersion((value) => value + 1);
+    setFilterOpen(true);
+  }
+
+  function openFilterFromChip(index: number) {
+    const draft = createSyncScopeFilterDraft(filter);
+    const target = draft.conditions[Math.min(index, draft.conditions.length - 1)];
+    setFilterDraft(draft);
+    setFilterFocusConditionId(target?.id ?? null);
+    setFilterPanelVersion((value) => value + 1);
+    setFilterOpen(true);
+  }
+
+  function closeFilterPanel(reason?: FilterConditionsPanelCloseReason) {
+    setFilterOpen(false);
+    if (reason !== "outside") {
+      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    }
+  }
+
+  function clearAppliedFromPanel() {
+    setError(null);
+    setFilter({ ...EMPTY_SYNC_SCOPE_FILTER_STATE, conditions: [] });
+    setFilterDraft(createSyncScopeFilterDraft(EMPTY_SYNC_SCOPE_FILTER_STATE));
+  }
+
+  function removeConditionAt(index: number) {
+    setError(null);
+    const next = removeSyncScopeFilterCondition(filter, index);
+    setFilter(next);
+    if (filterOpen) {
+      setFilterDraft(createSyncScopeFilterDraft(next));
+      setFilterFocusConditionId(null);
+      setFilterPanelVersion((value) => value + 1);
+      return;
+    }
+    pendingChipFocusRef.current = index;
   }
 
   function sortBy(key: SyncScopeSortKey) {
@@ -250,7 +373,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     setError(null);
   }
 
-  function clearAll() {
+  function clearSelection() {
     setSelectedIds(new Set());
     setError(null);
   }
@@ -465,101 +588,116 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                   className="btn btn-secondary btn-sm"
                   type="button"
                   disabled={summary.selectedCount === 0}
-                  onClick={clearAll}
+                  onClick={clearSelection}
                 >
                   清空已选
                 </button>
               </div>
             </div>
-            <search className="toolbar sync-scope-filters" aria-label="筛选同步账号">
-              <label className="search-field">
-                <span className="sr-only">搜索账号标签或 ID</span>
-                <Icon name="search" size={15} />
-                <input
-                  ref={(element) => {
-                    initialFocusRef.current = element;
-                  }}
-                  type="search"
-                  placeholder="搜索账号标签或 ID"
-                  value={filters.query}
-                  onChange={(event) => updateFilters({ query: event.target.value })}
-                />
-                {filters.query ? (
-                  <button
-                    className="search-clear"
-                    type="button"
-                    aria-label="清除搜索"
-                    onClick={() => updateFilters({ query: "" })}
-                  >
-                    <Icon name="x" size={14} />
-                  </button>
-                ) : null}
-              </label>
-              <label className="sr-only" htmlFor={`${filterId}-provider`}>
-                按注册商筛选
-              </label>
-              <select
-                id={`${filterId}-provider`}
-                className="select"
-                value={filters.provider}
-                onChange={(event) =>
-                  updateFilters({ provider: event.target.value as SyncScopeFilters["provider"] })
-                }
-              >
-                <option value="">全部注册商</option>
-                {providerOptions.map((provider) => (
-                  <option key={provider} value={provider}>
-                    {PROVIDER_LABELS[provider]}
-                  </option>
-                ))}
-              </select>
-              <label className="sr-only" htmlFor={`${filterId}-status`}>
-                按账号状态筛选
-              </label>
-              <select
-                id={`${filterId}-status`}
-                className="select"
-                value={filters.status}
-                onChange={(event) =>
-                  updateFilters({ status: event.target.value as SyncScopeFilters["status"] })
-                }
-              >
-                <option value="">全部状态</option>
-                {STATUS_FILTER_ORDER.map((status) => (
-                  <option key={status} value={status}>
-                    {DOMAIN_ACCOUNT_STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </select>
-              <label className="sr-only" htmlFor={`${filterId}-skip`}>
-                按跳过预览筛选
-              </label>
-              <select
-                id={`${filterId}-skip`}
-                className="select"
-                value={filters.skip}
-                onChange={(event) =>
-                  updateFilters({ skip: event.target.value as SyncScopeFilters["skip"] })
-                }
-              >
-                <option value="">全部跳过规则</option>
-                <option value="none">不会跳过</option>
-                <option value="paused">手动跳过</option>
-                <option value="auth_blocked">认证失败阻断</option>
-                <option value="fresh" disabled={skipFreshMinutes <= 0}>
-                  近期已同步{skipFreshMinutes <= 0 ? "（未启用阈值）" : ""}
-                </option>
-              </select>
-              {viewFiltersActive ? (
-                <button className="btn btn-secondary" type="button" onClick={resetFilters}>
-                  <Icon name="x" size={13} /> 重置筛选
+            <div className="sync-scope-filter-area">
+              <search className="toolbar sync-scope-filters" aria-label="搜索与条件筛选同步账号">
+                <label className="search-field">
+                  <span className="sr-only">搜索账号标签或 ID</span>
+                  <Icon name="search" size={15} />
+                  <input
+                    ref={(element) => {
+                      initialFocusRef.current = element;
+                    }}
+                    type="search"
+                    placeholder="搜索账号标签或 ID"
+                    value={query}
+                    onChange={(event) => updateQuery(event.target.value)}
+                  />
+                  {query ? (
+                    <button
+                      className="search-clear"
+                      type="button"
+                      aria-label="清除搜索"
+                      onClick={() => {
+                        updateQuery("");
+                        window.requestAnimationFrame(() => initialFocusRef.current?.focus());
+                      }}
+                    >
+                      <Icon name="x" size={14} />
+                    </button>
+                  ) : null}
+                </label>
+                <button
+                  ref={filterTriggerRef}
+                  className="btn btn-secondary filter-trigger"
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={filterOpen}
+                  aria-controls={SYNC_SCOPE_FILTER_PANEL_ID}
+                  aria-label={
+                    activeFilterCount > 0
+                      ? `条件筛选，${activeFilterCount} 条条件已生效`
+                      : "条件筛选"
+                  }
+                  title="按字段、操作符和值组合筛选同步账号"
+                  onClick={openFilterPanel}
+                >
+                  <Icon name="filter" size={15} /> 条件筛选
+                  {activeFilterCount > 0 ? (
+                    <span className="filter-trigger-count" aria-hidden="true">
+                      {activeFilterCount}
+                    </span>
+                  ) : null}
                 </button>
+                <div className="toolbar-spacer" />
+                <span className="toolbar-count" role="status" aria-live="polite">
+                  筛选出 {filteredAccounts.length} / {liveAccounts.length} 个账号
+                </span>
+              </search>
+              {filtersActive ? (
+                <div className="chips-row" ref={chipsRowRef}>
+                  {query ? (
+                    <Chip
+                      label="搜索"
+                      value={query}
+                      onRemove={() => {
+                        updateQuery("");
+                        window.requestAnimationFrame(() => initialFocusRef.current?.focus());
+                      }}
+                    />
+                  ) : null}
+                  {activeFilterCount > 0 ? (
+                    <FilterConditionChips
+                      state={filter}
+                      spec={SYNC_SCOPE_FILTER_SPEC}
+                      onEdit={openFilterFromChip}
+                      onRemove={removeConditionAt}
+                      onClearAll={clearAppliedFromPanel}
+                      showClearAll={false}
+                    />
+                  ) : null}
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    onClick={() => resetFilters(true)}
+                  >
+                    <Icon name="x" size={12} /> 清除全部
+                  </button>
+                </div>
               ) : null}
-              <div className="toolbar-spacer" />
-              <span className="toolbar-count" role="status" aria-live="polite">
-                筛选出 {filteredAccounts.length} / {liveAccounts.length} 个账号
-              </span>
-            </search>
+              {filterOpen ? (
+                <FilterConditionsPanel
+                  key={filterPanelVersion}
+                  anchorRef={filterTriggerRef}
+                  spec={SYNC_SCOPE_FILTER_SPEC}
+                  panelId={SYNC_SCOPE_FILTER_PANEL_ID}
+                  title="筛选账号"
+                  draft={filterDraft}
+                  appliedCount={activeFilterCount}
+                  focusConditionId={filterFocusConditionId}
+                  notice={filterPanelNotice}
+                  onChange={setFilterDraft}
+                  onApply={applyFilterState}
+                  onClearAll={clearAppliedFromPanel}
+                  onClose={closeFilterPanel}
+                />
+              ) : null}
+            </div>
             {error ? (
               <div className="alert alert-danger" role="alert">
                 <Icon name="alertCircle" size={16} />
@@ -597,10 +735,16 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                 </span>
                 <div>
                   <strong>没有符合筛选条件的账号</strong>
-                  <span>调整搜索、筛选或“仅看已选”条件，或重置查看全部 live 账号。</span>
+                  <span>
+                    调整搜索、条件筛选或“仅看已选”条件，或清除全部筛选查看全部 live 账号。
+                  </span>
                 </div>
-                <button className="btn btn-secondary btn-sm" type="button" onClick={resetFilters}>
-                  重置筛选
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  onClick={() => resetFilters(true)}
+                >
+                  清除全部筛选
                 </button>
               </div>
             ) : (
@@ -618,7 +762,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                     }}
                   >
                     <caption className="sr-only">
-                      live 账号列表，可按账号标签/ID、注册商、账号状态与跳过预览筛选
+                      live 账号列表，支持搜索与条件筛选账号标签/ID、注册商、账号状态与跳过预览
                     </caption>
                     <ResizableColgroup
                       columns={columns}

@@ -5,14 +5,24 @@ import {
   accountSkipPreview,
   availableScopeProviders,
   buildSyncScopeRequest,
+  createSyncScopeFilterDraft,
   DEFAULT_SYNC_SCOPE_SORT,
-  EMPTY_SYNC_SCOPE_FILTERS,
+  draftToSyncScopeFilterState,
+  EMPTY_SYNC_SCOPE_FILTER_STATE,
   filterSyncScopeAccounts,
   groupLiveAccountsByProvider,
+  normalizeSyncScopeFilterState,
   providerSelectionState,
+  removeSyncScopeFilterCondition,
+  SYNC_SCOPE_FILTER_FIELD_CONFIGS,
+  SYNC_SCOPE_FILTER_SPEC,
+  type SyncScopeFilterCondition,
+  type SyncScopeFilterState,
   sortSyncScopeAccounts,
   summarizeSyncScope,
   summarizeSyncScopeFilteredSelection,
+  syncScopeFilterDraftContainsSkipFresh,
+  syncScopeFilterStateContainsSkipFresh,
   toggleSyncScopeSelection,
 } from "../src/lib/sync-scope.js";
 
@@ -20,6 +30,21 @@ const BASE_TIME = "2026-12-16T00:00:00.000Z";
 const RECENT_TIME = "2026-12-16T11:30:00.000Z";
 const OLD_TIME = "2026-12-16T09:00:00.000Z";
 const NOW = Date.parse("2026-12-16T12:00:00.000Z");
+
+function condition(
+  field: SyncScopeFilterCondition["field"],
+  operator: SyncScopeFilterCondition["operator"],
+  value: string,
+): SyncScopeFilterCondition {
+  return { field, operator, value };
+}
+
+function filterState(
+  conditions: SyncScopeFilterCondition[],
+  match: SyncScopeFilterState["match"] = "all",
+): SyncScopeFilterState {
+  return normalizeSyncScopeFilterState({ match, conditions });
+}
 
 function account(
   overrides: Partial<AccountSummary> & Pick<AccountSummary, "id" | "provider" | "label">,
@@ -158,7 +183,105 @@ describe("sync scope helpers", () => {
     expect(accountSkipPreview(errorRecent, 60, NOW)).toBeNull();
   });
 
-  it("filters live accounts by search, provider, display status and skip preview with AND", () => {
+  it("defines sync scope condition fields, operators and enum options", () => {
+    expect(SYNC_SCOPE_FILTER_FIELD_CONFIGS.map((config) => config.field)).toEqual([
+      "account",
+      "provider",
+      "status",
+      "skip",
+    ]);
+    expect(SYNC_SCOPE_FILTER_SPEC.maxConditions).toBe(5);
+    expect(SYNC_SCOPE_FILTER_SPEC.fieldMap.account).toMatchObject({
+      kind: "text",
+      defaultOperator: "contains",
+      operators: ["contains", "equals", "startsWith", "endsWith"],
+    });
+    expect(SYNC_SCOPE_FILTER_SPEC.fieldMap.provider.options).toEqual(
+      expect.arrayContaining([{ value: "hostinger", label: "Hostinger" }]),
+    );
+    expect(SYNC_SCOPE_FILTER_SPEC.fieldMap.status.options).toEqual([
+      { value: "normal", label: "正常" },
+      { value: "auth_failed", label: "认证失败" },
+      { value: "error", label: "需要处理" },
+      { value: "unknown", label: "未检查" },
+    ]);
+    expect(SYNC_SCOPE_FILTER_SPEC.fieldMap.skip.options).toEqual([
+      { value: "none", label: "不会跳过" },
+      { value: "paused", label: "手动跳过" },
+      { value: "auth_blocked", label: "认证失败阻断" },
+      { value: "fresh", label: "近期已同步" },
+    ]);
+  });
+
+  it("filters live accounts by search query and account text operators", () => {
+    const rows = [
+      account({ id: "h1", provider: "hostinger", label: "Host One", domainCount: 5 }),
+      account({ id: "space-1", provider: "spaceship", label: "Space One", domainCount: 10 }),
+      account({ id: "o1", provider: "openprovider", label: "Open One", domainCount: 7 }),
+      account({ id: "mock", provider: "spaceship", label: "Mock Space", kind: "mock" }),
+    ];
+    expect(
+      filterSyncScopeAccounts(
+        rows,
+        { query: "SPACE", filter: EMPTY_SYNC_SCOPE_FILTER_STATE },
+        60,
+        NOW,
+      ).map((item) => item.id),
+    ).toEqual(["space-1"]);
+    expect(
+      filterSyncScopeAccounts(
+        rows,
+        { query: "h1", filter: EMPTY_SYNC_SCOPE_FILTER_STATE },
+        60,
+        NOW,
+      ).map((item) => item.id),
+    ).toEqual(["h1"]);
+    expect(
+      filterSyncScopeAccounts(
+        rows,
+        { query: "", filter: filterState([condition("account", "contains", "one")]) },
+        60,
+        NOW,
+      ).map((item) => item.id),
+    ).toEqual(["h1", "space-1", "o1"]);
+    expect(
+      filterSyncScopeAccounts(
+        rows,
+        { query: "", filter: filterState([condition("account", "equals", "space-1")]) },
+        60,
+        NOW,
+      ).map((item) => item.id),
+    ).toEqual(["space-1"]);
+    expect(
+      filterSyncScopeAccounts(
+        rows,
+        { query: "", filter: filterState([condition("account", "startsWith", "host")]) },
+        60,
+        NOW,
+      ).map((item) => item.id),
+    ).toEqual(["h1"]);
+    expect(
+      filterSyncScopeAccounts(
+        rows,
+        { query: "", filter: filterState([condition("account", "endsWith", "one")]) },
+        60,
+        NOW,
+      ).map((item) => item.id),
+    ).toEqual(["h1", "space-1", "o1"]);
+    expect(
+      filterSyncScopeAccounts(
+        rows,
+        {
+          query: "one",
+          filter: filterState([condition("account", "startsWith", "open")]),
+        },
+        60,
+        NOW,
+      ).map((item) => item.id),
+    ).toEqual(["o1"]);
+  });
+
+  it("filters live accounts by condition rows with AND/OR, status and skip preview", () => {
     const paused = account({
       id: "h-paused",
       provider: "hostinger",
@@ -203,86 +326,108 @@ describe("sync scope helpers", () => {
       fresh,
       account({ id: "mock", provider: "spaceship", label: "Mock", kind: "mock" }),
     ];
+    const ids = (state: SyncScopeFilterState, query = "", skipFreshMinutes = 60) =>
+      filterSyncScopeAccounts(rows, { query, filter: state }, skipFreshMinutes, NOW).map(
+        (item) => item.id,
+      );
 
+    expect(ids(filterState([condition("provider", "equals", "hostinger")]))).toEqual([
+      "h-paused",
+      "h-auth",
+    ]);
+    expect(ids(filterState([condition("status", "equals", "auth_failed")]))).toEqual(["h-auth"]);
+    expect(ids(filterState([condition("status", "equals", "error")]))).toEqual(["s-error"]);
+    expect(ids(filterState([condition("status", "equals", "unknown")]))).toEqual(["s-unknown"]);
+    expect(ids(filterState([condition("skip", "equals", "none")]))).toEqual([
+      "s-error",
+      "s-unknown",
+    ]);
+    expect(ids(filterState([condition("skip", "equals", "paused")]))).toEqual(["h-paused"]);
+    expect(ids(filterState([condition("skip", "equals", "auth_blocked")]))).toEqual(["h-auth"]);
+    expect(ids(filterState([condition("skip", "equals", "fresh")]))).toEqual(["o-fresh"]);
+    expect(ids(filterState([condition("skip", "equals", "fresh")]), "", 0)).toEqual([]);
     expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, query: "SPACE" }, 60).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["s-error", "s-unknown"]);
-    expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, query: "h-auth" }, 60).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["h-auth"]);
-    expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, provider: "hostinger" }, 60).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["h-paused", "h-auth"]);
-    expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, status: "auth_failed" }, 60).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["h-auth"]);
-    expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, status: "error" }, 60).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["s-error"]);
-    expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, status: "unknown" }, 60).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["s-unknown"]);
-    expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "none" }, 60, NOW).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["s-error", "s-unknown"]);
-    expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "paused" }, 60, NOW).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["h-paused"]);
-    expect(
-      filterSyncScopeAccounts(
-        rows,
-        { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "auth_blocked" },
-        60,
-        NOW,
-      ).map((item) => item.id),
-    ).toEqual(["h-auth"]);
-    expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "fresh" }, 60, NOW).map(
-        (item) => item.id,
+      ids(
+        filterState([
+          condition("provider", "equals", "openprovider"),
+          condition("status", "equals", "normal"),
+          condition("skip", "equals", "fresh"),
+        ]),
+        "o-f",
       ),
     ).toEqual(["o-fresh"]);
     expect(
-      filterSyncScopeAccounts(rows, { ...EMPTY_SYNC_SCOPE_FILTERS, skip: "fresh" }, 0, NOW).map(
-        (item) => item.id,
+      ids(
+        filterState([
+          condition("provider", "equals", "hostinger"),
+          condition("skip", "equals", "none"),
+        ]),
       ),
     ).toEqual([]);
     expect(
-      filterSyncScopeAccounts(
-        rows,
-        { query: "o-f", provider: "openprovider", status: "normal", skip: "fresh" },
-        60,
-        NOW,
-      ).map((item) => item.id),
-    ).toEqual(["o-fresh"]);
-    expect(
-      filterSyncScopeAccounts(
-        rows,
-        { ...EMPTY_SYNC_SCOPE_FILTERS, provider: "hostinger", skip: "none" },
-        60,
-        NOW,
+      ids(
+        filterState(
+          [
+            condition("provider", "equals", "spaceship"),
+            condition("status", "equals", "auth_failed"),
+          ],
+          "any",
+        ),
       ),
-    ).toEqual([]);
+    ).toEqual(["h-auth", "s-error", "s-unknown"]);
+    expect(ids(filterState([condition("provider", "equals", "unknown-provider")]))).toEqual([
+      "h-paused",
+      "h-auth",
+      "s-error",
+      "s-unknown",
+      "o-fresh",
+    ]);
     expect(accountDisplayStatus(authFailed)).toBe("auth_failed");
     expect(accountDisplayStatus(errored)).toBe("error");
     expect(accountDisplayStatus(unknown)).toBe("unknown");
     expect(accountDisplayStatus(fresh)).toBe("normal");
     expect(availableScopeProviders(rows)).toEqual(["spaceship", "hostinger", "openprovider"]);
+  });
+
+  it("keeps applied conditions isolated from drafts and removes/normalizes conditions", () => {
+    const applied = filterState([
+      condition("provider", "equals", "hostinger"),
+      condition("skip", "equals", "fresh"),
+    ]);
+    const draft = createSyncScopeFilterDraft(applied);
+    expect(draft.match).toBe("all");
+    expect(draft.conditions).toHaveLength(2);
+    expect(draft.conditions[0]).toMatchObject({
+      field: "provider",
+      operator: "equals",
+      value: "hostinger",
+    });
+    expect(syncScopeFilterDraftContainsSkipFresh(draft)).toBe(true);
+    expect(syncScopeFilterStateContainsSkipFresh(applied)).toBe(true);
+    const firstDraftRow = draft.conditions[0];
+    if (firstDraftRow) firstDraftRow.value = "spaceship";
+    expect(applied.conditions[0]?.value).toBe("hostinger");
+    expect(draftToSyncScopeFilterState(draft).conditions[0]?.value).toBe("spaceship");
+    const emptyDraft = createSyncScopeFilterDraft(EMPTY_SYNC_SCOPE_FILTER_STATE);
+    expect(emptyDraft.conditions).toHaveLength(1);
+    expect(emptyDraft.conditions[0]).toMatchObject({
+      field: "account",
+      operator: "contains",
+      value: "",
+    });
+    expect(draftToSyncScopeFilterState(emptyDraft)).toEqual(EMPTY_SYNC_SCOPE_FILTER_STATE);
+    expect(removeSyncScopeFilterCondition(applied, 0).conditions).toEqual([
+      { field: "skip", operator: "equals", value: "fresh" },
+    ]);
+    expect(
+      normalizeSyncScopeFilterState({
+        match: "any",
+        conditions: [condition("provider", "equals", "unknown-provider")],
+      }),
+    ).toEqual(EMPTY_SYNC_SCOPE_FILTER_STATE);
+    expect(filterState([condition("provider", "equals", "hostinger")], "any").match).toBe("all");
+    expect(syncScopeFilterDraftContainsSkipFresh(emptyDraft)).toBe(false);
+    expect(syncScopeFilterStateContainsSkipFresh(EMPTY_SYNC_SCOPE_FILTER_STATE)).toBe(false);
   });
 
   it("toggles only visible accounts while preserving hidden selections", () => {

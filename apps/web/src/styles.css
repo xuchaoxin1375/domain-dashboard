@@ -9337,6 +9337,10 @@ body.sidebar-collapsed .table-card .bulk-bar {
   color: #5c3d00;
 }
 
+.sync-scope-filter-area {
+  min-width: 0;
+}
+
 .sync-scope-filters .search-field {
   width: 280px;
   flex: 0 1 280px;
@@ -9465,11 +9469,6 @@ body.sidebar-collapsed .table-card .bulk-bar {
     width: 100%;
     max-width: none;
     flex-basis: 100%;
-  }
-
-  .sync-scope-filters .select {
-    flex: 1 1 calc(50% - 4px);
-    min-width: 140px;
   }
 
   .sync-scope-filters .btn {

@@ -91,11 +91,11 @@
 
 #### 同步范围弹层
 
-- 过滤条件：在现有搜索(标签/ID)、注册商、账号状态基础上，把“跳过预览”改为按原跳过原因筛选，选项为 `全部跳过规则 / 不会跳过 / 手动跳过 / 认证失败阻断 / 近期已同步`；设置阈值 `0` 时 `近期已同步` 禁用并说明未启用阈值。判定始终基于 `accountSkipPreview`，与强制开关无关，多条件仍 AND 组合。
+- 过滤条件：工具栏保留快速搜索（账号标签/ID）与单一“条件筛选”触发（生效条件数徽标）；注册商、账号状态与跳过预览改由 Cloudflare 完整版条件面板构造（`account` text 四操作符 / `provider`、`status`、`skip` 枚举显式选择，最多 5 条、AND/OR、草稿/应用、生效 chips 可编辑/移除/清除）。跳过预览按 `accountSkipPreview` 原始判定，与强制开关无关；阈值 `0` 时 `fresh` 不匹配任何账号并在面板显示可见提示（选项保留可编辑，不静默改值）。搜索与条件层按 AND 叠加；条件层内多条件按 `match=all`/`match=any`。
 - 跳过预览列显示：
   - 强制关闭：有原因显示 `将跳过 · 原因`，无原因显示 `不会跳过`。
   - 强制开启：有原因显示 `将强制 · 原因`，无原因显示 `不会跳过`；筛选仍按原原因生效。
-- 摘要操作区增加“仅看已选（N）/显示全部”切换按钮(`aria-pressed`)，启用后仅显示当前已选账号；与搜索和其他筛选叠加；无匹配时显示空态与“重置筛选/显示全部账号”恢复入口；重置筛选只重置搜索、其他筛选与仅看已选，不清空已选账号。
+- 摘要操作区提供“仅看已选（N）/显示全部”切换按钮(`aria-pressed`)，启用后仅显示当前已选账号；与搜索和条件筛选叠加；无匹配时显示空态与“清除全部筛选”恢复入口；清除全部会同时重置搜索、条件层与仅看已选，不清空已选账号；面板“清除全部”只清条件层并保持面板打开、保留搜索。
 - 摘要显示 `已选 X / Y 个账号` 与本地域名总数，若当前筛选结果外存在已选账号，补充 `当前筛选外已选 Z 个`；表头三态 checkbox 与“全选/取消当前结果（N）”只影响当前筛选结果，“清空已选”清空全部。
 - 强制开启的风险 `.callout` 继续显示忽略规则说明，并增加所选账号的规则分类计数(如“所选账号中 3 个原本会跳过：手动跳过 1、认证失败阻断 2”);`summarizeSyncScope` 无论是否强制都计算 `skipCounts`，非强制跳过摘要与提交请求构造保持 SPEC-0006 语义。
 - 表头排序：可排序列为账号、注册商、账号状态、本地域名、上次同步、跳过预览；默认按注册商升序(与当前服务端顺序一致，账号标签与 ID 稳定兜底)，点击表头在升序/降序间切换，`aria-sort` 标记在 `th`，表头使用现有 `.th-head`/`.th-sort`/`.sort-icon` 结构；排序不改变已选、筛选或提交请求；排序状态仅保留在当前弹层会话，关闭重开重置为默认。列宽拖动/键盘/恢复/持久化沿用现有 `SYNC_SCOPE_COLUMNS` 与 `useColumnWidths`。
@@ -153,7 +153,7 @@
 | 选择列与跨筛选选择 | [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx)、[AccountImportDialog.tsx](../../apps/web/src/components/AccountImportDialog.tsx) 的 `RemovedAccountsTable` | 复用 `.col-check` 粘性 44px 选择列、表头三态 checkbox、`.row-check` 与 `.is-selected` 行态；账号表增加跨页选择的工具栏“全选当前筛选”按钮与底部批量条 |
 | 筛选面板与生效 chips | [AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx)、[FilterConditionsPanel.tsx](../../apps/web/src/components/table/FilterConditionsPanel.tsx)、[FilterConditionChips.tsx](../../apps/web/src/components/table/FilterConditionChips.tsx)、[AnchoredPopover.tsx](../../apps/web/src/components/AnchoredPopover.tsx) | 复用 `AnchoredPopover` 560px 固定三段式（固定标题/AND-OR 切换、唯一滚动条件区、固定底栏）、`.filter-condition-*` 条件行与 `.filter-condition-chip` chips；账号页为字段/操作符/值条件构建器，草稿/应用分离，URL `condition`/`match` 兼容旧单值并与现有分页/排序并存；关闭/应用/Esc 回焦触发按钮、点外不抢焦点；窄屏同一面板两行条件布局与底栏换行，无左右溢出/底部抽屉/左滑 |
 | 底部批量条与紧凑主次按钮 | [DomainsPage.tsx](../../apps/web/src/pages/DomainsPage.tsx)、[AccountsPage.tsx](../../apps/web/src/pages/AccountsPage.tsx) | 复用 `.bulk-bar`、`.bulk-count`、`.bulk-sub`、`.bulk-actions`、`.page-with-bulk`、`.split-btn` 贴合布局与共享 `.btn`；主按钮“刷新所选（N）”+ 警示图标次按钮“强制刷新所选…”（无菜单，直接打开确认弹窗），新增强制确认 `Dialog` 与禁用原因副文本 |
-| 同步范围弹层表格 | [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx)、`SYNC_SCOPE_COLUMNS` | 复用现有表格与列宽协议；表头增加 `.th-head`/`.th-sort`/`.sort-icon` 排序按钮、摘要增加仅看已选按钮、跳过预览列改为原因文案；不新增表格或一次性样式 |
+| 同步范围弹层表格 | [SyncScopeDialog.tsx](../../apps/web/src/components/SyncScopeDialog.tsx)、`SYNC_SCOPE_COLUMNS` | 复用现有表格与列宽协议；表头使用 `.th-head`/`.th-sort`/`.sort-icon` 排序按钮、摘要增加仅看已选按钮、跳过预览列使用原因文案；筛选区复用共享 `FilterConditionsPanel`/`FilterConditionChips`/`Chip` 与 `SYNC_SCOPE_FILTER_SPEC`（工具栏搜索 + 单一条件筛选触发 + 560px 锚定条件面板 + 生效 chips），不新增表格或一次性筛选样式 |
 | 同步结果面板 | [SyncRunPanel.tsx](../../apps/web/src/components/SyncRunPanel.tsx) | 保留现有 `<details>`/明细结构与聚合按钮；只增加 `.toolbar` 筛选工具条，不改为表格或工作台 |
 | 对话框 | [Dialog.tsx](../../apps/web/src/components/Dialog.tsx) | 强制刷新确认复用原生 `Dialog`(标题、说明、底部操作、默认焦点在取消、Esc 关闭回焦)；批量条使用贴合图标次按钮直接打开确认弹窗，不复用菜单行为 |
 
