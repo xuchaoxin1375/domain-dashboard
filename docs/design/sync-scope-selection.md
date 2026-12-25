@@ -1,6 +1,6 @@
 ## 按注册商与指定账号刷新域名设计
 
-- 状态：Implemented（2026-12-16 已实现可筛选表格视图并完成实际入口与隔离环境验证；2026-12-19 按 SPEC-0015 扩展跳过原因筛选、表头排序、仅看已选、筛选外已选计数与强制风险分类计数；2026-12-20 将页头同步入口收口为单一“选择同步范围…”按钮，弹层默认全选所有 live 账号，确认即全量刷新；2026-12-25 修复筛选作用域：摘要显示筛选内/筛选外已选数量并提供“仅保留当前筛选结果（N）”，点击后选择集合收窄为当前筛选结果，主按钮与请求范围同步收窄；2026-12-25 按 Cloudflare 完整版重构范围弹层筛选：保留工具栏快速搜索，移除三枚固定下拉框，改为单一“条件筛选”触发 + 560px 锚定三段式条件面板（字段/操作符/值条件行、AND/OR、草稿/应用）+ 生效 chips）
+- 状态：Implemented（2026-12-16 已实现可筛选表格视图并完成实际入口与隔离环境验证；2026-12-19 按 SPEC-0015 扩展跳过原因筛选、表头排序、仅看已选、筛选外已选计数与强制风险分类计数；2026-12-20 将页头同步入口收口为单一“选择同步范围…”按钮，弹层默认全选所有 live 账号，确认即全量刷新；2026-12-25 修复筛选作用域：摘要显示筛选内/筛选外已选数量并提供“仅保留当前筛选结果（N）”，点击后选择集合收窄为当前筛选结果，主按钮与请求范围同步收窄；2026-12-25 按 Cloudflare 完整版重构范围弹层筛选：保留工具栏快速搜索，移除三枚固定下拉框，改为单一“条件筛选”触发 + 560px 锚定三段式条件面板（字段/操作符/值条件行、AND/OR、草稿/应用）+ 生效 chips；2026-12-25 表格新增底部分页：复用弹窗正文滚动容器内吸底的 `TableFooter` + `TablePagination`，默认每页条数跟随设置，筛选/排序/仅看已选/每页条数变化回第 1 页，表头 checkbox 按当前页、摘要按钮仍作用于当前筛选结果跨页）
 - 日期：2026-12-16（2026-12-19 更新；2026-12-20 收口为单一同步入口）
 - 关联：[SPEC-0006](../specs/0006-sync-scope-selection.md)、[SPEC-0015](../specs/0015-account-sync-filters-bulk.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 范围：概览页与账号页共用的同步范围入口、可筛选表格型范围选择弹层、`POST /api/v1/sync-runs` 的 `providerIds`/`accountIds`/`force` 扩展、同步面板跳过规则说明；不改变注册商 lane、单账号同步、失败重试与数据库结构
@@ -21,7 +21,7 @@
 ### 非目标
 
 - 不做定时同步、任务历史页、独立任务中心、跨重启恢复或同步范围偏好持久化。
-- 不在账号表新增选择列或底部批量条(2026-12-19 已由 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md) 重新评估并纳入账号页批量同步操作；范围弹层仍不提供分页、列显隐或列顺序持久化，列宽沿用共享 `useColumnWidths` 持久化)。
+- 不在账号表新增选择列或底部批量条(2026-12-19 已由 [SPEC-0015](../specs/0015-account-sync-filters-bulk.md) 重新评估并纳入账号页批量同步操作；范围弹层仍不提供列显隐或列顺序持久化，列宽沿用共享 `useColumnWidths` 持久化；2026-12-25 按用户要求新增底部分页，规则见下)。
 - 不改变 `POST /accounts/:id/sync`、失败重试、刷新跳过项的强制语义。
 - 不改变注册商 lane 并发、Hostinger 详情间隔、429 不自动重试策略。
 - 不新增数据库迁移，不改变域名数据、导出、统计、WHOIS、NS 变更与账号导入。
@@ -85,13 +85,23 @@ flowchart TB
 
 - 弹层宽度 1040px（`min(1040px, calc(100vw - 32px))`）；`≤640px` 仍按原生 dialog 规则全屏。正文独立滚动、筛选区（搜索 + 条件筛选 + 生效 chips）在表格上方，底部操作常驻。
 - 表格只展示 `kind=live` 账号；Mock 不出现。列顺序固定（与 `RemovedAccountsTable` 一样不提供列顺序/显隐）：
-  - 选择列 44px 粘左（`.col-check`）：表头三态 checkbox 全选/取消当前筛选结果，行内 checkbox 切换单账号。
+  - 选择列 44px 粘左（`.col-check`）：表头三态 checkbox 只全选/取消当前页账号，行内 checkbox 切换单账号。
   - 账号（`.account-name-copy`，标签 + 稳定 ID，省略并保留 `title`）。
   - 注册商（`ProviderBadge`）。
   - 账号状态（`AccountStatusBadge`，口径 `resolveDomainAccountDisplayStatus(status, lastErrorCode === "PROVIDER_AUTH")`）。
   - 本地域名（`domainCount`，`mono`）。
   - 上次同步（相对时间 + 精确时间，沿用账号表 `.expiry-cell truncate` / `.expiry-relative`，`title` 完整时间）。
   - 跳过预览（强制关闭：`将跳过 · 原因` 或“不会跳过”；强制开启：有预览原因的项显示 `将强制 · 原因`，其余“不会跳过”；2026-12-19 起由 SPEC-0015 增强，原“仅显示将强制”已修订）。
+- 分页（2026-12-25 新增）：
+  - 弹层内对筛选、搜索、仅看已选与排序后的结果做客户端分页，不新增接口或 URL 参数；默认每页条数读取设置 `lists.defaultPageSize`（缺失/异常回退 50），弹层内“每页”选择 `10/20/50/100` 四档，仅覆盖当次弹层会话，不写回设置，关闭重开后恢复默认。
+  - 底部复用共享 `TableFooter`（默认吸底，以弹窗正文 `.modal-body` 内部滚动容器为吸底判定 root，吸附在正文底部、固定操作栏上方；表卡片进入弹窗可视区域后启用 sticky，滚到表格末尾/强制开关处归位；表卡片整块位于弹窗可视区下方时保持流内 static，避免遮挡表头）组合范围统计“第 X–Y 条，共 N 个账号”、每页条数与 `TablePagination`（标签“同步范围账号分页”）；`.sync-scope-dialog` 将 `.modal-body` 底部内边距归零并在 `.form-stack` 保留 16px 底部安全距，避免表尾吸附时下方透出正文滚动内容；不手写 `.table-footer` 结构、不新增一次性表格/底栏样式、不启用 `TableScrollbar` 槽位（保留原生表内横向滚动）。
+  - 搜索输入、条件应用/清除/移除、排序、仅看已选切换、每页条数变化都回到第 1 页；筛选结果变少导致当前页越界时自动夹取到合法页（至少第 1 页）。翻页只改变当前页展示行（每页行数 ≤ `pageSize`），不改变筛选计数、已选集合、摘要与请求范围。
+- 选择与分页：
+  - 默认全选所有 live 账号；关闭重开不记忆上次选择，筛选、分页与排序恢复默认。
+  - 表头三态 checkbox 只全选或取消当前页账号（当前页全选/部分/未选），摘要“全选当前结果（N）/取消当前结果（N）”与“仅保留当前筛选结果（N）”仍作用于当前筛选结果（跨页），工具栏“筛选出 X / Y 个账号”与摘要仍按筛选结果/全部已选统计；跨页保留已选并参与请求。
+  - 筛选只缩小可见行，不自动改变已选；摘要同步显示“当前筛选出 N 个（筛选内已选 A 个，筛选外已选 B 个）”。当筛选生效、当前筛选结果非空且选择集合不等于当前筛选结果时，摘要操作区提供“仅保留当前筛选结果（N）”；点击后已选集合替换为当前筛选结果，焦点移到主按钮，主按钮文案变为“刷新/强制同步筛选出的 N 个账号”，摘要显示“同步范围已收窄为当前筛选结果”。
+  - 请求按全部 live 账号计算每个注册商是否完整选中；未收窄时筛选隐藏的已选账号仍保留并参与请求，收窄后请求只包含当前筛选结果中的账号。
+  - 摘要“清空已选”清空全部；筛选变化不清空已选，跨筛选保留已选；无匹配筛选结果时表格区域显示“没有符合筛选条件的账号”+“清除全部筛选”，摘要仍保留已选与提交能力。
 - 筛选区复用 `.toolbar`、`.search-field`、`.search-clear`、`.toolbar-spacer`、`.toolbar-count` 与共享 Cloudflare 完整版原语：
   - 工具栏快速搜索：按账号标签或 ID 忽略大小写过滤，输入框带清空按钮；独立于条件层，与条件层按 AND 叠加。
   - “条件筛选”触发按钮：`btn btn-secondary filter-trigger`，`aria-haspopup="dialog"`、`aria-expanded`、`aria-controls`；生效条件数 >0 时显示 `.filter-trigger-count` 徽标与可访问说明（“条件筛选，N 条条件已生效”）。
@@ -108,14 +118,23 @@ flowchart TB
   - 摘要操作区提供“仅看已选（N）/显示全部”切换按钮，与搜索及条件筛选叠加；摘要显示当前筛选外已选数量。
   - 条件内多条按 `match=all`(AND) 或 `match=any`(OR，仅在 ≥2 条有效条件时)求值，与搜索按 AND 叠加；工具条计数显示“筛选出 X / Y 个账号”；`role=status` 播报。
   - 窄屏 ≤640px：条件面板同一外壳与两行条件行布局（第一行字段/操作符/移除，第二行值控件跨整行），底栏可换行且页面无横向溢出；不切换底部抽屉/左滑，不把条件行压成单行。
-- 排序：2026-12-19 起六列(账号/注册商/账号状态/本地域名/上次同步/跳过预览)支持表头排序，默认注册商升序(与历史服务端顺序一致)，使用 `.th-head`/`.th-sort`/`.sort-icon` 与 `aria-sort`，排序不改变已选、筛选或提交请求，关闭重开恢复默认。
-- 选择规则：
-  - 默认全选所有 live 账号；关闭重开不记忆上次选择，筛选与选择恢复默认。
-  - 筛选只缩小可见行，不自动改变已选；摘要同步显示“当前筛选出 N 个（筛选内已选 A 个，筛选外已选 B 个）”。当筛选生效、当前筛选结果非空且选择集合不等于当前筛选结果时，摘要操作区提供“仅保留当前筛选结果（N）”；点击后已选集合替换为当前筛选结果，焦点移到主按钮，主按钮文案变为“刷新/强制同步筛选出的 N 个账号”，摘要显示“同步范围已收窄为当前筛选结果”。
-  - 表头 checkbox 与摘要“全选/取消当前结果”对“当前筛选结果”执行全选或取消（三态/`indeterminate`），摘要“清空已选”清空全部；筛选变化不清空已选，跨筛选保留已选。
-  - 请求按全部 live 账号计算每个注册商是否完整选中；未收窄时筛选隐藏的已选账号仍保留并参与请求，收窄后请求只包含当前筛选结果中的账号。
-  - 无匹配筛选结果时表格区域显示“没有符合筛选条件的账号”+“清除全部筛选”，摘要仍保留已选与提交能力。
+- 排序：2026-12-19 起六列(账号/注册商/账号状态/本地域名/上次同步/跳过预览)支持表头排序，默认注册商升序(与历史服务端顺序一致)，使用 `.th-head`/`.th-sort`/`.sort-icon` 与 `aria-sort`，排序不改变已选、筛选或提交请求；排序变化回第 1 页，关闭重开恢复默认。
 - 请求构造：完整选中的注册商加入 `providerIds`，其余选中账号加入 `accountIds`，始终发送 `force`；没有任何已选时不发请求。
+
+分页与选择作用域机制：
+
+```mermaid
+flowchart TB
+  A["搜索 / 条件应用·清除·移除 / 排序 / 仅看已选 / 每页条数变化"] --> B["弹层页码回到第 1 页"]
+  C["live 账号"] --> D["搜索 + 条件筛选 + 仅看已选 + 排序"]
+  D --> E["paginateSyncScopeAccounts<br/>当前页切片 / 总页数 / 范围"]
+  E --> F["表格仅渲染当前页行"]
+  E --> G["TableFooter：弹窗正文内吸底<br/>范围统计 / 每页条数 / 分页跳转"]
+  F --> H["表头三态 checkbox：当前页"]
+  D --> I["摘要按钮：当前筛选结果跨页选择"]
+  H --> J["请求构造：providerIds / accountIds / force"]
+  I --> J
+```
 
 #### 跳过预览
 
@@ -133,7 +152,7 @@ flowchart TB
   - 摘要行：已选账号数、本地域名数、筛选内/筛选外已选数量（筛选生效时）、筛选生效且选择不等于筛选结果时的“仅保留当前筛选结果（N）”、“全选/取消当前结果（N）”、“清空已选”。
   - 筛选区：工具栏快速搜索 + “条件筛选”触发（计数徽标）+ 筛选计数；展开时在锚定面板中编辑字段/操作符/值草稿并应用；生效条件 chips（搜索与条件）与“清除全部”。
   - 错误/跳过说明/强制风险 `.alert`/`.callout`。
-  - `.table-card` + `.table-scroll[tabindex=0]` + `.data-table` live 账号表；窄容器只在表格滚动区横向滚动，页面不横向溢出。
+  - `.table-card` + `.table-scroll[tabindex=0]` + `.data-table` live 账号表 + `TableFooter`（弹窗正文滚动容器内吸底，底部固定操作栏上方，表格末尾/强制开关处归位；范围统计、每页条数、分页器和跳转）；窄容器只在表格滚动区横向滚动，页面不横向溢出。
   - 底部强制开关 `.sync-scope-force` + `.check-row`。
 - 底部操作栏：状态提示（如“请选择至少一个账号。”）、取消与主操作；主操作文案为“刷新 N 个账号”“强制同步 N 个账号”，启动中“启动中…”，无选择时禁用并说明。
 - 正文可滚动，底部操作栏常驻；不嵌套弹窗。
@@ -149,12 +168,13 @@ flowchart TB
 
 - 入口复用共享 `.btn` 按钮样式与 `Icon`（单一按钮，窄屏占满可用宽度）；弹层复用 `Dialog`；表格复用共享协议与组件：
   - 参考实现，筛选层：`apps/web/src/pages/AccountsPage.tsx` 的 Cloudflare 完整版条件层（`FilterConditionsPanel`、`FilterConditionChips`、`Chip`、`AnchoredPopover` 与 `.filter-condition-*` / `.chips-row` / `.filter-trigger` 样式及 `account-filters.ts` 共享条件模型），直接复用同一套面板/芯片/样式与共享 `createFilterConditionSpec`/`normalizeFilterConditionState`/`filterConditionStateMatches`。
-  - 新增局部适配：`apps/web/src/lib/sync-scope.ts` 声明 `SYNC_SCOPE_FILTER_SPEC`（四字段、最多 5 条）、`matchesSyncScopeFilterCondition`/`syncScopeFilterStateMatchesAccount`、`filterSyncScopeAccounts`、`createSyncScopeFilterDraft`/`draftToSyncScopeFilterState`/`removeSyncScopeFilterCondition` 与 fresh 检测辅助；状态为弹层本地会话，不写 URL/API、不持久化。
-  - 与参考实现的差异：范围弹层保留快速搜索但不提供列头筛选层/导出菜单/排序条；条件字段为账号/注册商/账号状态/跳过预览，注册商选项为全部 `PROVIDERS` 稳定配置，跳过预览和账号状态复用现有口径；条件面板挂载在原生 `<dialog>` 内，需由宿主捕获 Esc 优先关闭面板而非弹层，且锚定外壳在弹窗内仍需贴合触发按钮并保持在视口/弹层内；不含 URL/API 序列化与分页重置。
-  - 表格层参考 `RemovedAccountsTable` 与 `AccountsPage` 账号表：`SYNC_SCOPE_COLUMNS`、`useColumnWidths`、`ResizableColgroup`、`ColumnResizer`、填充列、`.col-check`、`.account-name-copy`、`.expiry-cell`/`.expiry-relative`、`AccountStatusBadge`、`ProviderBadge`。
+  - 新增局部适配：`apps/web/src/lib/sync-scope.ts` 声明 `SYNC_SCOPE_FILTER_SPEC`（四字段、最多 5 条）、`matchesSyncScopeFilterCondition`/`syncScopeFilterStateMatchesAccount`、`filterSyncScopeAccounts`、`createSyncScopeFilterDraft`/`draftToSyncScopeFilterState`/`removeSyncScopeFilterCondition` 与 fresh 检测辅助，以及本地分页切片 `paginateSyncScopeAccounts`；状态为弹层本地会话，不写 URL/API、不持久化；分页重置仅作用于弹层本地页码。
+  - 与参考实现的差异：范围弹层保留快速搜索但不提供列头筛选层/导出菜单/排序条；条件字段为账号/注册商/账号状态/跳过预览，注册商选项为全部 `PROVIDERS` 稳定配置，跳过预览和账号状态复用现有口径；条件面板挂载在原生 `<dialog>` 内，需由宿主捕获 Esc 优先关闭面板而非弹层，且锚定外壳在弹窗内仍需贴合触发按钮并保持在视口/弹层内；筛选状态不写 URL/API；分页为客户端切片并在弹窗正文滚动容器内吸底。
+  - 表格层参考 `RemovedAccountsTable`、`AccountsPage` 账号表与 `OpenproviderBillingDialog` 弹窗表尾：`SYNC_SCOPE_COLUMNS`、`useColumnWidths`、`ResizableColgroup`、`ColumnResizer`、填充列、`.col-check`、`.account-name-copy`、`.expiry-cell`/`.expiry-relative`、`AccountStatusBadge`、`ProviderBadge`、`TableFooter`（弹窗正文内吸底）、`TablePagination`、`paginateSyncScopeAccounts`、`LIST_PAGE_SIZE_OPTIONS`、`resolveDefaultListPageSize`。
 - 在 `apps/web/src/lib/table-prefs.ts` 集中声明 `SYNC_SCOPE_COLUMNS`（账号/注册商/账号状态/本地域名/上次同步/跳过预览及默认/最小/最大宽度）；持久化使用 `useColumnWidths("sync-scope-dialog:accounts", SYNC_SCOPE_COLUMNS)`，列宽按列 id 持久化。
-- 表格必须有 `<caption class="sr-only">`、`ResizableColgroup`、`FillerHeaderCell`/`FillerBodyCell`、`tableMinWidth`；无操作列，末列保留列宽把手；`ColumnResizer` 支持拖动、键盘与恢复默认。`SyncScopeDialog` 不新增 `.xxx-table` CSS；只保留范围弹层自身已有分组布局的清理与极少筛选/空态布局样式，视觉全部走现有 `.data-table` 令牌。
-- 与 `RemovedAccountsTable` 的差异：增加搜索与 Cloudflare 条件筛选区、粘性选择列全选当前筛选结果、跳过预览徽标列、宽度 1040px；不提供行内操作列/滚动加载分页；表格在窄屏保留内部横向滚动（与 `RemovedAccountsTable` 一致），页面不横向溢出。
+- 表格必须有 `<caption class="sr-only">`、`ResizableColgroup`、`FillerHeaderCell`/`FillerBodyCell`、`tableMinWidth`；无操作列，末列保留列宽把手；`ColumnResizer` 支持拖动、键盘与恢复默认。表尾复用共享 `TableFooter`/`TablePagination` 与 `.table-footer*`/`.page-size`/`.pagination*` 样式，`SyncScopeDialog` 不新增 `.xxx-table` CSS；只保留范围弹层自身已有分组布局的清理与极少筛选/空态布局样式，视觉全部走既有 `.data-table` 与共享表尾令牌。
+- 与 `RemovedAccountsTable` 的差异：增加搜索与 Cloudflare 条件筛选区、粘性选择列（表头按当前页、摘要按当前筛选结果跨页）、跳过预览徽标列、宽度 1040px；提供弹层内底部分页并在弹窗正文滚动容器内吸底；不提供行内操作列/滚动加载分页；表格在窄屏保留内部横向滚动（与 `RemovedAccountsTable` 一致），页面不横向溢出。
+- 分页验收清单：默认每页条数等于设置值（默认/回退 50）；底部 `TableFooter` 在弹窗正文 `.modal-body` 可视区内计算样式为 `sticky`、`bottom: 0`、背景不透明并贴正文底部（底部固定操作栏上方），滚动表格时保持可见；表卡片进入可视区前/整块位于可视区下方时保持流内 static，不夹到卡片顶部遮挡表头；滚到表格末尾/强制开关处归位，最后一行位于表尾上方、强制开关与底栏不被遮挡，关闭弹窗后移除 sticky 类与 Toast 偏移；包含范围统计、每页条数四档与 `TablePagination`；切换每页回到第 1 页且不修改服务端设置；搜索/条件应用·清除·移除/排序/仅看已选变化回第 1 页；筛选或仅看已选导致结果变少时当前页夹取到合法页，无空页；翻页后每页行数、范围文案、总页数与筛选计数一致；跨页保留已选，表头 checkbox 仅影响当前页、摘要“全选/取消当前结果”影响当前筛选结果跨页，“仅保留当前筛选结果（N）”与请求体仍按当前筛选结果工作；关闭重开恢复默认排序/筛选/选择/页码/每页条数；1280 与 390 无页面或弹层横向溢出。
 - 筛选验收清单：工具栏无固定下拉框，仅搜索 + 单一“条件筛选”按钮 + 计数；触发按钮 `aria-haspopup/expanded/controls` 与计数徽标；面板宽 560px、固定标题/唯一滚动条件区/固定底栏、带箭头贴合按钮、方向/夹取正确；条件行字段/操作符/值/移除布局，枚举操作符禁用并显式选择，字段切换重置操作符与值；AND/OR 仅在草稿 ≥2 行时显示并同步可访问说明；空值/无有效条件 Apply 禁用并显示原因；5 行上限与 1 行下限禁用并说明；草稿编辑不改表格/chips/计数；应用/关闭/Esc/点外/回焦与 chips 编辑/移除/清除全部一致；阈值 0 fresh 与搜索重叠可见提示；≤640 两行条件布局、底栏换行无横向溢出；弹层内锚定面板不被裁切、不关闭弹层；请求与作用域语义保持上一节规则。
 
 ### 接口契约
@@ -187,7 +207,7 @@ flowchart TB
 | 没有 live 账号 | 页头入口禁用并说明原因；不打开弹层 |
 | 默认打开 | 表格全量展示 live 账号并全选，强制开关关闭，筛选为空 |
 | 无匹配筛选结果 | 表格区域显示空态与“清除全部筛选”；摘要保留已选/域名；若已选为空则主操作禁用 |
-| 部分筛选结果 | 表头 checkbox 反映当前结果全选/部分/未选；摘要“全选/取消当前结果（N）”只影响当前筛选结果；跨筛选保留已选 |
+| 部分筛选结果 | 表头 checkbox 反映当前页全选/部分/未选；摘要“全选/取消当前结果（N）”只影响当前筛选结果（跨页）；跨筛选与分页保留已选 |
 | 条件面板打开/编辑草稿 | 表格、摘要、计数与 chips 不随草稿变化；字段/操作符/值、加删行、AND/OR 仅改草稿；应用/关闭/Esc/点外按契约生效或丢弃并回焦 |
 | 未选择账号 | 主操作禁用，显示“请选择至少一个账号” |
 | 强制关闭且有跳过项 | 跳过预览列显示原因、摘要显示“预计跳过”；仍允许提交，服务端最终判断 |
@@ -263,12 +283,14 @@ sequenceDiagram
 
 - 表格：`SyncScopeDialog` 已移除分组卡片列表与旧样式，改为共享 `.data-table` 表格；列配置集中在 `apps/web/src/lib/table-prefs.ts` 的 `SYNC_SCOPE_COLUMNS`（账号/注册商/账号状态/本地域名/上次同步/跳过预览；默认 200/130/120/100/196/180，最小 180/130/108/96/140/160），通过 `useColumnWidths("sync-scope-dialog:accounts")` 按列 id 持久化；`.col-check` 44px 粘左，填充列吸收剩余宽度，无操作列与列顺序。
 - 筛选：`apps/web/src/lib/sync-scope.ts` 声明 `SYNC_SCOPE_FILTER_SPEC`（`account` text 四操作符 / `provider`、`status`、`skip` enum equals，最多 5 条）、`filterSyncScopeAccounts`（搜索 AND 条件层，条件层支持 AND/OR、显示状态与 `accountSkipPreview` 原始判定，无效条件归一化忽略）及草稿/移除/fresh 检测辅助；弹层复用共享 `FilterConditionsPanel`（560px 锚定三段式、字段/操作符/值行、草稿/应用、AND/OR、行数上下限）、`FilterConditionChips`、`Chip`、`.filter-trigger`/`.filter-trigger-count`、`.chips-row` 与 `.filter-condition-*`；工具栏保留快速搜索，移除旧的三枚固定下拉框与“重置筛选”按钮，改由单一“条件筛选”触发、生效 chips 与“清除全部”承担；阈值 0 fresh 与搜索/账号条件重叠显示可见提示。
-- 选择：筛选变化保留已选；摘要显示当前筛选内/筛选外已选数量，筛选生效时提供“仅保留当前筛选结果（N）”一步收窄并把焦点移到主按钮；收窄后“刷新/强制同步筛选出的 N 个账号”请求只包含筛选结果（完整注册商 → `providerIds`，部分账号 → `accountIds`，始终显式 `force`）；表头三态 checkbox 与摘要“全选/取消当前结果（N）”仅作用于当前筛选结果，“清空已选”清空全部。
+- 选择：筛选变化保留已选；摘要显示当前筛选内/筛选外已选数量，筛选生效时提供“仅保留当前筛选结果（N）”一步收窄并把焦点移到主按钮；收窄后“刷新/强制同步筛选出的 N 个账号”请求只包含筛选结果（完整注册商 → `providerIds`，部分账号 → `accountIds`，始终显式 `force`）；表头三态 checkbox 仅作用于当前页，摘要“全选/取消当前结果（N）”作用于当前筛选结果（跨页），“清空已选”清空全部。
+- 分页（2026-12-25）：底部复用共享 `TableFooter`（默认吸底，按弹窗正文 `.modal-body` 内部滚动容器判定）+ `TablePagination` + `paginateSyncScopeAccounts`；默认每页条数跟随设置 `lists.defaultPageSize`（缺失/回退 50），当次可切 `10/20/50/100`，关闭重开恢复默认；搜索、条件应用/清除/移除、排序、仅看已选、每页条数变化回第 1 页，结果减少时页码夹取合法页；每页仅渲染当前页行，范围统计、总页数与筛选结果一致，跨页选择与请求范围不变。
 - 宽度与窄屏：范围弹层宽 1040px；`Dialog` 宽度使用 CSS 变量以保留 `≤640px` 全屏规则；390px 下工具栏搜索独占一行、条件按钮与计数、chips 自然换行，条件面板宽 374px 位于视口内且条件行切换为两行网格（值控件跨整行），表格只在 `.table-scroll` 内横向滚动（`tabIndex=0` 可键盘滚动），页面无横向溢出。
 - 注册商列最小宽度调整为 130px（最坏 `OpenProvider` 徽标 103px < 内容宽 106px），跳过预览列最小 160px 并使用短原因标签“手动跳过 / 认证失败阻断 / 近期已同步”。
 - 验证：`pnpm check`（web 15 测试）与 `pnpm build` 通过；1280/390 实际入口表格、列宽拖动/键盘/恢复/持久化、四类筛选、跨筛选保留、空态、强制切换与跳过提交均已量测，详见 [SPEC-0006 验证证据](../specs/0006-sync-scope-selection.md#验证证据) 与 `C:\Users\Administrator\AppData\Local\Temp\opencode\sync-scope-verify\verification-summary.md`；当前构建在隔离 8799 环境重验了强制失败/重试、筛选/选择/开关在 409 下的保留。
 - 2026-12-25 作用域修复验证：`summarizeSyncScopeFilteredSelection` 单测与 `pnpm test` 通过；实际入口 `http://127.0.0.1:8765/` 验证 Hostinger 筛选 1/47 时摘要显示筛选内 1/筛选外 46 与“仅保留当前筛选结果（1）”，点击后变为已选 1/47、主按钮“刷新筛选出的 1 个账号”且焦点在主按钮；主世界请求拦截确认非强制/强制请求体分别为 `{"providerIds":["hostinger"],"force":false}` 与 `{"providerIds":["hostinger"],"force":true}`，409 保留筛选与选择；收窄后实际只读同步任务仅含 1 个 Hostinger 账号并成功刷新 26 个域名；390 宽度新按钮按两列换行且无页面横向溢出；截图与完整记录见 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-sync-scope-fix\verification-summary.md`。
 - 2026-12-25 Cloudflare 条件筛选重构验证：`pnpm typecheck`、`pnpm test`（web 127 项）与 `pnpm build`（首屏预算通过，构建 `my2b1ff2-mxsz2new`）及修改文件 Biome 检查通过；实际入口 `http://127.0.0.1:8765/` 1280×900 验证工具栏无下拉框、单一“条件筛选”按钮带计数徽标、560px 三段式面板锚定并完整落在弹层内（5 行条件仍不裁切）、字段切换重置操作符/值、AND/OR 切换与 2 条条件应用（26/50）、5 行上限/1 行下限禁用原因、草稿不改变表格/chips/计数、应用/关闭/Esc（只关面板）/点外丢弃/回焦触发按钮/chip 编辑聚焦对应行/chip 移除与清除全部、搜索与账号条件重叠提示、面板清除只清条件保留搜索、空态“清除全部筛选”；通过主世界拦截 `GET /api/v1/settings` 将阈值模拟为 0 验证新鲜度提示与 `skip=fresh` 匹配空结果（未修改真实设置）；Hostinger 条件筛选后点击“仅保留当前筛选结果（1）”得已选 1/50 与主按钮“刷新筛选出的 1 个账号”，主世界拦截请求体为 `{"providerIds":["hostinger"],"force":false}` / `{"force":true,"providerIds":["hostinger"]}`，409 保留筛选/chips/选择；390×844 验证弹层全屏、无页面横向溢出、条件行两行网格与底栏换行；浏览器控制台带捕获 0 错误，服务日志无 5xx/level 50/60 与验证同步请求（其他 LAN 客户端旧 chunk 404 另记）。截图与记录见 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-sync-scope-cf/`。
+- 2026-12-25 底部分页与弹窗内吸底验证：`pnpm typecheck`、`pnpm test`（shared 72、server 471+2 skipped、desktop 21、web 27 文件/130 项、ops 30、windows 5、electron 6）与 `pnpm build`（首屏 371.92 kB minified / 114.51 kB gzip，预算通过）通过；`sync-scope.test.ts` 覆盖分页切片、页码夹取、空列表与 1-based 范围；改动文件 Biome 无 error（仅既有 warning）。实际入口 `http://127.0.0.1:8765/` 保模式重启（`mode=lan`、`bindHost=0.0.0.0`、`port=8765`、`authMode=password`、`buildChanged=false`，进程 `MainWindowHandle=0`）验证：1280×900 下弹窗表尾 `position=sticky`、`bottom=0px`、白色不透明背景并吸附 `.modal-body` 底部（y=724..773，gap=0，固定底栏上方无重叠），默认每页 50、切换 20/10 回第 1 页并分别 3/5 页，第 2 页搜索/排序/清除搜索/应用 Hostinger 条件均回第 1 页，跳页 4 显示范围 31–40，关闭重开恢复默认；滚动到底部表尾在卡片末尾归位（y=636..685），不遮挡强制开关与底栏；关闭后移除 sticky 类、Toast 偏移恢复（84px→18px）；`docWidths=1270/1270`。390×844 弹层全屏，每页 10 时表尾 `sticky` 高 151–152px 换行展示范围/每页/分页/跳转并贴 `.modal-body` 底部（gap=0），控件均在表尾内、`footer` 346/346、`docWidths=380/380`，滚动到底部归位且末行底 523 ≤ 表尾顶 533、强制开关下方可见无重叠；390×520 短视口验证卡片位于弹窗可视区下方时保持流内 static 不遮挡表头，滚动进入可吸底区后才 sticky；页面级 `/accounts` 表尾仍吸底无回归。切换每页/筛选/排序/翻页/吸底过程无 `PATCH /api/v1/settings`，无新增 `POST /api/v1/sync-runs`；服务日志无 5xx/level 50/60；浏览器控制台最终冒烟 0 error。验证期间一次提交拦截未生效，实际启动 1 个 Hostinger 账号 `Chenzhan1111` 的只读域名同步（`force=false`，仅拉取域名列表，不修改 DNS/NS），任务 `943dbb3a-e6e8-41a3-bc80-f1e014ad7708` 完成（成功 1、失败 0、跳过 0、刷新 26 个域名），与收窄后“刷新筛选出的 1 个账号”范围一致；除该同步刷新本地域名缓存外无其他业务写入。截图与记录：`C:/Users/Administrator/AppData/Local/Temp/opencode/dd-sync-pagination/`（`03-1280-dialog-sticky-top.png`、`06-390-dialog-sticky-p10-final.png`、`verification-summary.md`）。
 
 ### 风险与回滚
 

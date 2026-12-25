@@ -1,8 +1,14 @@
-import type { AccountSummary, SyncRunSkipReason } from "@domain-dashboard/shared";
+import {
+  type AccountSummary,
+  LIST_PAGE_SIZE_OPTIONS,
+  type ListPageSize,
+  type SyncRunSkipReason,
+} from "@domain-dashboard/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccounts, useSettings } from "../api/queries.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import {
   accountSkipPreview,
   buildSyncScopeRequest,
@@ -10,6 +16,7 @@ import {
   DEFAULT_SYNC_SCOPE_SORT,
   EMPTY_SYNC_SCOPE_FILTER_STATE,
   filterSyncScopeAccounts,
+  paginateSyncScopeAccounts,
   removeSyncScopeFilterCondition,
   SYNC_SCOPE_FILTER_SPEC,
   type SyncScopeFilterDraft,
@@ -37,6 +44,8 @@ import {
   FilterConditionsPanel,
   type FilterConditionsPanelCloseReason,
 } from "./table/FilterConditionsPanel.js";
+import { TableFooter } from "./table/TableFooter.js";
+import { TablePagination } from "./table/TablePagination.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
 const SELECT_COLUMN_WIDTH = 44;
@@ -94,6 +103,8 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   const [onlySelected, setOnlySelected] = useState(false);
   const [sortKey, setSortKey] = useState<SyncScopeSortKey>(DEFAULT_SYNC_SCOPE_SORT.key);
   const [sortOrder, setSortOrder] = useState<SyncScopeSortOrder>(DEFAULT_SYNC_SCOPE_SORT.order);
+  const [page, setPage] = useState(1);
+  const [pageSizeOverride, setPageSizeOverride] = useState<ListPageSize | null>(null);
   const [force, setForce] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
@@ -126,6 +137,8 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       setOnlySelected(false);
       setSortKey(DEFAULT_SYNC_SCOPE_SORT.key);
       setSortOrder(DEFAULT_SYNC_SCOPE_SORT.order);
+      setPage(1);
+      setPageSizeOverride(null);
     }
     if (!initializedRef.current && liveIds.length > 0) {
       initializedRef.current = true;
@@ -187,10 +200,18 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     () => new Set(filteredAccounts.map((account) => account.id)),
     [filteredAccounts],
   );
+  const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
+  const pageSize = pageSizeOverride ?? defaultListPageSize;
+  const pageResult = paginateSyncScopeAccounts(filteredAccounts, page, pageSize);
+  const pageAccounts = pageResult.items;
+  const pageIds = pageAccounts.map((account) => account.id);
   const baseFilteredIds = useMemo(
     () => baseFilteredAccounts.map((account) => account.id),
     [baseFilteredAccounts],
   );
+  useEffect(() => {
+    if (page > pageResult.totalPages) setPage(pageResult.totalPages);
+  }, [page, pageResult.totalPages]);
   const filteredSelection = useMemo(
     () => summarizeSyncScopeFilteredSelection(baseFilteredIds, liveAccounts, selectedIds),
     [baseFilteredIds, liveAccounts, selectedIds],
@@ -228,7 +249,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       ).length,
     [liveAccounts, selectedIds, filteredIdSet],
   );
-  const visibleIds = useMemo(
+  const filteredIds = useMemo(
     () => filteredAccounts.map((account) => account.id),
     [filteredAccounts],
   );
@@ -240,8 +261,10 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     () => buildSyncScopeRequest(accounts, selectedIds, force),
     [accounts, selectedIds, force],
   );
-  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
-  const someVisibleSelected = visibleIds.some((id) => selectedIds.has(id));
+  const allFilteredSelected =
+    filteredIds.length > 0 && filteredIds.every((id) => selectedIds.has(id));
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+  const somePageSelected = pageIds.some((id) => selectedIds.has(id));
   const skipParts = [
     summary.skipCounts.paused > 0 ? `${summary.skipCounts.paused} 个手动跳过` : null,
     summary.skipCounts.auth_blocked > 0
@@ -260,7 +283,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
         : summary.selectedCount === 0
           ? "请选择至少一个账号。"
           : "";
-  const visibleActionLabel = `${allVisibleSelected ? "取消当前结果" : "全选当前结果"}（${filteredAccounts.length}）`;
+  const visibleActionLabel = `${allFilteredSelected ? "取消当前结果" : "全选当前结果"}（${filteredAccounts.length}）`;
 
   function handleClose() {
     if (starting) return;
@@ -282,11 +305,13 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
 
   function updateQuery(value: string) {
     setQuery(value);
+    setPage(1);
     setError(null);
   }
 
   function applyFilterState(next: SyncScopeFilterState) {
     setFilter(next);
+    setPage(1);
     setError(null);
     closeFilterPanel("close");
   }
@@ -298,6 +323,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     setFilterFocusConditionId(null);
     setFilterOpen(false);
     setOnlySelected(false);
+    setPage(1);
     setError(null);
     if (focusSearch) {
       window.requestAnimationFrame(() => initialFocusRef.current?.focus());
@@ -335,12 +361,14 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     setError(null);
     setFilter({ ...EMPTY_SYNC_SCOPE_FILTER_STATE, conditions: [] });
     setFilterDraft(createSyncScopeFilterDraft(EMPTY_SYNC_SCOPE_FILTER_STATE));
+    setPage(1);
   }
 
   function removeConditionAt(index: number) {
     setError(null);
     const next = removeSyncScopeFilterCondition(filter, index);
     setFilter(next);
+    setPage(1);
     if (filterOpen) {
       setFilterDraft(createSyncScopeFilterDraft(next));
       setFilterFocusConditionId(null);
@@ -351,6 +379,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   }
 
   function sortBy(key: SyncScopeSortKey) {
+    setPage(1);
     if (sortKey === key) {
       setSortOrder((current) => (current === "asc" ? "desc" : "asc"));
     } else {
@@ -359,17 +388,22 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     }
   }
 
-  function toggleVisible() {
-    setSelectedIds((current) => toggleSyncScopeSelection(current, visibleIds));
+  function changePageSize(size: number) {
+    const next = parseListPageSize(String(size));
+    if (!next) return;
+    setPageSizeOverride(next);
+    setPage(1);
     setError(null);
   }
 
-  function selectVisible() {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      for (const id of visibleIds) next.add(id);
-      return next;
-    });
+  function toggleFilteredSelection() {
+    setSelectedIds((current) => toggleSyncScopeSelection(current, filteredIds));
+    setError(null);
+  }
+
+  function togglePageSelection() {
+    if (pageIds.length === 0) return;
+    setSelectedIds((current) => toggleSyncScopeSelection(current, pageIds));
     setError(null);
   }
 
@@ -475,6 +509,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       title="选择同步范围"
       subtitle="只刷新所选账号的域名列表，不修改 DNS 或名称服务器。"
       width={1040}
+      className="sync-scope-dialog"
       initialFocusRef={initialFocusRef}
       footer={
         <>
@@ -571,6 +606,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                   aria-pressed={onlySelected}
                   onClick={() => {
                     setOnlySelected((value) => !value);
+                    setPage(1);
                     setError(null);
                   }}
                 >
@@ -580,7 +616,12 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                   className="btn btn-secondary btn-sm"
                   type="button"
                   disabled={filteredAccounts.length === 0}
-                  onClick={allVisibleSelected ? toggleVisible : selectVisible}
+                  title={
+                    allFilteredSelected
+                      ? "取消当前筛选结果中的全部账号，不受分页影响"
+                      : "选择当前筛选结果中的全部账号，不受分页影响"
+                  }
+                  onClick={toggleFilteredSelection}
                 >
                   {visibleActionLabel}
                 </button>
@@ -775,14 +816,14 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                           <input
                             className="page-check"
                             type="checkbox"
-                            aria-label="选择当前筛选结果"
-                            checked={allVisibleSelected}
+                            aria-label="选择当前页全部账号"
+                            checked={allPageSelected}
                             ref={(element) => {
                               if (element) {
-                                element.indeterminate = someVisibleSelected && !allVisibleSelected;
+                                element.indeterminate = somePageSelected && !allPageSelected;
                               }
                             }}
-                            onChange={toggleVisible}
+                            onChange={togglePageSelection}
                           />
                         </th>
                         {columns.map((column, index) => {
@@ -839,7 +880,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredAccounts.map((account) => {
+                      {pageAccounts.map((account) => {
                         const selected = selectedIds.has(account.id);
                         return (
                           <tr key={account.id} className={selected ? "is-selected" : undefined}>
@@ -860,6 +901,27 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                     </tbody>
                   </table>
                 </section>
+                <TableFooter
+                  summary={
+                    <>
+                      第 {pageResult.start}–{pageResult.end} 条，共{" "}
+                      {pageResult.total.toLocaleString("zh-CN")} 个账号
+                    </>
+                  }
+                  pageSize={{
+                    value: pageSize,
+                    options: LIST_PAGE_SIZE_OPTIONS,
+                    onChange: changePageSize,
+                  }}
+                  pagination={
+                    <TablePagination
+                      page={pageResult.page}
+                      totalPages={pageResult.totalPages}
+                      label="同步范围账号分页"
+                      onPageChange={setPage}
+                    />
+                  }
+                />
               </div>
             )}
           </>

@@ -31,6 +31,7 @@ import {
   type FilterConditionDraftRow,
   removeFilterConditionAt,
 } from "./filter-conditions.js";
+import { clampPage } from "./pagination.js";
 
 export { accountDisplayStatus, accountSkipPreview } from "@domain-dashboard/shared";
 
@@ -323,6 +324,37 @@ export function sortSyncScopeAccounts(
     if (primary !== 0) return primary * direction;
     return compareSyncScopeIdentity(a, b);
   });
+}
+
+export interface SyncScopePage<T> {
+  items: T[];
+  page: number;
+  totalPages: number;
+  total: number;
+  /** 从 1 开始的当前页范围，空列表为 0–0。 */
+  start: number;
+  end: number;
+}
+
+/** 对已筛选/排序的范围账号做本地分页切片；页码越界时夹取到合法页。 */
+export function paginateSyncScopeAccounts<T>(
+  accounts: readonly T[],
+  page: number,
+  pageSize: number,
+): SyncScopePage<T> {
+  const size = Math.max(1, Math.floor(pageSize) || 1);
+  const totalPages = Math.max(1, Math.ceil(accounts.length / size));
+  const safePage = clampPage(page, totalPages);
+  const startIndex = (safePage - 1) * size;
+  const items = accounts.slice(startIndex, startIndex + size);
+  return {
+    items,
+    page: safePage,
+    totalPages,
+    total: accounts.length,
+    start: accounts.length === 0 ? 0 : startIndex + 1,
+    end: Math.min(startIndex + size, accounts.length),
+  };
 }
 
 export function toggleSyncScopeSelection(

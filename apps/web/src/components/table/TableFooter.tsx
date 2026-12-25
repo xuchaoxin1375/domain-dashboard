@@ -18,9 +18,25 @@ export interface TableFooterProps {
   /** 传给 `useStickyFooterHeight` 的表尾 ref。 */
   footerRef?: Ref<HTMLDivElement>;
   className?: string;
-  /** 页面级分页表默认吸底；内部滚动区域复用时可关闭。 */
+  /** 页面级分页表默认吸底；内部滚动区也可保持吸底，或按需传 false 关闭。 */
   sticky?: boolean;
   children?: ReactNode;
+}
+
+/**
+ * 找到表格卡片最近的内部纵向滚动容器（例如弹窗 `.modal-body`）；
+ * 页面级列表没有内部滚动容器时返回 null，改按浏览器视口判断。
+ */
+function findScrollRoot(element: HTMLElement): HTMLElement | null {
+  let current = element.parentElement;
+  while (current && current !== document.body && current !== document.documentElement) {
+    const overflowY = window.getComputedStyle(current).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return null;
 }
 
 /**
@@ -63,10 +79,13 @@ export function TableFooter({
       return;
     }
 
-    // 表卡片整块位于视口下方时，sticky bottom 会被夹到卡片顶部；
-    // 只有卡片顶部已在视口底部留出表尾（及表头）空间后才启用吸底。
+    // 表卡片整块位于可视区下方时，sticky bottom 会被夹到卡片顶部；
+    // 只有卡片顶部已在可视区底部留出表尾（及表头）空间后才启用吸底。
+    // 视口来源可能是页面滚动，也可能是弹窗正文等内部滚动容器。
+    const scrollRoot = findScrollRoot(card);
     let disposed = false;
     let intersectionObserver: IntersectionObserver | null = null;
+    let dialogObserver: MutationObserver | null = null;
     const observe = () => {
       if (disposed) return;
       if (typeof IntersectionObserver === "undefined") {
@@ -77,16 +96,23 @@ export function TableFooter({
       const headerHeight = Math.ceil(
         card.querySelector("thead")?.getBoundingClientRect().height ?? 0,
       );
-      const limit = window.innerHeight - footerHeight - headerHeight;
+      const rootRect = scrollRoot?.getBoundingClientRect();
+      const viewportTop = rootRect?.top ?? 0;
+      const viewportBottom = rootRect?.bottom ?? window.innerHeight;
+      const limit = viewportBottom - footerHeight - headerHeight;
       const cardRect = card.getBoundingClientRect();
-      setStickyReady(cardRect.top <= limit && cardRect.bottom > 0);
+      setStickyReady(cardRect.top <= limit && cardRect.bottom > viewportTop);
       intersectionObserver?.disconnect();
       intersectionObserver = new IntersectionObserver(
         (entries) => {
           const entry = entries[entries.length - 1];
           if (entry) setStickyReady(entry.isIntersecting);
         },
-        { rootMargin: `0px 0px -${footerHeight + headerHeight}px 0px`, threshold: 0 },
+        {
+          root: scrollRoot,
+          rootMargin: `0px 0px -${footerHeight + headerHeight}px 0px`,
+          threshold: 0,
+        },
       );
       intersectionObserver.observe(card);
     };
@@ -94,10 +120,21 @@ export function TableFooter({
     const resizeObserver =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(observe);
     resizeObserver?.observe(footer);
+    if (scrollRoot) resizeObserver?.observe(scrollRoot);
+    // 表格位于弹窗中时常以 display:none 挂载；弹窗打开/关闭后重新判定吸底区域。
+    const dialog = card.closest("dialog");
+    if (dialog && typeof MutationObserver !== "undefined") {
+      dialogObserver = new MutationObserver(() => {
+        observe();
+        window.requestAnimationFrame(observe);
+      });
+      dialogObserver.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    }
     window.addEventListener("resize", observe);
     return () => {
       disposed = true;
       intersectionObserver?.disconnect();
+      dialogObserver?.disconnect();
       resizeObserver?.disconnect();
       window.removeEventListener("resize", observe);
     };

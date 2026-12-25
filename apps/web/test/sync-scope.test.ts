@@ -12,6 +12,7 @@ import {
   filterSyncScopeAccounts,
   groupLiveAccountsByProvider,
   normalizeSyncScopeFilterState,
+  paginateSyncScopeAccounts,
   providerSelectionState,
   removeSyncScopeFilterCondition,
   SYNC_SCOPE_FILTER_FIELD_CONFIGS,
@@ -428,6 +429,48 @@ describe("sync scope helpers", () => {
     expect(filterState([condition("provider", "equals", "hostinger")], "any").match).toBe("all");
     expect(syncScopeFilterDraftContainsSkipFresh(emptyDraft)).toBe(false);
     expect(syncScopeFilterStateContainsSkipFresh(EMPTY_SYNC_SCOPE_FILTER_STATE)).toBe(false);
+  });
+
+  it("paginates filtered accounts with clamped pages and 1-based ranges", () => {
+    const rows = Array.from({ length: 23 }, (_, index) => `a${index + 1}`);
+    expect(paginateSyncScopeAccounts(rows, 1, 10)).toEqual({
+      items: rows.slice(0, 10),
+      page: 1,
+      totalPages: 3,
+      total: 23,
+      start: 1,
+      end: 10,
+    });
+    expect(paginateSyncScopeAccounts(rows, 2, 10)).toMatchObject({
+      items: rows.slice(10, 20),
+      page: 2,
+      totalPages: 3,
+      start: 11,
+      end: 20,
+    });
+    expect(paginateSyncScopeAccounts(rows, 99, 10)).toMatchObject({
+      items: rows.slice(20),
+      page: 3,
+      totalPages: 3,
+      start: 21,
+      end: 23,
+    });
+    expect(paginateSyncScopeAccounts(rows, 0, 10)).toMatchObject({ page: 1, start: 1 });
+    expect(paginateSyncScopeAccounts(rows, Number.NaN, 10)).toMatchObject({ page: 1 });
+    expect(paginateSyncScopeAccounts(rows, 1, 50)).toMatchObject({
+      items: rows,
+      totalPages: 1,
+      start: 1,
+      end: 23,
+    });
+    expect(paginateSyncScopeAccounts([], 3, 10)).toEqual({
+      items: [],
+      page: 1,
+      totalPages: 1,
+      total: 0,
+      start: 0,
+      end: 0,
+    });
   });
 
   it("toggles only visible accounts while preserving hidden selections", () => {

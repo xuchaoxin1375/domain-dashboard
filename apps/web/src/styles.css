@@ -9274,6 +9274,14 @@ body.sidebar-collapsed .table-card .bulk-bar {
   min-width: 0;
 }
 
+.sync-scope-dialog .modal-body {
+  padding-bottom: 0;
+}
+
+.sync-scope-dialog .form-stack {
+  padding-bottom: 16px;
+}
+
 .sync-scope-state {
   display: flex;
   align-items: center;
