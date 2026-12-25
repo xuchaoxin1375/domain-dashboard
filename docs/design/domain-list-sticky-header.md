@@ -49,7 +49,7 @@
   - `max = max(0, scrollBottom - headerHeight - scrollTop)`；超过时夹取到表格底部，表头随表格末尾离开。
   - 返回值四舍五入为整数像素，避免文字因亚像素平移发虚。
 - `stickyTop = 固定顶栏高度（读取 `--topbar-h`，回退 56）+ dock.offsetHeight`；`scrollTop`/`scrollBottom` 取 `.domains-table-scroll` 的视口矩形，`headerHeight` 取 `thead` 的实际高度（`th` 的 transform 不影响 `thead` 盒子）。
-- hook 监听 `window` 滚动（passive）、`resize` 以及 `ResizeObserver`（`.domains-table-scroll`、`.domains-toolbar-dock`、内部 `<table>`、`.page`），在滚动/尺寸变化时同步计算并写入 `.domains-table-scroll` 上的 `--domains-thead-offset`；无 rAF 队列依赖，滚动事件当帧更新。收起/切换窄屏或卸载时移除属性。
+- hook 监听 `window` 滚动（passive）、`resize` 以及 `ResizeObserver`（`.domains-table-scroll`、`.domains-toolbar-dock`、内部 `<table>`、`.page`），在滚动/尺寸变化时同步计算并写入 `.domains-table-scroll` 上的 `--domains-thead-offset`；无 rAF 队列依赖，滚动事件到达时立即写入变量。该路径在主线程执行，快速滚动时相对合成器滚动存在滞后(记录与改进方向见文末“滚动牵引感记录与改进方向”)。收起/切换窄屏或卸载时移除属性。
 - CSS 在 `@media (min-width: 801px)` 下：
   - `.domains-table-scroll thead th { z-index: 4; transform: translateY(var(--domains-thead-offset, 0px)); }`
   - `.domains-table-scroll thead .col-check, .domains-table-scroll thead .col-actions { z-index: 5; }`（保持表头粘左/粘右列高于普通表头与表体粘性列）。
@@ -93,7 +93,7 @@ flowchart TB
 
 - 不修改服务端、数据库、API 或持久化偏好；所有改动为前端布局与滚动联动。
 - 移除 `DomainsPage` 的 `.domains-toolbar-dock` 包装与 `useStickyTableHead` 调用、恢复 `scrollRef` 对象 ref 传递方式，并移除 `.domains-toolbar-dock`/`.domains-table-scroll thead th` 的 CSS 与 `ANCHORED_POPOVER_REFRESH_EVENT` 监听即可回退；不影响现有表格功能。
-- 已知边界：表头吸顶依赖浏览器执行脚本与样式变量；禁用脚本时表头不吸顶但布局仍正常；表头偏移在极慢设备上由滚动事件同步更新，无动画/过渡；横向滚动位置由原生滚动与代理条维护，不写存储。
+- 已知边界：表头吸顶依赖浏览器执行脚本与样式变量；禁用脚本时表头不吸顶但布局仍正常；表头偏移由主线程滚动事件更新，即使在正常设备上，吸附期间快速滚动也会出现“牵引/拖尾”感(原因、参考观察与原生 sticky 改进方向见文末“滚动牵引感记录与改进方向”)；无动画/过渡；横向滚动位置由原生滚动与代理条维护，不写存储。
 
 ## 验收清单
 
@@ -105,3 +105,46 @@ flowchart TB
 - 键盘：滚动后从工具栏 Tab 进入 `.table-scroll` 与表头排序/列宽控件，焦点环可见且页面不跳回顶部；表头按钮可键盘操作。
 - 自动化：`pnpm typecheck`、`pnpm test`（含 `computeStickyTableHeadOffset` 单测）、`pnpm build`（首屏预算）与改动文件 Biome 通过；实际入口 8765 控制台 0 error、服务端日志无 5xx/level≥50。
 - 实际入口量测与截图见 [SPEC-0040 验证证据](../specs/0040-domain-list-sticky-header.md#验证证据)。
+
+## 滚动牵引感记录与改进方向
+
+- 记录日期：2026-12-25
+- 现象(用户反馈)：域名列表表头进入吸顶状态后，滚动页面时表头不是严格钉在工具栏下缘，而是像被滚动“牵着/拖着”走一小段再追上，观感上不严格固定。表头到达吸附线前随流滚动、滚动到表格末尾时夹取归还流内仍是既有设计，不属于本现象。
+
+### 原因分析
+
+- **设计意图**：吸顶范围与“原生单表 + 表头 `translateY`”方案是有意选择的(见上文“方案与机制”与“关键决策”)；文档目标是吸附后表头与工具栏底边差值 ≤1px、无动画/过渡，“牵引”不是设计的缓动效果。
+- **实现副作用**：`useStickyTableHead` 在 window `scroll` 回调中同步读取 `.domains-table-scroll` 与 `thead` 的视口矩形、根元素 `getComputedStyle`，再写 `--domains-thead-offset` 驱动 `thead th` 的 `translateY`。这条路径每次滚动都在主线程执行，样式提交与合成器滚动不完全同帧；先读布局后写样式会在每个滚动事件上触发样式/布局同步，`Math.round` 的整像素取整在系统缩放或分数滚动偏移下还会产生 1px 台阶；两者叠加表现为拖尾、牵引感。滚动停止后表头仍会回到吸附线，静止时位置符合 AC-02。
+- **对照原生 sticky**：浏览器在滚动/合成阶段直接维护 `position: sticky` 元素的位置，不经过主线程逐帧回调，因此能严格贴合吸附线。
+
+### 参考观察：金山文档表格
+
+- 参考页面：[金山文档在线表格 df_sites_cxxu](https://www.kdocs.cn/l/csU1hRED7aEA)。
+- 实际结构与行为：网格容器 `#et_grid` 为 `overflow: hidden`，内容由 canvas `#et_canvas` 自绘，没有 DOM `<table>` 或 DOM 滚动条；在网格内按 `PageDown` 两次后可见行号由 21–55 变为 95–129，顶部列标题带(老域名、域名、注册商等)保持固定，页面窗口滚动位置不变。
+- 结论：它的稳健来自**自绘冻结窗格 + 应用内虚拟滚动**(表头不参与行滚动，由渲染层按固定区域重绘)，属于电子表格类架构，不能直接套用到原生 `<table>`；可借鉴的是“表头与行滚动分层”，而不是某个 CSS 片段。对 DOM 表格，最接近的浏览器原生分层就是 `position: sticky`。
+
+### 最佳实践与选项
+
+**推荐路径**：在支持单轴滚动容器的浏览器中使用原生 `position: sticky`，未支持的浏览器保留现有 JS `translateY` 作为回退；不拆表、不克隆表头。
+
+| 方案 | 做法 | 适用与代价 |
+| --- | --- | --- |
+| **原生 sticky + 单轴滚动容器(推荐)** | `@supports named-feature(single-axis-scroll-container)` 下将 `.domains-table-scroll` 设为 `overflow: auto clip`(等价于 `overflow-x: auto; overflow-y: clip`)，`thead th` 设 `position: sticky; top: var(--domains-thead-sticky-top)`；用 `ResizeObserver` 在顶栏与工具栏高度变化时更新粘顶值，不再逐滚动写 `translateY` 或监听 `scroll` | Chromium 156+ 已支持(Chrome/Edge 156+、Electron 45 基于 Chromium 156)；由合成器驱动，无逐帧主线程滞后；横向粘列仍跟随 `.table-scroll` 横滚，纵向吸顶跟随视口，表格末尾自然归还；按 2026-09-23 更新的支持信息，Firefox 与 Safari 尚无支持，需要保留 JS 回退 |
+| 拆分表头/表体双表同步横滚 | 表头单独 sticky，表体横向滚动同步 `scrollLeft` | 兼容所有浏览器，但复制排序、筛选、列宽、拖动控件会带来重复焦点与 ARIA 成本，违背单一原生表约束，不推荐 |
+| 限高表内双向滚动 | `.table-scroll` 固定高度纵向滚动，原生 `th` sticky 在同一滚动容器内生效 | 兼容所有浏览器，但改变页面滚动归属，影响吸底表尾、批量条与抽屉既有语义，不采用 |
+| 保留 JS `translateY` 作为回退 | 仅在 `CSS.supports("named-feature(single-axis-scroll-container)")` 为 false 时启用；缓存几何、滚动回调内不读布局、去掉整像素取整 | 覆盖 Firefox、Safari 等未支持浏览器；主线程驱动无法彻底达到原生 sticky 的严格固定 |
+
+实现提示(若后续落地)：
+
+- CSS `@supports named-feature(single-axis-scroll-container)` 与 JS `CSS.supports("named-feature(single-axis-scroll-container)")` 使用同一判定，未支持浏览器继续走现有 JS 路径。
+- 现有 `.data-table thead th.data-col { position: relative; }` 特异性高于 `.domains-table-scroll thead th`，原生 sticky 规则需要覆盖该规则(例如同时匹配 `.domains-table-scroll thead th.data-col`，或将规则置于其后)。
+- 粘左 `.col-check` 与粘右 `.col-actions` 的表头单元格需要同时具备 `top` 与既有 `left`/`right`，并保持现有 `z-index: 5` 层级；表头背景保持不透明。
+- 工具栏高度随 chips、换行与抽屉开关变化，`sticky-top` 取固定顶栏高度加 dock 实际高度，只在布局变化时写入并派发 `ANCHORED_POPOVER_REFRESH_EVENT`；滚动时不再写任何偏移。
+
+支持范围参考：[Bram.us：CSS position: sticky now sticks to the nearest scroller on a per axis basis](https://www.bram.us/2026/03/30/css-sticky-per-axis/)(2026-09-23 更新)与 [Single-axis scroll containers](https://blog.river.me/single-axis-scroll/)。
+
+### 验证记录
+
+- Edge 159(Chromium 159)：`CSS.supports("named-feature(single-axis-scroll-container)")` 为 true；独立探针页面用 `overflow: auto clip` 的 500px 宽横滚容器包裹 1500px 表格，`thead th` 设 `position: sticky; top: 40px`、首列设 `left: 0`；在 `window.scrollTo(0, 1000)` 且容器 `scrollLeft = 250` 后，表头单元格顶边仍在视口 y=40，粘左列 left 保持容器左缘 100，其余列横向移动 250px。
+- Electron 45.7.0(Chromium 156.0.8078.129)：同一探针通过，`named-feature` 为 true，`overflow` 计算为 `auto clip`，表头单元格顶边 y=40，粘左列 x=100，其余列横移 250px。
+- 以上仅在隔离探针验证新方案可行性；域名列表实际页面改造与性能回归尚未执行。

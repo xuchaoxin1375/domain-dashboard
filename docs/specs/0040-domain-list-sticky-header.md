@@ -82,3 +82,4 @@
 ### 规格变更记录
 
 - 2026-12-25：用户要求按同步范围弹层的类似规范，将域名列表表头及上方组件吸顶；用户确认范围为“工具栏卡片 + 表头”、桌面（>800px）启用且窄屏卡片视图不吸顶。新增 SPEC-0040 与 [域名列表吸顶工具栏与表头设计](../design/domain-list-sticky-header.md)，实现 `.domains-toolbar-dock` 吸顶与 `useStickyTableHead` 表头偏移联动，保留单一原生表格与原生横向滚动，新增 `ANCHORED_POPOVER_REFRESH_EVENT` 让锚定气泡在偏移变化后重定位；同步更新 `DESIGN.md`、`frontend-table-design.md`、`table-sticky-horizontal-scrollbar.md`、`anchored-popover-panels.md`、`components/table/README.md` 与文档索引。证据见 E1。
+- 2026-12-25：记录实测“滚动时表头牵引感”现象、主线程 JS 驱动根因、金山文档 canvas 冻结窗格参考观察与 Chromium 156+ 单轴滚动容器原生 sticky 最佳实践(Edge 159 与 Electron 45.7.0 隔离探针验证)；见设计文档“滚动牵引感记录与改进方向”，页面代码改造尚未执行。
