@@ -1127,7 +1127,7 @@ export function AccountsPage() {
     >
       <PageHeader
         title="账号"
-        description="Spaceship、Hostinger、OpenProvider、NameSilo、Wix 和 Ultahost 直连真实 API。凭据只存本地密文。"
+        description="Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost 和 Dynadot 直连真实 API。凭据只存本地密文。"
         actions={
           <>
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
@@ -1138,7 +1138,9 @@ export function AccountsPage() {
           </>
         }
         meta={
-          <span>Spaceship + Hostinger + OpenProvider + NameSilo + Wix + Ultahost 已接真实 API</span>
+          <span>
+            Spaceship + Hostinger + OpenProvider + NameSilo + Wix + Ultahost + Dynadot 已接真实 API
+          </span>
         }
       />
 
@@ -1184,16 +1186,17 @@ export function AccountsPage() {
       <div className="alert alert-info" style={{ marginBottom: 16 }}>
         <Icon name="info" size={16} />
         <div>
-          <strong>真实接入</strong>：Spaceship、Hostinger、OpenProvider、NameSilo、Wix 和 Ultahost
-          账号会调用真实 API 同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行 NS
-          变更需要 <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider
+          <strong>真实接入</strong>：Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost 和
+          Dynadot 账号会调用真实 API 同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行
+          NS 变更需要 <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider
           支持用户名/密码或 API Token；NameSilo 使用 API Key；Wix 使用 Account ID + API
           Key，会自动读取该 Wix 账号下购买的域名与到期/续费信息，无需域名清单；Ultahost 使用 API
           Key（
           <code>x-api-key</code>），官方 API 不返回当前名称服务器与转移锁，NS 变更支持 2–5
           个但写入后无法回读确认。Ultahost 直连如被 Cloudflare 挑战，请在 <code>.env</code> 配置{" "}
           <code>ULTAHOST_PROXY</code>（本机可用
-          <code>http://127.0.0.1:7897</code>）。
+          <code>http://127.0.0.1:7897</code>）。Dynadot 使用 API Key + API Secret（RESTful v2
+          签名认证），基于官方文档接入，尚未用真实账号验证；NS 变更支持 2–6 个并回读确认。
         </div>
       </div>
 

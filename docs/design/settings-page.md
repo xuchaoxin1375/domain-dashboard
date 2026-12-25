@@ -187,7 +187,7 @@ sequenceDiagram
 
 - “账号配置”分组在“配置文件目录”下方新增原生复选框“自动从配置文件预填充缺失资料”，保存键 `accounts.prefillMissingProfileFromConfig`（布尔值，默认 `true`，缺失或损坏回退 `true`），复用“忽略认证失败账号”的 `SettingsRow` + `settings-check-control`、脏状态“已修改，已保存为 … / 恢复此项”、撤销与保存栏逻辑；搜索关键词覆盖“预填充 / 来源 / prefillMissingProfileFromConfig”。
 - 开启时，读取账号列表、账号导出或域名导出前按当前保存的配置文件目录尝试补全缺失（`null`）的资料四字段并落库，来源记为 `config`；不覆盖已有非空值，不改凭据/状态/错误/同步时间/域名清单或 CSV 文件；失败安全跳过。关闭后停止自动读取配置补全，不清除已落库资料；重新开启后下一次读取补全仍缺失字段。
-- 保存成功后 toast 按值说明“打开账号页或导出时将尝试从配置文件预填充缺失资料”或“已关闭…已保存资料不会被清除”，仅提交变更字段，并使 `["accounts"]` 查询失效以在账号页触发下一次读取；保存失败保留草稿并提示，不修改账号数据。说明文案明确浅色显示来源为配置文件、OpenProvider/Ultahost API 刷新恢复为正常色，详见 [账号资料配置预填充与来源标记设计](account-profile-config-prefill.md) 与 [SPEC-0033](../specs/0033-account-profile-config-prefill.md)。
+- 保存成功后 toast 按值说明“打开账号页或导出时将尝试从配置文件预填充缺失资料”或“已关闭…已保存资料不会被清除”，仅提交变更字段，并使 `["accounts"]` 查询失效以在账号页触发下一次读取；保存失败保留草稿并提示，不修改账号数据。说明文案明确浅色显示来源为配置文件、OpenProvider/Ultahost/Dynadot API 刷新恢复为正常色，详见 [账号资料配置预填充与来源标记设计](account-profile-config-prefill.md) 与 [SPEC-0033](../specs/0033-account-profile-config-prefill.md)。
 
 ### 列表显示分组(2026-12-20 扩展)
 

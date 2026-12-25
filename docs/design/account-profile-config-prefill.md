@@ -6,7 +6,7 @@
 
 ## 背景与已确认范围
 
-- NameSilo、Spaceship、Hostinger、Wix 的公开 API 无账号资料端点；现有 `AccountProfile` 资料只来自配置 CSV 白名单列（`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配，`email` 取显式 `email`，`name` 取 `name`，`externalId` 取 `account_id`）或 OpenProvider/Ultahost 成功测试/同步后的只读 API 刷新。
+- NameSilo、Spaceship、Hostinger、Wix 的公开 API 无账号资料端点；现有 `AccountProfile` 资料只来自配置 CSV 白名单列（`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配，`email` 取显式 `email`，`name` 取 `name`，`externalId` 取 `account_id`）或 OpenProvider/Ultahost/Dynadot 成功测试/同步后的只读 API 刷新（Dynadot 取 `account_contact.email/name`，保留 `loginName`）。
 - 现有资料只有四个值列，无法区分来自配置 CSV 还是 API；读取账号页或导出前也不会主动从配置补全缺失字段。
 - 用户已确认：
   - 在“设置 → 账号配置”提供开关，默认开启，用户可关闭。
@@ -80,7 +80,7 @@ export const accountProfileSourcesSchema = z.object({
   - `GET /api/v1/export/domains.csv`、`GET /api/v1/export/domains.xlsx`、`POST /api/v1/export/domains.csv`、`POST /api/v1/export/domains.xlsx`
 - 预填充发生在读取账号/域名数据之前，导出结果包含本次预填充的值；不改变导出列结构。
 - 账号没有缺失资料字段（四列均非 `null`）或没有 live 账号时，不读取配置目录。
-- 测试连接/域名同步本身不新增配置预填充；OpenProvider/Ultahost 仍只在成功测试/同步后执行既有 API 资料刷新。
+- 测试连接/域名同步本身不新增配置预填充；OpenProvider/Ultahost/Dynadot 仍只在成功测试/同步后执行既有 API 资料刷新。
 
 ```mermaid
 sequenceDiagram

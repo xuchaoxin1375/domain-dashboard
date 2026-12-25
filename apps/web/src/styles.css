@@ -4726,6 +4726,10 @@ body.col-reordering * {
   background: #c2410c;
 }
 
+.provider-dynadot .provider-mark {
+  background: #be123c;
+}
+
 .provider-westcn .provider-mark {
   background: #b45309;
 }

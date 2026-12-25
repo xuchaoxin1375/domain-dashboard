@@ -108,6 +108,7 @@ describe("account config upload validation service", () => {
         "account,password,api_key,account_id,domains\nE,pass-e,key-e,wix-account-1,example.com;shop.example.net\n",
       ),
       upload("ultahost.csv", "account,api_key\n"),
+      upload("dynadot.csv", "account,api_key,api_secret\nF,key-f,secret-f\n"),
     ];
     const result = validateAccountConfigUpload(directory, uploads);
     expect(result.valid).toBe(true);
@@ -119,6 +120,7 @@ describe("account config upload validation service", () => {
       "namesilo",
       "wix",
       "ultahost",
+      "dynadot",
     ]);
     for (const file of result.files) {
       expect(file.valid).toBe(true);
@@ -155,6 +157,11 @@ describe("account config upload validation service", () => {
     );
     expectInvalidFile("namesilo.csv", "label,password\nLabel,pass\n", /缺少必需字段.*api_key/);
     expectInvalidFile("ultahost.csv", "account,password\nuser,pass\n", /缺少必需字段.*api_key/);
+    expectInvalidFile(
+      "dynadot.csv",
+      "account,api_key\nuser,key-only\n",
+      /缺少必需字段.*api_secret/,
+    );
     const wixWithoutDomains = validateAccountConfigUpload(directory, [
       upload("wix.csv", "account,api_key,account_id\nuser,key,id\n"),
     ]);

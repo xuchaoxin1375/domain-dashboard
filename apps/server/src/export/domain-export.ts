@@ -153,6 +153,9 @@ function registrationDateValue(record: DomainExportRecord): string | null {
   if (record.domain.provider === "ultahost") {
     return asString(record.flags.registrationDate) ?? asString(record.raw.registrationdate);
   }
+  if (record.domain.provider === "dynadot") {
+    return asString(record.flags.registrationDate) ?? asString(record.raw.registration_date);
+  }
   return null;
 }
 

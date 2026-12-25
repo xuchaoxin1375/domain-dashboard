@@ -10,6 +10,7 @@ export const PROVIDER_DNSSEC_SUPPORTED: Record<ProviderId, boolean> = {
   namesilo: false,
   wix: false,
   ultahost: false,
+  dynadot: false,
   westcn: false,
   truehost: false,
 };

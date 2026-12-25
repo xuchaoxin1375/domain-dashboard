@@ -230,8 +230,8 @@ interface Account {
 
 凭据、密文、密钥 ID 永远不出现在响应中。
 
-- `profile`：账号身份资料，四个键始终存在，缺失为 `null`；文本去除首尾空白、空串归一为 `null` 并截断到 320 字符，`email` 不做格式校验。资料来自配置目录 CSV 白名单列（`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配，`email` 仅取显式 `email`，`name` 取 `name`，`externalId` 取 `account_id`）、读取/导出前按开关从配置 CSV 预填充缺失字段，以及 OpenProvider/Ultahost 成功连接测试或同步后的只读 API 刷新（API 只写非空字段且不改 `loginName`）；地址、电话、税号、凭据与其他列不进入资料。[账号资料字段与账号列表/导出设计](account-profile-and-export.md)、[账号资料配置预填充与来源标记设计](account-profile-config-prefill.md)
-- `profileSources`：四个资料字段的来源，四个键始终存在；`"config"` 表示来自配置 CSV 导入或自动预填充（账号表以浅色显示），`"api"` 表示由 OpenProvider/Ultahost API 刷新写入（正常色），`null` 表示缺失或历史数据（按正常色）。API 非空返回即使值与现值相同也会把来源更新为 `"api"`；`loginName` 始终保留其来源。来源不进入导出文件。
+- `profile`：账号身份资料，四个键始终存在，缺失为 `null`；文本去除首尾空白、空串归一为 `null` 并截断到 320 字符，`email` 不做格式校验。资料来自配置目录 CSV 白名单列（`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配，`email` 仅取显式 `email`，`name` 取 `name`，`externalId` 取 `account_id`）、读取/导出前按开关从配置 CSV 预填充缺失字段，以及 OpenProvider/Ultahost/Dynadot 成功连接测试或同步后的只读 API 刷新（API 只写非空字段且不改 `loginName`）；地址、电话、税号、凭据与其他列不进入资料。[账号资料字段与账号列表/导出设计](account-profile-and-export.md)、[账号资料配置预填充与来源标记设计](account-profile-config-prefill.md)
+- `profileSources`：四个资料字段的来源，四个键始终存在；`"config"` 表示来自配置 CSV 导入或自动预填充（账号表以浅色显示），`"api"` 表示由 OpenProvider/Ultahost/Dynadot API 刷新写入（正常色），`null` 表示缺失或历史数据（按正常色）。API 非空返回即使值与现值相同也会把来源更新为 `"api"`；`loginName` 始终保留其来源。来源不进入导出文件。
 - `domainInventory`：外部提供的域名清单（规范化、去重后）；当前仅 Wix 使用，其他注册商与 Mock 账号为空数组。Wix 无全量域名列表端点，同步按该清单逐域名读取。
 - `syncPaused`：用户勾选的“跳过全量刷新”；不影响单账号同步。
 - 账号来源与读写模式不再对外返回：本地 live 账号统一按 CSV 作为唯一配置源匹配，未匹配任何 CSV 行的 live 账号进入待移除账号，Mock 账号不参与 CSV 匹配与待移除推断；SQLite `origin` 与 `mode` 仅作为遗留列保留，业务逻辑不读取，所有账号统一按可写处理。
@@ -1006,7 +1006,7 @@ interface OpenproviderBillingList<T> {
 
 ## 账号目录导入
 
-账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost；列映射见[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)与[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名；编辑/新增配置行（`POST/PATCH /import/accounts/rows`）保存时原子写回 CSV 并立即导入该行，失败回滚 CSV；其余逐行/批量应用与客户端导入覆盖只写 CSV 或等待用户确认应用，客户端覆盖仅刷新预览。客户端可上传 CSV、文件夹或 ZIP 包校验并覆盖配置目录对应 CSV，覆盖前按日期自动备份，详见[账号配置更名与客户端导入覆盖设计](account-config-upload.md)与下文 `POST /import/accounts/upload/validate`、`POST /import/accounts/upload/apply`。
+账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost、Dynadot；列映射见[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)与[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名；编辑/新增配置行（`POST/PATCH /import/accounts/rows`）保存时原子写回 CSV 并立即导入该行，失败回滚 CSV；其余逐行/批量应用与客户端导入覆盖只写 CSV 或等待用户确认应用，客户端覆盖仅刷新预览。客户端可上传 CSV、文件夹或 ZIP 包校验并覆盖配置目录对应 CSV，覆盖前按日期自动备份，详见[账号配置更名与客户端导入覆盖设计](account-config-upload.md)与下文 `POST /import/accounts/upload/validate`、`POST /import/accounts/upload/apply`。
 
 ### `GET /import/accounts`
 

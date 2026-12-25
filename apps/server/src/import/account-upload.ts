@@ -36,6 +36,7 @@ const PROVIDER_FILE_NAMES: Record<string, string> = {
   namesilo: "namesilo.csv",
   wix: "wix.csv",
   ultahost: "ultahost.csv",
+  dynadot: "dynadot.csv",
 };
 
 export interface AccountUploadLogger {
@@ -519,6 +520,13 @@ function missingRequiredColumns(provider: ProviderId, columns: Record<string, nu
     return missing;
   }
 
+  if (provider === "dynadot") {
+    if (!(hasAccount || hasLabel)) missing.push("account 或 label");
+    if (column(columns, "api_key", "apikey", "key") < 0) missing.push("api_key");
+    if (column(columns, "api_secret", "apisecret", "secret") < 0) missing.push("api_secret");
+    return missing;
+  }
+
   if (!(hasAccount || hasLabel)) missing.push("account 或 label");
   if (column(columns, "api_key", "apikey", "key", "api", "api_token", "apitoken", "token") < 0) {
     missing.push("api_key");
@@ -635,7 +643,7 @@ function validateCsvContent(upload: NormalizedCsvUpload): ValidatedUpload {
     fileErrors.push({
       row: null,
       message:
-        "无法识别注册商；请使用 spaceship/hostinger/openprovider/namesilo/wix/ultahost 作为文件名，或增加 provider 列。",
+        "无法识别注册商；请使用 spaceship/hostinger/openprovider/namesilo/wix/ultahost/dynadot 作为文件名，或增加 provider 列。",
     });
   }
   base.provider = provider;

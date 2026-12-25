@@ -1,4 +1,5 @@
 import {
+  DYNADOT_CAPABILITIES,
   HOSTINGER_CAPABILITIES,
   MOCK_CAPABILITIES,
   NAMESILO_CAPABILITIES,
@@ -11,6 +12,7 @@ import {
   ULTAHOST_CAPABILITIES,
   WIX_CAPABILITIES,
 } from "@domain-dashboard/shared";
+import { DynadotProvider } from "./dynadot/dynadot.js";
 import { HostingerProvider } from "./hostinger/hostinger.js";
 import { MockProvider } from "./mock/mock.js";
 import { NamesiloProvider } from "./namesilo/namesilo.js";
@@ -37,6 +39,7 @@ export function providerCapabilities(provider: ProviderId): ProviderCapabilities
   if (provider === "namesilo") return NAMESILO_CAPABILITIES;
   if (provider === "wix") return WIX_CAPABILITIES;
   if (provider === "ultahost") return ULTAHOST_CAPABILITIES;
+  if (provider === "dynadot") return DYNADOT_CAPABILITIES;
   return SPACESHIP_CAPABILITIES;
 }
 
@@ -52,6 +55,7 @@ export function createProvider(
     if (provider === "namesilo") return new NamesiloProvider();
     if (provider === "wix") return new WixProvider();
     if (provider === "ultahost") return new UltahostProvider();
+    if (provider === "dynadot") return new DynadotProvider();
   }
   return new MockProvider(provider);
 }

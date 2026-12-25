@@ -113,6 +113,7 @@ const SUPPORTED_PROVIDERS = new Set<ProviderId>([
   "namesilo",
   "wix",
   "ultahost",
+  "dynadot",
 ]);
 const PROVIDER_ALIASES = new Map<string, ProviderId>([
   ["spaceship", "spaceship"],
@@ -124,6 +125,7 @@ const PROVIDER_ALIASES = new Map<string, ProviderId>([
   ["namesilo", "namesilo"],
   ["wix", "wix"],
   ["ultahost", "ultahost"],
+  ["dynadot", "dynadot"],
 ]);
 const OPENPROVIDER_HOSTS = new Set(["api.openprovider.eu", "api.sandbox.openprovider.nl"]);
 const DEFAULT_OPENPROVIDER_BASE = "https://api.openprovider.eu/v1";
@@ -320,6 +322,25 @@ export function credentialsFor(
     };
   }
 
+  if (provider === "dynadot") {
+    const apiKey = cell(values, column(columns, "api_key", "apikey", "key"));
+    const apiSecret = cell(values, column(columns, "api_secret", "apisecret", "secret"));
+    if (!apiKey || !apiSecret) {
+      return {
+        credentials: null,
+        kind: "key-secret",
+        message: "缺少 api_key 或 api_secret。",
+        domainInventory: NO_INVENTORY,
+      };
+    }
+    return {
+      credentials: { apiKey, apiSecret },
+      kind: "key-secret",
+      message: null,
+      domainInventory: NO_INVENTORY,
+    };
+  }
+
   const username =
     cell(values, column(columns, "account", "username", "user", "email", "login")) ||
     cell(values, column(columns, "label", "account_label"));
@@ -505,7 +526,7 @@ function parseFile(
       rows: [],
       preview,
       error:
-        "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix/ultahost，或增加 provider 列。",
+        "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix/ultahost/dynadot，或增加 provider 列。",
       contentHash: hash,
     };
   }
@@ -527,7 +548,7 @@ function parseFile(
         rows: [],
         preview,
         error:
-          "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix/ultahost，或增加 provider 列。",
+          "无法识别注册商；请把文件名改为 spaceship/hostinger/openprovider/namesilo/wix/ultahost/dynadot，或增加 provider 列。",
         contentHash: hash,
       };
     }

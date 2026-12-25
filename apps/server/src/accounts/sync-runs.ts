@@ -27,6 +27,7 @@ const PROVIDER_CONCURRENCY: Partial<Record<ProviderId, number>> = {
   namesilo: 1,
   wix: 1,
   ultahost: 1,
+  dynadot: 1,
 };
 const MAX_RETAINED_RUNS = 20;
 const MAX_ITEM_EVENTS = 12;

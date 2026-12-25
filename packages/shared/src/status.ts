@@ -5,6 +5,7 @@ export const PROVIDERS = [
   "namesilo",
   "wix",
   "ultahost",
+  "dynadot",
   "westcn",
   "truehost",
 ] as const;
@@ -18,6 +19,7 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
   namesilo: "NameSilo",
   wix: "Wix",
   ultahost: "Ultahost",
+  dynadot: "Dynadot",
   westcn: "西部数码",
   truehost: "Truehost",
 };
@@ -29,6 +31,7 @@ export const PROVIDER_SHORT: Record<ProviderId, string> = {
   namesilo: "N",
   wix: "W",
   ultahost: "U",
+  dynadot: "D",
   westcn: "西",
   truehost: "T",
 };
@@ -43,6 +46,7 @@ export const PROVIDER_AVAILABILITY: Record<
   namesilo: { available: true, reason: null },
   wix: { available: true, reason: null },
   ultahost: { available: true, reason: null },
+  dynadot: { available: true, reason: null },
   westcn: {
     available: false,
     reason: "需要正式代理资格；本轮未接入。",
@@ -60,6 +64,7 @@ export const PROVIDER_INTEGRATIONS: Record<ProviderId, "live" | "mock" | "unavai
   namesilo: "live",
   wix: "live",
   ultahost: "live",
+  dynadot: "live",
   westcn: "unavailable",
   truehost: "unavailable",
 };
@@ -78,6 +83,8 @@ export const PROVIDER_CREDENTIAL_KIND: Record<ProviderId, ProviderCredentialKind
   wix: "account-id-token",
   // Ultahost 使用单个 API Key（x-api-key），apiSecret 为空。
   ultahost: "token",
+  // Dynadot RESTful v2 使用 API Key + API Secret；Secret 只用于 X-Signature HMAC-SHA256。
+  dynadot: "key-secret",
   westcn: "key-secret",
   truehost: "key-secret",
 };
@@ -90,6 +97,7 @@ export const PROVIDER_AUTO_RENEW_KNOWN: Record<ProviderId, boolean> = {
   // Wix Premium Assets 的 renewalType 可判断自动续费；个别未知资产由 flags.autoRenewKnown=false 覆盖。
   wix: true,
   ultahost: true,
+  dynadot: true,
   westcn: false,
   truehost: false,
 };
@@ -113,6 +121,7 @@ export const PROVIDER_LOCK_KNOWN: Record<ProviderId, boolean> = {
   namesilo: true,
   wix: false,
   ultahost: false,
+  dynadot: true,
   westcn: false,
   truehost: false,
 };
@@ -134,6 +143,9 @@ export const PROVIDER_NAMESERVER_LIMITS: Record<ProviderId, { min: number; max: 
   wix: { min: 2, max: 2 },
   // Ultahost update_nameservers 接受 ns1/ns2 必填、ns3..ns5 可选。
   ultahost: { min: 2, max: 5 },
+  // Dynadot API 文档未给出 nameserver_list 最大长度（第三方记录为 13）；
+  // 沿用应用层 2–6 个限制，不在本轮扩大全局上限。
+  dynadot: { min: 2, max: 6 },
   westcn: { min: 2, max: 6 },
   truehost: { min: 2, max: 6 },
 };
@@ -433,6 +445,17 @@ export const ULTAHOST_CAPABILITIES: ProviderCapabilities = {
   // 官方 API 不返回当前名称服务器；读取能力为 false。
   readNameservers: false,
   // 通过 update_nameservers 写入 2–5 个 NS；写后无法回读验证。
+  updateNameservers: true,
+  dnsRecords: false,
+  renew: false,
+};
+
+export const DYNADOT_CAPABILITIES: ProviderCapabilities = {
+  listDomains: true,
+  getDomain: true,
+  // GET /domains 与 GET /domains/{domain} 的 glue_info.nameserver_list 返回当前 NS。
+  readNameservers: true,
+  // 通过 PUT /domains/{domain}/nameservers 写入并回读验证；本轮未用真实账号验证。
   updateNameservers: true,
   dnsRecords: false,
   renew: false,

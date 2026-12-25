@@ -37,6 +37,7 @@ describe("shared status contract", () => {
       "namesilo",
       "wix",
       "ultahost",
+      "dynadot",
       "westcn",
       "truehost",
     ]);
@@ -46,6 +47,9 @@ describe("shared status contract", () => {
     expect(PROVIDER_AUTO_RENEW_KNOWN.ultahost).toBe(true);
     expect(PROVIDER_LOCK_KNOWN.ultahost).toBe(false);
     expect(PROVIDER_NAMESERVER_LIMITS.ultahost).toEqual({ min: 2, max: 5 });
+    expect(PROVIDER_AUTO_RENEW_KNOWN.dynadot).toBe(true);
+    expect(PROVIDER_LOCK_KNOWN.dynadot).toBe(true);
+    expect(PROVIDER_NAMESERVER_LIMITS.dynadot).toEqual({ min: 2, max: 6 });
     expect(isAutoRenewKnown("wix", {})).toBe(true);
     expect(isAutoRenewKnown("wix", { autoRenewKnown: false })).toBe(false);
     expect(isAutoRenewKnown("hostinger", { autoRenewKnown: true })).toBe(true);

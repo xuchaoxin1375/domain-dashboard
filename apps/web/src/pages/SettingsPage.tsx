@@ -1155,7 +1155,7 @@ export function SettingsPage() {
                               </p>
                               <p>
                                 从配置文件预填充或 CSV
-                                导入的字段在账号表中以浅色显示，并可通过单元格提示确认来源；OpenProvider、Ultahost
+                                导入的字段在账号表中以浅色显示，并可通过单元格提示确认来源；OpenProvider、Ultahost、Dynadot
                                 连接测试或同步后的 API 刷新写入正常色。
                               </p>
                               <p>
