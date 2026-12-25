@@ -4,7 +4,7 @@ import {
   type ListPageSize,
   type SyncRunSkipReason,
 } from "@domain-dashboard/shared";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useAccounts, useSettings } from "../api/queries.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -113,8 +113,13 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   const primaryButtonRef = useRef<HTMLButtonElement>(null);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const chipsRowRef = useRef<HTMLDivElement>(null);
+  const stickyHeadRef = useRef<HTMLDivElement>(null);
+  const tableScrollRef = useRef<HTMLElement>(null);
+  const formStackRef = useRef<HTMLDivElement>(null);
   const pendingChipFocusRef = useRef<number | null>(null);
   const focusPrimaryAfterNarrowRef = useRef(false);
+  const [tableFits, setTableFits] = useState(false);
+  const [stickyHeadHeight, setStickyHeadHeight] = useState(0);
   const columns = SYNC_SCOPE_COLUMNS;
   const { widths, setWidth } = useColumnWidths("sync-scope-dialog:accounts", columns);
 
@@ -139,6 +144,8 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       setSortOrder(DEFAULT_SYNC_SCOPE_SORT.order);
       setPage(1);
       setPageSizeOverride(null);
+      const scrollBody = formStackRef.current?.closest<HTMLElement>(".modal-body");
+      if (scrollBody) scrollBody.scrollTop = 0;
     }
     if (!initializedRef.current && liveIds.length > 0) {
       initializedRef.current = true;
@@ -212,6 +219,117 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   useEffect(() => {
     if (page > pageResult.totalPages) setPage(pageResult.totalPages);
   }, [page, pageResult.totalPages]);
+  const hasLiveAccounts =
+    !accountsQuery.isPending && !accountsQuery.isError && liveAccounts.length > 0;
+  const tableRendered = hasLiveAccounts && filteredAccounts.length > 0;
+  useEffect(() => {
+    if (!open || !hasLiveAccounts) {
+      setStickyHeadHeight(0);
+      return;
+    }
+    const head = stickyHeadRef.current;
+    if (!head) {
+      setStickyHeadHeight(0);
+      return;
+    }
+    let disposed = false;
+    let frame = 0;
+    const measure = () => {
+      if (disposed) return;
+      const height = head.offsetHeight;
+      if (height <= 0) return;
+      setStickyHeadHeight((current) => (current === height ? current : height));
+    };
+    const schedule = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    measure();
+    schedule();
+    const resizeObserver =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            measure();
+          });
+    resizeObserver?.observe(head, { box: "border-box" });
+    window.addEventListener("resize", measure);
+    const dialog = head.closest("dialog");
+    let dialogObserver: MutationObserver | null = null;
+    if (dialog && typeof MutationObserver !== "undefined") {
+      dialogObserver = new MutationObserver(() => {
+        measure();
+        schedule();
+      });
+      dialogObserver.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    }
+    return () => {
+      disposed = true;
+      if (frame) window.cancelAnimationFrame(frame);
+      resizeObserver?.disconnect();
+      dialogObserver?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [open, hasLiveAccounts]);
+  useEffect(() => {
+    if (!open || !tableRendered) {
+      setTableFits(false);
+      return;
+    }
+    const scroll = tableScrollRef.current;
+    const table = scroll?.querySelector<HTMLTableElement>("table");
+    if (!scroll || !table) {
+      setTableFits(false);
+      return;
+    }
+    let disposed = false;
+    let frame = 0;
+    const measure = () => {
+      if (disposed) return;
+      const viewportWidth = scroll.clientWidth;
+      const tableWidth = table.offsetWidth;
+      if (viewportWidth <= 0 || tableWidth <= 0) return;
+      const next = tableWidth <= viewportWidth + 1;
+      setTableFits((current) => (current === next ? current : next));
+    };
+    const schedule = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    measure();
+    schedule();
+    const resizeObserver =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            measure();
+          });
+    resizeObserver?.observe(scroll);
+    resizeObserver?.observe(table);
+    window.addEventListener("resize", measure);
+    const dialog = scroll.closest("dialog");
+    let dialogObserver: MutationObserver | null = null;
+    if (dialog && typeof MutationObserver !== "undefined") {
+      dialogObserver = new MutationObserver(() => {
+        measure();
+        schedule();
+      });
+      dialogObserver.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    }
+    return () => {
+      disposed = true;
+      if (frame) window.cancelAnimationFrame(frame);
+      resizeObserver?.disconnect();
+      dialogObserver?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [open, tableRendered]);
   const filteredSelection = useMemo(
     () => summarizeSyncScopeFilteredSelection(baseFilteredIds, liveAccounts, selectedIds),
     [baseFilteredIds, liveAccounts, selectedIds],
@@ -509,13 +627,29 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       title="选择同步范围"
       subtitle="只刷新所选账号的域名列表，不修改 DNS 或名称服务器。"
       width={1040}
-      className="sync-scope-dialog"
+      className={`sync-scope-dialog${tableFits ? " is-table-fit" : ""}`}
       initialFocusRef={initialFocusRef}
       footer={
         <>
-          {footerHint ? (
-            <span className="field-help sync-scope-footer-hint">{footerHint}</span>
-          ) : null}
+          <div className="sync-scope-footer-leading">
+            <label className="check-row sync-scope-force-option">
+              <input
+                type="checkbox"
+                checked={force}
+                onChange={(event) => {
+                  setForce(event.target.checked);
+                  setError(null);
+                }}
+              />
+              <span className="sync-scope-force-copy">
+                <strong>强制同步所选账号</strong>
+                <span className="sync-scope-force-help">忽略跳过规则与新鲜度阈值</span>
+              </span>
+            </label>
+            {footerHint ? (
+              <span className="field-help sync-scope-footer-hint">{footerHint}</span>
+            ) : null}
+          </div>
           <button className="btn btn-ghost" type="button" onClick={handleClose} disabled={starting}>
             取消
           </button>
@@ -539,7 +673,11 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
         </>
       }
     >
-      <div className="form-stack">
+      <div
+        ref={formStackRef}
+        className="form-stack"
+        style={{ "--sync-scope-sticky-head-height": `${stickyHeadHeight}px` } as CSSProperties}
+      >
         {accountsQuery.isPending ? (
           <div className="sync-scope-state" role="status">
             <Icon name="loader" size={16} className="spin" /> 正在加载账号…
@@ -564,181 +702,183 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
           <div className="sync-scope-state">没有可同步的真实账号。</div>
         ) : (
           <>
-            <div className="sync-scope-summary">
-              <div aria-live="polite">
-                <strong>
-                  已选 {summary.selectedCount} / {liveAccounts.length} 个账号
-                </strong>
-                <span>
-                  本地域名 {summary.domainCount.toLocaleString("zh-CN")} 个
-                  {filtersActive && !onlySelected ? (
-                    <>
-                      {" "}
-                      · 当前筛选出 {filteredSelection.filteredCount} 个（筛选内已选{" "}
-                      {filteredSelection.selectedInFilter} 个，筛选外已选{" "}
-                      {filteredSelection.selectedOutsideFilter} 个）
-                      {filteredScopeActive ? " · 同步范围已收窄为当前筛选结果" : ""}
-                    </>
-                  ) : hiddenSelectedCount > 0 ? (
-                    ` · 当前筛选外已选 ${hiddenSelectedCount} 个`
-                  ) : (
-                    ""
-                  )}
-                </span>
-              </div>
-              <div className="sync-scope-summary-actions">
-                {filtersActive &&
-                !onlySelected &&
-                filteredSelection.filteredCount > 0 &&
-                !filteredScopeActive ? (
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    type="button"
-                    onClick={narrowToFiltered}
-                  >
-                    <Icon name="filter" size={13} /> 仅保留当前筛选结果（
-                    {filteredSelection.filteredCount}）
-                  </button>
-                ) : null}
-                <button
-                  className="btn btn-secondary btn-sm"
-                  type="button"
-                  aria-pressed={onlySelected}
-                  onClick={() => {
-                    setOnlySelected((value) => !value);
-                    setPage(1);
-                    setError(null);
-                  }}
-                >
-                  {onlySelected ? "显示全部" : `仅看已选（${summary.selectedCount}）`}
-                </button>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  type="button"
-                  disabled={filteredAccounts.length === 0}
-                  title={
-                    allFilteredSelected
-                      ? "取消当前筛选结果中的全部账号，不受分页影响"
-                      : "选择当前筛选结果中的全部账号，不受分页影响"
-                  }
-                  onClick={toggleFilteredSelection}
-                >
-                  {visibleActionLabel}
-                </button>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  type="button"
-                  disabled={summary.selectedCount === 0}
-                  onClick={clearSelection}
-                >
-                  清空已选
-                </button>
-              </div>
-            </div>
-            <div className="sync-scope-filter-area">
-              <search className="toolbar sync-scope-filters" aria-label="搜索与条件筛选同步账号">
-                <label className="search-field">
-                  <span className="sr-only">搜索账号标签或 ID</span>
-                  <Icon name="search" size={15} />
-                  <input
-                    ref={(element) => {
-                      initialFocusRef.current = element;
-                    }}
-                    type="search"
-                    placeholder="搜索账号标签或 ID"
-                    value={query}
-                    onChange={(event) => updateQuery(event.target.value)}
-                  />
-                  {query ? (
+            <div className="sync-scope-sticky-head" ref={stickyHeadRef}>
+              <div className="sync-scope-summary">
+                <div aria-live="polite">
+                  <strong>
+                    已选 {summary.selectedCount} / {liveAccounts.length} 个账号
+                  </strong>
+                  <span>
+                    本地域名 {summary.domainCount.toLocaleString("zh-CN")} 个
+                    {filtersActive && !onlySelected ? (
+                      <>
+                        {" "}
+                        · 当前筛选出 {filteredSelection.filteredCount} 个（筛选内已选{" "}
+                        {filteredSelection.selectedInFilter} 个，筛选外已选{" "}
+                        {filteredSelection.selectedOutsideFilter} 个）
+                        {filteredScopeActive ? " · 同步范围已收窄为当前筛选结果" : ""}
+                      </>
+                    ) : hiddenSelectedCount > 0 ? (
+                      ` · 当前筛选外已选 ${hiddenSelectedCount} 个`
+                    ) : (
+                      ""
+                    )}
+                  </span>
+                </div>
+                <div className="sync-scope-summary-actions">
+                  {filtersActive &&
+                  !onlySelected &&
+                  filteredSelection.filteredCount > 0 &&
+                  !filteredScopeActive ? (
                     <button
-                      className="search-clear"
+                      className="btn btn-secondary btn-sm"
                       type="button"
-                      aria-label="清除搜索"
-                      onClick={() => {
-                        updateQuery("");
-                        window.requestAnimationFrame(() => initialFocusRef.current?.focus());
-                      }}
+                      onClick={narrowToFiltered}
                     >
-                      <Icon name="x" size={14} />
+                      <Icon name="filter" size={13} /> 仅保留当前筛选结果（
+                      {filteredSelection.filteredCount}）
                     </button>
                   ) : null}
-                </label>
-                <button
-                  ref={filterTriggerRef}
-                  className="btn btn-secondary filter-trigger"
-                  type="button"
-                  aria-haspopup="dialog"
-                  aria-expanded={filterOpen}
-                  aria-controls={SYNC_SCOPE_FILTER_PANEL_ID}
-                  aria-label={
-                    activeFilterCount > 0
-                      ? `条件筛选，${activeFilterCount} 条条件已生效`
-                      : "条件筛选"
-                  }
-                  title="按字段、操作符和值组合筛选同步账号"
-                  onClick={openFilterPanel}
-                >
-                  <Icon name="filter" size={15} /> 条件筛选
-                  {activeFilterCount > 0 ? (
-                    <span className="filter-trigger-count" aria-hidden="true">
-                      {activeFilterCount}
-                    </span>
-                  ) : null}
-                </button>
-                <div className="toolbar-spacer" />
-                <span className="toolbar-count" role="status" aria-live="polite">
-                  筛选出 {filteredAccounts.length} / {liveAccounts.length} 个账号
-                </span>
-              </search>
-              {filtersActive ? (
-                <div className="chips-row" ref={chipsRowRef}>
-                  {query ? (
-                    <Chip
-                      label="搜索"
-                      value={query}
-                      onRemove={() => {
-                        updateQuery("");
-                        window.requestAnimationFrame(() => initialFocusRef.current?.focus());
-                      }}
-                    />
-                  ) : null}
-                  {activeFilterCount > 0 ? (
-                    <FilterConditionChips
-                      state={filter}
-                      spec={SYNC_SCOPE_FILTER_SPEC}
-                      onEdit={openFilterFromChip}
-                      onRemove={removeConditionAt}
-                      onClearAll={clearAppliedFromPanel}
-                      showClearAll={false}
-                    />
-                  ) : null}
                   <button
                     className="btn btn-secondary btn-sm"
                     type="button"
-                    onClick={() => resetFilters(true)}
+                    aria-pressed={onlySelected}
+                    onClick={() => {
+                      setOnlySelected((value) => !value);
+                      setPage(1);
+                      setError(null);
+                    }}
                   >
-                    <Icon name="x" size={12} /> 清除全部
+                    {onlySelected ? "显示全部" : `仅看已选（${summary.selectedCount}）`}
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    disabled={filteredAccounts.length === 0}
+                    title={
+                      allFilteredSelected
+                        ? "取消当前筛选结果中的全部账号，不受分页影响"
+                        : "选择当前筛选结果中的全部账号，不受分页影响"
+                    }
+                    onClick={toggleFilteredSelection}
+                  >
+                    {visibleActionLabel}
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    disabled={summary.selectedCount === 0}
+                    onClick={clearSelection}
+                  >
+                    清空已选
                   </button>
                 </div>
-              ) : null}
-              {filterOpen ? (
-                <FilterConditionsPanel
-                  key={filterPanelVersion}
-                  anchorRef={filterTriggerRef}
-                  spec={SYNC_SCOPE_FILTER_SPEC}
-                  panelId={SYNC_SCOPE_FILTER_PANEL_ID}
-                  title="筛选账号"
-                  draft={filterDraft}
-                  appliedCount={activeFilterCount}
-                  focusConditionId={filterFocusConditionId}
-                  notice={filterPanelNotice}
-                  onChange={setFilterDraft}
-                  onApply={applyFilterState}
-                  onClearAll={clearAppliedFromPanel}
-                  onClose={closeFilterPanel}
-                />
-              ) : null}
+              </div>
+              <div className="sync-scope-filter-area">
+                <search className="toolbar sync-scope-filters" aria-label="搜索与条件筛选同步账号">
+                  <label className="search-field">
+                    <span className="sr-only">搜索账号标签或 ID</span>
+                    <Icon name="search" size={15} />
+                    <input
+                      ref={(element) => {
+                        initialFocusRef.current = element;
+                      }}
+                      type="search"
+                      placeholder="搜索账号标签或 ID"
+                      value={query}
+                      onChange={(event) => updateQuery(event.target.value)}
+                    />
+                    {query ? (
+                      <button
+                        className="search-clear"
+                        type="button"
+                        aria-label="清除搜索"
+                        onClick={() => {
+                          updateQuery("");
+                          window.requestAnimationFrame(() => initialFocusRef.current?.focus());
+                        }}
+                      >
+                        <Icon name="x" size={14} />
+                      </button>
+                    ) : null}
+                  </label>
+                  <button
+                    ref={filterTriggerRef}
+                    className="btn btn-secondary filter-trigger"
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={filterOpen}
+                    aria-controls={SYNC_SCOPE_FILTER_PANEL_ID}
+                    aria-label={
+                      activeFilterCount > 0
+                        ? `条件筛选，${activeFilterCount} 条条件已生效`
+                        : "条件筛选"
+                    }
+                    title="按字段、操作符和值组合筛选同步账号"
+                    onClick={openFilterPanel}
+                  >
+                    <Icon name="filter" size={15} /> 条件筛选
+                    {activeFilterCount > 0 ? (
+                      <span className="filter-trigger-count" aria-hidden="true">
+                        {activeFilterCount}
+                      </span>
+                    ) : null}
+                  </button>
+                  <div className="toolbar-spacer" />
+                  <span className="toolbar-count" role="status" aria-live="polite">
+                    筛选出 {filteredAccounts.length} / {liveAccounts.length} 个账号
+                  </span>
+                </search>
+                {filtersActive ? (
+                  <div className="chips-row" ref={chipsRowRef}>
+                    {query ? (
+                      <Chip
+                        label="搜索"
+                        value={query}
+                        onRemove={() => {
+                          updateQuery("");
+                          window.requestAnimationFrame(() => initialFocusRef.current?.focus());
+                        }}
+                      />
+                    ) : null}
+                    {activeFilterCount > 0 ? (
+                      <FilterConditionChips
+                        state={filter}
+                        spec={SYNC_SCOPE_FILTER_SPEC}
+                        onEdit={openFilterFromChip}
+                        onRemove={removeConditionAt}
+                        onClearAll={clearAppliedFromPanel}
+                        showClearAll={false}
+                      />
+                    ) : null}
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      onClick={() => resetFilters(true)}
+                    >
+                      <Icon name="x" size={12} /> 清除全部
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
+            {filterOpen ? (
+              <FilterConditionsPanel
+                key={filterPanelVersion}
+                anchorRef={filterTriggerRef}
+                spec={SYNC_SCOPE_FILTER_SPEC}
+                panelId={SYNC_SCOPE_FILTER_PANEL_ID}
+                title="筛选账号"
+                draft={filterDraft}
+                appliedCount={activeFilterCount}
+                focusConditionId={filterFocusConditionId}
+                notice={filterPanelNotice}
+                onChange={setFilterDraft}
+                onApply={applyFilterState}
+                onClearAll={clearAppliedFromPanel}
+                onClose={closeFilterPanel}
+              />
+            ) : null}
             {error ? (
               <div className="alert alert-danger" role="alert">
                 <Icon name="alertCircle" size={16} />
@@ -791,10 +931,11 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
             ) : (
               <div className="table-card">
                 <section
+                  ref={tableScrollRef}
                   className="table-scroll"
                   // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
                   tabIndex={0}
-                  aria-label="可同步账号列表，可横向滚动"
+                  aria-label={tableFits ? "可同步账号列表" : "可同步账号列表，可横向滚动"}
                 >
                   <table
                     className="data-table sync-scope-table"
@@ -926,24 +1067,6 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
             )}
           </>
         )}
-        <div className="sync-scope-force">
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={force}
-              onChange={(event) => {
-                setForce(event.target.checked);
-                setError(null);
-              }}
-            />
-            <span>
-              <strong>强制同步所选账号</strong>
-              <span className="sync-scope-force-help">
-                忽略手动跳过、认证失败阻断与新鲜度阈值；认证失败账号可能再次失败。
-              </span>
-            </span>
-          </label>
-        </div>
       </div>
     </Dialog>
   );
