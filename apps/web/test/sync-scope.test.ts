@@ -15,15 +15,16 @@ import {
   paginateSyncScopeAccounts,
   providerSelectionState,
   removeSyncScopeFilterCondition,
+  resolveSyncScopeSelectionIds,
   SYNC_SCOPE_FILTER_FIELD_CONFIGS,
   SYNC_SCOPE_FILTER_SPEC,
   type SyncScopeFilterCondition,
   type SyncScopeFilterState,
   sortSyncScopeAccounts,
   summarizeSyncScope,
-  summarizeSyncScopeFilteredSelection,
   syncScopeFilterDraftContainsSkipFresh,
   syncScopeFilterStateContainsSkipFresh,
+  syncScopeFiltersActive,
   toggleSyncScopeSelection,
 } from "../src/lib/sync-scope.js";
 
@@ -483,52 +484,25 @@ describe("sync scope helpers", () => {
     expect([...unchanged].sort()).toEqual(["h1", "s1"]);
   });
 
-  it("reports filtered selection scope so only-filtered accounts can be narrowed in one step", () => {
-    const liveAccounts = accounts.filter((item) => item.kind === "live");
-    const allSelected = new Set(liveAccounts.map((item) => item.id));
-    const hostFilteredIds = ["h1"];
-    const hostAllSelected = summarizeSyncScopeFilteredSelection(
-      hostFilteredIds,
-      liveAccounts,
-      allSelected,
-    );
-    expect(hostAllSelected).toEqual({
-      filteredCount: 1,
-      selectedInFilter: 1,
-      selectedOutsideFilter: 2,
-      allFilteredSelected: true,
-      selectionMatchesFilter: false,
-    });
-
-    const narrowed = new Set(hostFilteredIds);
-    expect(summarizeSyncScopeFilteredSelection(hostFilteredIds, liveAccounts, narrowed)).toEqual({
-      filteredCount: 1,
-      selectedInFilter: 1,
-      selectedOutsideFilter: 0,
-      allFilteredSelected: true,
-      selectionMatchesFilter: true,
-    });
-    expect(buildSyncScopeRequest(accounts, narrowed, false)).toEqual({
+  it("narrows the default selection to the filtered results whenever filters are active", () => {
+    const liveIds = accounts.filter((item) => item.kind === "live").map((item) => item.id);
+    expect(resolveSyncScopeSelectionIds(liveIds, ["h1"], false)).toEqual(liveIds);
+    expect(resolveSyncScopeSelectionIds(liveIds, ["h1"], true)).toEqual(["h1"]);
+    expect(resolveSyncScopeSelectionIds(liveIds, [], true)).toEqual([]);
+    expect(resolveSyncScopeSelectionIds(liveIds, ["h1", "h1", "s1"], true)).toEqual(["h1", "s1"]);
+    expect(buildSyncScopeRequest(accounts, new Set(["h1"]), false)).toEqual({
       providerIds: ["hostinger"],
       force: false,
     });
-
-    expect(summarizeSyncScopeFilteredSelection([], liveAccounts, allSelected)).toEqual({
-      filteredCount: 0,
-      selectedInFilter: 0,
-      selectedOutsideFilter: 3,
-      allFilteredSelected: false,
-      selectionMatchesFilter: false,
-    });
+    expect(syncScopeFiltersActive("", EMPTY_SYNC_SCOPE_FILTER_STATE)).toBe(false);
+    expect(syncScopeFiltersActive("  ", EMPTY_SYNC_SCOPE_FILTER_STATE)).toBe(false);
+    expect(syncScopeFiltersActive("space", EMPTY_SYNC_SCOPE_FILTER_STATE)).toBe(true);
     expect(
-      summarizeSyncScopeFilteredSelection(["h1", "s1"], liveAccounts, new Set(["h1", "o1"])),
-    ).toEqual({
-      filteredCount: 2,
-      selectedInFilter: 1,
-      selectedOutsideFilter: 1,
-      allFilteredSelected: false,
-      selectionMatchesFilter: false,
-    });
+      syncScopeFiltersActive("", filterState([condition("provider", "equals", "spaceship")])),
+    ).toBe(true);
+    expect(syncScopeFiltersActive("", filterState([condition("provider", "equals", "")]))).toBe(
+      false,
+    );
   });
 
   it("keeps skip rule counts when forced so the risk confirmation can explain them", () => {

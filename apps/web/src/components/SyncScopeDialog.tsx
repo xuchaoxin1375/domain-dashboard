@@ -8,6 +8,7 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { useAccounts, useSettings } from "../api/queries.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
+import { buildInitialSyncRequest, selectAccountsPendingInitialSync } from "../lib/initial-sync.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import {
   accountSkipPreview,
@@ -18,6 +19,7 @@ import {
   filterSyncScopeAccounts,
   paginateSyncScopeAccounts,
   removeSyncScopeFilterCondition,
+  resolveSyncScopeSelectionIds,
   SYNC_SCOPE_FILTER_SPEC,
   type SyncScopeFilterDraft,
   type SyncScopeFilterState,
@@ -25,9 +27,9 @@ import {
   type SyncScopeSortOrder,
   sortSyncScopeAccounts,
   summarizeSyncScope,
-  summarizeSyncScopeFilteredSelection,
   syncScopeFilterDraftContainsSkipFresh,
   syncScopeFilterStateContainsSkipFresh,
+  syncScopeFiltersActive,
   toggleSyncScopeSelection,
 } from "../lib/sync-scope.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
@@ -65,11 +67,11 @@ function primaryLabelFor(
   selectedCount: number,
   force: boolean,
   starting: boolean,
-  filteredOnly = false,
+  filtersActive = false,
 ): string {
   if (starting) return "启动中…";
   if (selectedCount === 0) return force ? "强制同步" : "刷新所选账号";
-  if (filteredOnly) {
+  if (filtersActive) {
     return force
       ? `强制同步筛选出的 ${selectedCount} 个账号`
       : `刷新筛选出的 ${selectedCount} 个账号`;
@@ -80,13 +82,17 @@ function primaryLabelFor(
 export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const accountsQuery = useAccounts();
   const settingsQuery = useSettings();
-  const { starting, start } = useSyncRunContext();
+  const { run, starting, start } = useSyncRunContext();
   const accounts = useMemo(() => accountsQuery.data?.items ?? [], [accountsQuery.data]);
   const liveAccounts = useMemo(
     () => accounts.filter((account) => account.kind === "live"),
     [accounts],
   );
   const liveIds = useMemo(() => liveAccounts.map((account) => account.id), [liveAccounts]);
+  const pendingInitialSyncAccounts = useMemo(
+    () => selectAccountsPendingInitialSync(liveAccounts),
+    [liveAccounts],
+  );
   const skipFreshMinutes = settingsQuery.data?.sync.skipFreshMinutes ?? 0;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState("");
@@ -110,14 +116,12 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   const wasOpenRef = useRef(false);
   const initializedRef = useRef(false);
   const initialFocusRef = useRef<HTMLElement | null>(null);
-  const primaryButtonRef = useRef<HTMLButtonElement>(null);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const chipsRowRef = useRef<HTMLDivElement>(null);
   const stickyHeadRef = useRef<HTMLDivElement>(null);
   const tableScrollRef = useRef<HTMLElement>(null);
   const formStackRef = useRef<HTMLDivElement>(null);
   const pendingChipFocusRef = useRef<number | null>(null);
-  const focusPrimaryAfterNarrowRef = useRef(false);
   const [tableFits, setTableFits] = useState(false);
   const [stickyHeadHeight, setStickyHeadHeight] = useState(0);
   const columns = SYNC_SCOPE_COLUMNS;
@@ -203,19 +207,11 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
         : baseFilteredAccounts,
     [baseFilteredAccounts, onlySelected, selectedIds],
   );
-  const filteredIdSet = useMemo(
-    () => new Set(filteredAccounts.map((account) => account.id)),
-    [filteredAccounts],
-  );
   const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
   const pageSize = pageSizeOverride ?? defaultListPageSize;
   const pageResult = paginateSyncScopeAccounts(filteredAccounts, page, pageSize);
   const pageAccounts = pageResult.items;
   const pageIds = pageAccounts.map((account) => account.id);
-  const baseFilteredIds = useMemo(
-    () => baseFilteredAccounts.map((account) => account.id),
-    [baseFilteredAccounts],
-  );
   useEffect(() => {
     if (page > pageResult.totalPages) setPage(pageResult.totalPages);
   }, [page, pageResult.totalPages]);
@@ -330,12 +326,8 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       window.removeEventListener("resize", measure);
     };
   }, [open, tableRendered]);
-  const filteredSelection = useMemo(
-    () => summarizeSyncScopeFilteredSelection(baseFilteredIds, liveAccounts, selectedIds),
-    [baseFilteredIds, liveAccounts, selectedIds],
-  );
   const activeFilterCount = filter.conditions.length;
-  const filtersActive = Boolean(query.trim() || activeFilterCount > 0);
+  const filtersActive = syncScopeFiltersActive(query, filter);
   const filterPanelNoticeParts: string[] = [];
   if (
     query.trim() &&
@@ -353,20 +345,6 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   }
   const filterPanelNotice =
     filterPanelNoticeParts.length > 0 ? filterPanelNoticeParts.join(" ") : undefined;
-  const filteredScopeActive =
-    filtersActive && !onlySelected && filteredSelection.selectionMatchesFilter;
-  useEffect(() => {
-    if (!focusPrimaryAfterNarrowRef.current || !filteredScopeActive) return;
-    focusPrimaryAfterNarrowRef.current = false;
-    primaryButtonRef.current?.focus();
-  }, [filteredScopeActive]);
-  const hiddenSelectedCount = useMemo(
-    () =>
-      liveAccounts.filter(
-        (account) => selectedIds.has(account.id) && !filteredIdSet.has(account.id),
-      ).length,
-    [liveAccounts, selectedIds, filteredIdSet],
-  );
   const filteredIds = useMemo(
     () => filteredAccounts.map((account) => account.id),
     [filteredAccounts],
@@ -390,7 +368,13 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       : null,
     summary.skipCounts.fresh > 0 ? `${summary.skipCounts.fresh} 个近期已同步` : null,
   ].filter(Boolean);
-  const primaryLabel = primaryLabelFor(summary.selectedCount, force, starting, filteredScopeActive);
+  const activeRun = run?.status === "running" ? run : null;
+  const quickSyncBlockedReason = activeRun
+    ? "同步任务进行中，可在同步面板查看进度或取消"
+    : starting
+      ? "正在启动同步任务，请稍候"
+      : null;
+  const primaryLabel = primaryLabelFor(summary.selectedCount, force, starting, filtersActive);
   const primaryDisabled = !request || starting || accountsQuery.isPending || accountsQuery.isError;
   const footerHint = accountsQuery.isPending
     ? "正在加载账号…"
@@ -399,9 +383,10 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       : liveAccounts.length === 0
         ? "没有可同步的真实账号。"
         : summary.selectedCount === 0
-          ? "请选择至少一个账号。"
+          ? filtersActive && baseFilteredAccounts.length === 0
+            ? "当前筛选结果为空，请调整筛选或清除筛选。"
+            : "请选择至少一个账号。"
           : "";
-  const visibleActionLabel = `${allFilteredSelected ? "取消当前结果" : "全选当前结果"}（${filteredAccounts.length}）`;
 
   function handleClose() {
     if (starting) return;
@@ -421,14 +406,39 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     if (run) onClose();
   }
 
+  async function syncNewAccounts() {
+    if (quickSyncBlockedReason) return;
+    const pendingRequest = buildInitialSyncRequest(pendingInitialSyncAccounts);
+    if (!pendingRequest) return;
+    setError(null);
+    const started = await start(pendingRequest, {
+      onError: (message) => setError(message),
+    });
+    if (started) onClose();
+  }
+
+  function selectionForScope(nextQuery: string, nextFilter: SyncScopeFilterState): Set<string> {
+    const active = syncScopeFiltersActive(nextQuery, nextFilter);
+    const filteredIds = active
+      ? filterSyncScopeAccounts(
+          liveAccounts,
+          { query: nextQuery, filter: nextFilter },
+          skipFreshMinutes,
+        ).map((account) => account.id)
+      : [];
+    return new Set(resolveSyncScopeSelectionIds(liveIds, filteredIds, active));
+  }
+
   function updateQuery(value: string) {
     setQuery(value);
+    setSelectedIds(selectionForScope(value, filter));
     setPage(1);
     setError(null);
   }
 
   function applyFilterState(next: SyncScopeFilterState) {
     setFilter(next);
+    setSelectedIds(selectionForScope(query, next));
     setPage(1);
     setError(null);
     closeFilterPanel("close");
@@ -437,6 +447,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
   function resetFilters(focusSearch = false) {
     setQuery("");
     setFilter({ ...EMPTY_SYNC_SCOPE_FILTER_STATE, conditions: [] });
+    setSelectedIds(new Set(liveIds));
     setFilterDraft(createSyncScopeFilterDraft(EMPTY_SYNC_SCOPE_FILTER_STATE));
     setFilterFocusConditionId(null);
     setFilterOpen(false);
@@ -477,7 +488,9 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
 
   function clearAppliedFromPanel() {
     setError(null);
-    setFilter({ ...EMPTY_SYNC_SCOPE_FILTER_STATE, conditions: [] });
+    const empty = { ...EMPTY_SYNC_SCOPE_FILTER_STATE, conditions: [] };
+    setFilter(empty);
+    setSelectedIds(selectionForScope(query, empty));
     setFilterDraft(createSyncScopeFilterDraft(EMPTY_SYNC_SCOPE_FILTER_STATE));
     setPage(1);
   }
@@ -486,6 +499,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     setError(null);
     const next = removeSyncScopeFilterCondition(filter, index);
     setFilter(next);
+    setSelectedIds(selectionForScope(query, next));
     setPage(1);
     if (filterOpen) {
       setFilterDraft(createSyncScopeFilterDraft(next));
@@ -527,12 +541,6 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
 
   function clearSelection() {
     setSelectedIds(new Set());
-    setError(null);
-  }
-
-  function narrowToFiltered() {
-    focusPrimaryAfterNarrowRef.current = true;
-    setSelectedIds(new Set(baseFilteredIds));
     setError(null);
   }
 
@@ -654,7 +662,6 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
             取消
           </button>
           <button
-            ref={primaryButtonRef}
             className="btn btn-primary"
             type="button"
             onClick={() => void submit()}
@@ -710,39 +717,36 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                   </strong>
                   <span>
                     本地域名 {summary.domainCount.toLocaleString("zh-CN")} 个
-                    {filtersActive && !onlySelected ? (
-                      <>
-                        {" "}
-                        · 当前筛选出 {filteredSelection.filteredCount} 个（筛选内已选{" "}
-                        {filteredSelection.selectedInFilter} 个，筛选外已选{" "}
-                        {filteredSelection.selectedOutsideFilter} 个）
-                        {filteredScopeActive ? " · 同步范围已收窄为当前筛选结果" : ""}
-                      </>
-                    ) : hiddenSelectedCount > 0 ? (
-                      ` · 当前筛选外已选 ${hiddenSelectedCount} 个`
-                    ) : (
-                      ""
-                    )}
+                    {filtersActive
+                      ? ` · 当前筛选范围 ${baseFilteredAccounts.length} 个（已选 ${summary.selectedCount} 个）`
+                      : ""}
                   </span>
                 </div>
                 <div className="sync-scope-summary-actions">
-                  {filtersActive &&
-                  !onlySelected &&
-                  filteredSelection.filteredCount > 0 &&
-                  !filteredScopeActive ? (
+                  {pendingInitialSyncAccounts.length > 0 ? (
                     <button
                       className="btn btn-secondary btn-sm"
                       type="button"
-                      onClick={narrowToFiltered}
+                      disabled={Boolean(quickSyncBlockedReason)}
+                      title={
+                        quickSyncBlockedReason ??
+                        `立即同步 ${pendingInitialSyncAccounts.length} 个从未同步的新账号；不受当前筛选影响，不修改 DNS 或名称服务器`
+                      }
+                      onClick={() => void syncNewAccounts()}
                     >
-                      <Icon name="filter" size={13} /> 仅保留当前筛选结果（
-                      {filteredSelection.filteredCount}）
+                      <Icon
+                        name={starting ? "loader" : "refresh"}
+                        size={13}
+                        className={starting ? "spin" : undefined}
+                      />{" "}
+                      {starting ? "启动中…" : `同步新账号（${pendingInitialSyncAccounts.length}）`}
                     </button>
                   ) : null}
                   <button
                     className="btn btn-secondary btn-sm"
                     type="button"
                     aria-pressed={onlySelected}
+                    disabled={summary.selectedCount === 0}
                     onClick={() => {
                       setOnlySelected((value) => !value);
                       setPage(1);
@@ -751,19 +755,16 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
                   >
                     {onlySelected ? "显示全部" : `仅看已选（${summary.selectedCount}）`}
                   </button>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    type="button"
-                    disabled={filteredAccounts.length === 0}
-                    title={
-                      allFilteredSelected
-                        ? "取消当前筛选结果中的全部账号，不受分页影响"
-                        : "选择当前筛选结果中的全部账号，不受分页影响"
-                    }
-                    onClick={toggleFilteredSelection}
-                  >
-                    {visibleActionLabel}
-                  </button>
+                  {filteredAccounts.length > 0 && !allFilteredSelected ? (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      title="选择当前筛选结果中的全部账号，不受分页影响"
+                      onClick={toggleFilteredSelection}
+                    >
+                      全选当前结果（{filteredAccounts.length}）
+                    </button>
+                  ) : null}
                   <button
                     className="btn btn-secondary btn-sm"
                     type="button"
@@ -891,8 +892,8 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
             ) : null}
             {!force && summary.skipTotal > 0 ? (
               <p className="callout sync-scope-note">
-                按当前跳过规则，预计跳过 {summary.skipTotal} 个账号：{skipParts.join("，")}
-                。实际结果以服务端为准。
+                按当前跳过规则，已选账号中预计跳过 {summary.skipTotal} 个账号：
+                {skipParts.join("，")}。实际结果以服务端为准。
               </p>
             ) : null}
             {force ? (

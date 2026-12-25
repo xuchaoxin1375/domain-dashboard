@@ -56,7 +56,7 @@
 | [SPEC-0003](0003-domain-export-detail-fields.md) | 域名导出补充状态细项、关键属性与派生列 | Implemented | 2026-12-16 | [设计说明（兼任 spec）](0003-domain-export-detail-fields.md) |
 | [SPEC-0004](0004-account-directory-picker.md) | 账号配置文件目录选择与实时校验 | Implemented | 2026-12-16 | [设计说明](../design/account-directory-picker.md) |
 | [SPEC-0005](0005-account-config-reconcile.md) | 账号配置对齐闭环与全新导入 | Implemented | 2026-12-16 | [设计说明](../design/account-config-sync.md) |
-| [SPEC-0006](0006-sync-scope-selection.md) | 按注册商与指定账号刷新域名 | Implemented | 2026-12-16 | [设计说明](../design/sync-scope-selection.md) |
+| [SPEC-0006](0006-sync-scope-selection.md) | 按注册商与指定账号刷新域名 | Implemented | 2026-12-25 | [设计说明](../design/sync-scope-selection.md) |
 | [SPEC-0007](0007-namesilo-live.md) | NameSilo 真实接入 | Implemented | 2026-12-17 | [设计说明](../design/namesilo-live.md) |
 | [SPEC-0008](0008-namesilo-billing.md) | NameSilo 账单查询 | Implemented | 2026-12-17 | [设计说明](../design/namesilo-billing.md) |
 | [SPEC-0009](0009-openprovider-billing.md) | OpenProvider 账单查询 | Implemented | 2026-12-17 | [设计说明](../design/openprovider-billing.md) |
@@ -75,7 +75,7 @@
 | [SPEC-0022](0022-api-contract-tooling.md) | API 契约工具链与文档一致性治理 | Implemented | 2026-12-21 | [设计说明（兼任 spec）](0022-api-contract-tooling.md)、[API 契约](../design/api-contract.md) |
 | [SPEC-0023](0023-dnssec-control.md) | DNSSEC 控制与 NS 变更防护 | Implemented | 2026-12-21 | [设计说明](../design/dnssec-control.md) |
 | [SPEC-0024](0024-account-csv-config-editing.md) | 账号 CSV 配置编辑与移除读写模式 | Accepted | 2026-12-21 | [设计说明](../design/account-csv-config-editing.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md) |
-| [SPEC-0025](0025-initial-sync-shortcut.md) | 新增账号快速同步域名 | Implemented | 2026-12-21 | [设计说明](../design/initial-sync-shortcut.md) |
+| [SPEC-0025](0025-initial-sync-shortcut.md) | 新增账号快速同步域名 | Implemented | 2026-12-25 | [设计说明](../design/initial-sync-shortcut.md) |
 | [SPEC-0026](0026-account-config-upload.md) | 账号配置更名与客户端导入覆盖备份 | Implemented | 2026-12-21 | [设计说明](../design/account-config-upload.md) |
 | [SPEC-0027](0027-account-config-direct-import.md) | 账号配置移除未纳入 CSV 与行保存直接导入 | Implemented | 2026-12-21 | [设计说明](../design/account-config-direct-import.md) |
 | [SPEC-0028](0028-domain-column-filters.md) | 域名列表列头多选筛选 | Implemented | 2026-12-23 | [设计说明](../design/domain-column-filters.md) |

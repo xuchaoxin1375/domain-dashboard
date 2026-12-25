@@ -175,6 +175,19 @@ export interface SyncScopeFilterInput {
   filter: SyncScopeFilterState;
 }
 
+export function syncScopeFiltersActive(query: string, filter: SyncScopeFilterState): boolean {
+  return Boolean(query.trim() || normalizeSyncScopeFilterState(filter).conditions.length > 0);
+}
+
+/** 筛选生效时同步范围只取当前筛选结果；无筛选时默认覆盖全部 live 账号。 */
+export function resolveSyncScopeSelectionIds(
+  allLiveIds: readonly string[],
+  filteredIds: readonly string[],
+  filtersActive: boolean,
+): string[] {
+  return [...new Set(filtersActive ? filteredIds : allLiveIds)];
+}
+
 function matchesSyncScopeFilterCondition(
   account: AccountSummary,
   condition: SyncScopeFilterCondition,
@@ -397,39 +410,6 @@ export function providerSelectionState(
   }
   if (selected === 0) return "none";
   return selected === accounts.length ? "all" : "partial";
-}
-
-export interface SyncScopeFilteredSelection {
-  filteredCount: number;
-  selectedInFilter: number;
-  selectedOutsideFilter: number;
-  allFilteredSelected: boolean;
-  selectionMatchesFilter: boolean;
-}
-
-export function summarizeSyncScopeFilteredSelection(
-  filteredIds: readonly string[],
-  liveAccounts: readonly AccountSummary[],
-  selectedIds: ReadonlySet<string>,
-): SyncScopeFilteredSelection {
-  const filteredSet = new Set(filteredIds);
-  let selectedInFilter = 0;
-  for (const id of filteredSet) {
-    if (selectedIds.has(id)) selectedInFilter += 1;
-  }
-  let selectedOutsideFilter = 0;
-  for (const account of liveAccounts) {
-    if (selectedIds.has(account.id) && !filteredSet.has(account.id)) selectedOutsideFilter += 1;
-  }
-  const filteredCount = filteredSet.size;
-  const allFilteredSelected = filteredCount > 0 && selectedInFilter === filteredCount;
-  return {
-    filteredCount,
-    selectedInFilter,
-    selectedOutsideFilter,
-    allFilteredSelected,
-    selectionMatchesFilter: allFilteredSelected && selectedOutsideFilter === 0,
-  };
 }
 
 export function summarizeSyncScope(

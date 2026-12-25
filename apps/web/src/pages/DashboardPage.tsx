@@ -11,6 +11,7 @@ import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
+import { PendingInitialSyncBanner } from "../components/PendingInitialSyncBanner.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { StatusBadge } from "../components/StatusBadge.js";
 import { SyncActions } from "../components/SyncActions.js";
@@ -252,6 +253,7 @@ export function DashboardPage() {
       />
 
       <SyncRunPanel />
+      <PendingInitialSyncBanner />
 
       <div className="overview-stack">
         <section className="stat-band" aria-label="域名分类">
