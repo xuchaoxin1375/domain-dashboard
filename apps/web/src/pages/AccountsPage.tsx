@@ -61,6 +61,7 @@ import {
   type FilterGroupTab,
   FilterGroupTabsPanel,
 } from "../components/table/FilterGroupTabsPanel.js";
+import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import {
   FillerBodyCell,
@@ -1836,37 +1837,30 @@ export function AccountsPage() {
             </table>
           </section>
           {bulkBar}
-          <div className="table-footer accounts-table-footer" ref={setStickyFooterElement}>
-            <TableScrollbar targetRef={tableScrollRef} label="横向滚动账号列表" />
-            <div className="table-footer-main">
-              <span>
+          <TableFooter
+            className="accounts-table-footer"
+            footerRef={setStickyFooterElement}
+            scrollbar={<TableScrollbar targetRef={tableScrollRef} label="横向滚动账号列表" />}
+            summary={
+              <>
                 第 {total === 0 ? 0 : start + 1}–{Math.min(start + filters.pageSize, total)} 条，共{" "}
                 {total.toLocaleString("zh-CN")} 个账号
-              </span>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                <label className="page-size">
-                  每页
-                  <select
-                    className="select"
-                    value={filters.pageSize}
-                    onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
-                  >
-                    {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                      <option key={size} value={size}>
-                        {size}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <TablePagination
-                  page={page}
-                  totalPages={totalPages}
-                  label="账号分页"
-                  onPageChange={(next) => updateParams({ page: String(next) })}
-                />
-              </div>
-            </div>
-          </div>
+              </>
+            }
+            pageSize={{
+              value: filters.pageSize,
+              options: LIST_PAGE_SIZE_OPTIONS,
+              onChange: (size) => updateParams({ pageSize: String(size), page: "1" }),
+            }}
+            pagination={
+              <TablePagination
+                page={page}
+                totalPages={totalPages}
+                label="账号分页"
+                onPageChange={(next) => updateParams({ page: String(next) })}
+              />
+            }
+          />
         </div>
       )}
 

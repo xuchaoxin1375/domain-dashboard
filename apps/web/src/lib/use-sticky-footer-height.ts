@@ -21,9 +21,12 @@ export function useStickyFooterHeight(): [(element: HTMLElement | null) => void,
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
+    const mutationObserver = new MutationObserver(update);
+    mutationObserver.observe(element, { attributes: true, attributeFilter: ["class", "style"] });
     window.addEventListener("resize", update);
     return () => {
       observer.disconnect();
+      mutationObserver.disconnect();
       window.removeEventListener("resize", update);
     };
   }, [element]);

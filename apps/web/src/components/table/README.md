@@ -14,9 +14,10 @@
 - `FilterGroupTabsPanel`（位于 `apps/web/src/components/table/FilterGroupTabsPanel.tsx`）：通用窄屏多字段底部抽屉；使用原生 `<dialog>` 模态外壳 `FilterBottomSheet`（遮罩、拖动条、标题与关闭、焦点圈定/回焦、全宽贴底、`height: min(660px, calc(100dvh - 24px))`，不再使用 `AnchoredPopover` 或窄屏宽度持久化）、`.import-tabs`/`.import-tab`、`FilterOptionList` 与 `FilterPopoverFooter`。顶部 4 个字段页签带已选计数徽标、`tablist`/`tab`/`tabpanel`、roving `tabIndex` 与方向键/Home/End，≤360px 为 2×2 网格；一次只显示当前字段的排序条/搜索选项排序/批量行/说明/唯一滚动清单，切换页签保留各字段选择与搜索/选项排序并在切回时回顶、重置滑动行；`FilterGroupTab` 支持 `notice`、`sortable`/`sortOrder`/`onSortChange` 并透传到当前字段；底栏固定左侧跨字段“清除筛选”、右侧“导出 N ▾”菜单与“完成”，已选摘要为 `sr-only` `aria-live`。域名页配置 `label="筛选域名"`、`entityNoun="域名"`；账号页配置 `label="筛选账号"`、`entityNoun="账号"`；均传 `onExportCounts`/`onExportResults`。详见 [列头值筛选弹窗原型对齐设计](../../../../../docs/design/filter-popover-prototype-alignment.md) 与 [SPEC-0039](../../../../../docs/specs/0039-filter-popover-prototype-alignment.md)。
 - `FilterBottomSheet` / `useSwipeRevealRow` / `FilterSortBar` / `FilterOptionBulkBar` / `FilterHelpPopover` / `FilterExportMenu` / `useFilterPanelOverlays` / `lib/filter-option-utils.ts` / `lib/filter-export.ts`：列头筛选原型对齐共享层。`FilterBottomSheet` 基于原生 `<dialog>` `showModal()`，打开聚焦容器、关闭恢复先前焦点；`useSwipeRevealRow` 负责窄屏方向锁定（>6px）、指针捕获、最大 84px、半程或速度 `>=0.35px/ms` 吸合与 click 抑制；`FilterOptionBulkBar`/`FilterOptionList`/`FilterSortBar` 提供排序条与批量行；`FilterHelpPopover`/`FilterExportMenu` 由 `useFilterPanelOverlays` 管理互斥、Esc 层级（菜单 → 说明 → 面板）与点外只关内层；`lib/filter-option-utils.ts` 提供过滤/原序·名称·计数排序/重复唯一选择纯函数；`lib/filter-export.ts` 生成带 UTF-8 BOM、CSV 转义与 `domain-dashboard_<source>_counts_<fieldKey>_<YYYYMMDD-HHmmss>.csv` 文件名的计数 CSV 并在浏览器下载。
 - **筛选标准套餐（与 skills `admin-console-design` 的 `filter-presets.md` 对齐）**：普通标准默认用 Excel 轻量版（`ColumnFilterPopover`/`FilterGroupTabsPanel` + `FilterOptionList`/`FilterOptionRow` + `FilterPopoverFooter` + `FilterBottomSheet`，即时生效、字段内 OR/字段间 AND、排序/选项排序/重复唯一/说明/导出菜单按能力启用）；双入口高标准用 Cloudflare 完整版 + Excel 轻量版（`FilterConditionsPanel`/`FilterConditionChips` 与 Excel 原语共用 URL/查询层，两层 AND、统一 chips/清除与同字段重叠说明，当前参考 `DomainsPage`/`domain-filters.ts` 与 `AccountsPage`/`account-filters.ts`）；仅 Cloudflare 完整版用于动态多条件表（表头不叠加列头值筛；账号页已于 SPEC-0038 升级为双入口高标准）。
-- `TablePagination`（[`TablePagination.tsx`](TablePagination.tsx) + [`../../lib/pagination.ts`](../../lib/pagination.ts)）：所有分页列表共用的分页导航（域名、账号、批次历史、批次详情逐域名结果、NS 候选域名、WHOIS 历史、OpenProvider 账单弹窗）；上一页/下一页、首页与末页始终可点、中间缺口显示省略号、当前页 `aria-current="page"`；提供“跳至 [输入] / 总页数 页 跳转”，非法/空输入恢复当前页不导航、越界数字夹取到首尾页、仅一页时不显示跳页表单；`disabled` 统一禁用翻页与跳转（如账单加载中）。`buildPaginationItems` 与 `clampPage` 为纯函数并由 `apps/web/test/pagination.test.ts` 覆盖。
-- `TableScrollbar`（[`TableScrollbar.tsx`](TableScrollbar.tsx)）：吸底表尾顶部的代理横向滚动条原语，接收 `.table-scroll` 的 `scrollRef` 与可访问名称；用 `ResizeObserver` 观察滚动容器与内部 `<table>` 计算 `scrollWidth/clientWidth`，仅在 `scrollWidth - clientWidth > 1` 时显示，并以 `scrollLeft` 双向同步（差值小于 1px 不写回，避免事件回环）。页面把 `<TableScrollbar targetRef={scrollRef} label="..." />` 放在吸底 `.table-footer` 内、原底栏内容 `.table-footer-main` 之前；现有 `useStickyFooterHeight` 自动把滚动条行高度计入 `--sticky-footer-height`，批量条继续停靠在表尾上方 12px。域名表与账号表隐藏原生横向条（仅 `.domains-table-card .table-scroll` / `.accounts-table-card .table-scroll`），≤800px 域名页卡片视图无表格时自动隐藏；其他表格不默认启用。代理轨 `tabIndex=-1`，不增加额外 Tab 停靠，键盘仍经原 `.table-scroll[tabindex="0"]` 横滚；详见 [表格吸底横向滚动条设计](../../../../../docs/design/table-sticky-horizontal-scrollbar.md)。
-- `useStickyFooterHeight`（[`../../lib/use-sticky-footer-height.ts`](../../lib/use-sticky-footer-height.ts)）：测量 `position: sticky` 表尾高度并写入页面根 `--sticky-footer-height`（非 sticky 时返回 0），供卡内 `.bulk-bar` 以 `bottom: calc(var(--sticky-footer-height) + 12px)` 停靠在吸底分页表尾上方；表尾保持 `bottom: 0`，批量条滚动到底部时在 `.table-card` 流内归位于表尾上方；表尾内 `TableScrollbar` 显隐带来的高度变化同样纳入测量。详见 [表格分页与底部批量条停靠设计](../../../../../docs/design/table-pagination-bottom-dock.md)。
+- `TableFooter`（[`TableFooter.tsx`](TableFooter.tsx)）：页面级分页表的吸底配套组件，封装 `.table-footer.table-footer-structured.table-footer-sticky`、顶部可选 `scrollbar` 槽位（通常放 `TableScrollbar`）、左侧 `summary` 范围统计、右侧 `pageSize`（每页条数选择）与 `pagination`（通常放 `TablePagination`），并输出 `.table-footer-main` / `.table-footer-actions` 布局；接收 `footerRef` 供 `useStickyFooterHeight` 测量，`sticky={false}` 可供内部滚动区复用但不默认调用。表卡片必须使用 `overflow: clip` 避免破坏 sticky；页面级分页表统一使用，不再逐页手写 `.table-footer` 结构；弹窗/向导内部滚动区保持普通流内表尾，不强制吸底（OpenProvider 账单弹窗与 NS 向导候选选择器暂不改用）。组件在表卡片顶部尚未进入视口底部（留出表尾与表头空间）前保持流内 static，卡片进入可吸底区域后才追加 `.table-footer-sticky`，避免卡片整块位于视口下方时 `sticky bottom` 被夹到卡片顶部；`useStickyFooterHeight` 通过 `MutationObserver` 感知 class 切换更新高度。
+- `TablePagination`（[`TablePagination.tsx`](TablePagination.tsx) + [`../../lib/pagination.ts`](../../lib/pagination.ts)）：所有分页列表共用的分页导航（域名、账号、批次历史、批次详情逐域名结果、NS 候选域名、WHOIS 历史、OpenProvider 账单弹窗）；上一页/下一页、首页与末页始终可点、中间缺口显示省略号、当前页 `aria-current="page"`；提供“跳至 [输入] / 总页数 页 跳转”，非法/空输入恢复当前页不导航、越界数字夹取到首尾页、仅一页时不显示跳页表单；`disabled` 统一禁用翻页与跳转（如账单加载中）。`buildPaginationItems` 与 `clampPage` 为纯函数并由 `apps/web/test/pagination.test.ts` 覆盖；页面级表尾通过 `TableFooter` 组合，不单独手写底栏。
+- `TableScrollbar`（[`TableScrollbar.tsx`](TableScrollbar.tsx)）：吸底表尾顶部的代理横向滚动条原语，接收 `.table-scroll` 的 `scrollRef` 与可访问名称；用 `ResizeObserver` 观察滚动容器与内部 `<table>` 计算 `scrollWidth/clientWidth`，仅在 `scrollWidth - clientWidth > 1` 时显示，并以 `scrollLeft` 双向同步（差值小于 1px 不写回，避免事件回环）。页面把 `<TableScrollbar targetRef={scrollRef} label="..." />` 传给 `TableFooter` 的 `scrollbar` 槽位；现有 `useStickyFooterHeight` 自动把滚动条行高度计入 `--sticky-footer-height`，批量条继续停靠在表尾上方 12px。域名表与账号表隐藏原生横向条（仅 `.domains-table-card .table-scroll` / `.accounts-table-card .table-scroll`），≤800px 域名页卡片视图无表格时自动隐藏；其他表格不默认启用。代理轨 `tabIndex=-1`，不增加额外 Tab 停靠，键盘仍经原 `.table-scroll[tabindex="0"]` 横滚；详见 [表格吸底横向滚动条设计](../../../../../docs/design/table-sticky-horizontal-scrollbar.md)。
+- `useStickyFooterHeight`（[`../../lib/use-sticky-footer-height.ts`](../../lib/use-sticky-footer-height.ts)）：测量 `position: sticky` 表尾高度并写入页面根 `--sticky-footer-height`（非 sticky 时返回 0），供卡内 `.bulk-bar` 以 `bottom: calc(var(--sticky-footer-height) + 12px)` 停靠在吸底分页表尾上方；把返回的 ref 传给 `TableFooter` 的 `footerRef`，表尾保持 `bottom: 0`，批量条滚动到底部时在 `.table-card` 流内归位于表尾上方；表尾内 `TableScrollbar` 显隐带来的高度变化同样纳入测量。详见 [表格分页与底部批量条停靠设计](../../../../../docs/design/table-pagination-bottom-dock.md)。
 - `DisplayPanel`（位于 `apps/web/src/components/DisplayPanel.tsx`）：三张主表共用的“显示选项”非模态气泡面板；用 `AnchoredPopover`（360px）锚定“显示选项”触发按钮并渲染 `.popover-arrow` 指向箭头；按“显示列 / 列顺序 / 列宽”三页签分组，默认“显示列”；标题、页签与底栏固定，仅当前页签 `.popover-body` 纵向滚动；列顺序/列宽专属恢复按钮固定在底栏左侧（`.display-footer`），右侧为恢复全部默认/完成，窄屏底栏可折行；列顺序/列宽说明使用带 `info` 图标、分点与加粗标签的“操作说明”信息卡（`.display-guide`），快捷键用 `.display-key` 键帽，移除重复的区内标题；恢复类按钮带范围 `title`；点击外部或 Esc 关闭并保留已即时生效的偏好，完成/Esc 关闭后焦点回到触发按钮，点外关闭不抢焦点；偏好读写继续由 `TablePrefsController` 与现有存储键负责。
 - `.data-table`：页面表格的统一视觉基线（表头 40px、行 44px、发丝分隔、选中态）；原生数据表和表格式选择器都复用它，不另写一套行列表样式。
 - 动态列宽：默认值与最小值按最终渲染的表头文案（含掩码等动态后缀）通过 `headerFitWidth` 计算并留出左右内边距与列宽把手安全区；`.th-label` 在内容盒内单行省略并保留 `title`，不得让表头文字与列宽把手线重叠。
@@ -42,14 +43,7 @@
 分页与批量条停靠示例：
 
 ```tsx
-<TablePagination
-  page={page}
-  totalPages={totalPages}
-  label="分页"
-  onPageChange={(next) => updateParams({ page: String(next) })}
-/>
-
-// 批量条放在 .table-card 内、分页表尾之前；表尾 ref 交给 useStickyFooterHeight
+// 批量条放在 .table-card 内、TableFooter 之前；footerRef 交给 useStickyFooterHeight
 const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
 const scrollRef = useRef<HTMLElement>(null);
 <div className="page" style={{ "--sticky-footer-height": `${stickyFooterHeight}px` }}>
@@ -58,10 +52,25 @@ const scrollRef = useRef<HTMLElement>(null);
       ...table...
     </section>
     {bulkBar}
-    <div className="table-footer domains-table-footer" ref={setStickyFooterElement}>
-      <TableScrollbar targetRef={scrollRef} label="横向滚动域名列表" />
-      <div className="table-footer-main">...pagination...</div>
-    </div>
+    <TableFooter
+      className="domains-table-footer"
+      footerRef={setStickyFooterElement}
+      scrollbar={<TableScrollbar targetRef={scrollRef} label="横向滚动域名列表" />}
+      summary={`第 ${start + 1}–${Math.min(start + pageSize, total)} 条，共 ${total} 条`}
+      pageSize={{
+        value: pageSize,
+        options: LIST_PAGE_SIZE_OPTIONS,
+        onChange: (size) => updateParams({ pageSize: String(size), page: "1" }),
+      }}
+      pagination={
+        <TablePagination
+          page={page}
+          totalPages={totalPages}
+          label="分页"
+          onPageChange={(next) => updateParams({ page: String(next) })}
+        />
+      }
+    />
   </div>
 </div>
 ```
@@ -74,6 +83,7 @@ const scrollRef = useRef<HTMLElement>(null);
 
 - 先读 [前端表格设计与开发规范](../../../../../docs/design/frontend-table-design.md) 与 [DESIGN.md](../../../../../DESIGN.md) 表格章节，按项目根 [AGENTS.md](../../../../../AGENTS.md) 的门禁执行。
 - 先选定最接近的已验收实现作为参考模板（如 `AccountsPage.tsx` 的账号表与筛选面板/选择列/底部批量条、`AccountImportDialog.tsx` 的 `ImportRawTable`/`RemovedAccountsTable`、`SyncScopeDialog.tsx` 的可排序筛选选择表、`WhoisResultTable.tsx` 页面级结果表与 `WhoisToolPage.tsx` 的显示选项/列宽持久化写法、`WhoisHistoryTable.tsx` 的固定摘要列与 44px 选择/76px 操作粘性列历史表），并在计划/回复中列出参考文件、复用原语与差异；复用本文原语和共享单元格 class（`.account-name-copy`、`.import-cell-text`、`.domain-open`/`.domain-name`、`AccountStatusBadge`、`StatusBadge`、`ProviderBadge`、`WhoisStatusBadge`、`WhoisJobStatusBadge`），不另写一次性表格样式。
+- 页面级分页表统一使用 `TableFooter` 包裹 `TablePagination`、每页条数与范围统计，并保持 `.table-card` 为 `overflow: clip`；不得再新增手写 `.table-footer` 结构的页面。弹窗/向导内部滚动区不改用吸底表尾。
 - 单元格内容同样纳入验收：默认与最小列宽下长 ID/URL/中文/徽标在内容盒内省略或换行，完整值通过 `title`/展开取得；所有子元素不得越过单元格边界或与相邻列重叠。
 
 ## 与 Kumo 的关系

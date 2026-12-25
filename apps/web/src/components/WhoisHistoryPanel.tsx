@@ -30,6 +30,7 @@ import { Dialog } from "./Dialog.js";
 import { DisplayPanel } from "./DisplayPanel.js";
 import { EmptyState } from "./EmptyState.js";
 import { useToast } from "./ToastProvider.js";
+import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
 import { WhoisDetailDrawer } from "./WhoisDetailDrawer.js";
 import { WhoisHistoryTable } from "./WhoisHistoryTable.js";
@@ -399,40 +400,30 @@ export function WhoisHistoryPanel({
           onTogglePage={togglePageSelection}
           onOpen={openDetail}
           footer={
-            <div className="table-footer">
-              <span>
-                {total === 0
+            <TableFooter
+              summary={
+                total === 0
                   ? "共 0 条记录"
-                  : `第 ${start}–${end} 条，共 ${total.toLocaleString("zh-CN")} 条记录`}
-              </span>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                <label className="page-size">
-                  每页
-                  <select
-                    className="select"
-                    value={pageSize}
-                    onChange={(event) =>
-                      updateParams({
-                        historyPageSize: event.target.value,
-                        historyPage: "1",
-                      })
-                    }
-                  >
-                    {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                      <option key={size} value={size}>
-                        {size}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  : `第 ${start}–${end} 条，共 ${total.toLocaleString("zh-CN")} 条记录`
+              }
+              pageSize={{
+                value: pageSize,
+                options: LIST_PAGE_SIZE_OPTIONS,
+                onChange: (size) =>
+                  updateParams({
+                    historyPageSize: String(size),
+                    historyPage: "1",
+                  }),
+              }}
+              pagination={
                 <TablePagination
                   page={page}
                   totalPages={totalPages}
                   label="注册局查询历史分页"
                   onPageChange={(next) => updateParams({ historyPage: String(next) })}
                 />
-              </div>
-            </div>
+              }
+            />
           }
         />
       )}

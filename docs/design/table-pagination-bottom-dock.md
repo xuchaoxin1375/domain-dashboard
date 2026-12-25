@@ -1,17 +1,16 @@
 # 表格分页与底部批量条停靠设计
 
-- 状态：Implemented（2026-12-23，按用户确认范围实现并完成自动化、隔离实例与实际入口验证）
-- 日期：2026-12-23
 - 关联：[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[域名列表列头多选筛选设计](domain-column-filters.md)、[设计令牌与组件规则](../../DESIGN.md)、[重设计规格](console-redesign.md)、[表格吸底横向滚动条设计](table-sticky-horizontal-scrollbar.md)
+- 状态更新：2026-12-25 起页面级分页表尾由共享 `TableFooter` 统一组合；域名/账号保留既有吸底、批量条与代理条行为，批次历史、批次逐域名明细、WHOIS 查询历史接入同一吸底表尾，NS 向导候选选择器与 OpenProvider 账单弹窗保持流内表尾。
 
 ## 参考实现与复用清单
 
 | 项 | 内容 |
 | --- | --- |
-| 参考实现 | [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 与 [`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx) 的 `.table-card` / `.table-footer` 吸底表尾与 `.bulk-bar` 批量条；[`TableParts.tsx`](../../apps/web/src/components/table/TableParts.tsx) 的共享表格原语 |
-| 复用原语 | `.data-table`、`.table-footer`、`.domains-table-footer`、`.accounts-table-footer`、`.bulk-bar`、`.bulk-count`/`.bulk-actions`、`.page-with-bulk`、`.pagination`/`.page-btn`/`.page-size`；各页面原有分页回调、URL 参数与每页条数选择器保持原样 |
-| 新增共享层 | [`TablePagination.tsx`](../../apps/web/src/components/table/TablePagination.tsx) + [`pagination.ts`](../../apps/web/src/lib/pagination.ts) 统一分页组件与页码项算法；[`use-sticky-footer-height.ts`](../../apps/web/src/lib/use-sticky-footer-height.ts) 测量吸底表尾高度并写入 `--sticky-footer-height`；`.table-card .bulk-bar` 的卡内 sticky 停靠样式 |
-| 与参考实现的差异 | 分页从固定 5 页窗口改为首尾页常驻 + 中间省略号 + 页码跳转输入；批量条从页面级 fixed 改为放入 `.table-card` 内、位于吸底表尾之前，随表格卡片滚动并在底部停在吸底表尾上方；30 天内仅靠页面级 fixed 会让短表重叠或滚动到底部时顺序翻转 |
+| 参考实现 | [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 与 [`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx) 的 `.table-card` / `TableFooter` 吸底表尾与 `.bulk-bar` 批量条；[`TableParts.tsx`](../../apps/web/src/components/table/TableParts.tsx) 的共享表格原语 |
+| 复用原语 | `.data-table`、`.table-footer`、`.table-footer-structured`、`.table-footer-sticky`、`.table-footer-main`、`.table-footer-actions`、`.domains-table-footer`、`.accounts-table-footer`、`.bulk-bar`、`.bulk-count`/`.bulk-actions`、`.page-with-bulk`、`.pagination`/`.page-btn`/`.page-size`；各页面原有分页回调、URL 参数与每页条数选择器保持原样 |
+| 新增共享层 | [`TableFooter.tsx`](../../apps/web/src/components/table/TableFooter.tsx)：吸底分页表尾容器（`summary`、可选 `pageSize`、`pagination`、可选 `scrollbar`、`footerRef`、`sticky`）；[`TablePagination.tsx`](../../apps/web/src/components/table/TablePagination.tsx) + [`pagination.ts`](../../apps/web/src/lib/pagination.ts) 统一分页组件与页码项算法；[`use-sticky-footer-height.ts`](../../apps/web/src/lib/use-sticky-footer-height.ts) 测量吸底表尾高度并写入 `--sticky-footer-height`；`.table-card .bulk-bar` 的卡内 sticky 停靠样式 |
+| 与参考实现的差异 | 分页从固定 5 页窗口改为首尾页常驻 + 中间省略号 + 页码跳转输入；批量条从页面级 fixed 改为放入 `.table-card` 内、位于吸底表尾之前，随表格卡片滚动并在底部停在吸底表尾上方；30 天内仅靠页面级 fixed 会让短表重叠或滚动到底部时顺序翻转；表尾抽成共享 `TableFooter` 后延续到批次历史、批次逐域名明细与 WHOIS 查询历史 |
 
 ## 目标与用户结果
 
@@ -23,7 +22,7 @@
 
 - 不改变服务端分页、排序、筛选、导出与 `GET /api/v1/domains/facets` 契约；不移除服务端/共享层 `expiry` 多值参数。
 - 不改变列宽、列顺序拖动、行选择/跨页保留、批量动作权限与确认弹窗、右键菜单、详情抽屉、窄屏卡片字段或移动端断点。
-- 不把批量条改成新的底部工具栏或追加更多批量操作；不改变无批量条页面（如账号配置弹窗、只读账单列表）的表格行为。
+- 不把批量条改成新的底部工具栏或追加更多批量操作；不改动 NS 向导候选选择器、OpenProvider 账单弹窗等内部滚动区/弹窗子表的既有流内表尾。
 
 ## 交互与实现规格
 
@@ -33,6 +32,24 @@
 - 统一结构：`上一页` + 页码/省略号 + `下一页` + `跳至 [input] / N 页 [跳转]`；当前页按钮 `aria-current="page"`，禁用态由 `disabled`（如账单弹窗加载中）统一控制。
 - 跳转输入接受整数，回车或点击“跳转”提交；非数字/空输入恢复当前页，`<1` 夹取到 1，`>total` 夹取到 `total`；页码变化后输入框与当前页同步。
 - 应用范围：域名表、账号表、名称服务器批次历史、批次详情逐域名结果、NS 候选域名、注册局查询历史、OpenProvider 账单弹窗；原 5 页窗口实现全部移除。
+
+### 共享表尾组件
+
+- 新增 `TableFooter`（[`TableFooter.tsx`](../../apps/web/src/components/table/TableFooter.tsx)）作为页面级分页表的统一配套组件：`summary` 范围统计 + 可选 `pageSize` 每页条数 + `pagination` 分页器 + 可选 `scrollbar` 槽位组合在 `.table-footer-main`，输出 `.table-footer.table-footer-structured.table-footer-sticky` 与 `.table-footer-actions`。
+- `.table-footer-sticky` 统一提供 `position: sticky; bottom: 0`、不透明背景与阴影，`.table-footer-main` 提供 `padding: 10px 16px max(10px, env(safe-area-inset-bottom))`；`.table-footer` 基础样式保留给 NS 向导候选选择器与 OpenProvider 账单弹窗的流内表尾，不强制吸底。页面级 `TableFooter` 的 `.table-card` 使用 `overflow: clip` 避免破坏 sticky。
+- `TableFooter` 在表卡片顶部尚未进入视口底部（预留表尾与表头高度）前不追加 `.table-footer-sticky`：表卡片整块位于视口下方时，`sticky bottom: 0` 会被约束到卡片顶部而遮挡表头，`IntersectionObserver`（rootMargin 扣除表尾与表头高度）在卡片进入可吸底区域后启用，离开视口后关闭；`useStickyFooterHeight` 同时观察表尾 class/style 变化更新高度，保证批量条停靠不丢失。
+- `footerRef` 传给 `useStickyFooterHeight` 供批量条停靠；域名/账号保留既有 `domains-table-footer` / `accounts-table-footer` class、域名 ≥801px 吸底规则与 toast 偏移；批次历史、批次逐域名明细、WHOIS 查询历史无需批量条高度钩子，直接使用共享表尾的 sticky 定位。其他页面的 Toast 通过 `body:has(.table-footer-sticky) .toast-region` 上移，避免遮住表尾。
+
+表尾吸底启用与高度同步机制：
+
+```mermaid
+flowchart TB
+  A["TableFooter 挂载<br/>读取父表卡片与表头高度"] --> B["IntersectionObserver<br/>rootMargin 扣除表尾与表头"]
+  B --> C{"表卡片与可吸底区域相交?"}
+  C -->|否| D["保持流内 static<br/>不夹到卡片顶部"]
+  C -->|是| E["追加 table-footer-sticky<br/>sticky bottom: 0"]
+  E --> F["MutationObserver 重算<br/>--sticky-footer-height"]
+```
 
 ### 批量条停靠
 
@@ -84,3 +101,4 @@ flowchart TB
 - 隔离实例（独立数据目录、`127.0.0.1:8770`、免密，仅作测试且已停止）：33/33 项通过，覆盖域名表 32 页首尾页/省略号/跳转 15/越界 999 夹取末页/非法输入恢复当前页、到期漏斗移除与窄屏 4 组面板、`/domains?expiry=30d` chip 可移除；账号表 `pageSize=10` 5 页分页与短表/长表批量条停靠；域名 1280/390 与账号 1280/390 无横向溢出，滚动到底部与卡片视图批量条位于表尾上方且不重叠。
 - 实际入口 `http://127.0.0.1:8765/` 保模式重启加载最新构建（`mode=lan`、`bindHost=0.0.0.0`、`port=8765`、`authMode=password`、`buildChanged=false`，隐藏窗口进程 `MainWindowHandle=0`）：登录态页面 `1142×954` 实测 4 个列筛选漏斗、无到期漏斗、分页 `1 2 3 4 5 … 32` 与跳转第 15 页显示 `1 … 14 15 16 … 32`、首页/末页可点；勾选后批量条位于表卡片内、吸底表尾保持 `bottom=954=视口高度`、批量条下缘 `893 ≤ 905` 无重叠；账号页与 `pageSize=10` 5 页分页、390 视口卡片筛选 4 组与批量条可见且 `docW=380≤390`；`/domains?expiry=30d` 显示可移除“到期时间：30 天内”chip，移除后 4 个漏斗恢复；页面会话控制台无错误（仅浏览器扩展 info），服务端日志无 error，原 `lan/password` 模式与端口保持不变。
 - 证据目录（仓库外）：`C:/Users/Administrator/AppData/Local/Temp/opencode/dd-table-pagination-evidence/`（隔离脚本 `check_iso.py`、`results.json`、1280/390 截图及实际入口截图 `actual-8765-desktop-bulk.png`）。
+- 2026-12-25 共享 `TableFooter` 统一验证：`pnpm typecheck`、`pnpm test`（shared 72、server 471+2 skipped、desktop 21、web 27 文件/129 项、ops 30、windows 5、electron 6）、`pnpm build`（首屏 372.02 kB minified / 114.56 kB gzip，预算通过）与改动文件 Biome 通过；`apps/web/test/table-footer.test.ts` 覆盖共享表尾结构、可选滚动条/分页/每页条数槽位与 `sticky={false}`。实际入口 `http://127.0.0.1:8765/` 保模式重启（`mode=lan`、`bindHost=0.0.0.0`、`port=8765`、`authMode=password`、`buildChanged=false`，进程 `MainWindowHandle=0`）：1280×900 实测域名、账号、批次历史、批次逐域名明细与 WHOIS 历史表尾均复用 `TableFooter`，进入可吸底区域后计算样式为 `sticky`、`bottom: 0`、白色不透明背景；滚动到中部贴视口底部，滚到页面底部归位且最后一行位于表尾上方（如账号表尾 956×67 贴底 900、末行底 754 等于表尾顶 754；域名表尾 956×67 贴底 900；批次历史表尾 956×49 贴底 900；1280×520 下 WHOIS 历史表尾 956×49 贴底 520）。390×844 实测账号表尾 354×98、批次历史 354×80、批次明细 354×49、WHOIS 历史 354×80，分页与每页条数可达且页面无横向溢出；账号与批次明细表卡片整块位于视口下方时表尾保持流内 static（账号初始表尾位于卡片底部 3251，不遮挡表头），滚动进入可吸底区域后才切换 sticky（账号滚至 400 时表尾 746–844、`--sticky-footer-height=99px`、表头 611–651 位于表尾上方）；域名 ≤800px 卡片视图表尾保持既有 static；NS 向导候选选择器与 OpenProvider 账单弹窗表尾计算样式仍为 `static`。顺带修复批次明细 390 既有 `.section-head > .toolbar-count` 目标 NS 长文本横向溢出（`docWidths` 由 394 降至 380）。控制台错误 0，服务端日志无 5xx/level 50/60；截图与记录见仓库外 `dd-table-footer/`。

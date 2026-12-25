@@ -9,9 +9,9 @@
 | 项 | 内容 |
 | --- | --- |
 | 参考实现 | [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 与 [`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx) 的 `.table-card` / `.table-scroll` / 吸底 `.table-footer` / `.bulk-bar`；[`TablePagination.tsx`](../../apps/web/src/components/table/TablePagination.tsx) 的共享表格原语接入方式 |
-| 复用原语 | `.data-table`、`.table-scroll`（`overflow-x: auto`、`tabIndex={0}`、可访问名称）、`.table-card`、`.table-footer`、`.domains-table-footer` / `.accounts-table-footer` 吸底定位、`useStickyFooterHeight` 写入的 `--sticky-footer-height`、`.table-card .bulk-bar` 停靠偏移、`.table-footer` 的既有文字/分页/每页条数结构 |
-| 新增共享层 | [`TableScrollbar.tsx`](../../apps/web/src/components/table/TableScrollbar.tsx)：接收横向滚动容器 ref，测量 `scrollWidth/clientWidth`，仅在溢出时显示，并与滚动容器双向同步 `scrollLeft`；样式 `.table-scrollbar` / `.table-scrollbar-track` / `.table-scrollbar-spacer`、表尾两行布局 `.table-footer-main` |
-| 与参考实现的差异 | 吸底表尾内部增加顶部横向滚动条行（视觉上位于分页控件上方）；`DomainsPage` 与 `AccountsPage` 表尾内容改为 `.table-footer-main` 包裹；隐藏这两张主表 `.table-scroll` 的原生横向条，仅保留代理条；其他表格与弹窗子表不变 |
+| 复用原语 | `.data-table`、`.table-scroll`（`overflow-x: auto`、`tabIndex={0}`、可访问名称）、`.table-card`、`TableFooter` 的 `scrollbar` 槽位、`.table-footer`、`.domains-table-footer` / `.accounts-table-footer`、`useStickyFooterHeight` 写入的 `--sticky-footer-height`、`.table-card .bulk-bar` 停靠偏移、`.table-footer-main` 的既有文字/分页/每页条数结构 |
+| 新增共享层 | [`TableScrollbar.tsx`](../../apps/web/src/components/table/TableScrollbar.tsx)：接收横向滚动容器 ref，测量 `scrollWidth/clientWidth`，仅在溢出时显示，并与滚动容器双向同步 `scrollLeft`；样式 `.table-scrollbar` / `.table-scrollbar-track` / `.table-scrollbar-spacer`、`TableFooter` 的顶部 `scrollbar` 槽位与 `.table-footer-main` |
+| 与参考实现的差异 | 吸底表尾内部增加顶部横向滚动条行（视觉上位于分页控件上方）；`DomainsPage` 与 `AccountsPage` 通过 `TableFooter` 的 `scrollbar` 槽位渲染代理条；隐藏这两张主表 `.table-scroll` 的原生横向条，仅保留代理条；其他表格与弹窗子表不变 |
 
 ## 目标与用户结果
 
@@ -35,7 +35,7 @@
 
 - `DomainTable` 的 `<section className="table-scroll domains-table-scroll">` 与 `AccountsPage` 的账号表 `<section className="table-scroll">` 接收父页面传入的 `scrollRef`。
 - 页面在吸底 `.table-footer` 内、原底栏内容之前渲染共享 `<TableScrollbar targetRef={scrollRef} label="..." />`；原底栏内容放入 `.table-footer-main`，保留原有文字、每页条数选择与 `TablePagination`。
-- `.domains-table-footer` / `.accounts-table-footer` 改为上下结构：滚动条行在上，底栏内容行在下；整块仍由既有 `position: sticky; bottom: 0` 吸底，`useStickyFooterHeight` 测量到的高度自动包含滚动条行，`.table-card .bulk-bar` 的 `bottom: calc(var(--sticky-footer-height) + 12px)` 无需新变量即可停靠在滚动条上方。
+- `.domains-table-footer` / `.accounts-table-footer` 改为由 `TableFooter` 组合：滚动条行在上（`scrollbar` 槽位），底栏内容行在下（`.table-footer-main`）；整块仍由 `.table-footer-sticky` 的 `position: sticky; bottom: 0` 吸底，`useStickyFooterHeight` 测量到的高度自动包含滚动条行，`.table-card .bulk-bar` 的 `bottom: calc(var(--sticky-footer-height) + 12px)` 无需新变量即可停靠在滚动条上方。
 - 仅对 `.domains-table-card .table-scroll` 与 `.accounts-table-card .table-scroll` 隐藏原生横向条（保留 `overflow-x: auto`），避免页面底部出现两条滚动条。
 
 ### 显隐与同步

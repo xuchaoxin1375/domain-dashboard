@@ -11,6 +11,7 @@ import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
+import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import { formatClockTime, formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -380,34 +381,27 @@ export function NameserverBatchesPage() {
               </tbody>
             </table>
           </section>
-          <div className="table-footer">
-            <span>
-              第 {start}–{Math.min(page * pageSize, total)} 条，共 {total.toLocaleString("zh-CN")}{" "}
-              个批次
-            </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <label className="page-size">
-                每页
-                <select
-                  className="select"
-                  value={pageSize}
-                  onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
-                >
-                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
+          <TableFooter
+            summary={
+              <>
+                第 {start}–{Math.min(page * pageSize, total)} 条，共 {total.toLocaleString("zh-CN")}{" "}
+                个批次
+              </>
+            }
+            pageSize={{
+              value: pageSize,
+              options: LIST_PAGE_SIZE_OPTIONS,
+              onChange: (size) => updateParams({ pageSize: String(size), page: "1" }),
+            }}
+            pagination={
               <TablePagination
                 page={page}
                 totalPages={totalPages}
                 label="批次历史分页"
                 onPageChange={(next) => updateParams({ page: String(next) })}
               />
-            </div>
-          </div>
+            }
+          />
         </div>
       )}
 

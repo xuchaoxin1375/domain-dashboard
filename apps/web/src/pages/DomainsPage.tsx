@@ -61,6 +61,7 @@ import {
   FilterGroupTabsPanel,
 } from "../components/table/FilterGroupTabsPanel.js";
 import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js";
+import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
 import { accountDataLabel } from "../lib/accounts.js";
@@ -1162,37 +1163,30 @@ export function DomainsPage() {
           scrollRef={tableScrollRef}
         />
         {bulkBar}
-        <div className="table-footer domains-table-footer" ref={setStickyFooterElement}>
-          <TableScrollbar targetRef={tableScrollRef} label="横向滚动域名列表" />
-          <div className="table-footer-main">
-            <span>
+        <TableFooter
+          className="domains-table-footer"
+          footerRef={setStickyFooterElement}
+          scrollbar={<TableScrollbar targetRef={tableScrollRef} label="横向滚动域名列表" />}
+          summary={
+            <>
               第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}
               {viewTotal.toLocaleString("zh-CN")} 个{selectedOnly ? "已选域名" : "域名"}
-            </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <label className="page-size">
-                每页
-                <select
-                  className="select"
-                  value={pageSize}
-                  onChange={(event) => updateParams({ pageSize: event.target.value, page: "1" })}
-                >
-                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <TablePagination
-                page={page}
-                totalPages={totalPages}
-                label="分页"
-                onPageChange={(next) => updateParams({ page: String(next) })}
-              />
-            </div>
-          </div>
-        </div>
+            </>
+          }
+          pageSize={{
+            value: pageSize,
+            options: LIST_PAGE_SIZE_OPTIONS,
+            onChange: (size) => updateParams({ pageSize: String(size), page: "1" }),
+          }}
+          pagination={
+            <TablePagination
+              page={page}
+              totalPages={totalPages}
+              label="分页"
+              onPageChange={(next) => updateParams({ page: String(next) })}
+            />
+          }
+        />
       </div>
       {columnFilter && activeColumnFilterMeta && activeColumnFilterState ? (
         <ColumnFilterPopover

@@ -23,6 +23,7 @@ import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ColumnResizer } from "../components/table/ColumnResizer.js";
+import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import {
   FillerBodyCell,
@@ -890,38 +891,31 @@ export function NameserverBatchPage() {
               </tbody>
             </table>
           </section>
-          <div className="table-footer">
-            <span>
-              第 {resultPageSafe} / {resultTotalPages} 页
-            </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <label className="page-size">
-                每页
-                <select
-                  className="select"
-                  value={resultPageSize}
-                  onChange={(event) => {
-                    const next = parseListPageSize(event.target.value);
-                    if (!next) return;
-                    setResultPageSizeOverride(next);
-                    setResultPage(1);
-                  }}
-                >
-                  {LIST_PAGE_SIZE_OPTIONS.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
+          <TableFooter
+            summary={
+              <>
+                第 {resultPageSafe} / {resultTotalPages} 页
+              </>
+            }
+            pageSize={{
+              value: resultPageSize,
+              options: LIST_PAGE_SIZE_OPTIONS,
+              onChange: (size) => {
+                const next = parseListPageSize(String(size));
+                if (!next) return;
+                setResultPageSizeOverride(next);
+                setResultPage(1);
+              },
+            }}
+            pagination={
               <TablePagination
                 page={resultPageSafe}
                 totalPages={resultTotalPages}
                 label="逐域名处理明细分页"
                 onPageChange={setResultPage}
               />
-            </div>
-          </div>
+            }
+          />
         </div>
       )}
 

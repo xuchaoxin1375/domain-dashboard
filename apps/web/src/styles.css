@@ -1007,6 +1007,14 @@ body.sidebar-collapsed .main {
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.section-head > .toolbar-count {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .section-title {
@@ -4215,10 +4223,6 @@ body.popover-resizing {
   border: 1px solid var(--c-border);
   border-radius: var(--radius-md);
   box-shadow: var(--elev-1);
-  overflow: hidden;
-}
-
-.domains-table-card {
   overflow: clip;
 }
 
@@ -4832,24 +4836,18 @@ body.col-reordering * {
   flex-wrap: wrap;
 }
 
-.accounts-table-card {
-  overflow: clip;
+/* Shared sticky table footer: range summary, page size and pagination in one footer. */
+.table-footer.table-footer-structured {
+  display: block;
+  padding: 0;
 }
 
-.accounts-table-footer {
+.table-footer-sticky {
   position: sticky;
   bottom: 0;
   z-index: 6;
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
   background: var(--c-surface);
   box-shadow: 0 -10px 24px -18px rgba(16, 20, 24, 0.35);
-}
-
-/* Sticky-table footer with the proxy horizontal scrollbar row above the pagination row. */
-.table-footer.domains-table-footer,
-.table-footer.accounts-table-footer {
-  display: block;
-  padding: 0;
 }
 
 .table-footer-main {
@@ -4857,12 +4855,24 @@ body.col-reordering * {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 10px 16px max(10px, env(safe-area-inset-bottom));
   flex-wrap: wrap;
 }
 
-.accounts-table-footer .table-footer-main {
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
+.table-footer-summary {
+  min-width: 0;
+}
+
+.table-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+body:has(.table-footer-sticky) .toast-region {
+  bottom: 84px;
 }
 
 /* The proxy scrollbar lives in the sticky footer; hide the native bar on these two tables. */
@@ -5136,18 +5146,6 @@ body.sidebar-collapsed .bulk-bar {
 }
 
 @media (min-width: 801px) {
-  .domains-table-card {
-    overflow: clip;
-  }
-
-  .domains-table-footer {
-    position: sticky;
-    bottom: 0;
-    z-index: 6;
-    background: var(--c-surface);
-    box-shadow: 0 -8px 16px -14px rgba(16, 20, 24, 0.3);
-  }
-
   body:has(.domains-table-footer) .toast-region,
   body:has(.accounts-table-footer) .toast-region {
     bottom: 84px;
@@ -5178,6 +5176,11 @@ body.sidebar-collapsed .bulk-bar {
 }
 
 @media (max-width: 800px) {
+  .table-footer.domains-table-footer.table-footer-sticky {
+    position: static;
+    box-shadow: none;
+  }
+
   .domains-table-scroll {
     display: none;
   }
