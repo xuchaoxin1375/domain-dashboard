@@ -874,7 +874,7 @@ interface OpenproviderBillingList<T> {
 
 - `sync.skipFreshMinutes`：全量刷新跳过最近 N 分钟内已成功同步账号的阈值，`0–1440` 的整数，默认 `0`（不跳过）。
 - `domains.ignoreAuthFailedAccounts`：是否在默认口径中忽略账号认证失败(`PROVIDER_AUTH`)账号及其全部域名，布尔值，默认 `true`（忽略）。开启时省略 `bucket` 的列表/统计/导出默认使用 `active` 口径；关闭后默认口径为 `all`(全部本地域名)。显式传入 `bucket` 时始终覆盖默认口径。
-- `lists.defaultPageSize`：WebUI 所有分页列表的默认每页条数，仅接受整数 `10`、`20`、`50`、`100`，默认 `50`。作用于域名、账号、批次历史、批次逐域名结果、NS 候选域名、注册局查询历史与 OpenProvider 账单弹窗；单次在列表底部切换“每页”或 URL 显式 `pageSize` 只覆盖当次查看，不修改该设置。直接调用列表 API 且完全省略 `pageSize` 时的默认值仍按各接口契约执行（如 `GET /domains` 默认 25、最大 200；批次历史与注册局查询历史默认 20、最大 100）。
+- `lists.defaultPageSize`：WebUI 所有分页列表的默认每页条数，仅接受整数 `10`、`20`、`50`、`100`，默认 `50`。作用于域名、账号、批次历史、批次逐域名结果、NS 候选域名、注册局查询历史与注册局查询结果表（批量查询与历史详情本地分页）、OpenProvider 账单弹窗；单次在列表底部切换“每页”或 URL 显式 `pageSize` 只覆盖当次查看，不修改该设置。直接调用列表 API 且完全省略 `pageSize` 时的默认值仍按各接口契约执行（如 `GET /domains` 默认 25、最大 200；批次历史与注册局查询历史默认 20、最大 100）。
 - `whois.concurrency`：注册局批量查询全局并发数，仅接受 `1–32` 的整数，默认 `2`。新建批量查询任务时读取一次并固化到任务快照 `WhoisJob.concurrency`；运行中任务、重试与历史记录沿用任务创建时的并发数，之后修改设置只影响新建任务。
 - `accounts.directory`：账号凭据配置文件目录，字符串（1–4096 字符）。未保存时返回 `DD_ACCOUNTS_DIR` 或默认目录；保存值优先，相对路径按仓库根目录解析，支持 `~` 展开。
 - `accounts.prefillMissingProfileFromConfig`：读取账号列表、账号导出或域名导出前是否尝试从配置目录 CSV 补全缺失（`null`）的资料字段，布尔值，默认 `true`。关闭后不再读取配置补全，已保存资料与来源保留；重新开启后下一次读取补全仍缺失字段。详见[账号资料配置预填充与来源标记设计](account-profile-config-prefill.md)。
@@ -1925,11 +1925,11 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 
 ### `POST /whois/jobs/:id/retry`
 
-仅将 `failed` 与 `timeout` 项重置为 `queued`、清空其 `startedAt` 并绕过缓存重新查询，沿用任务创建时的 `concurrency`；任务运行中返回 `409 WHOIS_JOB_RUNNING`，没有可重试项返回 `409 NO_RETRYABLE_ITEMS`，成功返回 `202 WhoisJob` 并同步更新历史记录。
+请求体可省略、为 `{}` 或 `{ "domains": [...] }`（1–500 个去重/非空字符串，每项 1–300 字符，trim 后严格校验）；省略 `domains` 时仅将全部 `failed` 与 `timeout` 项重置为 `queued`、清空其 `startedAt` 并绕过缓存重新查询。提供 `domains` 时只处理所列域名：任一域不属于当前任务返回 `400 VALIDATION_ERROR`；任一域存在但不是 `failed`/`timeout` 返回 `409 NO_RETRYABLE_ITEMS`（“仅失败或超时的域名可以重试。”）且不修改任何项；全部合法时仅重置这些项并返回 `202 WhoisJob`。所有成功重试沿用任务创建时的 `concurrency`，任务运行中返回 `409 WHOIS_JOB_RUNNING`，没有可重试项返回 `409 NO_RETRYABLE_ITEMS`，并同步更新历史记录。
 
 ### `GET /whois/jobs/:id/export.csv`
 
-任务运行中返回 `409 WHOIS_JOB_RUNNING`；完成后导出 `text/csv; charset=utf-8`(带 UTF-8 BOM)，文件名 `domain-dashboard_whois_YYYY-MM-DD_HHmm.csv`。列含域名、状态、来源、顶级域、注册局、经销商、注册商、IANA ID、注册商网站/邮箱/电话/地址、状态码与状态说明、注册/更新/到期/删除时间、转移锁、名称服务器与 IP、DNSSEC 与 DS 记录、隐私、滥用邮箱、WHOIS 服务器、RDAP 服务器、查询尝试路径摘要、错误码、错误说明、警告、查询时间、耗时与缓存标记，不含原始响应；外部文本做 CSV 转义与公式注入防护。
+可选重复查询参数 `domain`（`?domain=a.com&domain=b.com`，1–500 个 trim 后 1–300 字符，空项/重复项归一，严格拒绝未知查询参数）；提供时任一域不属于当前任务返回 `400 VALIDATION_ERROR`，合法时仅导出所列域名并按任务 `items` 原始顺序输出；省略或归一为空时导出全部任务结果。任务运行中返回 `409 WHOIS_JOB_RUNNING`；完成后导出 `text/csv; charset=utf-8`(带 UTF-8 BOM)，文件名 `domain-dashboard_whois_YYYY-MM-DD_HHmm.csv`。列含域名、状态、来源、顶级域、注册局、经销商、注册商、IANA ID、注册商网站/邮箱/电话/地址、状态码与状态说明、注册/更新/到期/删除时间、转移锁、名称服务器与 IP、DNSSEC 与 DS 记录、隐私、滥用邮箱、WHOIS 服务器、RDAP 服务器、查询尝试路径摘要、错误码、错误说明、警告、查询时间、耗时与缓存标记，不含原始响应；外部文本做 CSV 转义与公式注入防护。
 
 ### `GET /whois/history`
 
@@ -1985,7 +1985,7 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 
 ### `GET /whois/history/:id/export.csv`
 
-导出历史任务全部结果，列、UTF-8 BOM、公式注入防护、`Content-Type` 与文件名 `domain-dashboard_whois_YYYY-MM-DD_HHmm.csv` 与 `/whois/jobs/:id/export.csv` 一致；不存在返回 `404 NOT_FOUND`；任务仍为 `running` 返回 `409 WHOIS_JOB_RUNNING`。
+支持与 `/whois/jobs/:id/export.csv` 相同的可选重复 `domain` 查询参数（提供时按任务原始顺序导出所选子集，缺省或空导出全部，未知域 `400 VALIDATION_ERROR`，未知查询参数 `400 VALIDATION_ERROR`）；列、UTF-8 BOM、公式注入防护、`Content-Type` 与文件名 `domain-dashboard_whois_YYYY-MM-DD_HHmm.csv` 与 `/whois/jobs/:id/export.csv` 一致；不存在返回 `404 NOT_FOUND`；任务仍为 `running` 返回 `409 WHOIS_JOB_RUNNING`。
 
 ### `WhoisLookupResult` 与 `WhoisBatchItem`
 

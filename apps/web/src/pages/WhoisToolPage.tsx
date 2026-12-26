@@ -1,7 +1,6 @@
 import {
   MAX_WHOIS_BATCH,
   type WhoisBatchItem,
-  type WhoisItemStatus,
   type WhoisLookupResult,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,7 +22,6 @@ import {
   useWhoisJob,
   useWhoisLookup,
 } from "../api/queries.js";
-import { DisplayPanel } from "../components/DisplayPanel.js";
 import { LineNumberedTextarea } from "../components/LineNumberedTextarea.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
@@ -31,28 +29,13 @@ import { WhoisDetailDrawer } from "../components/WhoisDetailDrawer.js";
 import { WhoisDetails } from "../components/WhoisDetails.js";
 import { WhoisHistoryPanel } from "../components/WhoisHistoryPanel.js";
 import { WhoisJobProgress } from "../components/WhoisJobProgress.js";
-import { WhoisResultTable } from "../components/WhoisResultTable.js";
-import { WHOIS_STATUS_LABELS } from "../components/WhoisStatusBadge.js";
+import { WhoisResultPanel } from "../components/WhoisResultPanel.js";
 import { Icon } from "../lib/icons.js";
-import {
-  useWhoisResultTablePrefs,
-  WHOIS_OPTIONAL_COLUMNS,
-  WHOIS_RESULT_COLUMNS,
-} from "../lib/table-prefs.js";
+import { useWhoisResultTablePrefs } from "../lib/table-prefs.js";
 
 type Mode = "batch" | "single" | "history";
 type View = "compose" | "job";
-type StatusFilter = "all" | WhoisItemStatus;
 const MODES: Mode[] = ["batch", "single", "history"];
-
-const FILTER_VALUES: StatusFilter[] = [
-  "all",
-  "registered",
-  "not_registered",
-  "timeout",
-  "failed",
-  "invalid",
-];
 
 function parseDomainLines(value: string): string[] {
   return value
@@ -63,10 +46,6 @@ function parseDomainLines(value: string): string[] {
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
-}
-
-function filterLabel(value: StatusFilter): string {
-  return value === "all" ? "全部" : WHOIS_STATUS_LABELS[value];
 }
 
 function activeJobIdFromError(error: ApiError): string | null {
@@ -476,9 +455,6 @@ function BatchWhoisPanel({
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [displayOpen, setDisplayOpen] = useState(false);
-  const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const prefs = useWhoisResultTablePrefs();
 
   const currentQuery = useCurrentWhoisJob(true);
@@ -504,8 +480,6 @@ function BatchWhoisPanel({
     setJobId(null);
     setFormError(null);
     setNotice(null);
-    setStatusFilter("all");
-    setDisplayOpen(false);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
   }, [composeNonce]);
 
@@ -530,7 +504,6 @@ function BatchWhoisPanel({
     if (jobQuery.error instanceof ApiError && jobQuery.error.code === "NOT_FOUND") {
       setView("compose");
       setJobId(null);
-      setStatusFilter("all");
       setNotice("任务已失效，可能服务已重启或已有新任务替换。请重新创建查询。");
       void queryClient.invalidateQueries({ queryKey: ["whois-job-current"] });
     }
@@ -555,15 +528,12 @@ function BatchWhoisPanel({
       queryClient.setQueryData(["whois-job", created.id], created);
       queryClient.setQueryData(["whois-job-current"], { job: created });
       setJobId(created.id);
-      setStatusFilter("all");
-      setDisplayOpen(false);
       setView("job");
     } catch (error) {
       const activeId = error instanceof ApiError ? activeJobIdFromError(error) : null;
       if (activeId) {
         setFormError(null);
         setJobId(activeId);
-        setStatusFilter("all");
         setView("job");
         setNotice("已有注册局查询任务进行中，已切换到当前任务。");
         void queryClient.invalidateQueries({ queryKey: ["whois-job-current"] });
@@ -577,10 +547,9 @@ function BatchWhoisPanel({
     if (!job || retryMutation.isPending) return;
     setNotice(null);
     try {
-      const updated = await retryMutation.mutateAsync(job.id);
+      const updated = await retryMutation.mutateAsync({ id: job.id });
       queryClient.setQueryData(["whois-job", updated.id], updated);
       queryClient.setQueryData(["whois-job-current"], { job: updated });
-      setStatusFilter("all");
       notify("ok", "已开始重试失败项", "仅重新查询失败与超时的域名。");
     } catch (error) {
       notify("bad", "重试失败", errorMessage(error, "请稍后重试。"));
@@ -588,10 +557,25 @@ function BatchWhoisPanel({
     }
   }
 
-  async function exportCsv() {
+  async function retrySelected(domains: string[]) {
+    if (!job || retryMutation.isPending) throw new Error("WHOIS retry is pending");
+    setNotice(null);
+    try {
+      const updated = await retryMutation.mutateAsync({ id: job.id, domains });
+      queryClient.setQueryData(["whois-job", updated.id], updated);
+      queryClient.setQueryData(["whois-job-current"], { job: updated });
+      notify("ok", "已开始重试所选域名", `仅重新查询所选的 ${domains.length} 个失败或超时域名。`);
+    } catch (error) {
+      notify("bad", "重试失败", errorMessage(error, "请稍后重试。"));
+      void jobQuery.refetch();
+      throw error;
+    }
+  }
+
+  async function exportCsv(domains?: string[]) {
     if (!job || exportMutation.isPending) return;
     try {
-      const { filename } = await exportMutation.mutateAsync(job.id);
+      const { filename } = await exportMutation.mutateAsync({ id: job.id, domains });
       notify("ok", "已导出注册局查询结果", filename);
     } catch (error) {
       notify("bad", "导出失败", errorMessage(error, "请稍后重试。"));
@@ -607,15 +591,12 @@ function BatchWhoisPanel({
     onDraftChange("");
     setFormError(null);
     setNotice(null);
-    setStatusFilter("all");
-    setDisplayOpen(false);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
   }
 
   function showLatestResult() {
     if (!latestCompletedJob) return;
     setNotice(null);
-    setStatusFilter("all");
     queryClient.setQueryData(["whois-job", latestCompletedJob.id], latestCompletedJob);
     setJobId(latestCompletedJob.id);
     setView("job");
@@ -624,26 +605,6 @@ function BatchWhoisPanel({
   const retryableCount = job
     ? job.items.filter((item) => item.status === "failed" || item.status === "timeout").length
     : 0;
-  const filterCounts = useMemo(() => {
-    const counts: Record<StatusFilter, number> = {
-      all: job?.items.length ?? 0,
-      queued: 0,
-      running: 0,
-      registered: 0,
-      not_registered: 0,
-      invalid: 0,
-      timeout: 0,
-      failed: 0,
-    };
-    for (const item of job?.items ?? []) counts[item.status] += 1;
-    return counts;
-  }, [job]);
-  const filteredItems = useMemo(() => {
-    if (!job) return [];
-    return statusFilter === "all"
-      ? job.items
-      : job.items.filter((item) => item.status === statusFilter);
-  }, [job, statusFilter]);
 
   if (view === "compose") {
     return (
@@ -777,36 +738,6 @@ function BatchWhoisPanel({
 
           <div className="toolbar-card" style={{ marginBottom: 0 }}>
             <div className="toolbar">
-              <label className="bucket-select">
-                <span className="sr-only">按状态筛选注册局查询结果</span>
-                <select
-                  className="select"
-                  aria-label="按状态筛选注册局查询结果"
-                  value={statusFilter}
-                  onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-                  style={{ width: 180 }}
-                >
-                  {FILTER_VALUES.map((value) => (
-                    <option key={value} value={value}>
-                      {filterLabel(value)}（{filterCounts[value]}）
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <span className="field-help">
-                共 {job.summary.total} 条，当前显示 {filteredItems.length} 条
-              </span>
-              <button
-                ref={displayTriggerRef}
-                className="btn btn-secondary"
-                type="button"
-                aria-haspopup="dialog"
-                aria-expanded={displayOpen}
-                onClick={() => setDisplayOpen((value) => !value)}
-              >
-                <Icon name="columns" size={15} /> 显示选项
-              </button>
-              <div className="toolbar-spacer" />
               {job.status === "completed" && retryableCount > 0 ? (
                 <button
                   className="btn btn-secondary"
@@ -814,9 +745,10 @@ function BatchWhoisPanel({
                   disabled={retryMutation.isPending}
                   onClick={() => void retryJob()}
                 >
-                  <Icon name="refresh" size={14} /> 重试失败项（{retryableCount}）
+                  <Icon name="refresh" size={14} /> 重试全部失败/超时项（{retryableCount}）
                 </button>
               ) : null}
+              <div className="toolbar-spacer" />
               <button
                 className="btn btn-secondary"
                 type="button"
@@ -833,8 +765,12 @@ function BatchWhoisPanel({
                 title={running ? "任务完成后才能导出 CSV" : undefined}
                 onClick={() => void exportCsv()}
               >
-                <Icon name="fileDown" size={14} />{" "}
-                {exportMutation.isPending ? "正在导出…" : "导出 CSV"}
+                <Icon
+                  name={exportMutation.isPending ? "loader" : "fileDown"}
+                  size={14}
+                  className={exportMutation.isPending ? "spin" : undefined}
+                />
+                {exportMutation.isPending ? "正在导出…" : "导出全部 CSV"}
               </button>
             </div>
             {running ? (
@@ -842,38 +778,22 @@ function BatchWhoisPanel({
                 任务运行中，完成后可重试失败项、导出 CSV 或新建查询；离开页面不会停止任务。
               </p>
             ) : null}
-            {displayOpen ? (
-              <DisplayPanel
-                prefs={prefs}
-                columns={WHOIS_RESULT_COLUMNS}
-                optionalColumns={WHOIS_OPTIONAL_COLUMNS}
-                anchorRef={displayTriggerRef}
-                onClose={() => setDisplayOpen(false)}
-              />
-            ) : null}
           </div>
 
-          {filteredItems.length === 0 ? (
-            <div className="import-empty">
-              <p>当前筛选没有域名记录。</p>
-              {statusFilter !== "all" ? (
-                <button
-                  className="btn btn-secondary btn-sm"
-                  type="button"
-                  onClick={() => setStatusFilter("all")}
-                >
-                  清除筛选
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            <WhoisResultTable
-              items={filteredItems}
-              prefs={prefs}
-              activeDomain={activeDomain}
-              onOpen={onOpenDetail}
-            />
-          )}
+          <WhoisResultPanel
+            key={job.id}
+            jobKey={job.id}
+            items={job.items}
+            prefs={prefs}
+            activeDomain={activeDomain}
+            onOpen={onOpenDetail}
+            label="注册局批量查询结果"
+            running={running}
+            exporting={exportMutation.isPending}
+            onExportSelected={(domains) => exportCsv(domains)}
+            onRetrySelected={retrySelected}
+            retrying={retryMutation.isPending}
+          />
         </>
       ) : null}
     </div>

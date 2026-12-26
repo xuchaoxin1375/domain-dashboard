@@ -585,7 +585,7 @@ export function useCreateWhoisJob() {
 export function useRetryWhoisJob() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => retryWhoisJob(id),
+    mutationFn: ({ id, domains }: { id: string; domains?: string[] }) => retryWhoisJob(id, domains),
     onSuccess: (job) => {
       queryClient.setQueryData(["whois-job", job.id], job);
       queryClient.setQueryData(["whois-job-current"], { job });
@@ -595,7 +595,8 @@ export function useRetryWhoisJob() {
 
 export function useExportWhoisJob() {
   return useMutation({
-    mutationFn: (id: string) => exportWhoisJobCsv(id),
+    mutationFn: ({ id, domains }: { id: string; domains?: string[] }) =>
+      exportWhoisJobCsv(id, domains),
   });
 }
 
@@ -658,6 +659,7 @@ export function useClearWhoisHistory() {
 
 export function useExportWhoisHistory() {
   return useMutation({
-    mutationFn: (id: string) => exportWhoisHistoryCsv(id),
+    mutationFn: ({ id, domains }: { id: string; domains?: string[] }) =>
+      exportWhoisHistoryCsv(id, domains),
   });
 }

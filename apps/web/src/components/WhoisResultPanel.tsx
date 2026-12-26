@@ -1,0 +1,732 @@
+import { LIST_PAGE_SIZE_OPTIONS, type WhoisBatchItem } from "@domain-dashboard/shared";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { useSettings } from "../api/queries.js";
+import { downloadFilterCountsCsv, type FilterCountsExportPayload } from "../lib/filter-export.js";
+import {
+  normalizeOrderedFilterValues,
+  summarizeFilterValues,
+  toggleOrderedFilterValue,
+} from "../lib/filter-values.js";
+import { Icon } from "../lib/icons.js";
+import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
+import { WHOIS_OPTIONAL_COLUMNS, WHOIS_RESULT_COLUMNS } from "../lib/table-prefs.js";
+import { useMediaQuery } from "../lib/use-media.js";
+import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
+import {
+  countSelectedWhoisInFilter,
+  countWhoisResultSources,
+  countWhoisResultStatuses,
+  DEFAULT_WHOIS_RESULT_FILTERS,
+  filterWhoisResultItems,
+  isWhoisResultFiltered,
+  paginateWhoisResultItems,
+  retryableWhoisSelectedDomains,
+  selectedWhoisDomainsInTaskOrder,
+  WHOIS_COLUMN_FILTER_KEYS,
+  WHOIS_SOURCE_LABELS,
+  WHOIS_SOURCE_VALUES,
+  WHOIS_STATUS_VALUES,
+  type WhoisColumnFilterKey,
+  type WhoisResultFilters,
+  type WhoisSourceValue,
+  type WhoisStatusValue,
+} from "../lib/whois-result.js";
+import { Chip } from "./Chip.js";
+import { DisplayPanel } from "./DisplayPanel.js";
+import { useToast } from "./ToastProvider.js";
+import { type ColumnFilterOption, ColumnFilterPopover } from "./table/ColumnFilterPopover.js";
+import { type FilterGroupTab, FilterGroupTabsPanel } from "./table/FilterGroupTabsPanel.js";
+import { TableFooter } from "./table/TableFooter.js";
+import { TablePagination } from "./table/TablePagination.js";
+import { TableScrollbar } from "./table/TableScrollbar.js";
+import { type WhoisResultPrefsController, WhoisResultTable } from "./WhoisResultTable.js";
+import { WHOIS_STATUS_LABELS } from "./WhoisStatusBadge.js";
+
+const WHOIS_COLUMN_FILTER_LABELS: Record<WhoisColumnFilterKey, string> = {
+  status: "状态",
+  source: "来源",
+};
+
+const WHOIS_COLUMN_FILTER_RESIZE = {
+  storageKey: "domain-dashboard.whois-result-filter-popover-width:column",
+  label: "调整筛选面板宽度",
+  defaultWidth: 320,
+  minWidth: 280,
+  maxWidth: 720,
+};
+
+export interface WhoisResultPanelProps {
+  jobKey: string;
+  items: WhoisBatchItem[];
+  prefs: WhoisResultPrefsController;
+  activeDomain: string | null;
+  onOpen: (item: WhoisBatchItem) => void;
+  label?: string;
+  running: boolean;
+  exporting: boolean;
+  onExportSelected: (domains: string[]) => Promise<void> | void;
+  onRetrySelected?: (domains: string[]) => Promise<void>;
+  retrying?: boolean;
+}
+
+export function WhoisResultPanel({
+  jobKey,
+  items,
+  prefs,
+  activeDomain,
+  onOpen,
+  label = "注册局查询结果",
+  running,
+  exporting,
+  onExportSelected,
+  onRetrySelected,
+  retrying = false,
+}: WhoisResultPanelProps) {
+  const settingsQuery = useSettings();
+  const { notify } = useToast();
+  const isNarrow = useMediaQuery("(max-width: 800px)");
+  const [filters, setFilters] = useState<WhoisResultFilters>({
+    ...DEFAULT_WHOIS_RESULT_FILTERS,
+  });
+  const [queryDraft, setQueryDraft] = useState("");
+  const composingRef = useRef(false);
+  const [page, setPage] = useState(1);
+  const [pageSizeOverride, setPageSizeOverride] = useState<number | null>(null);
+  const [selectedDomains, setSelectedDomains] = useState<Set<string>>(() => new Set());
+  const [displayOpen, setDisplayOpen] = useState(false);
+  const [columnFilter, setColumnFilter] = useState<WhoisColumnFilterKey | null>(null);
+  const [fallbackFilterOpen, setFallbackFilterOpen] = useState(false);
+  const filterAnchorsRef = useRef<Record<WhoisColumnFilterKey, HTMLButtonElement | null>>({
+    status: null,
+    source: null,
+  });
+  const fallbackFilterTriggerRef = useRef<HTMLButtonElement>(null);
+  const displayTriggerRef = useRef<HTMLButtonElement>(null);
+  const scrollRef = useRef<HTMLElement>(null);
+  const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
+  const lastJobKeyRef = useRef(jobKey);
+
+  useEffect(() => {
+    if (lastJobKeyRef.current === jobKey) return;
+    lastJobKeyRef.current = jobKey;
+    setFilters({ ...DEFAULT_WHOIS_RESULT_FILTERS });
+    setQueryDraft("");
+    composingRef.current = false;
+    setPage(1);
+    setPageSizeOverride(null);
+    setSelectedDomains(new Set());
+    setDisplayOpen(false);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+  }, [jobKey]);
+
+  useEffect(() => {
+    if (!isNarrow) setFallbackFilterOpen(false);
+  }, [isNarrow]);
+
+  const statusColumnVisible = prefs.visibleColumns.some((column) => column.key === "status");
+  const sourceColumnVisible = prefs.visibleColumns.some((column) => column.key === "source");
+  useEffect(() => {
+    if (columnFilter === "status" && !statusColumnVisible) setColumnFilter(null);
+    if (columnFilter === "source" && !sourceColumnVisible) setColumnFilter(null);
+  }, [columnFilter, statusColumnVisible, sourceColumnVisible]);
+
+  const defaultPageSize = resolveDefaultListPageSize(settingsQuery.data);
+  const pageSize = pageSizeOverride ?? defaultPageSize;
+  const statusFacetItems = useMemo(
+    () =>
+      filterWhoisResultItems(items, {
+        query: filters.query,
+        statuses: [],
+        sources: filters.sources,
+      }),
+    [items, filters.query, filters.sources],
+  );
+  const sourceFacetItems = useMemo(
+    () =>
+      filterWhoisResultItems(items, {
+        query: filters.query,
+        statuses: filters.statuses,
+        sources: [],
+      }),
+    [items, filters.query, filters.statuses],
+  );
+  const statusCounts = useMemo(
+    () => countWhoisResultStatuses(statusFacetItems),
+    [statusFacetItems],
+  );
+  const sourceCounts = useMemo(() => countWhoisResultSources(sourceFacetItems), [sourceFacetItems]);
+  const filtersActive = isWhoisResultFiltered(filters);
+  const filteredItems = useMemo(() => filterWhoisResultItems(items, filters), [items, filters]);
+  const pagination = useMemo(
+    () => paginateWhoisResultItems(filteredItems, page, pageSize),
+    [filteredItems, page, pageSize],
+  );
+
+  useEffect(() => {
+    if (pagination.page !== page) setPage(pagination.page);
+  }, [pagination.page, page]);
+
+  const selectedCount = selectedDomains.size;
+  const selectedInFilter = countSelectedWhoisInFilter(filteredItems, selectedDomains);
+  const selectedOutside = Math.max(0, selectedCount - selectedInFilter);
+  const allFilteredSelected = filteredItems.length > 0 && selectedInFilter === filteredItems.length;
+  const retryableDomains = useMemo(
+    () => retryableWhoisSelectedDomains(items, selectedDomains),
+    [items, selectedDomains],
+  );
+  const selectedDomainsList = useMemo(
+    () => selectedWhoisDomainsInTaskOrder(items, selectedDomains),
+    [items, selectedDomains],
+  );
+  const pageDomains = pagination.items.map((item) => item.domain);
+  const selectedOnPage = pageDomains.filter((domain) => selectedDomains.has(domain)).length;
+  const pageAllSelected = pageDomains.length > 0 && selectedOnPage === pageDomains.length;
+  const pageSomeSelected = selectedOnPage > 0 && !pageAllSelected;
+  const actionPending = Boolean(retrying || exporting);
+  const activeColumnFilterValueCount = filters.statuses.length + filters.sources.length;
+  const activeFilterAnchorRef = useMemo(
+    () => ({
+      get current() {
+        return columnFilter ? (filterAnchorsRef.current[columnFilter] ?? null) : null;
+      },
+    }),
+    [columnFilter],
+  );
+
+  function columnFilterOptionOrder(key: WhoisColumnFilterKey): readonly string[] {
+    return key === "status" ? WHOIS_STATUS_VALUES : WHOIS_SOURCE_VALUES;
+  }
+
+  function columnFilterValues(key: WhoisColumnFilterKey): string[] {
+    return key === "status" ? filters.statuses : filters.sources;
+  }
+
+  function buildStatusFilterOptions(selected: readonly string[]): ColumnFilterOption[] {
+    return WHOIS_STATUS_VALUES.map((id) => ({
+      id,
+      label: WHOIS_STATUS_LABELS[id],
+      count: statusCounts[id],
+    })).filter((option) => selected.includes(option.id) || option.count > 0);
+  }
+
+  function buildSourceFilterOptions(selected: readonly string[]): ColumnFilterOption[] {
+    return WHOIS_SOURCE_VALUES.map((id) => ({
+      id,
+      label: WHOIS_SOURCE_LABELS[id],
+      count: sourceCounts[id],
+    })).filter((option) => selected.includes(option.id) || option.count > 0);
+  }
+
+  function columnFilterOptions(key: WhoisColumnFilterKey): ColumnFilterOption[] {
+    return key === "status"
+      ? buildStatusFilterOptions(filters.statuses)
+      : buildSourceFilterOptions(filters.sources);
+  }
+
+  function columnFilterLabels(key: WhoisColumnFilterKey): string[] {
+    if (key === "status") return filters.statuses.map((id) => WHOIS_STATUS_LABELS[id]);
+    return filters.sources.map((id) => WHOIS_SOURCE_LABELS[id]);
+  }
+
+  function updateColumnFilter(key: WhoisColumnFilterKey, values: readonly string[]) {
+    const ordered = normalizeOrderedFilterValues(values, columnFilterOptionOrder(key)) ?? [];
+    setFilters((current) =>
+      key === "status"
+        ? { ...current, statuses: ordered as WhoisStatusValue[] }
+        : { ...current, sources: ordered as WhoisSourceValue[] },
+    );
+    setPage(1);
+  }
+
+  function toggleColumnFilterValue(key: WhoisColumnFilterKey, id: string) {
+    const current = columnFilterValues(key);
+    const next = toggleOrderedFilterValue(current, id, columnFilterOptionOrder(key)) ?? [];
+    updateColumnFilter(key, next);
+  }
+
+  function setColumnFilterValues(key: WhoisColumnFilterKey, values: readonly string[]) {
+    updateColumnFilter(key, values);
+  }
+
+  function clearColumnFilter(key: WhoisColumnFilterKey) {
+    updateColumnFilter(key, []);
+  }
+
+  function clearAllColumnFilters() {
+    setFilters((current) => ({ ...current, statuses: [], sources: [] }));
+    setPage(1);
+  }
+
+  function clearAllFilters() {
+    composingRef.current = false;
+    setQueryDraft("");
+    setFilters({ ...DEFAULT_WHOIS_RESULT_FILTERS });
+    setPage(1);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+  }
+
+  function clearSearch() {
+    composingRef.current = false;
+    setQueryDraft("");
+    setFilters((current) => ({ ...current, query: "" }));
+    setPage(1);
+  }
+
+  function handleQueryChange(value: string) {
+    setQueryDraft(value);
+    if (composingRef.current) return;
+    setFilters((current) => ({ ...current, query: value }));
+    setPage(1);
+  }
+
+  function handleCompositionEnd(value: string) {
+    composingRef.current = false;
+    setQueryDraft(value);
+    setFilters((current) => ({ ...current, query: value }));
+    setPage(1);
+  }
+
+  function registerFilterAnchor(key: WhoisColumnFilterKey, element: HTMLButtonElement | null) {
+    filterAnchorsRef.current[key] = element;
+  }
+
+  function closeColumnFilter(key: WhoisColumnFilterKey, reason?: "outside" | "escape") {
+    setColumnFilter(null);
+    if (reason !== "outside" || isNarrow) {
+      window.requestAnimationFrame(() => filterAnchorsRef.current[key]?.focus());
+    }
+  }
+
+  function toggleColumnFilter(key: WhoisColumnFilterKey) {
+    setColumnFilter((current) => (current === key ? null : key));
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
+  }
+
+  function closeFallbackFilter(reason?: "outside" | "escape") {
+    setFallbackFilterOpen(false);
+    if (reason !== "outside" || isNarrow) {
+      window.requestAnimationFrame(() => fallbackFilterTriggerRef.current?.focus());
+    }
+  }
+
+  function toggleFallbackFilter() {
+    setFallbackFilterOpen((value) => !value);
+    setColumnFilter(null);
+    setDisplayOpen(false);
+  }
+
+  function exportColumnCounts(payload: FilterCountsExportPayload) {
+    try {
+      const result = downloadFilterCountsCsv({ source: "whois", ...payload });
+      notify(
+        "ok",
+        `已导出「${payload.fieldLabel}」计数 CSV（${result.rowCount} 行）`,
+        result.filename,
+      );
+    } catch (error) {
+      notify("bad", "导出计数失败", error instanceof Error ? error.message : "请稍后重试。");
+    }
+  }
+
+  async function exportFilteredFromPopover() {
+    const domains = filteredItems.map((item) => item.domain);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    if (domains.length === 0) return;
+    try {
+      await onExportSelected(domains);
+    } catch {
+      /* 父级已提示错误 */
+    }
+  }
+
+  function toggleRowSelection(domain: string) {
+    if (actionPending) return;
+    setSelectedDomains((current) => {
+      const next = new Set(current);
+      if (next.has(domain)) next.delete(domain);
+      else next.add(domain);
+      return next;
+    });
+  }
+
+  function togglePageSelection() {
+    if (actionPending) return;
+    setSelectedDomains((current) => {
+      const next = new Set(current);
+      if (pageAllSelected) {
+        for (const domain of pageDomains) next.delete(domain);
+      } else {
+        for (const domain of pageDomains) next.add(domain);
+      }
+      return next;
+    });
+  }
+
+  function selectCurrentFiltered() {
+    if (actionPending) return;
+    setSelectedDomains(new Set(filteredItems.map((item) => item.domain)));
+  }
+
+  function clearSelection() {
+    if (actionPending) return;
+    setSelectedDomains(new Set());
+  }
+
+  async function handleRetrySelected() {
+    if (!onRetrySelected || retryableDomains.length === 0 || actionPending) return;
+    try {
+      await onRetrySelected(retryableDomains);
+      setSelectedDomains(new Set());
+    } catch {
+      /* 父级已提示错误，保留选择供再次操作 */
+    }
+  }
+
+  async function handleExportSelected() {
+    if (selectedDomainsList.length === 0 || actionPending) return;
+    try {
+      await onExportSelected(selectedDomainsList);
+    } catch {
+      /* 父级已提示错误，保留筛选与选择 */
+    }
+  }
+
+  const quickSelectDisabled =
+    actionPending || filteredItems.length === 0 || (allFilteredSelected && selectedOutside === 0);
+  const quickSelectLabel =
+    filteredItems.length === 0
+      ? "选择当前筛选结果（0）"
+      : allFilteredSelected && selectedOutside === 0
+        ? `已全选当前筛选结果（${filteredItems.length}）`
+        : selectedCount === 0
+          ? `选择当前筛选结果（${filteredItems.length}）`
+          : `仅选当前筛选结果（${filteredItems.length}）`;
+  const quickSelectTitle = actionPending
+    ? "正在处理所选结果"
+    : filteredItems.length === 0
+      ? "当前筛选没有可选择的域名"
+      : allFilteredSelected && selectedOutside === 0
+        ? "当前筛选结果已全部选中"
+        : selectedCount === 0
+          ? "将当前筛选出的全部结果（跨页）设为已选"
+          : "将已选替换为当前筛选出的全部结果（跨页），并移除筛选外已选";
+
+  const resultCountText = filtersActive
+    ? `共 ${items.length} 条，当前筛选 ${filteredItems.length} 条`
+    : `共 ${items.length} 条`;
+  const retrySuffix = onRetrySelected
+    ? `，可重试 ${retryableDomains.length} 条（仅失败/超时）`
+    : "";
+  const bulkCountText =
+    filtersActive || selectedOutside > 0
+      ? `已选 ${selectedCount} 条（当前筛选内 ${selectedInFilter} 条、筛选外 ${selectedOutside} 条）${retrySuffix}`
+      : `已选 ${selectedCount} 条${retrySuffix}`;
+  const retryDisabled = actionPending || running || retryableDomains.length === 0;
+  const retryTitle = running
+    ? "任务完成后才能重试"
+    : retrying
+      ? "正在重试…"
+      : exporting
+        ? "正在导出…"
+        : retryableDomains.length === 0
+          ? "所选记录中没有失败或超时项（仅失败或超时可重试）"
+          : undefined;
+  const exportDisabled = actionPending || running;
+  const exportTitle = running
+    ? "任务完成后才能导出 CSV"
+    : exporting
+      ? "正在导出…"
+      : retrying
+        ? "正在重试…"
+        : undefined;
+
+  const cardStyle = {
+    "--sticky-footer-height": `${stickyFooterHeight}px`,
+  } as CSSProperties;
+
+  const columnFilterGroups: FilterGroupTab[] = WHOIS_COLUMN_FILTER_KEYS.map((key) => ({
+    key,
+    label: WHOIS_COLUMN_FILTER_LABELS[key],
+    options: columnFilterOptions(key),
+    selected: columnFilterValues(key),
+    onToggle: (id: string) => toggleColumnFilterValue(key, id),
+    onSelectionChange: (ids: readonly string[]) => setColumnFilterValues(key, ids),
+  }));
+
+  const bulkBar =
+    selectedCount > 0 ? (
+      <div className="bulk-bar" role="status">
+        <span className="bulk-count">{bulkCountText}</span>
+        <div className="bulk-actions">
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            disabled={actionPending}
+            onClick={clearSelection}
+          >
+            清除选择
+          </button>
+          {onRetrySelected ? (
+            <button
+              className="btn btn-primary btn-sm"
+              type="button"
+              disabled={retryDisabled}
+              title={retryTitle}
+              onClick={() => void handleRetrySelected()}
+            >
+              <Icon
+                name={retrying ? "loader" : "refresh"}
+                size={13}
+                className={retrying ? "spin" : undefined}
+              />
+              {retrying ? "正在重试…" : `重试所选（${retryableDomains.length}）`}
+            </button>
+          ) : null}
+          <button
+            className={onRetrySelected ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
+            type="button"
+            disabled={exportDisabled}
+            title={exportTitle}
+            onClick={() => void handleExportSelected()}
+          >
+            <Icon
+              name={exporting ? "loader" : "fileDown"}
+              size={13}
+              className={exporting ? "spin" : undefined}
+            />
+            {exporting ? "正在导出…" : `导出所选 CSV（${selectedDomainsList.length}）`}
+          </button>
+        </div>
+      </div>
+    ) : null;
+
+  const emptyState = (
+    <div className="import-empty" style={{ border: 0, borderRadius: 0 }}>
+      <p>{filtersActive ? "当前筛选没有域名记录。" : "暂无查询记录。"}</p>
+      {filtersActive ? (
+        <button className="btn btn-secondary btn-sm" type="button" onClick={clearAllFilters}>
+          清除筛选
+        </button>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr)",
+        gap: 12,
+        minWidth: 0,
+      }}
+    >
+      <div className="toolbar-card" style={{ marginBottom: 0 }}>
+        <div className="toolbar">
+          <label className="search-field">
+            <span className="sr-only">搜索域名或注册商</span>
+            <Icon name="search" size={15} />
+            <input
+              type="search"
+              placeholder="搜索域名或注册商"
+              maxLength={200}
+              autoComplete="off"
+              value={queryDraft}
+              onChange={(event) => handleQueryChange(event.target.value)}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={(event) => handleCompositionEnd(event.currentTarget.value)}
+            />
+            {queryDraft ? (
+              <button
+                className="search-clear"
+                type="button"
+                aria-label="清除搜索"
+                onClick={clearSearch}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            ) : null}
+          </label>
+          {isNarrow ? (
+            <button
+              ref={fallbackFilterTriggerRef}
+              className="btn btn-secondary"
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={fallbackFilterOpen}
+              aria-label={
+                activeColumnFilterValueCount > 0
+                  ? `列筛选，已选 ${activeColumnFilterValueCount} 项`
+                  : "列筛选"
+              }
+              onClick={toggleFallbackFilter}
+            >
+              <Icon name="filter" size={15} /> 列筛选
+              {activeColumnFilterValueCount > 0 ? (
+                <span className="filter-trigger-count" aria-hidden="true">
+                  {activeColumnFilterValueCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+          <span className="field-help">{resultCountText}</span>
+          <div className="toolbar-spacer" />
+          <button
+            className="btn btn-secondary"
+            type="button"
+            disabled={quickSelectDisabled}
+            title={quickSelectTitle}
+            onClick={selectCurrentFiltered}
+          >
+            <Icon name="checkSquare" size={15} /> {quickSelectLabel}
+          </button>
+          <button
+            ref={displayTriggerRef}
+            className="btn btn-secondary"
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={displayOpen}
+            onClick={() => {
+              setDisplayOpen((value) => !value);
+              setColumnFilter(null);
+              setFallbackFilterOpen(false);
+            }}
+          >
+            <Icon name="columns" size={15} /> 显示选项
+          </button>
+        </div>
+        <span className="sr-only" role="status" aria-live="polite">
+          {filtersActive
+            ? `已应用筛选，共 ${filteredItems.length} 条，总计 ${items.length} 条`
+            : `共 ${items.length} 条`}
+        </span>
+        {filtersActive ? (
+          <div className="chips-row">
+            {filters.query.trim() ? (
+              <Chip label="搜索" value={filters.query.trim()} onRemove={clearSearch} />
+            ) : null}
+            {WHOIS_COLUMN_FILTER_KEYS.map((key) => {
+              const selected = columnFilterValues(key);
+              if (selected.length === 0) return null;
+              const summary = summarizeFilterValues(columnFilterLabels(key));
+              return (
+                <Chip
+                  key={key}
+                  label={WHOIS_COLUMN_FILTER_LABELS[key]}
+                  value={summary.text}
+                  title={`${WHOIS_COLUMN_FILTER_LABELS[key]}：${summary.title}`}
+                  onRemove={() => clearColumnFilter(key)}
+                />
+              );
+            })}
+            <button className="btn btn-secondary btn-sm" type="button" onClick={clearAllFilters}>
+              <Icon name="x" size={12} /> 清除全部
+            </button>
+          </div>
+        ) : null}
+        {columnFilter ? (
+          <ColumnFilterPopover
+            key={columnFilter}
+            columnLabel={WHOIS_COLUMN_FILTER_LABELS[columnFilter]}
+            fieldKey={columnFilter}
+            anchorRef={activeFilterAnchorRef}
+            narrow={isNarrow}
+            options={columnFilterOptions(columnFilter)}
+            selected={columnFilterValues(columnFilter)}
+            onToggle={(id) => toggleColumnFilterValue(columnFilter, id)}
+            onSelectionChange={(ids) => setColumnFilterValues(columnFilter, ids)}
+            onClear={() => clearColumnFilter(columnFilter)}
+            onClose={(reason) => closeColumnFilter(columnFilter, reason)}
+            exportCount={filteredItems.length}
+            onExportCounts={exportColumnCounts}
+            onExportResults={
+              running || exporting ? undefined : () => void exportFilteredFromPopover()
+            }
+            entityNoun="域名"
+            resize={WHOIS_COLUMN_FILTER_RESIZE}
+          />
+        ) : null}
+        {isNarrow && fallbackFilterOpen ? (
+          <FilterGroupTabsPanel
+            label={`筛选${label}`}
+            groups={columnFilterGroups}
+            onClose={closeFallbackFilter}
+            onClearAll={clearAllColumnFilters}
+            exportCount={filteredItems.length}
+            onExportCounts={exportColumnCounts}
+            onExportResults={
+              running || exporting ? undefined : () => void exportFilteredFromPopover()
+            }
+            entityNoun="域名"
+          />
+        ) : null}
+        {displayOpen ? (
+          <DisplayPanel
+            prefs={prefs}
+            columns={WHOIS_RESULT_COLUMNS}
+            optionalColumns={WHOIS_OPTIONAL_COLUMNS}
+            anchorRef={displayTriggerRef}
+            onClose={() => setDisplayOpen(false)}
+          />
+        ) : null}
+      </div>
+
+      <WhoisResultTable
+        items={pagination.items}
+        prefs={prefs}
+        activeDomain={activeDomain}
+        onOpen={onOpen}
+        selectedDomains={selectedDomains}
+        pageAllSelected={pageAllSelected}
+        pageSomeSelected={pageSomeSelected}
+        onTogglePage={togglePageSelection}
+        onToggleSelect={toggleRowSelection}
+        selectionDisabled={actionPending}
+        scrollRef={scrollRef}
+        cardStyle={cardStyle}
+        bulkBar={bulkBar}
+        emptyState={emptyState}
+        label={label}
+        activeColumnFilter={columnFilter}
+        columnFilterCounts={{
+          status: filters.statuses.length,
+          source: filters.sources.length,
+        }}
+        onToggleColumnFilter={toggleColumnFilter}
+        onFilterButtonRef={registerFilterAnchor}
+        footer={
+          filteredItems.length > 0 ? (
+            <TableFooter
+              footerRef={setStickyFooterElement}
+              summary={`第 ${pagination.start}–${pagination.end} 条，共 ${filteredItems.length} 条`}
+              pageSize={{
+                value: pageSize,
+                options: LIST_PAGE_SIZE_OPTIONS,
+                onChange: (size) => {
+                  const next = parseListPageSize(String(size));
+                  if (!next) return;
+                  setPageSizeOverride(next);
+                  setPage(1);
+                },
+              }}
+              pagination={
+                <TablePagination
+                  page={pagination.page}
+                  totalPages={pagination.totalPages}
+                  label={`${label}分页`}
+                  onPageChange={(next) => setPage(next)}
+                />
+              }
+              scrollbar={<TableScrollbar targetRef={scrollRef} label={`横向滚动${label}`} />}
+            />
+          ) : null
+        }
+      />
+    </div>
+  );
+}

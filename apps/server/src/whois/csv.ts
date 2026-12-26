@@ -53,7 +53,8 @@ function attemptsText(item: WhoisBatchItem): string {
     .join("; ");
 }
 
-export function whoisJobCsv(job: WhoisJob): string {
+export function whoisJobCsv(job: WhoisJob, options: { domains?: readonly string[] } = {}): string {
+  const requested = options.domains && options.domains.length > 0 ? new Set(options.domains) : null;
   const header = [
     "domain",
     "status",
@@ -92,6 +93,7 @@ export function whoisJobCsv(job: WhoisJob): string {
   ];
   const lines = [header.map(csvCell).join(",")];
   for (const item of job.items) {
+    if (requested && !requested.has(item.domain)) continue;
     lines.push(
       [
         item.domain,

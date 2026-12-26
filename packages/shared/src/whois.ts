@@ -264,3 +264,29 @@ export const whoisJobCreateRequestSchema = z
     message: "At least one domain is required.",
   });
 export type WhoisJobCreateRequest = z.infer<typeof whoisJobCreateRequestSchema>;
+
+/** 批量任务重试可选请求体：省略 domains 时重试全部失败/超时项。 */
+export const whoisJobRetryRequestSchema = z
+  .object({
+    domains: z.array(z.string().trim().min(1).max(300)).min(1).max(MAX_WHOIS_BATCH).optional(),
+  })
+  .strict();
+export type WhoisJobRetryRequest = z.infer<typeof whoisJobRetryRequestSchema>;
+
+const whoisExportDomainQuery = z.preprocess((value) => {
+  if (value === undefined || value === null) return undefined;
+  const raw = Array.isArray(value) ? value : [value];
+  const values = raw.filter(
+    (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+  );
+  const unique = [...new Set(values)];
+  return unique.length > 0 ? unique : undefined;
+}, z.array(z.string().trim().min(1).max(300)).max(MAX_WHOIS_BATCH).optional());
+
+/** 导出可选范围：重复 domain 查询参数，省略或空时导出全部任务项。 */
+export const whoisExportQuerySchema = z
+  .object({
+    domain: whoisExportDomainQuery,
+  })
+  .strict();
+export type WhoisExportQuery = z.infer<typeof whoisExportQuerySchema>;

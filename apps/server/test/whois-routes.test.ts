@@ -532,6 +532,115 @@ describe("WHOIS routes", () => {
     expect(csv.body).not.toContain("raw_response");
   });
 
+  it("supports retrying and exporting an explicit domain subset with strict validation", async () => {
+    customLookup = async (domain) => {
+      if (domain === "sel-fail.com") return failedResult(domain, "blocked");
+      if (domain === "sel-timeout.com") return failedResult(domain, "timeout");
+      return registeredResult(domain);
+    };
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/whois/jobs",
+      headers: authHeaders(),
+      payload: { domains: ["sel-ok.com", "sel-fail.com", "sel-timeout.com"] },
+    });
+    expect(created.statusCode).toBe(202);
+    const jobId = created.json().id as string;
+    await waitForJob(jobId);
+    calls.length = 0;
+
+    const unknownRetry = await app.inject({
+      method: "POST",
+      url: `/api/v1/whois/jobs/${jobId}/retry`,
+      headers: authHeaders(),
+      payload: { domains: ["missing.com"] },
+    });
+    expect(unknownRetry.statusCode).toBe(400);
+    expect(unknownRetry.json().error.code).toBe("VALIDATION_ERROR");
+
+    const mixedRetry = await app.inject({
+      method: "POST",
+      url: `/api/v1/whois/jobs/${jobId}/retry`,
+      headers: authHeaders(),
+      payload: { domains: ["sel-fail.com", "sel-ok.com"] },
+    });
+    expect(mixedRetry.statusCode).toBe(409);
+    expect(mixedRetry.json().error.code).toBe("NO_RETRYABLE_ITEMS");
+    const unchanged = await app.inject({
+      method: "GET",
+      url: `/api/v1/whois/jobs/${jobId}`,
+      headers: authHeaders(),
+    });
+    expect(
+      (unchanged.json().items as Array<{ domain: string; status: string }>).find(
+        (item) => item.domain === "sel-fail.com",
+      )?.status,
+    ).toBe("failed");
+
+    const invalidRetry = await app.inject({
+      method: "POST",
+      url: `/api/v1/whois/jobs/${jobId}/retry`,
+      headers: authHeaders(),
+      payload: { domains: [] },
+    });
+    expect(invalidRetry.statusCode).toBe(400);
+    expect(invalidRetry.json().error.code).toBe("VALIDATION_ERROR");
+
+    customLookup = async (domain) => registeredResult(domain);
+    const retried = await app.inject({
+      method: "POST",
+      url: `/api/v1/whois/jobs/${jobId}/retry`,
+      headers: authHeaders(),
+      payload: { domains: ["sel-fail.com"] },
+    });
+    expect(retried.statusCode).toBe(202);
+    expect(retried.json().status).toBe("running");
+    const afterRetry = await waitForJob(jobId);
+    expect(afterRetry.summary).toMatchObject({
+      total: 3,
+      registered: 2,
+      timeout: 1,
+      failed: 0,
+    });
+    expect(calls.map((call) => call.domain)).toEqual(["sel-fail.com"]);
+
+    const subset = await app.inject({
+      method: "GET",
+      url: `/api/v1/whois/jobs/${jobId}/export.csv?domain=sel-timeout.com&domain=sel-ok.com&domain=sel-ok.com`,
+      headers: authHeaders(),
+    });
+    expect(subset.statusCode).toBe(200);
+    const rows = subset.body.trimEnd().split("\n").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("sel-ok.com,registered");
+    expect(rows[1]).toContain("sel-timeout.com,timeout");
+    expect(subset.body).not.toContain("sel-fail.com");
+
+    const unknownExport = await app.inject({
+      method: "GET",
+      url: `/api/v1/whois/jobs/${jobId}/export.csv?domain=missing.com`,
+      headers: authHeaders(),
+    });
+    expect(unknownExport.statusCode).toBe(400);
+    expect(unknownExport.json().error.code).toBe("VALIDATION_ERROR");
+
+    const invalidQuery = await app.inject({
+      method: "GET",
+      url: `/api/v1/whois/jobs/${jobId}/export.csv?other=1`,
+      headers: authHeaders(),
+    });
+    expect(invalidQuery.statusCode).toBe(400);
+    expect(invalidQuery.json().error.code).toBe("VALIDATION_ERROR");
+
+    const all = await app.inject({
+      method: "GET",
+      url: `/api/v1/whois/jobs/${jobId}/export.csv?domain=`,
+      headers: authHeaders(),
+    });
+    expect(all.statusCode).toBe(200);
+    expect(all.body.trimEnd().split("\n").slice(1)).toHaveLength(3);
+  });
+
   it("validates job requests and returns 404 for unknown jobs", async () => {
     const empty = await app.inject({
       method: "POST",

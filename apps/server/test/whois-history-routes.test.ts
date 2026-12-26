@@ -279,6 +279,26 @@ describe("WHOIS history routes", () => {
     expect(csv.body).toContain("a.com,registered");
     expect(csv.body).not.toContain("RAW_SHOULD_NOT_BE_STORED");
 
+    const subsetCsv = await app.inject({
+      method: "GET",
+      url: `/api/v1/whois/history/${jobId}/export.csv?domain=d.com&domain=b.com`,
+      headers: authHeaders(),
+    });
+    expect(subsetCsv.statusCode).toBe(200);
+    const subsetRows = subsetCsv.body.trimEnd().split("\n").slice(1);
+    expect(subsetRows).toHaveLength(2);
+    expect(subsetRows[0]).toContain("b.com,registered");
+    expect(subsetRows[1]).toContain("d.com,registered");
+    expect(subsetCsv.body).not.toContain("a.com,");
+
+    const missingExport = await app.inject({
+      method: "GET",
+      url: `/api/v1/whois/history/${jobId}/export.csv?domain=missing.com`,
+      headers: authHeaders(),
+    });
+    expect(missingExport.statusCode).toBe(400);
+    expect(missingExport.json().error.code).toBe("VALIDATION_ERROR");
+
     const deleted = await app.inject({
       method: "DELETE",
       url: `/api/v1/whois/history/${jobId}`,

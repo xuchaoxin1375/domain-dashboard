@@ -2,7 +2,7 @@ import type { ColumnFilterOption, FilterCountsExportPayload } from "./filter-opt
 
 export type { FilterCountsExportPayload } from "./filter-option-utils.js";
 
-export type FilterCountsExportSource = "accounts" | "domains";
+export type FilterCountsExportSource = "accounts" | "domains" | "whois";
 
 export interface FilterCountsDownloadInput extends FilterCountsExportPayload {
   source: FilterCountsExportSource;

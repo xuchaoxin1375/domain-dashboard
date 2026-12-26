@@ -626,9 +626,10 @@ export function createWhoisJob(input: WhoisJobCreateRequest): Promise<WhoisJob> 
   });
 }
 
-export function retryWhoisJob(id: string): Promise<WhoisJob> {
+export function retryWhoisJob(id: string, domains?: readonly string[]): Promise<WhoisJob> {
   return apiFetch(`/whois/jobs/${encodeURIComponent(id)}/retry`, {
     method: "POST",
+    body: domains && domains.length > 0 ? JSON.stringify({ domains }) : undefined,
   });
 }
 
@@ -663,12 +664,29 @@ async function downloadWhoisCsv(path: string): Promise<{ filename: string }> {
   return { filename };
 }
 
-export function exportWhoisJobCsv(id: string): Promise<{ filename: string }> {
-  return downloadWhoisCsv(`/whois/jobs/${encodeURIComponent(id)}/export.csv`);
+function whoisExportPath(path: string, domains?: readonly string[]): string {
+  if (!domains || domains.length === 0) return path;
+  const params = new URLSearchParams();
+  for (const domain of domains) params.append("domain", domain);
+  return `${path}?${params.toString()}`;
 }
 
-export function exportWhoisHistoryCsv(id: string): Promise<{ filename: string }> {
-  return downloadWhoisCsv(`/whois/history/${encodeURIComponent(id)}/export.csv`);
+export function exportWhoisJobCsv(
+  id: string,
+  domains?: readonly string[],
+): Promise<{ filename: string }> {
+  return downloadWhoisCsv(
+    whoisExportPath(`/whois/jobs/${encodeURIComponent(id)}/export.csv`, domains),
+  );
+}
+
+export function exportWhoisHistoryCsv(
+  id: string,
+  domains?: readonly string[],
+): Promise<{ filename: string }> {
+  return downloadWhoisCsv(
+    whoisExportPath(`/whois/history/${encodeURIComponent(id)}/export.csv`, domains),
+  );
 }
 
 export function getWhoisHistory(query: WhoisHistoryListQuery): Promise<WhoisHistoryListResponse> {

@@ -227,10 +227,10 @@ export interface WhoisResultColumnConfig extends BaseColumnConfig<WhoisResultCol
 /** WHOIS 工具页查询结果表：无选择列/操作列，由填充列吸收剩余宽度；新增字段列可由显示选项控制。 */
 export const WHOIS_RESULT_COLUMNS: WhoisResultColumnConfig[] = [
   { key: "domain", label: "域名", width: 220, min: 160, max: 360, required: true },
-  { key: "status", label: "状态", width: 104, min: 96, max: 140, required: true },
+  { key: "status", label: "状态", width: 112, min: 104, max: 140, required: true },
   { key: "registrar", label: "注册商", width: 200, min: 140, max: 320, required: true },
   { key: "expiresAt", label: "到期时间", width: 110, min: 104, max: 160, required: true },
-  { key: "source", label: "来源", width: 84, min: 76, max: 120, required: true },
+  { key: "source", label: "来源", width: 100, min: 92, max: 120, required: true },
   { key: "message", label: "说明", width: 240, min: 180, max: 420, required: true },
   { key: "registry", label: "注册局", width: 180, min: 140, max: 320 },
   { key: "createdAt", label: "注册时间", width: 110, min: 104, max: 160 },

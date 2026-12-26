@@ -3,7 +3,6 @@ import {
   WHOIS_JOB_STATUSES,
   type WhoisBatchItem,
   type WhoisHistoryListQuery,
-  type WhoisItemStatus,
   type WhoisJobStatus,
 } from "@domain-dashboard/shared";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -21,13 +20,8 @@ import {
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
-import {
-  useWhoisResultTablePrefs,
-  WHOIS_OPTIONAL_COLUMNS,
-  WHOIS_RESULT_COLUMNS,
-} from "../lib/table-prefs.js";
+import { useWhoisResultTablePrefs } from "../lib/table-prefs.js";
 import { Dialog } from "./Dialog.js";
-import { DisplayPanel } from "./DisplayPanel.js";
 import { EmptyState } from "./EmptyState.js";
 import { useToast } from "./ToastProvider.js";
 import { TableFooter } from "./table/TableFooter.js";
@@ -35,23 +29,8 @@ import { TablePagination } from "./table/TablePagination.js";
 import { WhoisDetailDrawer } from "./WhoisDetailDrawer.js";
 import { WhoisHistoryTable } from "./WhoisHistoryTable.js";
 import { WhoisJobProgress } from "./WhoisJobProgress.js";
-import { WhoisResultTable } from "./WhoisResultTable.js";
-import {
-  WHOIS_JOB_STATUS_LABELS,
-  WHOIS_STATUS_LABELS,
-  WhoisJobStatusBadge,
-} from "./WhoisStatusBadge.js";
-
-type StatusFilter = "all" | WhoisItemStatus;
-
-const RESULT_FILTER_VALUES: StatusFilter[] = [
-  "all",
-  "registered",
-  "not_registered",
-  "timeout",
-  "failed",
-  "invalid",
-];
+import { WhoisResultPanel } from "./WhoisResultPanel.js";
+import { WHOIS_JOB_STATUS_LABELS, WhoisJobStatusBadge } from "./WhoisStatusBadge.js";
 
 type DeleteConfirmState = { kind: "batch"; ids: string[] } | { kind: "clear" } | null;
 
@@ -66,10 +45,6 @@ function readPage(value: string | null): number {
 
 function readStatus(value: string | null): WhoisJobStatus | "" {
   return WHOIS_JOB_STATUSES.includes(value as WhoisJobStatus) ? (value as WhoisJobStatus) : "";
-}
-
-function filterLabel(value: StatusFilter): string {
-  return value === "all" ? "全部" : WHOIS_STATUS_LABELS[value];
 }
 
 export function WhoisHistoryPanel({
@@ -535,41 +510,16 @@ function WhoisHistoryDetail({
   const deleteMutation = useDeleteWhoisHistory();
   const prefs = useWhoisResultTablePrefs();
   const { notify } = useToast();
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [displayOpen, setDisplayOpen] = useState(false);
-  const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const [detailItem, setDetailItem] = useState<WhoisBatchItem | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const job = jobQuery.data ?? null;
 
-  const filteredItems = useMemo(() => {
-    if (!job) return [];
-    return statusFilter === "all"
-      ? job.items
-      : job.items.filter((item) => item.status === statusFilter);
-  }, [job, statusFilter]);
-
-  const filterCounts = useMemo(() => {
-    const counts: Record<StatusFilter, number> = {
-      all: job?.items.length ?? 0,
-      queued: 0,
-      running: 0,
-      registered: 0,
-      not_registered: 0,
-      invalid: 0,
-      timeout: 0,
-      failed: 0,
-    };
-    for (const item of job?.items ?? []) counts[item.status] += 1;
-    return counts;
-  }, [job]);
-
-  async function exportCsv() {
+  async function exportCsv(domains?: string[]) {
     if (!job || exportMutation.isPending) return;
     try {
-      const { filename } = await exportMutation.mutateAsync(job.id);
+      const { filename } = await exportMutation.mutateAsync({ id: job.id, domains });
       notify("ok", "已导出历史查询结果", filename);
     } catch (error) {
       notify("bad", "导出失败", errorMessage(error, "请稍后重试。"));
@@ -658,7 +608,7 @@ function WhoisHistoryDetail({
               size={14}
               className={exportMutation.isPending ? "spin" : undefined}
             />
-            {exportMutation.isPending ? "正在导出…" : "导出 CSV"}
+            {exportMutation.isPending ? "正在导出…" : "导出全部 CSV"}
           </button>
           <button
             className="btn btn-danger"
@@ -685,70 +635,18 @@ function WhoisHistoryDetail({
 
       <WhoisJobProgress job={job} />
 
-      <div className="toolbar-card" style={{ marginBottom: 0 }}>
-        <div className="toolbar">
-          <label className="bucket-select">
-            <span className="sr-only">按状态筛选历史查询结果</span>
-            <select
-              className="select"
-              aria-label="按状态筛选历史查询结果"
-              value={statusFilter}
-              style={{ width: 180 }}
-              onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-            >
-              {RESULT_FILTER_VALUES.map((value) => (
-                <option key={value} value={value}>
-                  {filterLabel(value)}（{filterCounts[value]}）
-                </option>
-              ))}
-            </select>
-          </label>
-          <span className="field-help">
-            共 {job.summary.total} 条，当前显示 {filteredItems.length} 条
-          </span>
-          <button
-            ref={displayTriggerRef}
-            className="btn btn-secondary"
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={displayOpen}
-            onClick={() => setDisplayOpen((value) => !value)}
-          >
-            <Icon name="columns" size={15} /> 显示选项
-          </button>
-        </div>
-        {displayOpen ? (
-          <DisplayPanel
-            prefs={prefs}
-            columns={WHOIS_RESULT_COLUMNS}
-            optionalColumns={WHOIS_OPTIONAL_COLUMNS}
-            anchorRef={displayTriggerRef}
-            onClose={() => setDisplayOpen(false)}
-          />
-        ) : null}
-      </div>
-
-      {filteredItems.length === 0 ? (
-        <div className="import-empty">
-          <p>当前筛选没有域名记录。</p>
-          {statusFilter !== "all" ? (
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              onClick={() => setStatusFilter("all")}
-            >
-              清除筛选
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <WhoisResultTable
-          items={filteredItems}
-          prefs={prefs}
-          activeDomain={detailItem?.domain ?? null}
-          onOpen={setDetailItem}
-        />
-      )}
+      <WhoisResultPanel
+        key={job.id}
+        jobKey={job.id}
+        items={job.items}
+        prefs={prefs}
+        activeDomain={detailItem?.domain ?? null}
+        onOpen={setDetailItem}
+        label="注册局历史查询结果"
+        running={running}
+        exporting={exportMutation.isPending}
+        onExportSelected={(domains) => exportCsv(domains)}
+      />
 
       <WhoisDetailDrawer
         item={detailItem}

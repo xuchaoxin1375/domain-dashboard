@@ -18049,6 +18049,29 @@
         "tags": [
           "whois"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domains": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "parameters": [
           {
             "schema": {
@@ -18688,6 +18711,20 @@
         ],
         "description": "导出已完成 WHOIS 批量任务 CSV（text/csv; charset=utf-8，带 UTF-8 BOM）。",
         "parameters": [
+          {
+            "schema": {
+              "maxItems": 500,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "in": "query",
+            "name": "domain",
+            "required": false
+          },
           {
             "schema": {
               "type": "string",
@@ -19713,6 +19750,20 @@
         ],
         "description": "导出 WHOIS 历史任务 CSV（text/csv; charset=utf-8，带 UTF-8 BOM）。",
         "parameters": [
+          {
+            "schema": {
+              "maxItems": 500,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "in": "query",
+            "name": "domain",
+            "required": false
+          },
           {
             "schema": {
               "type": "string",

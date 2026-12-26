@@ -5,11 +5,13 @@ import {
   MAX_WHOIS_BATCH,
   MAX_WHOIS_CONCURRENCY,
   whoisConcurrencySchema,
+  whoisExportQuerySchema,
   whoisHistoryDeleteBatchRequestSchema,
   whoisHistoryListQuerySchema,
   whoisHistoryListResponseSchema,
   whoisJobCreateRequestSchema,
   whoisJobResponseSchema,
+  whoisJobRetryRequestSchema,
   whoisLookupRequestSchema,
   whoisLookupResultSchema,
 } from "./whois.js";
@@ -204,5 +206,41 @@ describe("whois contracts", () => {
     expect(
       whoisJobCreateRequestSchema.parse({ domains: ["example.com", "  "] }).domains,
     ).toHaveLength(2);
+  });
+
+  it("validates retry subset and export subset contracts", () => {
+    expect(whoisJobRetryRequestSchema.parse({})).toEqual({});
+    expect(whoisJobRetryRequestSchema.parse({ domains: [" example.com "] })).toEqual({
+      domains: ["example.com"],
+    });
+    expect(whoisJobRetryRequestSchema.safeParse({ domains: [] }).success).toBe(false);
+    expect(whoisJobRetryRequestSchema.safeParse({ domains: ["example.com", "  "] }).success).toBe(
+      false,
+    );
+    expect(
+      whoisJobRetryRequestSchema.safeParse({ domains: ["example.com"], extra: 1 }).success,
+    ).toBe(false);
+    expect(
+      whoisJobRetryRequestSchema.safeParse({
+        domains: Array.from({ length: MAX_WHOIS_BATCH + 1 }, (_, index) => `d${index}.com`),
+      }).success,
+    ).toBe(false);
+
+    expect(whoisExportQuerySchema.parse({}).domain).toBeUndefined();
+    expect(whoisExportQuerySchema.parse({ domain: "example.com" }).domain).toEqual(["example.com"]);
+    expect(
+      whoisExportQuerySchema.parse({ domain: ["example.com", "example.com", "", " b.com "] })
+        .domain,
+    ).toEqual(["example.com", "b.com"]);
+    expect(whoisExportQuerySchema.parse({ domain: [] }).domain).toBeUndefined();
+    expect(whoisExportQuerySchema.parse({ domain: ["   "] }).domain).toBeUndefined();
+    expect(whoisExportQuerySchema.safeParse({ domain: "example.com", extra: 1 }).success).toBe(
+      false,
+    );
+    expect(
+      whoisExportQuerySchema.safeParse({
+        domain: Array.from({ length: MAX_WHOIS_BATCH + 1 }, (_, index) => `d${index}.com`),
+      }).success,
+    ).toBe(false);
   });
 });

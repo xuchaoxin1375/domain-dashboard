@@ -293,6 +293,70 @@ describe("WhoisJobManager", () => {
     expect(missing.code).toBe("NOT_FOUND");
   });
 
+  it("retries only the requested eligible domains and rejects unknown or non-retryable subsets", async () => {
+    const modes = new Map<string, "first" | "second">([
+      ["fail.com", "first"],
+      ["slow.com", "first"],
+    ]);
+    const { manager, calls } = createManager(async (domain) => {
+      if (domain === "fail.com") {
+        if (modes.get(domain) === "first") return lookupResult(domain, "failed");
+        return lookupResult(domain, "registered");
+      }
+      if (domain === "slow.com") {
+        if (modes.get(domain) === "first") {
+          return lookupResult(domain, "timeout", { errorCode: "timeout" });
+        }
+        return lookupResult(domain, "registered");
+      }
+      return lookupResult(domain, "registered");
+    });
+    const created = manager.createJob(["ok.com", "fail.com", "slow.com"]);
+    await waitForJob(manager, created.id);
+
+    const unknown = expectHttpError(() => manager.retry(created.id, ["missing.com"]));
+    expect(unknown.statusCode).toBe(400);
+    expect(unknown.code).toBe("VALIDATION_ERROR");
+
+    const mixed = expectHttpError(() => manager.retry(created.id, ["fail.com", "ok.com"]));
+    expect(mixed.statusCode).toBe(409);
+    expect(mixed.code).toBe("NO_RETRYABLE_ITEMS");
+    expect(manager.get(created.id)?.items.find((item) => item.domain === "fail.com")?.status).toBe(
+      "failed",
+    );
+
+    modes.set("fail.com", "second");
+    modes.set("slow.com", "second");
+    const retrying = manager.retry(created.id, ["fail.com"]);
+    expect(retrying.status).toBe("running");
+    expect(retrying.items.find((item) => item.domain === "fail.com")?.status).toBe("queued");
+    expect(retrying.items.find((item) => item.domain === "slow.com")?.status).toBe("timeout");
+    expect(retrying.items.find((item) => item.domain === "ok.com")?.status).toBe("registered");
+    const afterFirstRetry = await waitForJob(manager, created.id);
+    expect(afterFirstRetry.summary).toMatchObject({
+      total: 3,
+      registered: 2,
+      timeout: 1,
+      failed: 0,
+    });
+    const retryCalls = calls.filter((call) => call.options?.forceRefresh === true);
+    expect(retryCalls.map((call) => call.domain)).toEqual(["fail.com"]);
+    expect(calls.filter((call) => call.domain === "ok.com")).toHaveLength(1);
+
+    const secondRetry = manager.retry(created.id, ["slow.com"]);
+    expect(secondRetry.status).toBe("running");
+    const done = await waitForJob(manager, created.id);
+    expect(done.summary).toMatchObject({
+      total: 3,
+      registered: 3,
+      timeout: 0,
+      failed: 0,
+    });
+    expect(
+      calls.filter((call) => call.options?.forceRefresh === true).map((call) => call.domain),
+    ).toEqual(["fail.com", "slow.com"]);
+  });
+
   it("maps provider throws to failed items without failing the job", async () => {
     const { manager } = createManager(async (domain) => {
       if (domain === "boom.com") throw new Error("unexpected");

@@ -1,6 +1,7 @@
 import {
   domainWhoisLookupRequestSchema,
   idParamSchema,
+  whoisExportQuerySchema,
   whoisHistoryClearAllRequestSchema,
   whoisHistoryDeleteBatchRequestSchema,
   whoisHistoryDeleteResponseSchema,
@@ -8,6 +9,7 @@ import {
   whoisHistoryListResponseSchema,
   whoisJobCreateRequestSchema,
   whoisJobResponseSchema,
+  whoisJobRetryRequestSchema,
   whoisJobSchema,
   whoisLookupRequestSchema,
   whoisLookupResultSchema,
@@ -121,10 +123,12 @@ export function registerWhoisRoutes(
       schema: {
         tags: ["whois"],
         params: idParamSchema,
+        body: optionalJsonBody(whoisJobRetryRequestSchema),
         response: { 202: whoisJobSchema },
       },
     },
-    async (request, reply) => reply.code(202).send(whoisJobs.retry(request.params.id)),
+    async (request, reply) =>
+      reply.code(202).send(whoisJobs.retry(request.params.id, request.body.domains)),
   );
 
   typed.get(
@@ -134,6 +138,7 @@ export function registerWhoisRoutes(
         tags: ["whois"],
         description: "导出已完成 WHOIS 批量任务 CSV（text/csv; charset=utf-8，带 UTF-8 BOM）。",
         params: idParamSchema,
+        querystring: whoisExportQuerySchema,
       },
     },
     async (request, reply) => {
@@ -142,7 +147,7 @@ export function registerWhoisRoutes(
       if (job.status === "running") {
         throw new HttpError(409, "WHOIS_JOB_RUNNING", "任务仍在运行，完成后才能导出 CSV。");
       }
-      return sendWhoisCsv(reply, job);
+      return sendWhoisCsv(reply, job, request.query.domain);
     },
   );
 
@@ -221,6 +226,7 @@ export function registerWhoisRoutes(
         tags: ["whois"],
         description: "导出 WHOIS 历史任务 CSV（text/csv; charset=utf-8，带 UTF-8 BOM）。",
         params: idParamSchema,
+        querystring: whoisExportQuerySchema,
       },
     },
     async (request, reply) => {
@@ -229,7 +235,7 @@ export function registerWhoisRoutes(
       if (job.status === "running") {
         throw new HttpError(409, "WHOIS_JOB_RUNNING", "任务仍在运行，完成后才能导出 CSV。");
       }
-      return sendWhoisCsv(reply, job);
+      return sendWhoisCsv(reply, job, request.query.domain);
     },
   );
 }
@@ -240,10 +246,17 @@ function sendWhoisCsv(
     send(payload: string): typeof reply;
   },
   job: Parameters<typeof whoisJobCsv>[0],
+  domains?: readonly string[],
 ) {
+  if (domains && domains.length > 0) {
+    const known = new Set(job.items.map((item) => item.domain));
+    if (domains.some((domain) => !known.has(domain))) {
+      throw new HttpError(400, "VALIDATION_ERROR", "导出范围包含不属于该任务的域名。");
+    }
+  }
   const filename = whoisCsvFilename();
   return reply
     .header("content-type", "text/csv; charset=utf-8")
     .header("content-disposition", `attachment; filename="${filename}"`)
-    .send(whoisJobCsv(job));
+    .send(whoisJobCsv(job, { domains }));
 }

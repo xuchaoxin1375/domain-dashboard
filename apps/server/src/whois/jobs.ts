@@ -145,14 +145,31 @@ export class WhoisJobManager {
     return snapshotJob(job);
   }
 
-  retry(id: string): WhoisJob {
+  retry(id: string, domains?: readonly string[]): WhoisJob {
     const state = this.requireState(id);
     const job = state.job;
     if (job.status === "running") {
       throw new HttpError(409, "WHOIS_JOB_RUNNING", "任务仍在运行，请等待完成后再重试。");
     }
+    let requested: Set<string> | null = null;
+    if (domains && domains.length > 0) {
+      const byDomain = new Map(job.items.map((item) => [item.domain, item]));
+      if (domains.some((domain) => !byDomain.has(domain))) {
+        throw new HttpError(400, "VALIDATION_ERROR", "所选重试范围包含不属于当前任务的域名。");
+      }
+      if (
+        domains.some((domain) => {
+          const item = byDomain.get(domain);
+          return item !== undefined && item.status !== "failed" && item.status !== "timeout";
+        })
+      ) {
+        throw new HttpError(409, "NO_RETRYABLE_ITEMS", "仅失败或超时的域名可以重试。");
+      }
+      requested = new Set(domains);
+    }
     const retryable: Array<{ position: number; item: WhoisBatchItem }> = [];
     job.items.forEach((item, position) => {
+      if (requested && !requested.has(item.domain)) return;
       if (item.status === "failed" || item.status === "timeout") {
         Object.assign(item, emptyWhoisBatchItem(item.domain, "queued"));
         state.retryDomains.add(item.domain);

@@ -158,4 +158,22 @@ describe("whoisJobCsv", () => {
     expect(csv).toContain("whois@whois.example.com:blocked:42ms/read");
     expect(csv.split("\n")[2]).toContain("evil.com,failed,");
   });
+
+  it("exports only requested domains in task order with the same header and protection", () => {
+    const job = makeJob();
+    const first = job.items[0];
+    if (first) job.items.push({ ...first, domain: "third.com" });
+    const csv = whoisJobCsv(job, { domains: ["third.com", "example.com"] });
+    expect(
+      csv.startsWith(
+        "\uFEFFdomain,status,source,tld,registry,reseller,registrar,registrar_iana_id,registrar_url,registrar_email,registrar_phone,registrar_address,statuses,status_details,created_at,updated_at,expires_at,deletion_at,transfer_lock,nameservers,nameserver_ips,dnssec,ds_records,privacy_enabled,abuse_email,whois_server,rdap_servers,attempts,error_code,error_message,warnings,fetched_at,duration_ms,cached\n",
+      ),
+    ).toBe(true);
+    const dataLines = csv.trimEnd().split("\n").slice(1);
+    expect(dataLines).toHaveLength(2);
+    expect(dataLines[0]).toContain("example.com,registered");
+    expect(dataLines[1]).toContain("third.com,registered");
+    expect(csv).not.toContain("evil.com");
+    expect(csv).not.toContain("raw_response");
+  });
 });
