@@ -11,7 +11,6 @@ import {
   type ProviderId,
   type SyncRunCreateRequest,
   type SyncRunSkipReason,
-  sortAccounts,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +27,7 @@ import {
 } from "../api/queries.js";
 import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import { AccountRemoveDialog } from "../components/AccountRemoveDialog.js";
-import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
+import { AccountStatusCell } from "../components/AccountStatusCell.js";
 import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
 import { Chip } from "../components/Chip.js";
 import { Dialog } from "../components/Dialog.js";
@@ -106,6 +105,7 @@ import {
   toggleOrderedFilterValue,
 } from "../lib/account-filters.js";
 import { accountProfileCellDisplay } from "../lib/account-profile-display.js";
+import { sortAccountTableRows } from "../lib/account-table-sort.js";
 import { downloadFilterCountsCsv, type FilterCountsExportPayload } from "../lib/filter-export.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -113,7 +113,6 @@ import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-
 import { supportsNamesiloBilling } from "../lib/namesilo-billing.js";
 import { supportsOpenproviderBilling } from "../lib/openprovider-billing.js";
 import type { PopoverWidthConfig } from "../lib/popover-width.js";
-import { syncItemShortLabel } from "../lib/sync-runs.js";
 import {
   accountSkipPreview,
   buildSyncScopeRequest,
@@ -333,9 +332,14 @@ export function AccountsPage() {
       ),
     [accounts, filters.q, filters.filter, filters.columnFilters, skipFreshMinutes],
   );
+  const testingAccountId = testAccount.isPending ? (testAccount.variables?.id ?? null) : null;
   const sortedAccounts = useMemo(
-    () => sortAccounts(filteredAccounts, filters.sort, filters.order),
-    [filteredAccounts, filters.sort, filters.order],
+    () =>
+      sortAccountTableRows(filteredAccounts, filters.sort, filters.order, {
+        runItemByAccount,
+        testingAccountId,
+      }),
+    [filteredAccounts, filters.sort, filters.order, runItemByAccount, testingAccountId],
   );
   const total = sortedAccounts.length;
   const totalPages = Math.max(1, Math.ceil(total / filters.pageSize));
@@ -1625,25 +1629,11 @@ export function AccountsPage() {
                           case "status":
                             return (
                               <td key={column.key}>
-                                {testing ? (
-                                  <span className="testing">
-                                    <Icon name="loader" size={14} className="spin" /> 测试中…
-                                  </span>
-                                ) : runItem && itemPending ? (
-                                  <span className="testing">
-                                    {runItem.status === "queued" ? (
-                                      <Icon name="clock" size={14} />
-                                    ) : (
-                                      <Icon name="loader" size={14} className="spin" />
-                                    )}
-                                    {syncItemShortLabel(runItem)}
-                                  </span>
-                                ) : (
-                                  <AccountStatusBadge
-                                    status={account.status}
-                                    accountBlocked={authBlocked}
-                                  />
-                                )}
+                                <AccountStatusCell
+                                  account={account}
+                                  runItem={runItem}
+                                  testing={testing}
+                                />
                               </td>
                             );
                           case "domainCount":

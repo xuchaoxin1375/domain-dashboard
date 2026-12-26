@@ -330,6 +330,33 @@ describe("account sorting", () => {
     expect(sortAccounts(rows, "name", "asc").map((item) => item.id)).toEqual(["b", "a", "c"]);
     expect(sortAccounts(rows, "name", "desc").map((item) => item.id)).toEqual(["a", "c", "b"]);
   });
+
+  it("sorts account status by displayed status and keeps identity tie-breaking", () => {
+    const rows = [
+      row("unknown-z", { label: "Zulu", status: "unknown" }),
+      row("blocked", { label: "Bravo", status: "error", lastErrorCode: "PROVIDER_AUTH" }),
+      row("error", { label: "Charlie", status: "error" }),
+      row("normal-b", { label: "Beta", status: "connected" }),
+      row("normal-a", { label: "Alpha", status: "connected" }),
+      row("unknown-a", { label: "Delta", status: "unknown" }),
+    ];
+    expect(sortAccounts(rows, "status", "asc").map((item) => item.id)).toEqual([
+      "normal-a",
+      "normal-b",
+      "blocked",
+      "error",
+      "unknown-a",
+      "unknown-z",
+    ]);
+    expect(sortAccounts(rows, "status", "desc").map((item) => item.id)).toEqual([
+      "unknown-a",
+      "unknown-z",
+      "error",
+      "blocked",
+      "normal-a",
+      "normal-b",
+    ]);
+  });
 });
 
 describe("account filter condition model", () => {

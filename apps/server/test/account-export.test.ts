@@ -549,6 +549,8 @@ describe("account export routes", () => {
     expect(await ids("q=7001")).toEqual(["acct-op"]);
     expect(await ids("sort=email&order=desc")).toEqual(["acct-op", "acct-space", "acct-mock"]);
     expect(await ids("sort=account&order=asc")).toEqual(["acct-op", "acct-space", "acct-mock"]);
+    expect(await ids("sort=status&order=asc")).toEqual(["acct-op", "acct-mock", "acct-space"]);
+    expect(await ids("sort=status&order=desc")).toEqual(["acct-space", "acct-op", "acct-mock"]);
 
     setSetting(database, "sync.skipFreshMinutes", "0");
     try {

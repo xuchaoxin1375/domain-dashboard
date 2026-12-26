@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_DISPLAY_STATUS_RANK,
   type AccountSummary,
   accountDisplayStatus,
   accountSkipPreview,
@@ -271,13 +272,6 @@ export const DEFAULT_SYNC_SCOPE_SORT: { key: SyncScopeSortKey; order: SyncScopeS
   order: "asc",
 };
 
-const SYNC_SCOPE_STATUS_RANK: Record<DomainAccountDisplayStatus, number> = {
-  normal: 0,
-  auth_failed: 1,
-  error: 2,
-  unknown: 3,
-};
-
 const SYNC_SCOPE_SKIP_RANK: Record<SyncRunSkipReason | "none", number> = {
   none: 0,
   paused: 1,
@@ -306,8 +300,8 @@ function compareSyncScopeField(
       return a.provider.localeCompare(b.provider);
     case "status":
       return (
-        SYNC_SCOPE_STATUS_RANK[accountDisplayStatus(a)] -
-        SYNC_SCOPE_STATUS_RANK[accountDisplayStatus(b)]
+        ACCOUNT_DISPLAY_STATUS_RANK[accountDisplayStatus(a)] -
+        ACCOUNT_DISPLAY_STATUS_RANK[accountDisplayStatus(b)]
       );
     case "domainCount":
       return a.domainCount - b.domainCount;

@@ -579,6 +579,18 @@ describe("sync scope helpers", () => {
     expect(
       sortSyncScopeAccounts(rows, "skipPreview", "asc", 60, NOW).map((item) => item.id),
     ).toEqual(["s-plain", "s-paused", "s-auth", "h-fresh"]);
+    expect(sortSyncScopeAccounts(rows, "status", "asc", 60, NOW).map((item) => item.id)).toEqual([
+      "h-fresh",
+      "s-paused",
+      "s-plain",
+      "s-auth",
+    ]);
+    expect(sortSyncScopeAccounts(rows, "status", "desc", 60, NOW).map((item) => item.id)).toEqual([
+      "s-auth",
+      "h-fresh",
+      "s-paused",
+      "s-plain",
+    ]);
     expect(rows.map((item) => item.id)).toEqual(["h-fresh", "s-paused", "s-plain", "s-auth"]);
   });
 });

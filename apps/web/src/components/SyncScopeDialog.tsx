@@ -35,7 +35,7 @@ import {
 import { tableMinWidth } from "../lib/table-geometry.js";
 import { SYNC_SCOPE_COLUMNS, type SyncScopeColumnKey } from "../lib/table-prefs.js";
 import { useColumnWidths } from "../lib/use-column-widths.js";
-import { AccountStatusBadge } from "./AccountStatusBadge.js";
+import { AccountStatusCell } from "./AccountStatusCell.js";
 import { Chip } from "./Chip.js";
 import { Dialog } from "./Dialog.js";
 import { ProviderBadge } from "./ProviderBadge.js";
@@ -574,10 +574,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
       case "status":
         return (
           <td key={key}>
-            <AccountStatusBadge
-              status={account.status}
-              accountBlocked={account.lastErrorCode === "PROVIDER_AUTH"}
-            />
+            <AccountStatusCell account={account} />
           </td>
         );
       case "domainCount":

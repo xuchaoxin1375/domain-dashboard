@@ -1,6 +1,6 @@
 # 账号列表双筛选入口设计（双入口高标准）
 
-- 状态：Implemented（2026-12-24 用户确认规格与设计：采用双入口高标准、4 列漏斗、复用重复参数；实现、自动化与隔离验证、生产 8765 同模式隐藏重启与用户验收均通过）；2026-12-24 后续按 [列头值筛选弹窗原型对齐设计](filter-popover-prototype-alignment.md) 与 [SPEC-0039](../specs/0039-filter-popover-prototype-alignment.md) 对齐原型：桌面列头气泡增加可排序列升序/降序条、搜索+原序/名称/计数选项排序、重复项/唯一项与说明浮层、导出菜单（计数 CSV/筛选结果）；窄屏改为原生 `<dialog>` 模态底部抽屉、字段页签、左滑“仅看此项”及 Tab 聚焦等价入口，不再使用锚定分组面板与窄屏宽度持久化。
+- 状态：Implemented（2026-12-24 用户确认规格与设计：采用双入口高标准、4 列漏斗、复用重复参数；实现、自动化与隔离验证、生产 8765 同模式隐藏重启与用户验收均通过）；2026-12-24 后续按 [列头值筛选弹窗原型对齐设计](filter-popover-prototype-alignment.md) 与 [SPEC-0039](../specs/0039-filter-popover-prototype-alignment.md) 对齐原型：桌面列头气泡增加可排序列升序/降序条、搜索+原序/名称/计数选项排序、重复项/唯一项与说明浮层、导出菜单（计数 CSV/筛选结果）；窄屏改为原生 `<dialog>` 模态底部抽屉、字段页签、左滑“仅看此项”及 Tab 聚焦等价入口，不再使用锚定分组面板与窄屏宽度持久化。2026-12-26 修复账号连接状态排序并按 [前端表格设计与开发规范](frontend-table-design.md) 统一展示状态名次与账号状态单元格模板。
 - 日期：2026-12-24
 - 关联：[账号页 Cloudflare 风格条件筛选设计](account-cloudflare-filters.md)、[域名列表双筛选入口与可复用筛选原语设计](dual-filter-entry.md)、[域名列表列头多选筛选设计](domain-column-filters.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[前端表格设计与开发规范](frontend-table-design.md)、[表格组件说明](../../apps/web/src/components/table/README.md)、[API 契约](api-contract.md)、[SPEC-0038](../specs/0038-account-dual-filter-entry.md)
 - 标准套餐：skills `admin-console-design` 的 `references/filter-presets.md` 双入口高标准（Cloudflare 完整版 + Excel 轻量版）；账号页由仅 Cloudflare 完整版升级为双入口高标准。
@@ -110,7 +110,7 @@
 - `accountExportQuerySchema`（`GET /api/v1/export/accounts.csv|xlsx`）扩展：
   - `provider`、`status`、`sync` 由单值改为可重复查询（同时兼容单值），空字符串忽略；新增 `accountId` 可重复 ID（非空、≤80）。
   - 保留 `q`、`match`、`condition`（严格校验，非法仍返回 `400 VALIDATION_ERROR`）、`sort`、`order`；非法枚举/ID/超长/条件格式/字段/操作符/值/超过 5 条/非法 `match` 严格 400。
-- 服务端 `accountsForQuery` 同时解析列头层与条件层，调用共享 `filterAccounts`（`q` + 列头层 + 条件层 + `skipFreshMinutes`）与 `sortAccounts`；导出列、响应格式、文件名与缓存头不变。
+- 服务端 `accountsForQuery` 同时解析列头层与条件层，调用共享 `filterAccounts`（`q` + 列头层 + 条件层 + `skipFreshMinutes`）与 `sortAccounts`；导出列、响应格式、文件名与缓存头不变。2026-12-26 起 `sortAccounts` 的 `status` 排序按界面展示状态名次（正常 → 认证失败 → 需要处理 → 未检查，`PROVIDER_AUTH` 归入认证失败），与账号页连接状态列及同步范围弹层一致；页面在同步/测试进行中额外将瞬时状态置顶，该运行时状态不进入导出 API。
 - 页面工具栏导出（XLSX/CSV）与列头气泡/底部抽屉导出菜单的“导出筛选结果”均携带两层参数与当前排序；导出数量、顺序与当前筛选结果一致；结果数 0 时导出按钮禁用并说明；导出计数 CSV 为前端按当前字段全部选项原序生成（UTF-8 BOM、转义、带来源/字段/时间文件名），不关闭面板；导出筛选结果先关闭浮层再按默认 XLSX 导出并沿用现有 toast。
 - `pnpm openapi:generate` 更新 `docs/design/openapi.json` 与 `docs/design/api-contract.md`。
 

@@ -1,6 +1,5 @@
 import type { AccountSummary } from "./schemas.js";
 import {
-  ACCOUNT_STATUSES,
   type AccountSort,
   type DomainAccountDisplayStatus,
   resolveDomainAccountDisplayStatus,
@@ -14,6 +13,14 @@ export function accountDisplayStatus(account: AccountSummary): DomainAccountDisp
     account.lastErrorCode === "PROVIDER_AUTH",
   );
 }
+
+/** 账号展示状态排序名次：与表格/筛选中的 正常、认证失败、需要处理、未检查 一致。 */
+export const ACCOUNT_DISPLAY_STATUS_RANK: Record<DomainAccountDisplayStatus, number> = {
+  normal: 0,
+  auth_failed: 1,
+  error: 2,
+  unknown: 3,
+};
 
 export function accountSkipPreview(
   account: AccountSummary,
@@ -72,7 +79,10 @@ export function compareAccountField(
     case "provider":
       return a.provider.localeCompare(b.provider);
     case "status":
-      return ACCOUNT_STATUSES.indexOf(a.status) - ACCOUNT_STATUSES.indexOf(b.status);
+      return (
+        ACCOUNT_DISPLAY_STATUS_RANK[accountDisplayStatus(a)] -
+        ACCOUNT_DISPLAY_STATUS_RANK[accountDisplayStatus(b)]
+      );
     case "domainCount":
       return a.domainCount - b.domainCount;
     case "lastSync": {
