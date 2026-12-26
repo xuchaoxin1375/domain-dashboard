@@ -130,3 +130,4 @@
 
 - 2026-12-17：创建规格并确认完整接入范围；实现前以本规格与 [NameSilo 真实接入设计](../design/namesilo-live.md) 为约束。
 - 2026-12-17：实现与只读验收完成；`pnpm check`、`pnpm build` 与实际入口走查通过；NS 写入保持 fixture 验证、未对真实域名执行；状态更新为 Implemented。
+- 2026-12-26：按 [SPEC-0045](0045-sync-rate-limit-optimization.md) 将 NameSilo 所有请求（同步列表/详情、账单、写入与回读）并入进程级 `namesilo:ip` 共享节流队列，按请求开始时间默认 1000ms 间隔、首请求不额外等待；lane 并发仍为 1，每 IP 每秒最多 1 次与所有字段/错误语义不变，原“每条先等待 1000ms”实现与相关耗时证据由本变更更新。

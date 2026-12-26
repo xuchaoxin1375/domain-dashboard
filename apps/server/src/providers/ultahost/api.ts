@@ -1,10 +1,18 @@
 import { ProxyAgent, fetch as undiciFetch } from "undici";
 import type { Credentials } from "../../security/credentials.js";
+import { providerRateLimitIdentity, withProviderRateLimit } from "../rate-limit.js";
 import type { ProviderAccountProfile } from "../types.js";
 
 const DEFAULT_BASE_URL = "https://bill.ultahost.com/client-api/v1";
 const REQUEST_TIMEOUT_MS = 20_000;
 const USER_AGENT = "domain-dashboard/0.2.1";
+const DEFAULT_DETAIL_DELAY_MS = 1000;
+
+/** Ultahost allows 60 calls/minute per API key; 1000ms start spacing stays within 60/min. */
+export function ultahostDelayMs(): number {
+  const value = Number(process.env.ULTAHOST_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
+  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DETAIL_DELAY_MS;
+}
 
 export interface UltahostListMeta {
   total_records?: number;
@@ -223,7 +231,26 @@ interface UltahostRequestOptions {
   fallbackMessage?: string;
 }
 
-async function ultahostRequest<T>(
+function ultahostRequest<T>(
+  credentials: Credentials,
+  method: "GET" | "POST",
+  query: Record<string, string>,
+  options: UltahostRequestOptions = {},
+): Promise<T> {
+  const apiKey = credentials.apiKey.trim();
+  if (!apiKey) {
+    return Promise.reject(new UltahostApiError("PROVIDER_AUTH", 401, "缺少 Ultahost API Key。"));
+  }
+  const key = providerRateLimitIdentity("ultahost", apiKey);
+  return withProviderRateLimit(
+    key,
+    ultahostDelayMs(),
+    () => performUltahostRequest<T>(credentials, method, query, options),
+    options.signal,
+  );
+}
+
+async function performUltahostRequest<T>(
   credentials: Credentials,
   method: "GET" | "POST",
   query: Record<string, string>,

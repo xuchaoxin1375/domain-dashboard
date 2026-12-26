@@ -33,7 +33,7 @@
   - 所有 NameSilo 请求使用 `https://www.namesilo.com/apibatch`（测试可用 `NAMESILO_API_BASE` 覆盖）、`GET`、`version=1&type=json&key=<API_KEY>`；操作名为 `getAccountBalance`、`listOrders`、`orderDetails`；成功业务码 `300`。
   - 账单查询使用服务端已保存的 NameSilo 凭据；API Key 仅留在服务端请求 URL 中，不进入前端响应、错误消息、日志或浏览器存储。
   - 余额与订单金额规范化为十进制字符串并标注 `currency: "USD"`；`orderDate` 保留 NameSilo 返回文本，不做时区换算；订单列表按下单时间倒序、时间相同按订单号倒序。
-  - 账单请求进程内串行，任意两次账单请求间至少等待 `NAMESILO_DETAIL_DELAY_MS`（默认 1000ms）；不自动重试，失败后仅由用户点击“刷新/重试”发起新请求。
+  - 账单请求与所有 NameSilo 请求共用进程级 `namesilo:ip` 串行节流队列（2026-12-26 起，见 SPEC-0045），首个请求不额外等待，之后按请求开始时间间隔不小于 `NAMESILO_DETAIL_DELAY_MS`（默认 1000ms）；不自动重试，失败后仅由用户点击“刷新/重试”发起新请求。
   - 只读：不调用任何 NameSilo 写操作；不写 SQLite；不修改账号 `status`、`lastError*`、`lastCheckedAt`、域名缓存或同步任务。
   - 响应设置 `Cache-Control: no-store`；账单数据不写日志值、不写入 `localStorage`/`sessionStorage`；表格列宽偏好仍只保存列宽数值。
   - 订单表复用 `.data-table`、`ResizableColgroup`、`ColumnResizer`、`FillerHeaderCell`/`FillerBodyCell`、`useColumnWidths`、`tableMinWidth` 共享协议；列配置集中 `table-prefs.ts`，按列 id 持久化宽度。
@@ -151,3 +151,4 @@
 
 - 2026-12-17：创建 SPEC-0008 与设计说明；范围为用户确认的“余额 + 订单列表/详情”只读账单查询，当前为 Draft，待用户确认设计与规格后再实现。
 - 2026-12-17：确认设计后实现并完成真实只读验证；补充 `Dialog` 统一焦点恢复与账单路由日志降噪/错误 key 脱敏；`pnpm check`、`pnpm build` 与实际入口走查通过，状态更新为 Implemented（界面交付待用户验收后提交 Git）。
+- 2026-12-26：按 [SPEC-0045](0045-sync-rate-limit-optimization.md) 将账单请求并入 `namesilo:ip` 进程级共享节流队列（与同步/写入/回读共用），改为按请求开始时间默认 1000ms 间隔、首请求不额外等待；账单字段、错误与不自动重试语义不变。

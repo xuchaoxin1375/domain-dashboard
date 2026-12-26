@@ -19,15 +19,15 @@ import { isSyncAbortError } from "../providers/types.js";
 import { readSettings } from "../settings/service.js";
 import { type AccountRow, getAccountRow, listAccountRows } from "./repository.js";
 
-const MAX_CONCURRENT_ACCOUNTS = 6;
+const MAX_CONCURRENT_ACCOUNTS = 24;
 const PROVIDER_CONCURRENCY: Partial<Record<ProviderId, number>> = {
   spaceship: 3,
   hostinger: 1,
-  openprovider: 1,
+  openprovider: 4,
   namesilo: 1,
   wix: 1,
-  ultahost: 1,
-  dynadot: 1,
+  ultahost: 8,
+  dynadot: 3,
 };
 const MAX_RETAINED_RUNS = 20;
 const MAX_ITEM_EVENTS = 12;

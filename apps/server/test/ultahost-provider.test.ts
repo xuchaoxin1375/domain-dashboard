@@ -26,6 +26,7 @@ interface State {
     apiKey: string;
     body: unknown;
     contentType: string;
+    at: number;
   }>;
 }
 
@@ -148,6 +149,7 @@ beforeAll(async () => {
       apiKey: String(request.headers["x-api-key"] ?? ""),
       body: parsedBody,
       contentType: String(request.headers["content-type"] ?? ""),
+      at: Date.now(),
     });
 
     const send = (fixture: FixtureResponse) => {
@@ -421,6 +423,72 @@ describe("Ultahost provider connection and sync", () => {
     const mapped = await provider.getDomain(context(), "example.org");
     expect(mapped).toMatchObject({ name: "example.org", tld: "org", statusNorm: "active" });
     expect(state.calls[0]?.query).toMatchObject({ action: "get_domain", domain: "example.org" });
+  });
+
+  it("paces list and detail request starts for the same API key", async () => {
+    state.listPages = {
+      0: ok([domainListItem(101, "alpha.com"), domainListItem(102, "beta.com")], {
+        total_records: 2,
+        limit: 100,
+        current_offset: 0,
+        has_more: false,
+      }),
+    };
+    state.details["101"] = ok(domainDetail(101, "alpha.com"));
+    state.details["102"] = ok(domainDetail(102, "beta.com"));
+    process.env.ULTAHOST_DETAIL_DELAY_MS = "40";
+    try {
+      const provider = new UltahostProvider();
+      const domains: ProviderDomain[] = [];
+      for await (const domain of provider.listDomains(context())) domains.push(domain);
+      expect(domains).toHaveLength(2);
+    } finally {
+      process.env.ULTAHOST_DETAIL_DELAY_MS = "0";
+    }
+    const times = state.calls.map((call) => call.at);
+    expect(state.calls.map((call) => call.action)).toEqual([
+      "get_domains",
+      "get_domain",
+      "get_domain",
+    ]);
+    expect((times[1] ?? 0) - (times[0] ?? 0)).toBeGreaterThanOrEqual(32);
+    expect((times[2] ?? 0) - (times[1] ?? 0)).toBeGreaterThanOrEqual(32);
+  });
+
+  it("runs different API keys in parallel while same-key requests wait", async () => {
+    state.listOverride = ok([domainListItem(401, "shared.com")], {
+      total_records: 1,
+      limit: 1,
+      current_offset: 0,
+      has_more: false,
+    });
+    process.env.ULTAHOST_DETAIL_DELAY_MS = "60";
+    try {
+      const [a, b] = await Promise.all([
+        listUltahostDomains({ apiKey: "key-a", apiSecret: "" }, { limit: 1, offset: 0 }),
+        listUltahostDomains({ apiKey: "key-b", apiSecret: "" }, { limit: 1, offset: 0 }),
+      ]);
+      expect(a.data).toHaveLength(1);
+      expect(b.data).toHaveLength(1);
+      const parallelTimes = state.calls.map((call) => call.at);
+      expect(parallelTimes).toHaveLength(2);
+      expect(Math.max(...parallelTimes) - Math.min(...parallelTimes)).toBeLessThan(45);
+
+      state = resetState();
+      state.listOverride = ok([domainListItem(402, "same.com")], {
+        total_records: 1,
+        limit: 1,
+        current_offset: 0,
+        has_more: false,
+      });
+      await listUltahostDomains({ apiKey: "key-a", apiSecret: "" }, { limit: 1, offset: 0 });
+      await listUltahostDomains({ apiKey: "key-a", apiSecret: "" }, { limit: 1, offset: 0 });
+      const sameKeyTimes = state.calls.map((call) => call.at);
+      expect(sameKeyTimes).toHaveLength(2);
+      expect((sameKeyTimes[1] ?? 0) - (sameKeyTimes[0] ?? 0)).toBeGreaterThanOrEqual(48);
+    } finally {
+      process.env.ULTAHOST_DETAIL_DELAY_MS = "0";
+    }
   });
 });
 

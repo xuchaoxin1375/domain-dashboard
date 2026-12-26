@@ -10,6 +10,7 @@ import {
 } from "../types.js";
 import {
   DynadotApiError,
+  dynadotDelayMs,
   getDynadotAccountInfo,
   getDynadotDomain,
   listDynadotDomainsPage,
@@ -17,7 +18,6 @@ import {
 } from "./api.js";
 import { mapDynadotDomain, mapDynadotProfile, normalizeDynadotHost } from "./map.js";
 
-const DEFAULT_DELAY_MS = 1000;
 const LIST_PAGE_SIZE = 100;
 const MAX_PAGES = 500;
 const MIN_NAMESERVERS = 2;
@@ -25,11 +25,6 @@ const MAX_NAMESERVERS = 6;
 const UNVERIFIED_READBACK_MESSAGE =
   "Dynadot 写入请求未报错，但回读失败或未返回名称服务器；按推测成功处理，请到 Dynadot 控制台核对。";
 const FQDN_PATTERN = /^(?=.{1,253}$)(?!-)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
-function detailDelayMs(): number {
-  const value = Number(process.env.DYNADOT_DETAIL_DELAY_MS ?? DEFAULT_DELAY_MS);
-  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DELAY_MS;
-}
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(new SyncAbortError());
@@ -98,14 +93,12 @@ export class DynadotProvider implements ProviderAdapter {
 
   async fetchAccountProfile(ctx: ProviderContext): Promise<ProviderAccountProfile> {
     if (this.accountProfileCache) return this.accountProfileCache;
-    await sleep(detailDelayMs(), ctx.signal);
     const info = await getDynadotAccountInfo(ctx.credentials, { signal: ctx.signal });
     this.accountProfileCache = mapDynadotProfile(info);
     return this.accountProfileCache;
   }
 
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
-    const delay = detailDelayMs();
     let page = 1;
     let pages = 0;
     let listRequests = 0;
@@ -122,7 +115,6 @@ export class DynadotProvider implements ProviderAdapter {
 
     while (true) {
       if (ctx.signal?.aborted) throw new SyncAbortError();
-      if (listRequests > 0) await sleep(delay, ctx.signal);
       if (page > MAX_PAGES) {
         throw new DynadotApiError(
           "PROVIDER_ERROR",
@@ -273,7 +265,7 @@ export class DynadotProvider implements ProviderAdapter {
     }
 
     try {
-      await sleep(detailDelayMs(), ctx.signal);
+      await sleep(dynadotDelayMs(), ctx.signal);
       const record = await getDynadotDomain(ctx.credentials, domain.name, {
         signal: ctx.signal,
       });

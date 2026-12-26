@@ -14,11 +14,11 @@ import {
   UltahostApiError,
   type UltahostDomainListItem,
   type UltahostNameserversData,
+  ultahostDelayMs,
   updateUltahostNameservers,
 } from "./api.js";
 import { mapUltahostDomain, normalizeUltahostHost, normalizeUltahostStatus } from "./map.js";
 
-const DEFAULT_DETAIL_DELAY_MS = 1000;
 const LIST_PAGE_SIZE = 100;
 const MIN_NAMESERVERS = 2;
 const MAX_NAMESERVERS = 5;
@@ -26,28 +26,6 @@ const ACCEPTED_NAMESERVER_MESSAGE =
   "Ultahost API 已接受名称服务器更新请求（响应回显与目标一致），但无回读接口；是否生效需到 Ultahost 控制台核对。";
 const MISMATCHED_NAMESERVER_MESSAGE =
   "Ultahost API 返回成功，但响应回显与目标不一致，无法确认是否已提交目标名称服务器；请到 Ultahost 控制台核对。";
-
-function detailDelayMs(): number {
-  const value = Number(process.env.ULTAHOST_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
-  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DETAIL_DELAY_MS;
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(new SyncAbortError());
-  if (ms <= 0) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    let timer: ReturnType<typeof setTimeout>;
-    const abort = () => {
-      clearTimeout(timer);
-      reject(new SyncAbortError());
-    };
-    timer = setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", abort, { once: true });
-  });
-}
 
 function connectionMessage(error: unknown): string {
   if (error instanceof UltahostApiError) {
@@ -143,7 +121,7 @@ export class UltahostProvider implements ProviderAdapter {
   }
 
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
-    const delay = detailDelayMs();
+    const delay = ultahostDelayMs();
     const items: UltahostDomainListItem[] = [];
     let offset = 0;
     let pages = 0;
@@ -160,7 +138,6 @@ export class UltahostProvider implements ProviderAdapter {
 
     while (true) {
       if (ctx.signal?.aborted) throw new SyncAbortError();
-      if (listRequests > 0) await sleep(delay, ctx.signal);
       listRequests += 1;
       pages += 1;
       const page = await listUltahostDomains(
@@ -216,7 +193,6 @@ export class UltahostProvider implements ProviderAdapter {
 
     for (const item of items) {
       if (ctx.signal?.aborted) throw new SyncAbortError();
-      await sleep(delay, ctx.signal);
       detailRequests += 1;
       const domainName = typeof item.domain === "string" ? item.domain : "";
       ctx.onProgress?.({
@@ -224,7 +200,7 @@ export class UltahostProvider implements ProviderAdapter {
         processed,
         total: items.length,
         current: domainName,
-        detail: `读取详情 ${processed + 1}/${items.length} · 每条间隔 ${delay}ms`,
+        detail: `读取详情 ${processed + 1}/${items.length} · 按 API Key 每 ${delay}ms 节流`,
         stats: stats(),
       });
       try {

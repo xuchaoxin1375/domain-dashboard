@@ -111,10 +111,10 @@ sequenceDiagram
 ```
 
 - 分页边界：首次 `limit=100`、`offset=0`；以 `meta.has_more` 为继续条件，优先取 `meta.next_offset`，缺失时用 `current_offset + data.length`；若下一页 offset 不前进、`data.length === 0` 或累计达到 `meta.total_records` 则停止，避免死循环。
-- 每次列表/详情请求前默认间隔 1000ms（首次请求除外）；`ULTAHOST_DETAIL_DELAY_MS` 可覆盖（测试设 `0`）；429 不自动重试。
+- 列表、详情、资料刷新 `get_profile` 与写入请求共用同一 API Key 的进程内节流队列，首个请求不额外等待，之后按请求开始时间默认间隔 1000ms（任意 60 秒窗口不超过 60 次）；`ULTAHOST_DETAIL_DELAY_MS` 可覆盖（测试设 `0`）；429 不自动重试。详见 [注册商同步节流与并发优化](sync-rate-limit-optimization.md) 与 [SPEC-0045](../specs/0045-sync-rate-limit-optimization.md)。
 - 进度统计：`listRequests` 为列表请求数、`pages` 为列表页数、`detailRequests/detailTargets/detailFailures/listOnly` 反映详情读取；写入后同步任务沿用现有 `SyncRun` 进度。
 - 域名级 404/拒绝：使用列表字段生成占位记录，`detailSyncedAt=null`、`flags.detailMissing=true`、`syncError` 为安全中文消息；其他域名继续。认证/限流/Cloudflare/服务/网络错误终止同步，保留旧域名缓存并置账号 `error`。
-- 同步 lane：`PROVIDER_CONCURRENCY.ultahost = 1`，避免多账号并发放大限流。
+- 同步 lane：`PROVIDER_CONCURRENCY.ultahost = 8`（2026-12-26 起；原为 1）。Ultahost 限流按 API Key 独立，不同 Key 的账号可并行；同 Key 多账号仍共享同一节流队列。2026-12-26 本机 8 个账号 395 个域名优化前串行约 10 分 18 秒，优化后实际入口只读同步实测 **52.48 秒**（8 账号并行，50 域名账号约 52.3–52.5 秒，45 域名账号 47.6 秒）。
 
 ## 字段与状态映射
 
@@ -208,7 +208,7 @@ sequenceDiagram
 
 - 共享层：`PROVIDERS`、`PROVIDER_LABELS`、`PROVIDER_SHORT`、`PROVIDER_AVAILABILITY`、`PROVIDER_INTEGRATIONS`、`PROVIDER_CREDENTIAL_KIND`、`PROVIDER_AUTO_RENEW_KNOWN`、`PROVIDER_LOCK_KNOWN`、`PROVIDER_NAMESERVER_LIMITS`、`ULTAHOST_CAPABILITIES`（`listDomains/getDomain/updateNameservers=true`、`readNameservers=false`、`dnsRecords/renew=false`）。
 - 适配器：`apps/server/src/providers/ultahost/{api,map,ultahost}.ts`；`providers/index.ts` 注册 live 适配器与能力。
-- 同步任务：`PROVIDER_CONCURRENCY.ultahost = 1`；跳过规则、认证失败阻断、范围选择沿用现有实现。
+- 同步任务：`PROVIDER_CONCURRENCY.ultahost = 8`（2026-12-26 前为 1，见 SPEC-0045）；跳过规则、认证失败阻断、范围选择沿用现有实现。
 - 账号目录导入：`SUPPORTED_PROVIDERS`、`PROVIDER_ALIASES`、`credentialsFor` 增加 Ultahost；`ultahost.csv` 列映射如上；预览掩码 `password`、`api_key`；配置同步比较 API Key 变化；更新账号保留已有域名缓存与上次同步时间。
 - 账号路由：`credentialMessage` 对 token 类型中的 NameSilo/Ultahost 都提示“需要 API Key”；创建/测试/更新沿用 token 凭据校验（只要求 `apiKey` 非空）。
 - 导出：`registrationDateValue`、`premiumFlag` 增加 Ultahost 映射；未知 `locked` 已按 `PROVIDER_LOCK_KNOWN` 留空。

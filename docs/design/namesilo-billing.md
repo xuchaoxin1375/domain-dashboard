@@ -153,7 +153,7 @@ interface NamesiloOrderDetail {
   - `getBillingOverview(credentials, signal?)`：串行执行 `getAccountBalance` 与 `listOrders`，标准化余额、订单数组与金额字符串，按时间倒序排序。
   - `getOrderDetail(credentials, orderNumber, signal?)`：调用 `orderDetails`，标准化订单摘要与行项目；将上游 `code=210` 转为中文可读的 `PROVIDER_REJECTED`。
   - 复用 `providers/namesilo/api.ts` 的 `namesiloRequest`（`/apibatch`、GET、`version=1&type=json&key=...`、业务码 `300` 与错误分类），不新写第二套 HTTP 客户端。
-  - 账单请求在进程内串行，任意两次账单请求间至少等待 `NAMESILO_DETAIL_DELAY_MS`（默认 1000ms，测试可设 0），覆盖余额、列表、明细；`getBillingOverview` 的两次请求同样受间隔约束。若恰与同步并发导致上游 429，按错误映射提示，不自动重试。
+  - 账单请求与所有 NameSilo 请求（同步列表/详情、写入与回读）共用 `namesiloRequest` 内的进程级 `namesilo:ip` 串行节流队列，首个请求不额外等待，之后按请求开始时间间隔不小于 `NAMESILO_DETAIL_DELAY_MS`（默认 1000ms，测试可设 0），覆盖余额、列表、明细；`getBillingOverview` 的两次请求同样受间隔约束，也不再与同步同时发出突破每 IP 每秒 1 次。若上游返回 429，按错误映射提示，不自动重试。2026-12-26 共享队列变更见 [注册商同步节流与并发优化](sync-rate-limit-optimization.md) 与 [SPEC-0045](../specs/0045-sync-rate-limit-optimization.md)。
   - `NamesiloReply` 的重叠字段通过专用接口扩展；数组形态兼容单个对象（`order`、`order_details`），空数组返回空列表；无法解析的余额或非对象/数组的订单结构返回 `PROVIDER_ERROR`，不静默伪造数据。
 - 路由扩展 `apps/server/src/routes/accounts.ts`：
   - 通过 `getAccountRow`、`accountCredentials` 读取凭据；对账号资格、路径参数与错误分类做统一校验。
@@ -195,16 +195,16 @@ sequenceDiagram
   participant UI as 账号页/账单弹窗
   participant Route as 服务端 billing 路由
   participant Provider as NameSilo billing 适配器
-  participant Gate as 进程内串行节流
+  participant Gate as 进程级共享节流（namesilo:ip）
   participant API as NameSilo /apibatch
 
   UI->>Route: GET /accounts/:id/billing
   Route->>Route: 校验账号 live + namesilo，解密凭据
   Route->>Provider: getBillingOverview
   Provider->>Gate: 请求节流队列
-  Gate->>API: GET getAccountBalance
+  Gate->>API: GET getAccountBalance（首个请求立即）
   API-->>Provider: reply.code=300 + balance
-  Provider->>Gate: 等待不少于 1000ms
+  Provider->>Gate: 下一条排入同一队列（距上次开始 ≥1000ms）
   Gate->>API: GET listOrders
   API-->>Provider: reply.code=300 + order[]
   Provider-->>Route: 规范化余额 + 倒序订单

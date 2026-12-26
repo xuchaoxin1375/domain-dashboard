@@ -37,10 +37,10 @@
 
 - 服务端进程内单飞任务：同一时间只运行一个同步任务；重复启动返回 `409 SYNC_RUN_ACTIVE` 并带当前任务 ID。
 - 任务项按账号创建，异步执行；接口 `POST /api/v1/sync-runs` 立即返回 `202` 与任务快照。
-- Provider lane：run 内部按 provider 分独立队列，各自维护并发；Spaceship 最多 3 个账号并发，Hostinger 与 OpenProvider 各最多 1 个；lane 独立调度，整体安全上限 6 个账号并发。单 run 单飞保持不变，不把全量刷新拆成多个独立 run。
+- Provider lane：run 内部按 provider 分独立队列，各自维护并发；2026-12-26 起为 Spaceship 3、Hostinger 1、OpenProvider 4、NameSilo 1、Wix 1、Ultahost 8、Dynadot 3，lane 独立调度，整体安全上限 24 个账号并发（原为 Spaceship 3、其余 1、整体上限 6）。单 run 单飞保持不变，不把全量刷新拆成多个独立 run；各注册商请求按限流粒度经共享节流队列，详见 [注册商同步节流与并发优化](sync-rate-limit-optimization.md)。
 - 进度与统计：
   - `Spaceship`：分页列表，首屏获得总数后按已处理域名数上报；`detail` 显示第几页/本页数量/累计，`stats` 记录页数与列表请求数。
-  - `Hostinger`：先取全量列表，再逐个读取活跃域名详情；上报当前域名、`detail`（详情 x/y、间隔 800ms）、`stats`（详情请求/目标/失败、仅列表数）；单个详情失败通过 `events` 警告披露，账号仍按既有逻辑成功。
+  - `Hostinger`：先取全量列表，再逐个读取活跃域名详情；上报当前域名、`detail`（详情 x/y、按请求开始时间 700ms 节流）、`stats`（详情请求/目标/失败、仅列表数）；单个详情失败通过 `events` 警告披露，账号仍按既有逻辑成功。
   - `OpenProvider`：分页列表，获得总数后按已处理域名数上报；`detail` 显示分页与累计，`stats` 记录页数与列表请求数。
   - 所有 provider 完成后进入 `saving` 阶段，写入本地 SQLite；写入结果写入事件。
 - 取消：`POST /api/v1/sync-runs/:id/cancel` 设置取消标记并中止信号；任务停止调度排队项，正在运行的 provider 循环与请求协作式停止；被取消的账号不标记为连接错误。
@@ -53,8 +53,8 @@
 ```mermaid
 flowchart TB
   Run["一次全量刷新 = 单个 SyncRun"] --> S["Spaceship lane<br/>并发 3"]
-  Run --> H["Hostinger lane<br/>并发 1 · 详情 800ms 节流"]
-  Run --> O["OpenProvider lane<br/>并发 1"]
+  Run --> H["Hostinger lane<br/>并发 1 · 700ms 开始间隔"]
+  Run --> O["OpenProvider lane<br/>并发 4"]
   S --> SP["分页进度 / 列表统计"]
   H --> HP["详情进度 / 当前域名 / 失败事件"]
   O --> OP["分页进度 / 列表统计"]
@@ -186,5 +186,5 @@ flowchart LR
   - 账号表：CSNLIN、WLL077 状态显示“认证失败”，跳过全量复选框自动勾选并带“认证失败”标记；摘要条显示“2 跳过全量”；最后同步改为 `lastListSyncAt` 相对时间，悬停显示精确同步/检查时间。
   - 手动勾选 Ab002“跳过全量”后全量刷新：跳过明细为 1 个手动跳过 + 2 个认证失败自动跳过 + 12 个近期已同步，“刷新跳过项”只包含非手动跳过的 14 个；随后对 Ab002 点击单账号“同步”仍强制成功（51 个域名，约 1 秒），手动跳过状态保持；走查后已取消勾选并将阈值恢复为 0。
   - 基线功能回归：账号域名下钻、域名页账号作用域条/面包屑/chip/清除、顶栏同步进度与离开恢复仍可用。
-- 已知边界：同步任务仍只保存在内存，重启丢失未完成任务；429 不自动重试；Hostinger 逐域名详情与 800ms 节流仍是全量耗时主因；移动端仅做结构适配，未逐步验收窄屏全状态。
+- 已知边界：同步任务仍只保存在内存，重启丢失未完成任务；429 不自动重试；Hostinger 逐域名详情、NameSilo 每 IP 每秒 1 次与 Ultahost 每 API Key 每分钟 60 次仍是各注册商自身耗时下限（2026-12-26 优化后 Hostinger 默认 700ms 开始间隔、NameSilo 全局共享 1000ms 开始间隔、Ultahost 按 Key 1000ms 开始间隔且 lane 并发 8）；2026-12-26 实际入口只读强制全量同步实测 52/52 账号、2,084 域名、6 分 0.6 秒（优化前 10 分 18 秒）；移动端仅做结构适配，未逐步验收窄屏全状态。
 

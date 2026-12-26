@@ -4,6 +4,7 @@ import type {
   NamesiloDomainInfoReply,
   NamesiloDomainListReply,
 } from "../src/providers/namesilo/api.js";
+import { getBillingOverview } from "../src/providers/namesilo/billing.js";
 import { NamesiloProvider } from "../src/providers/namesilo/namesilo.js";
 import type { ProviderContext } from "../src/providers/types.js";
 
@@ -19,6 +20,7 @@ interface State {
   changeResult: { status?: number; reply: Record<string, unknown> };
   readbackFailsAfterChange?: boolean;
   calls: string[];
+  callTimes: Array<{ label: string; at: number }>;
   lastChangeParams: Record<string, string>;
 }
 
@@ -32,6 +34,7 @@ function resetState(): State {
     details: {},
     changeResult: { reply: { code: 300, detail: "success" } },
     calls: [],
+    callTimes: [],
     lastChangeParams: {},
   };
 }
@@ -64,13 +67,14 @@ beforeAll(async () => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const params = url.searchParams;
     const operation = url.pathname.replace(/^\/+/, "");
-    state.calls.push(
+    const label =
       operation === "listDomains"
         ? `${operation}:${params.get("page") ?? "1"}`
         : operation === "getDomainInfo" || operation === "changeNameServers"
           ? `${operation}:${params.get("domain") ?? ""}`
-          : operation,
-    );
+          : operation;
+    state.calls.push(label);
+    state.callTimes.push({ label, at: Date.now() });
     response.setHeader("content-type", "application/json");
 
     if (operation === "listDomains") {
@@ -105,6 +109,26 @@ beforeAll(async () => {
       }
       response.statusCode = fixture.status ?? 200;
       response.end(JSON.stringify({ request: { operation }, reply: fixture.reply }));
+      return;
+    }
+
+    if (operation === "getAccountBalance") {
+      response.end(
+        JSON.stringify({
+          request: { operation },
+          reply: { code: 300, detail: "success", balance: "12.00" },
+        }),
+      );
+      return;
+    }
+
+    if (operation === "listOrders") {
+      response.end(
+        JSON.stringify({
+          request: { operation },
+          reply: { code: 300, detail: "success", order: [] },
+        }),
+      );
       return;
     }
 
@@ -311,5 +335,71 @@ describe("NamesiloProvider", () => {
       errorMessage: "Missing parameters",
     });
     expect(state.calls.filter((call) => call.startsWith("changeNameServers"))).toHaveLength(1);
+  });
+
+  it("paces list and detail requests by request start interval", async () => {
+    process.env.NAMESILO_DETAIL_DELAY_MS = "40";
+    state.listPages = [
+      {
+        domains: [{ domain: "a.example" }, { domain: "b.example" }],
+        total: 2,
+      },
+    ];
+    state.details["a.example"] = { reply: detail("a.example") };
+    state.details["b.example"] = { reply: detail("b.example") };
+    try {
+      const provider = new NamesiloProvider();
+      const domains = [];
+      for await (const domain of provider.listDomains(context())) domains.push(domain);
+      expect(domains).toHaveLength(2);
+    } finally {
+      process.env.NAMESILO_DETAIL_DELAY_MS = "0";
+    }
+    const times = state.callTimes.map((entry) => entry.at);
+    expect(state.callTimes.map((entry) => entry.label)).toEqual([
+      "listDomains:1",
+      "getDomainInfo:a.example",
+      "getDomainInfo:b.example",
+    ]);
+    expect(times).toHaveLength(3);
+    expect((times[1] ?? 0) - (times[0] ?? 0)).toBeGreaterThanOrEqual(32);
+    expect((times[2] ?? 0) - (times[1] ?? 0)).toBeGreaterThanOrEqual(32);
+  });
+
+  it("shares the global namesilo:ip pacing queue between sync and billing requests", async () => {
+    process.env.NAMESILO_DETAIL_DELAY_MS = "40";
+    state.listPages = [
+      {
+        domains: [{ domain: "shared.example" }],
+        total: 1,
+      },
+    ];
+    state.details["shared.example"] = { reply: detail("shared.example") };
+    try {
+      const provider = new NamesiloProvider();
+      const sync = (async () => {
+        const domains = [];
+        for await (const domain of provider.listDomains(context())) domains.push(domain);
+        return domains;
+      })();
+      const billing = getBillingOverview("account-1", context().credentials);
+      const [domains, overview] = await Promise.all([sync, billing]);
+      expect(domains).toHaveLength(1);
+      expect(overview.balance).toBe("12.00");
+    } finally {
+      process.env.NAMESILO_DETAIL_DELAY_MS = "0";
+    }
+    const times = state.callTimes.map((entry) => entry.at);
+    expect(state.callTimes.map((entry) => entry.label).sort()).toEqual([
+      "getAccountBalance",
+      "getDomainInfo:shared.example",
+      "listDomains:1",
+      "listOrders",
+    ]);
+    expect(times).toHaveLength(4);
+    for (const [index, time] of times.entries()) {
+      if (index === 0) continue;
+      expect(time - (times[index - 1] ?? 0)).toBeGreaterThanOrEqual(32);
+    }
   });
 });

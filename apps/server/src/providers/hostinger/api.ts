@@ -1,7 +1,15 @@
 import type { Credentials } from "../../security/credentials.js";
+import { providerRateLimitIdentity, withProviderRateLimit } from "../rate-limit.js";
 
 const DEFAULT_BASE_URL = "https://developers.hostinger.com";
 const REQUEST_TIMEOUT_MS = 20_000;
+const DEFAULT_DETAIL_DELAY_MS = 700;
+
+/** Hostinger allows 90 requests/minute per user; 700ms (~85.7/min) keeps a safety margin. */
+export function hostingerDelayMs(): number {
+  const value = Number(process.env.HOSTINGER_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
+  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DETAIL_DELAY_MS;
+}
 
 export interface HostingerDomainListItem {
   id: number;
@@ -91,7 +99,21 @@ function detailFromBody(body: string): string {
   return body.slice(0, 300);
 }
 
-export async function hostingerRequest<T>(
+export function hostingerRequest<T>(
+  credentials: Credentials,
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const key = providerRateLimitIdentity("hostinger", credentials.apiKey.trim());
+  return withProviderRateLimit(
+    key,
+    hostingerDelayMs(),
+    () => performHostingerRequest<T>(credentials, path, init),
+    init.signal ?? undefined,
+  );
+}
+
+async function performHostingerRequest<T>(
   credentials: Credentials,
   path: string,
   init: RequestInit = {},

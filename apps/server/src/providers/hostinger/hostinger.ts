@@ -10,34 +10,10 @@ import {
   HostingerApiError,
   type HostingerDomainDetail,
   type HostingerDomainListItem,
+  hostingerDelayMs,
   hostingerRequest,
 } from "./api.js";
 import { hostingerNameservers, mapHostingerDomain } from "./map.js";
-
-const DEFAULT_DETAIL_DELAY_MS = 800;
-
-function detailDelayMs(): number {
-  return Number(process.env.HOSTINGER_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
-}
-
-function sleep(ms: number, signal?: AbortSignal) {
-  if (signal?.aborted) return Promise.reject(new SyncAbortError());
-  return new Promise<void>((resolve, reject) => {
-    let timer: ReturnType<typeof setTimeout>;
-    const abort = () => {
-      clearTimeout(timer);
-      reject(new SyncAbortError());
-    };
-    timer = setTimeout(
-      () => {
-        signal?.removeEventListener("abort", abort);
-        resolve();
-      },
-      Math.max(0, ms),
-    );
-    signal?.addEventListener("abort", abort, { once: true });
-  });
-}
 
 function connectionMessage(error: unknown): string {
   if (error instanceof HostingerApiError) {
@@ -92,7 +68,7 @@ export class HostingerProvider implements ProviderAdapter {
   }
 
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
-    const delay = detailDelayMs();
+    const delay = hostingerDelayMs();
     ctx.onProgress?.({
       phase: "listing",
       processed: 0,
@@ -154,10 +130,9 @@ export class HostingerProvider implements ProviderAdapter {
         processed,
         total,
         current: item.domain,
-        detail: `读取详情 ${detailProcessed + 1}/${detailTargets} · 每条间隔 ${delay}ms`,
+        detail: `读取详情 ${detailProcessed + 1}/${detailTargets} · 按 ${delay}ms 间隔节流`,
         stats: stats(),
       });
-      await sleep(delay, ctx.signal);
       if (ctx.signal?.aborted) throw new SyncAbortError();
       try {
         const detail = await hostingerRequest<HostingerDomainDetail>(

@@ -48,9 +48,9 @@ Base URL：`https://developers.hostinger.com`
 - 列表请求一次，得到全部域名。
 - 仅对 `status=active` 且 `type=domain` 的域名逐个请求详情。
 - `pending_verification`、`domain_transfer` 等未注册完成的条目只使用列表字段，不请求详情，避免 404。
-- 详情请求之间间隔 800ms，控制在 90 请求/分钟内；`HOSTINGER_DETAIL_DELAY_MS` 可在测试中覆盖。
+- 列表与详情请求共用同一 token 的进程内共享节流队列，首个请求不额外等待，之后按请求开始时间间隔默认 700ms（约 85.7 次/分钟，低于 90 次/分钟/用户上限并留余量）；`HOSTINGER_DETAIL_DELAY_MS` 可覆盖。2026-12-26 起替代原先每条先 sleep 800ms 的实现，详见 [注册商同步节流与并发优化](sync-rate-limit-optimization.md) 与 [SPEC-0045](../specs/0045-sync-rate-limit-optimization.md)。
 - 详情失败时保留列表数据，写入 `syncError`，不阻断其他域名。
-- 当前测试账号 35 个域名，25 个 active 详情 + 1 次列表，同步约 35 秒。
+- 历史测试账号 35 个域名（25 个 active 详情 + 1 次列表）在旧 800ms+sleep 实现下同步约 35 秒；2026-12-26 本机 26 个域名（26 个详情 + 1 次列表）优化前实测约 37 秒，优化后实际入口实测 **21.46 秒**。
 
 ## 状态映射
 

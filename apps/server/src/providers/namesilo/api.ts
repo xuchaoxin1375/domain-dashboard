@@ -1,7 +1,17 @@
 import type { Credentials } from "../../security/credentials.js";
+import { withProviderRateLimit } from "../rate-limit.js";
 
 const DEFAULT_BASE_URL = "https://www.namesilo.com/apibatch";
 const REQUEST_TIMEOUT_MS = 20_000;
+const DEFAULT_DETAIL_DELAY_MS = 1000;
+
+/** NameSilo allows at most one request per second per IP; all accounts share this key. */
+export const NAMESILO_RATE_LIMIT_KEY = "namesilo:ip";
+
+export function namesiloDelayMs(): number {
+  const value = Number(process.env.NAMESILO_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
+  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DETAIL_DELAY_MS;
+}
 
 export interface NamesiloPager {
   page?: number | string;
@@ -128,16 +138,31 @@ function httpError(status: number, detail: string): NamesiloApiError {
  * 调用 NameSilo 自动化 API。所有请求都是 GET，key 放在查询参数中；
  * 错误消息只使用业务 detail 或固定文案，不拼接带 key 的 URL。
  */
-export async function namesiloRequest<T extends NamesiloReply>(
+export function namesiloRequest<T extends NamesiloReply>(
   credentials: Credentials,
   operation: string,
   params: Record<string, string | number | undefined> = {},
   init: RequestInit = {},
 ): Promise<T> {
   if (!credentials.apiKey.trim()) {
-    throw new NamesiloApiError("PROVIDER_AUTH", null, "缺少 NameSilo API Key。", 401);
+    return Promise.reject(
+      new NamesiloApiError("PROVIDER_AUTH", null, "缺少 NameSilo API Key。", 401),
+    );
   }
+  return withProviderRateLimit(
+    NAMESILO_RATE_LIMIT_KEY,
+    namesiloDelayMs(),
+    () => performNamesiloRequest<T>(credentials, operation, params, init),
+    init.signal ?? undefined,
+  );
+}
 
+async function performNamesiloRequest<T extends NamesiloReply>(
+  credentials: Credentials,
+  operation: string,
+  params: Record<string, string | number | undefined> = {},
+  init: RequestInit = {},
+): Promise<T> {
   const url = new URL(`${namesiloBaseUrl()}/${operation}`);
   url.searchParams.set("version", "1");
   url.searchParams.set("type", "json");

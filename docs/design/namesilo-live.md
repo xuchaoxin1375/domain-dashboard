@@ -80,11 +80,10 @@ sequenceDiagram
 
 要点：
 
-- 分页按 `pager.total` 推进，空页停止；列表页之间也按节流间隔等待。
-- 详情请求默认间隔 1000ms，对应 NameSilo 官方建议“每 IP 每秒最多 1 次请求”；`NAMESILO_DETAIL_DELAY_MS` 可在测试中覆盖。
+- 分页按 `pager.total` 推进，空页停止；列表页与详情请求共用进程级 `namesilo:ip` 节流队列（2026-12-26 起同步/账单/写入/回读也共用同一队列），首个请求不额外等待，之后按请求开始时间默认间隔 1000ms，对应 NameSilo 官方建议“每 IP 每秒最多 1 次请求”；`NAMESILO_DETAIL_DELAY_MS` 可在测试/运维中覆盖。详见 [注册商同步节流与并发优化](sync-rate-limit-optimization.md) 与 [SPEC-0045](../specs/0045-sync-rate-limit-optimization.md)。
 - 详情失败时保留列表字段，写入 `syncError` 与 `flags.detailMissing=true`，不阻断其他域名；但 `PROVIDER_AUTH`、`PROVIDER_RATE_LIMITED`、`PROVIDER_UNAVAILABLE`、`PROVIDER_ERROR` 直接终止同步，避免把认证失败伪装成“全部列表-only 成功”。
 - 进度事件使用 `stats.pages/listRequests/detailRequests/detailTargets/detailFailures/listOnly`，与现有同步面板字段一致。
-- 账号页与全量刷新均按 NameSilo lane 串行（并发 1），避免多个 NameSilo 账号同时放大请求频率。
+- 账号页与全量刷新均按 NameSilo lane 串行（并发 1），且所有 NameSilo 请求受全局每 IP 队列约束；2026-12-26 本机 9 个账号 341 个域名优化前约 9 分 15 秒，优化后实际入口只读同步实测 **6 分 0.6 秒**（350 次请求 × 1 秒的政策下限约 350 秒，其余为响应与写入开销）。
 
 ## 字段与状态映射
 

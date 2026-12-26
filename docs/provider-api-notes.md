@@ -2,7 +2,7 @@
 
 这份文档汇总当前已接入注册商 API 的实际能力、验证范围、已知限制和运维注意事项，也记录已调研但未接入平台的契约与阻塞点。它面向后续维护者与代理，重点是“哪些能用、哪些不能假设、失败时怎么判断”，实现细节分别放在各 provider 的设计文档里。
 
-最后更新：2026-12-25。Dynadot 已按官方 RESTful API v2 文档完成只读同步与 NS 写入/回读接入（`GET /accounts/info`、`GET /domains?status=all`、`GET /domains/{domain}`、`PUT /domains/{domain}/nameservers`），**当前无真实账号/沙箱凭据，真实 API 未验证**，仅通过 fixture/单测与构建验收（见 [Dynadot 真实接入](design/dynadot-live.md) 与 [SPEC-0041](specs/0041-dynadot-live.md)）。OpenProvider 已完成真实接入并用生产 token 实测同步，另提供只读账单查询（余额、交易、支付、发票）；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Wix 已升级为 Premium Assets V2 自动发现与到期/续费字段同步（2026-12-24 真实账号同步 10 个域名，见 [Wix 账号域名资产自动发现与到期续费接入](design/wix-premium-assets.md) 与 [SPEC-0035](specs/0035-wix-premium-assets.md)），`registered-domains` 的 `GET` 回读仍因 Wix 平台内部权限返回 403，NS 写入 `PATCH` 已用真实域名验证成功并生效、回读仍不可用（写入未报错而无法回读时按“推测成功”记录）；Ultahost 已完成真实接入（单个 API Key、分页列表 + 逐域名详情、可写 NS 但无回读接口、专用 `ULTAHOST_PROXY` 应对 Cloudflare 挑战），验证结果见下文与 [Ultahost 真实接入](design/ultahost-live.md)；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**（Wix 除外）。
+最后更新：2026-12-26。2026-12-26 完成同步节流与并发优化（SPEC-0045）：各注册商按限流粒度接入进程内共享节流队列，首个请求不额外等待、按请求开始时间计算间隔，详见 [注册商同步节流与并发优化](design/sync-rate-limit-optimization.md) 与 [SPEC-0045](specs/0045-sync-rate-limit-optimization.md)。Dynadot 已按官方 RESTful API v2 文档完成只读同步与 NS 写入/回读接入（`GET /accounts/info`、`GET /domains?status=all`、`GET /domains/{domain}`、`PUT /domains/{domain}/nameservers`），**当前无真实账号/沙箱凭据，真实 API 未验证**，仅通过 fixture/单测与构建验收（见 [Dynadot 真实接入](design/dynadot-live.md) 与 [SPEC-0041](specs/0041-dynadot-live.md)）。OpenProvider 已完成真实接入并用生产 token 实测同步，另提供只读账单查询（余额、交易、支付、发票）；NameSilo 已完成真实接入并用配置目录 API Key 只读验证连接、同步 1 个域名，另提供只读账单查询（`getAccountBalance`/`listOrders`/`orderDetails`），两家 NS 写入均已实现但未真实执行；Wix 已升级为 Premium Assets V2 自动发现与到期/续费字段同步（2026-12-24 真实账号同步 10 个域名，见 [Wix 账号域名资产自动发现与到期续费接入](design/wix-premium-assets.md) 与 [SPEC-0035](specs/0035-wix-premium-assets.md)），`registered-domains` 的 `GET` 回读仍因 Wix 平台内部权限返回 403，NS 写入 `PATCH` 已用真实域名验证成功并生效、回读仍不可用（写入未报错而无法回读时按“推测成功”记录）；Ultahost 已完成真实接入（单个 API Key、分页列表 + 逐域名详情、可写 NS 但无回读接口、专用 `ULTAHOST_PROXY` 应对 Cloudflare 挑战），验证结果见下文与 [Ultahost 真实接入](design/ultahost-live.md)；Truehost 部分为官方文档调研，**未接入、未实测**。2026-12-15 新增名称服务器长清单批次执行，live 写入按每域名 2 秒保守节流，**仍未用真实域名验证**（Wix 除外）。
 
 ## 当前状态快照
 
@@ -30,12 +30,12 @@
 | 平台 | 接入状态 | 读取 | NS 写入 | 自动续费 | 单账号同步成本 | 实测范围 |
 |---|---|---|---|---|---|---|
 | Spaceship | live | 列表 + 详情字段一次返回 | 支持 custom hosts，写入后回读 | API 返回，已入库 | 数百域名约数秒 | 13 个账号、1,212 域名 |
-| Hostinger | live | 列表 + 活跃域名详情 | 支持最多 4 个 hosts，写入后回读 | API 不返回，显示 `—` | 35 域名约 35 秒 | 1 个账号、35 域名 |
+| Hostinger | live | 列表 + 活跃域名详情（按请求开始时间 700ms 间隔节流，约 85.7 次/分 < 90/分钟） | 支持最多 4 个 hosts，写入后回读 | API 不返回，显示 `—` | 1 次列表 + 26 个详情 = 27 次请求实测 **21.46 秒**（优化前约 37 秒） | 1 个账号、26 域名（2026-12-26 优化前后实际入口只读同步） |
 | OpenProvider | live | 列表一次返回状态、日期、自动续费、锁定、隐私和 NS；分页 `limit/offset`；详情 `GET /v1/domains/{id}`；只读账单 `GET /v1/resellers?with_settings=true`（余额/预留余额/币种）、`/v1/transactions`、`/v1/payments`、`/v1/invoices`（`limit`/`offset` 分页） | 支持 `PUT /v1/domains/{id}` 的 `name_servers`，写入后回读；使用 `ns_group` 的域名先清空分组，该路径未实测 | API 返回 `autorenew`（on/off/default） | 21 域名一次同步，约数秒；账单摘要与单页列表各 1 次只读请求 | 1 个账号、68 域名；真实只读同步与账单查询（余额/15 支付/73 交易/0 发票），未执行写 |
-| NameSilo | live | 分页 `listDomains?pageSize=1000` + 逐域名 `getDomainInfo`（默认 1000ms 间隔），补全状态、到期、NS、锁定、隐私、自动续费与注册日期；只读账单 `getAccountBalance`、`listOrders`、`orderDetails` | 支持 `changeNameServers` 的 `ns1..ns13`（应用层仍限 2–6 个），写入后等待节流并回读 `getDomainInfo` | API 返回 `auto_renew`（Yes/No） | 1 域名约 2 秒（1 次列表 + 1 次详情）；账单总览约 2 秒（余额 + 订单，各间隔 1 秒） | 1 个账号、1 域名；真实只读同步与账单查询，未执行写 |
-| Wix | live（Premium Assets 自动发现；NS 写入已真实验证，回读仍 403） | `POST /premium-assets/v2/premium-assets/query`（`Manage Premium Subscriptions`，`targetAccountId`，每页 100 条，游标分页）自动发现 `domainsData.domain` 资产，读取状态、到期日、`renewalType` 自动续费、隐私、`validInRegistrar`、DNSSEC/保险购买项、赎回期与账期；按域名过滤/去重，不依赖外部清单 | `PATCH /domains/v1/registered-domains/{domain}` 更新恰好 2 个 NS 已真实验证生效（2026-12-24 `epicesensfr.com`）；`GET` 回读仍 403，写入未报错时操作项按 `presumed_success`（推测成功）记录并保留 `READBACK_UNVERIFIED`；不读取当前委派 NS | API 返回 `renewalType`（`AUTO_RENEW_ON`/`AUTO_RENEW_OFF`/`MANUAL`，未知按域名标记未知） | 单页 100 条；10 个域名 1 页约 1 秒内；多页按默认 1000ms 间隔（`WIX_DETAIL_DELAY_MS` 覆盖） | 真实账号 10 个域名只读同步（2026-12-24）；`registered-domains` GET 仍 403；NS 写入真实执行 1 次（2026-12-24，PATCH 生效、回读不可用） |
-| Ultahost | live（NS 写后无回读） | 分页 `GET ?action=get_domains&limit=100&offset=N`（按 `meta.has_more`/`next_offset` 推进）+ 逐域名 `GET ?action=get_domain&domainid=<id>`（默认 1000ms 间隔）读取状态、注册/到期/续费日期、`donotrenew` 自动续费、`idprotection` 隐私、`is_premium`、`registrar`；**不返回 NS 与锁定** | `POST {action:"update_nameservers", domainid, ns1..ns5}`，支持 2–5 个 NS；**无当前 NS 读取端点、写后无法回读**，写入请求未报错时操作项标记 `presumed_success`（推测成功，保留 `READBACK_UNVERIFIED`）；HTTP/业务成功校验收货响应 `domainid`/`ns1..ns5` 回显（仅受理确认，非回读） | API 返回 `donotrenew`（0 开启自动续费、1 关闭） | 1 域名约 2 秒（1 次列表 + 1 次详情） | 1 个账号、1 域名（`entryhardware24us.com`，id `117404`）；浏览器与代理只读验证；实际入口经 `.env` 的 `ULTAHOST_PROXY` 完成连接测试与真实只读同步（耗时约 4 秒）；直连被 Cloudflare 挑战；NS 写入仅 fixture 验证，未真实执行 |
-| Dynadot | live（文档接入，未真实账号验证） | `GET /domains?status=all&page=1&page_size=100` 分页，响应 `data.domain_info_list[]` + `data.pagination_result {page,page_size,total,has_next_page}`，一次返回状态、注册/到期日期、`glue_info` NS、锁定、隐私、自动续费；`GET /domains/{domain}` 单域名详情；`GET /accounts/info` 账号资料（仅取 `username` 与 `account_contact.name/email`）；请求默认间隔 1000ms | `PUT /domains/{domain}/nameservers` body `{nameserver_list}`（应用层 2–6 个），写入后等待间隔并 `GET /domains/{domain}` 回读；匹配→succeeded、非空不一致→unknown、空回读/失败→presumed_success（`READBACK_UNVERIFIED`） | 读取 `renew_option`（`auto`/`auto-renew` → 开启；`donot`/`reset`/`manual` 等 → 关闭；缺失未知）；`PROVIDER_AUTO_RENEW_KNOWN.dynadot=true` | 单页 100 条、无逐域名详情；默认 1000ms/页，lane 并发 1（Regular 限流 60 次/分钟） | 无真实账号；官方文档实读（Beta）+ fixture/单测/构建验收；真实连接测试、同步与 NS 写入均未执行 |
+| NameSilo | live | 分页 `listDomains?pageSize=1000` + 逐域名 `getDomainInfo`（全进程按 `namesilo:ip` 共享 1000ms 请求开始间隔，同步/账单/写入/回读共用），补全状态、到期、NS、锁定、隐私、自动续费与注册日期；只读账单 `getAccountBalance`、`listOrders`、`orderDetails` | 支持 `changeNameServers` 的 `ns1..ns13`（应用层仍限 2–6 个），写入后等待节流并回读 `getDomainInfo` | API 返回 `auto_renew`（Yes/No） | 1 域名约 1 秒（1 次列表 + 1 次详情，首请求立即）；9 个账号 341 域名 350 次请求实测 **6 分 0.6 秒**（350 秒为每 IP 每秒 1 次政策下限）；账单总览至少 1 个间隔 | 1 个账号、1 域名真实只读同步与账单查询；2026-12-26 本机 9 个 NameSilo 账号共 341 域名优化前后只读同步；未执行写 |
+| Wix | live（Premium Assets 自动发现；NS 写入已真实验证，回读仍 403） | `POST /premium-assets/v2/premium-assets/query`（`Manage Premium Subscriptions`，`targetAccountId`，每页 100 条，游标分页）自动发现 `domainsData.domain` 资产，读取状态、到期日、`renewalType` 自动续费、隐私、`validInRegistrar`、DNSSEC/保险购买项、赎回期与账期；按域名过滤/去重，不依赖外部清单 | `PATCH /domains/v1/registered-domains/{domain}` 更新恰好 2 个 NS 已真实验证生效（2026-12-24 `epicesensfr.com`）；`GET` 回读仍 403，写入未报错时操作项按 `presumed_success`（推测成功）记录并保留 `READBACK_UNVERIFIED`；不读取当前委派 NS | API 返回 `renewalType`（`AUTO_RENEW_ON`/`AUTO_RENEW_OFF`/`MANUAL`，未知按域名标记未知） | 单页 100 条；10 个域名 1 页约 1 秒内；多页按请求开始时间默认 1000ms 间隔（`WIX_DETAIL_DELAY_MS` 覆盖） | 真实账号 10 个域名只读同步（2026-12-24）；`registered-domains` GET 仍 403；NS 写入真实执行 1 次（2026-12-24，PATCH 生效、回读不可用） |
+| Ultahost | live（NS 写后无回读） | 分页 `GET ?action=get_domains&limit=100&offset=N`（按 `meta.has_more`/`next_offset` 推进）+ 逐域名 `GET ?action=get_domain&domainid=<id>`（按 API Key 共享 1000ms 请求开始间隔，列表/详情/资料刷新/写入共用）读取状态、注册/到期/续费日期、`donotrenew` 自动续费、`idprotection` 隐私、`is_premium`、`registrar`；**不返回 NS 与锁定** | `POST {action:"update_nameservers", domainid, ns1..ns5}`，支持 2–5 个 NS；**无当前 NS 读取端点、写后无法回读**，写入请求未报错时操作项标记 `presumed_success`（推测成功，保留 `READBACK_UNVERIFIED`）；HTTP/业务成功校验收货响应 `domainid`/`ns1..ns5` 回显（仅受理确认，非回读） | API 返回 `donotrenew`（0 开启自动续费、1 关闭）；单账号 50 域名 52 次请求约 52 秒；lane 并发 8，不同 API Key 账号并行，**8 账号实测 52.48 秒**（优化前串行约 10 分 18 秒） | 1 个账号、1 域名（`entryhardware24us.com`，id `117404`）早期代理只读验证；2026-12-26 本机 8 个 Ultahost 账号共 395 域名优化前后真实只读同步；NS 写入仅 fixture 验证，未真实执行 |
+| Dynadot | live（文档接入，未真实账号验证） | `GET /domains?status=all&page=1&page_size=100` 分页，响应 `data.domain_info_list[]` + `data.pagination_result {page,page_size,total,has_next_page}`，一次返回状态、注册/到期日期、`glue_info` NS、锁定、隐私、自动续费；`GET /domains/{domain}` 单域名详情；`GET /accounts/info` 账号资料（仅取 `username` 与 `account_contact.name/email`）；请求按 API Key 共享 1000ms 请求开始间隔 | `PUT /domains/{domain}/nameservers` body `{nameserver_list}`（应用层 2–6 个），写入后等待间隔并 `GET /domains/{domain}` 回读；匹配→succeeded、非空不一致→unknown、空回读/失败→presumed_success（`READBACK_UNVERIFIED`） | 读取 `renew_option`（`auto`/`auto-renew` → 开启；`donot`/`reset`/`manual` 等 → 关闭；缺失未知）；`PROVIDER_AUTO_RENEW_KNOWN.dynadot=true` | 单页 100 条、无逐域名详情；默认 1000ms 开始间隔、lane 并发 3（不同 API Key 账号可并行，Regular 限流 60 次/分钟/Key） | 无真实账号；官方文档实读（Beta）+ fixture/单测/构建验收；真实连接测试、同步与 NS 写入均未执行 |
 | 西部数码 | 未接入 | 无 | 无 | 无 | 无 | 账号页显示待接入 |
 | Truehost | 未接入（已调研） | 无全量列表端点；按域名 `POST /domains/{domain}/sync` | 官方文档：`GET/POST /domains/{domain}/nameservers`，最多 5 个 | 文档未提供，不能假设 | 未实测；每域名 sync 1 次，读 NS 再加 1 次 | 无真实账号；官方 Reseller API 文档 |
 
@@ -125,7 +125,7 @@
 
 - 列表接口实测返回数组；OpenAPI 该路径未列出分页参数，代码按单次全量处理。若后续账号规模很大或官方增加分页，需要重新核对。
 - 列表不含 NS、锁定、隐私；这些字段只能从详情接口获取，因此同步成本随 active 域名数量增长。
-- 详情请求间隔 800ms，控制在 90 请求/分钟内；35 个域名约 35 秒。大账号同步会明显变慢，且当前是创建/同步请求内同步执行。
+- 详情及列表请求共用同一 token 的进程内节流队列，默认按请求开始时间间隔 700ms（约 85.7 次/分钟，低于 90 次/分钟上限，留出余量）；首个请求不额外等待。2026-12-26 实测 26 个域名（26 个详情 + 1 次列表 = 27 次请求）：优化前约 37 秒，优化后 **21.46 秒**；实际入口耗时证据见 [SPEC-0045](../specs/0045-sync-rate-limit-optimization.md)。大账号同步仍随 active 域名数线性增长，且当前是在同步任务内执行。
 - `pending_verification`、`domain_transfer` 等未注册完成条目的详情接口会返回 404（`Domain is not registered at Hostinger.`）；代码不请求这些详情。
 - 列表与详情状态枚举不完全一致；映射表同时覆盖两套枚举。
 - 不返回自动续费状态；`autoRenew` 固定为 false，但 `PROVIDER_AUTO_RENEW_KNOWN.hostinger=false`，界面显示 `—`，CSV 留空，不能当成“关闭”。
@@ -141,7 +141,7 @@
 | 401 | Token 无效或过期；重新生成 API Token |
 | 429 | 触发 90/min 限流；按 `Retry-After` 等待，不同步并发多个账号 |
 | 404 `Domain is not registered at Hostinger` | 该域名仍在 pending/transfer 状态；使用列表字段即可，不重试详情 |
-| 同步很慢 | 正常现象：每个 active 域名一次详情请求，且按 800ms 节流 |
+| 同步很慢 | 正常现象：每个 active 域名一次详情请求，按 90 次/分钟额度以 700ms 开始间隔节流 |
 | 自动续费显示 `—` | Hostinger 域名 API 不提供该字段，不是“关闭” |
 | NS 5–6 个执行失败 | Hostinger 最多 4 个；减少到 4 个以内 |
 
@@ -240,15 +240,15 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 | 认证 | 单个 API Key；`apiSecret` 为空字符串 |
 | 列表 | `listDomains`；支持 `pageSize`/`page`，同步固定 `pageSize=1000` |
 | 详情 | `getDomainInfo?domain=<name>`；返回状态、日期、NS、锁定、隐私、`auto_renew` 与流量类型 |
-| 账单（只读） | `getAccountBalance`、`listOrders`、`orderDetails?order_number=<number>`；账单请求进程内串行，默认 1000ms 间隔，无写操作 |
+| 账单（只读） | `getAccountBalance`、`listOrders`、`orderDetails?order_number=<number>`；与同步/写入/回读共用 `namesilo:ip` 进程级节流队列（默认 1000ms 请求开始间隔），无写操作 |
 | NS 写入 | `changeNameServers?domain=<name>&ns1=...&ns2=...`，可选 `ns3`–`ns13`；应用层仍限制 2–6 个 |
-| 节流 | 官方建议自动化每 IP 每秒最多 1 次请求；详情默认 1000ms 间隔，可用 `NAMESILO_DETAIL_DELAY_MS` 覆盖（账单请求共用） |
+| 节流 | 官方建议自动化每 IP 每秒最多 1 次请求；全进程 `namesilo:ip` 共享队列按请求开始时间默认 1000ms 间隔（同步/账单/写入/回读共用），可用 `NAMESILO_DETAIL_DELAY_MS` 覆盖 |
 | 批量政策 | 自动化必须使用 `/apibatch`；在 `/api` 执行批量调用违反官方政策 |
 
 ### 同步与字段映射
 
 - 先分页 `listDomains`（`pageSize=1000`），再逐域名 `getDomainInfo`；列表只返回 `domain/created/expires`，详情补全状态、NS、锁定、隐私与自动续费。
-- 详情请求默认每条间隔 1000ms；认证/限流/服务/网络错误终止同步，不降级为列表-only。域名级详情失败（业务码 `200` 或可容忍的 `108`/其他拒绝）保留列表字段，写入 `syncError` 与 `flags.detailMissing=true`，继续其他域名。
+- 详情请求与列表、账单、写入/回读共用进程级 `namesilo:ip` 队列，按请求开始时间默认 1000ms 间隔；首个请求不额外等待，不再把响应耗时叠加到固定等待上。认证/限流/服务/网络错误终止同步，不降级为列表-only。域名级详情失败（业务码 `200` 或可容忍的 `108`/其他拒绝）保留列表字段，写入 `syncError` 与 `flags.detailMissing=true`，继续其他域名。
 - 成功业务码为 `300`；错误可能仍是 HTTP 200 或 401，客户端先解析 `reply.code`，错误消息只用业务 `detail` 或固定文案，不拼接带 key 的 URL。
 - 状态映射：`Active` 按到期日 → `active/expiring/expired`；`Expired (grace period)` → `grace`；`Expired (restore period)` → `redemption`；`Expired (pending delete)` → `pending_delete`；`Pending Outbound Transfer` → `transferring`；`Suspended...` → `suspended`；`Inactive` 到期日已过为 `expired`，否则 `unknown`；`External Domain`/未知 → `unknown`。
 - `expiresAt` 取 `expires`（UTC 零点），`renewalAt` 为空；`autoRenew` 取 `auto_renew === "Yes"`；`locked`/`privacy` 取 `locked`/`private` 的 `Yes`；`nameservers` 兼容对象/数组/单字符串并小写去尾点。
@@ -260,7 +260,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 
 - NS 写入（`changeNameServers`）与回读仅 fixture 验证；尚未对真实域名执行。
 - 不实现注册、续费、转移、删除、WHOIS 联系人、DNS 记录、转发、DNSSEC 或批量写操作。
-- 列表分页后逐域名详情是 N+1 模型；按 1000ms 间隔串行时，大账号同步耗时约等于域名数秒数，后续需要异步任务中心/断点续跑。
+- 列表分页后逐域名详情是 N+1 模型；受每 IP 每秒 1 次约束，341 个域名至少 350 次请求、约 5 分 50 秒下限；大账号同步耗时随域名数线性增长，后续若需进一步缩短只能另行确认新鲜度折中或异步任务中心。
 - 仅使用 `/apibatch`；若该端点异常可用 `NAMESILO_API_BASE` 指测试替身，不默认回退 `/api`。
 - 自动续费、锁定、隐私等写操作未实现；刷新只更新本地域名数据。
 
@@ -334,12 +334,12 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 | 账号资料（刷新） | 连接测试或域名同步成功后 `GET ?action=get_profile`，只提取 `email` → `email`、`firstname + lastname`（回退 `companyname`）→ `name`；保留 `loginName` 且不改写 `externalId`；`id`/`uuid`/地址/电话/`tax_id`/币种/`credit` 等不落库 |
 | NS 写入 | `POST {action:"update_nameservers", domainid, ns1, ns2, ns3?, ns4?, ns5?}`；2–5 个 NS，`ns1`/`ns2` 必填；**无读取当前 NS 的端点** |
 | 锁/自动续费/EPP | `manage_domain_lock` 仅写且无读取字段；`toggle_autorenew` 仅写；`get_epp_code` 返回敏感 EPP 码，本接入均不调用 |
-| 限流 | 每个 API Key 60 次/分钟；超额 HTTP 429 + `Retry-After`/`retry_after`；本接入默认 1000ms 间隔、不自动重试 |
+| 限流 | 每个 API Key 60 次/分钟；超额 HTTP 429 + `Retry-After`/`retry_after`；本接入按 API Key 共享队列，默认 1000ms 请求开始间隔（任意 60 秒窗口不超过 60 次），不自动重试 |
 | Cloudflare | `bill.ultahost.com` 对非浏览器直连返回 `403 cf-mitigated: challenge` HTML；真实浏览器可过，经 HTTP 代理可 200；本接入读取 `ULTAHOST_PROXY`（回退 `HTTPS_PROXY`/`HTTP_PROXY`）并仅对 Ultahost 请求应用 |
 
 ### 同步与字段映射
 
-- 分页按 `meta.has_more` 与 `meta.next_offset` 推进，空页/不前进/达到 `total_records` 停止，防止死循环；列表页与详情请求默认间隔 1000ms（`ULTAHOST_DETAIL_DELAY_MS` 可覆盖）。
+- 分页按 `meta.has_more` 与 `meta.next_offset` 推进，空页/不前进/达到 `total_records` 停止，防止死循环；列表、详情、资料刷新 `get_profile` 与写入请求共用同一 API Key 的节流队列，按请求开始时间默认间隔 1000ms（`ULTAHOST_DETAIL_DELAY_MS` 可覆盖）。
 - 详情级 404/业务拒绝保留列表字段并写入 `syncError`、`flags.detailMissing=true`；认证/限流/Cloudflare 挑战（`PROVIDER_EGRESS_BLOCKED`）/服务/网络错误终止同步并置账号 `error`，Cloudflare 挑战不会被当作 `PROVIDER_AUTH` 自动跳过。
 - 状态映射：`Active` 按 30 天窗口/到期日映射 `active/expiring/expired/unknown`；`Pending`/`Pending Registration` → `pending_verification`；`Pending Transfer` → `transferring`；`Grace` → `grace`；`Redemption` → `redemption`；`Expired` → `expired`；`Fraud` → `suspended`；`Cancelled`/`Transferred Away`/未知 → `unknown`。
 - 日期：`expirydate` 有效时作为 `expiresAt`，否则回退 `nextduedate`；`nextduedate` 作为 `renewalAt`；`0000-00-00` 视为空；`registrationdate` 写入 `flags.registrationDate`。
@@ -361,7 +361,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 
 - 官方 API 不提供读取当前名称服务器、锁定状态的端点；界面与文档明确显示未知，不用猜测补齐。Ultahost 域名详情抽屉复用注册局 WHOIS/RDAP 只读参考与对比（已有长期快照直接展示，无快照的兜底对象自动查询一次，可手动刷新；来源/查询时间/“可能有延迟”说明）；主 NS、导出、统计与写入 `unknown` 语义不变，详见 [注册局基本信息兜底与对比设计](design/registry-domain-fallback.md)。
 - 不实现自动续费/锁定/EPP 码/联系人/DNS 记录写操作；不调用 `manage_domain_lock`、`toggle_autorenew`、`get_epp_code`。
-- 限流 60 次/分钟按 Key 共享；同步按默认 1000ms 请求间隔串行且 lane 并发 1；大账号同步耗时随域名数线性增长。
+- 限流 60 次/分钟按 Key 独立；同步按 API Key 共享 1000ms 请求开始间隔、Ultahost lane 并发 8，不同 Key 的账号并行；同 Key 多账号仍串行共享配额。单账号耗时仍随域名数线性增长（约 52 次请求的 50 域名账号约 52 秒）。
 - Cloudflare 挑战无法在服务端直连时自动解决；需配置 `ULTAHOST_PROXY`（或回退 `HTTPS_PROXY`/`HTTP_PROXY`），本机实测 `http://127.0.0.1:7897` 可用；代理 URL 无效时不发请求且不回显代理凭据。
 
 ### 常见失败
@@ -401,7 +401,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 | 单域名详情 | `GET /domains/{domain_name}` | 需要 X-Signature；响应 `data.domain_info`，字段同列表项 |
 | 名称服务器写入 | `PUT /domains/{domain_name}/nameservers` | 需要 X-Signature；body `{ nameserver_list: string[] }`；错误码 400/401/409/429/500；本接入应用层限制 2–6 个名称服务器，写入后等待请求间隔并 `GET /domains/{domain}` 回读 |
 
-- 同步直接使用 `domain_info_list[]`（完整字段，不逐域名请求详情）；页面推进以 `pagination_result.has_next_page`/`total` 为准，空页、无下一页、达到 total、重复页/页面不前进或 500 页上限停止，避免死循环；请求间隔默认 1000ms（`DYNADOT_DETAIL_DELAY_MS` 可覆盖），lane 并发 1。
+- 同步直接使用 `domain_info_list[]`（完整字段，不逐域名请求详情）；页面推进以 `pagination_result.has_next_page`/`total` 为准，空页、无下一页、达到 total、重复页/页面不前进或 500 页上限停止，避免死循环；请求按 API Key 共享队列按开始时间默认 1000ms 间隔（`DYNADOT_DETAIL_DELAY_MS` 可覆盖），lane 并发 3（不同 Key 账号可并行，同 Key 串行）。
 - 状态映射：`active` 按 `expiration_date` 与 30 天窗口映射 `active/expiring/expired/unknown`（`disabled` 或 `hold` 为真时 `suspended`）；`deleted grace` → `grace`；`expired`/`expired (pull)`/`expired (auction)`/`expired (closeout)` → `expired`；`transferaway*` → `transferring`；`deleted by *`/`moved (*)`/`tag released`/其他 → `unknown` 并保留原始 `statusRaw`。
 - 日期：`expiration_date`、`registration_date` 按官方 Long 毫秒解析（兼容秒级数值与 ISO 字符串并记录单位），无效为空；无续费日期字段，`renewalAt=null`；`expiresAt` 取 `expiration_date`，`registrationDate` 写入 flags/导出。
 - 自动续费：`auto`/`auto-renew`/`auto renew` → true；`donot`/`do not renew`/`reset`/`manual`/`manual renewal`/`no renew option` → false；缺失/未知时 `autoRenew=false` 且 `flags.autoRenewKnown=false`。隐私：`full`/`full privacy`/`partial`/`enabled` → true，`off`/`none`/`privacy off`/`disabled` → false，原值保留 `flags.privacyRaw`。锁定：`locked` 布尔或 yes/no/1/0；`PROVIDER_LOCK_KNOWN.dynadot=true`。
@@ -422,7 +422,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 | 现象 | 判断与处理 |
 |---|---|
 | HTTP 401/403 或业务 code 401/403 | API Key/Secret 无效、签名错误或权限不足；核对凭据与系统时钟/请求体序列化后重新保存；401 被标记为 `PROVIDER_AUTH`，全量刷新可按既有规则跳过 |
-| HTTP 429 / 业务 429 | 超过 60 次/分钟（Regular 1 线程）限流；等待后手动重试，不并发请求；所有请求默认 1000ms 间隔 |
+| HTTP 429 / 业务 429 | 超过 60 次/分钟（Regular 1 线程）限流；等待后手动重试，不并发请求；同 API Key 请求按开始时间默认 1000ms 间隔共享队列 |
 | HTTP 400/409 或业务 code 400/404/409 | 参数/域名状态/并发写冲突；读取安全错误描述，不自动重试；单域名详情 404 映射 `DOMAIN_NOT_FOUND` |
 | HTTP 5xx / 网络超时 | 服务或网络错误，保留旧缓存并置账号 `error`；稍后手动同步；不自动重试 |
 | Cloudflare 挑战 HTML | 错误码 `PROVIDER_EGRESS_BLOCKED`，提示检查网络/代理后重试；不标记为认证失败 |
@@ -556,21 +556,21 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
   - `DD_ACCOUNTS_DIR`：覆盖账号凭据目录默认值（默认 `~/Desktop/deploy_configs/domain_accounts`）；导入弹窗中保存的目录优先。
   - `SPACESHIP_API_BASE`：测试用，覆盖 Spaceship API 基址。
   - `HOSTINGER_API_BASE`：测试用，覆盖 Hostinger API 基址。
-  - `HOSTINGER_DETAIL_DELAY_MS`：测试用，覆盖详情请求间隔，默认 800ms。
+  - `HOSTINGER_DETAIL_DELAY_MS`：测试/运维覆盖 Hostinger 请求开始间隔，默认 700ms。
   - `OPENPROVIDER_API_BASE`：测试用，覆盖 OpenProvider API 基址。
   - `NAMESILO_API_BASE`：测试用，覆盖 NameSilo `/apibatch` 基址。
-  - `NAMESILO_DETAIL_DELAY_MS`：测试用，覆盖 NameSilo 详情/列表、账单请求与写入回读间隔，默认 1000ms。
+  - `NAMESILO_DETAIL_DELAY_MS`：测试/运维覆盖 NameSilo 全局 `namesilo:ip` 队列的开始间隔（同步列表/详情、账单、写入与回读共用），默认 1000ms。
   - `WIX_API_BASE`：测试用，覆盖 Wix API 基址（默认 `https://www.wixapis.com`）。
-  - `WIX_DETAIL_DELAY_MS`：测试用，覆盖 Wix 按清单读取详情的请求间隔，默认 1000ms。
+  - `WIX_DETAIL_DELAY_MS`：测试/运维覆盖 Wix 多页查询的请求开始间隔，默认 1000ms。
   - `ULTAHOST_PROXY`：Ultahost 专用 HTTP(S) 代理（可选）；仅应用于 Ultahost 请求，未设置时回退 `HTTPS_PROXY`/`HTTP_PROXY`；本机配置示例 `http://127.0.0.1:7897`。
   - `ULTAHOST_API_BASE`：测试用，覆盖 Ultahost Client API 基址（默认 `https://bill.ultahost.com/client-api/v1`）。
-  - `ULTAHOST_DETAIL_DELAY_MS`：测试用，覆盖 Ultahost 列表分页/详情请求间隔，默认 1000ms。
+  - `ULTAHOST_DETAIL_DELAY_MS`：测试/运维覆盖 Ultahost 按 API Key 队列的开始间隔（列表/详情/资料刷新/写入共用），默认 1000ms。
   - `DYNADOT_API_BASE`：测试用，覆盖 Dynadot RESTful v2 基址（默认 `https://api.dynadot.com/restful/v2`）。
-  - `DYNADOT_DETAIL_DELAY_MS`：测试用，覆盖 Dynadot 列表分页、写入回读与资料刷新的请求间隔，默认 1000ms。
+  - `DYNADOT_DETAIL_DELAY_MS`：测试/运维覆盖 Dynadot 按 API Key 队列的开始间隔（列表分页、写入回读、资料刷新共用），默认 1000ms。
 - **凭据安全**：不要把 CSV/Excel/Token 提交到仓库；`data/` 已被 `.gitignore` 排除。日志只记录账号 ID、行号、结果，不记录 Token 或授权码。
 - **备份**：备份 `data/domain-dashboard.sqlite` 时同时备份 `data/master.key`，否则恢复后无法解密旧凭据。
-- **限流**：Spaceship 列表 300/300s、Hostinger 90/min、OpenProvider 登录 30/60s 与相同参数 300/300s、NameSilo 自动化建议每 IP 每秒最多 1 次请求（详情默认 1000ms 间隔）、Wix 未公布数值（429 表示限流，等待约 1 分钟后手动重试）、Ultahost 每个 API Key 60 次/分钟（默认 1000ms 间隔）、Dynadot Regular 1 线程 60 次/分钟（默认 1000ms 间隔）。服务端同步任务按注册商分独立 lane（Spaceship 最多 3 个账号并发、Hostinger/OpenProvider/NameSilo/Wix/Ultahost/Dynadot 各 1 个，整体安全上限 6 个）；Hostinger 详情仍按每条 800ms 节流，Wix、Ultahost 与 Dynadot 按每条/每页 1000ms 节流。429 不自动重试，只记录失败事件；不要绕过应用另行并发放大请求。
-- **同步耗时**：Spaceship 数百域名约数秒；Hostinger 按 active 域名逐个详情，35 个约 35 秒；OpenProvider 21 个域名一次列表约数秒；NameSilo 1 个域名约 2 秒（1 次列表 + 1 次详情）；Ultahost 1 个域名约 2 秒（1 次列表 + 1 次详情）。
+- **限流**：Spaceship 列表 300/300s、Hostinger 90/min（每用户）、OpenProvider 登录 30/60s 与相同参数 300/300s、NameSilo 自动化建议每 IP 每秒最多 1 次请求（全进程 `namesilo:ip` 共享队列，默认 1000ms 请求开始间隔）、Wix 未公布数值（多页默认 1000ms 开始间隔，429 表示限流，等待约 1 分钟后手动重试）、Ultahost 每个 API Key 60 次/分钟（按 API Key 共享队列默认 1000ms 开始间隔）、Dynadot Regular 1 线程 60 次/分钟（按 API Key 共享队列默认 1000ms 开始间隔）。服务端同步任务按注册商分独立 lane：Spaceship 3、Hostinger 1、OpenProvider 4、NameSilo 1、Wix 1、Ultahost 8、Dynadot 3，整体安全上限 24 个账号；Hostinger 默认 700ms 开始间隔（约 85.7 次/分钟 < 90/分钟），其余受控注册商首次请求立即、后续按开始时间间隔。429 不自动重试，只记录失败事件；不要绕过应用另行并发放大请求。
+- **同步耗时**：2026-12-26 本机数据规模（Spaceship 25 账号/887 域名、OpenProvider 8/425、Hostinger 1/26、NameSilo 9/341、Ultahost 8/395、Wix 1/10，共 52 账号/2,084 域名）实际入口只读强制全量同步：优化前约 10 分 18 秒，优化后 **6 分 0.6 秒（360.56 秒）**，52/52 成功、2,084 域名刷新、0 失败/跳过、无 warn/error 事件。优化后各注册商：Ultahost 52.48 秒（原约 10 分 18 秒）、NameSilo 6 分 0.6 秒（原约 9 分 15 秒，350 次请求/1 秒间隔为政策下限）、Hostinger 21.46 秒（原约 37 秒）、OpenProvider 5.62 秒（原约 24 秒）、Spaceship 6.48 秒（原约 5.3 秒，同量级波动）、Wix 0.83 秒。详见 [SPEC-0045](specs/0045-sync-rate-limit-optimization.md) 与 `C:/Users/Administrator/AppData/Local/Temp/opencode/sync-opt-evidence-20261226/evidence.md`。
 - **同步全部**：概览页“全量刷新”与账号页“全量刷新/同步”走服务端同步任务，provider lane、分页/详情/失败统计与事件、耗时、取消、失败重试均可见，并可在离开后恢复；全量刷新支持 `skipFreshMinutes` 新鲜度阈值、账号级“跳过全量”与 401/403 自动跳过，显式账号同步与重试强制执行。2026-12-15 走查：5 个 lane 槽位同时启动，全量 15 个账号（13 成功、2 个 Spaceship 认证失败，移除 69 条陈旧记录）约 34 秒；设置 60 分钟阈值后不足 1 秒跳过 15 个账号；实现见 [账号同步任务与账号域名入口设计](design/sync-runs-and-account-domains.md)。
 - **失败重试**：账号状态为 `error` 时先看账号页提示或日志，再点“同步”；凭据错误需要编辑账号重新测试，限流/网络错误可直接稍后重试。
 - **服务验证**：生产构建后从实际入口 `http://127.0.0.1:8765/` 走查；健康检查为 `/api/v1/health`。只在临时端口通过不算完成。
@@ -579,17 +579,17 @@ Truehost 不适合直接套用现有“列表同步”模型：没有全量域�
 
 - **真实 NS 写入验证**：Spaceship、Hostinger、OpenProvider、NameSilo、Dynadot 的 NS 写入需要明确测试域名、目标 NS、可写账号和相应权限，当前只做了 fixture 测试（OpenProvider 还需验证 `ns_group` 清空路径；Dynadot 尚无真实账号，签名/字段与写入均未实测）。Wix 已于 2026-12-24 用真实域名 `epicesensfr.com` 验证一次恰好 2 个 NS 的 `PATCH` 写入成功并生效（`fieldMask: "nameServers"`），但 `GET` 回读仍 403；2026-12-24 该次实测产生于语义修订前（历史记录为 `unknown`/`READBACK_UNVERIFIED`），现行规则为写入未报错而无法回读时记 `presumed_success`（推测成功）/`READBACK_UNVERIFIED`；约 7 分钟后注册局 RDAP 返回目标 NS。批次执行同样只用 Mock 和 fixture 验证。
 - **批次后台推进**：关闭页面后当前 operation 继续，但不会自动开始下一批；需要回到批次详情页继续。500 个域名按 2 秒/域名串行写入约需 17 分钟，真实长清单的耗时与限流表现尚未实测。
-- **Hostinger 大账号同步**：详情请求是串行且节流的；账号规模增大后需要异步任务中心、断点续跑或详情懒加载。
+- **Hostinger 大账号同步**：详情请求受 90 次/分钟额度限制仍逐域名串行节流（默认 700ms 开始间隔，约 85.7 次/分钟）；账号规模增大后需要异步任务中心、断点续跑或详情懒加载。
 - **Hostinger 列表分页**：当前实测为数组；如果官方后续加分页，需要更新同步循环并补 fixture。
 - **Hostinger 自动续费**：域名 API 不返回；如需该字段，需要评估 billing subscription 接口及其字段语义，不能猜。
 - **Spaceship 续费日期**：API 不返回，界面保持 `—`。
 - **Hostinger 5–6 个 NS**：预览阶段不会提前阻断，只在执行阶段逐项失败；如经常使用，应在预览中按 provider 增加限制风险。
 - **Excel 批量导入**：当前只读取账号凭据目录中的 CSV；Hostinger Excel 需要单独的解析与凭证映射设计，不应把 Excel 路径硬编码进通用导入。
 - **OpenProvider**：NS 写入与单域名关闭 DNSSEC 已实现并通过 fixture 测试，均未用真实域名验证；使用 `ns_group` 的域名需要清空分组，该路径未实测；DNSSEC 关闭请求体与回读语义待真实测试域名验证，重新开启/编辑未实现。API Token 模式 48 小时后失效，推荐用户名/密码模式；`autorenew=default` 的账号默认值尚未解析；`/v1beta` 必须在 2027-06-30 前迁完。只读账单查询已实现并真实只读验证（余额、交易、支付、发票空态），不调用财务写操作，不提供 PDF 下载代理或账单导出；有效账单链接仅以新标签页打开。
-- **NameSilo**：NS 写入（`changeNameServers`）与回读已实现并通过 fixture 测试，未用真实域名验证；逐域名详情串行 1000ms，大账号同步耗时线性增长；不返回续费日期，自动续费/锁定/隐私等写操作未实现；只读账单查询已实现并仅调用 GET，未提供充值/下单/续费等写操作；自动化必须使用 `/apibatch`，不回退 `/api`。
+- **NameSilo**：NS 写入（`changeNameServers`）与回读已实现并通过 fixture 测试，未用真实域名验证；同步/账单/写入/回读共用每 IP 默认 1000ms 请求开始间隔，341 个域名至少约 5 分 50 秒，大账号耗时线性增长；不返回续费日期，自动续费/锁定/隐私等写操作未实现；只读账单查询已实现并仅调用 GET，未提供充值/下单/续费等写操作；自动化必须使用 `/apibatch`，不回退 `/api`。
 - **Wix**：读取使用账号级 Premium Assets V2（`POST /premium-assets/v2/premium-assets/query`，`Manage Premium Subscriptions` + `targetAccountId`，每页 100 条），自动发现域名并同步到期、自动续费、隐私、注册商有效性、DNSSEC/保险购买项、赎回期与账期；不依赖外部域名清单，`wix.csv` 的 `domains` 为可选兼容字段。2026-12-24 真实账号已同步 10 个域名并通过实际入口列表/详情/导出走查；`wix.csv` 的 10 个已购域名全部可发现。`registered-domains` 仍因缺少 Wix 内部权限返回 403，无联系人/ICANN 验证状态/转移锁/生命周期与注册商侧当前委派 NS（NS 显示未知，不从 DNS zone 的 NS 推断）；NS 写入 `PATCH` 恰好 2 个 NS 已用真实域名验证成功并实际生效（2026-12-24 `epicesensfr.com` → `alexa.ns.cloudflare.com`/`lou.ns.cloudflare.com`，`fieldMask: "nameServers"`），随后 `GET` 回读仍 403，写入未报错而无法回读时操作项按 `presumed_success`（推测成功）/`READBACK_UNVERIFIED` 记录（实测时历史记录为 `unknown`）；约 7 分钟后注册局 RDAP 返回相同目标 NS，可用详情注册局参考人工核对；不接入 DNS 记录/传播界面，不调用 `manage.wix.com/_api/my-domains` 等仅登录会话接口。Wix 域名详情已自动继承注册局 WHOIS/RDAP 只读“注册局参考”与对比，列表到期时间、名称服务器、转移锁三列也按 [SPEC-0043](specs/0043-registry-domain-fallback.md) 显示浅色注册局兜底与上次查询时间（`nameserversKnown=false`，不改变主 NS/导出/写入回读语义）。详见 [Wix 账号域名资产自动发现与到期续费接入](design/wix-premium-assets.md) 与 [SPEC-0035](specs/0035-wix-premium-assets.md)。
-- **Ultahost**：官方 API 不返回当前名称服务器与转移锁，无读取 NS/锁定端点；NS 写入（`update_nameservers`，2–5 个）仅 fixture 验证，未用真实域名执行，写后无法回读，写入请求未报错时操作项固定为 `presumed_success`（推测成功）/`READBACK_UNVERIFIED`；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显是否与目标一致，回显只用于确认 API 已受理，不作为回读结果，匹配/不一致均记为 `presumed_success` 并给出对应安全提示；不实现自动续费/锁定/EPP/联系人/DNS 写操作；直连被 Cloudflare 挑战时需要配置 `ULTAHOST_PROXY`；`donotrenew` 按 WHMCS Do Not Renew 语义映射自动续费（0 开启/1 关闭），未通过真实账号双状态样本核对；`idprotection` 映射隐私；`get_domains` 实测 limit=1000 可用但同步固定 limit=100 分页。
-- **Dynadot**：按官方 RESTful v2 文档接入并开放为可用，但无真实账号，真实连接测试、同步与 NS 写入均未执行（`NOT_RUN`）；官方文档标注 Beta，真实响应字段大小写、错误描述与签名校验需有账号后补验；`GET /domains` 默认 `status=active`，本接入固定传 `status=all`；应用层仍限制 NS 2–6 个（官方文档未给最大长度数值，第三方记录为 13）；不接旧版 API3、不接沙箱切换 UI；`GET /domains` 列表已含完整字段，不逐域名拉详情。
+- **Ultahost**：官方 API 不返回当前名称服务器与转移锁，无读取 NS/锁定端点；NS 写入（`update_nameservers`，2–5 个）仅 fixture 验证，未用真实域名执行，写后无法回读，写入请求未报错时操作项固定为 `presumed_success`（推测成功）/`READBACK_UNVERIFIED`；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显是否与目标一致，回显只用于确认 API 已受理，不作为回读结果，匹配/不一致均记为 `presumed_success` 并给出对应安全提示；不实现自动续费/锁定/EPP/联系人/DNS 写操作；直连被 Cloudflare 挑战时需要配置 `ULTAHOST_PROXY`；`donotrenew` 按 WHMCS Do Not Renew 语义映射自动续费（0 开启/1 关闭），未通过真实账号双状态样本核对；`idprotection` 映射隐私；`get_domains` 实测 limit=1000 可用但同步固定 limit=100 分页；同步按 API Key 共享队列（列表/详情/资料刷新/写入），lane 并发 8，大账号仍随域名数线性增长。
+- **Dynadot**：按官方 RESTful v2 文档接入并开放为可用，但无真实账号，真实连接测试、同步与 NS 写入均未执行（`NOT_RUN`）；官方文档标注 Beta，真实响应字段大小写、错误描述与签名校验需有账号后补验；`GET /domains` 默认 `status=active`，本接入固定传 `status=all`；应用层仍限制 NS 2–6 个（官方文档未给最大长度数值，第三方记录为 13）；不接旧版 API3、不接沙箱切换 UI；`GET /domains` 列表已含完整字段，不逐域名拉详情；请求按 API Key 共享队列（默认 1000ms 开始间隔），lane 并发 3。
 - **Truehost**：未接入；没有全量域名列表端点、无沙箱、自动续费未知、NS 最多 5 个，且 WHMCS 准入条件在两份官方文档中不一致。接入前先解决域名清单来源与 reseller 资格。
 - **西部数码**：仍待接入；需要正式代理资格后才能评估域名管理 API。
 - **功能面**：独立同步任务中心/历史任务页、完整审计页、深色模式、DNS 记录、通知、续费/注册/转移/删除仍未实现；设置页当前提供同步跳过阈值，当前/最近一次账号同步进度与取消已提供。

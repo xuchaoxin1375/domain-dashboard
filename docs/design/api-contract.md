@@ -232,7 +232,7 @@ interface Account {
 
 - `profile`：账号身份资料，四个键始终存在，缺失为 `null`；文本去除首尾空白、空串归一为 `null` 并截断到 320 字符，`email` 不做格式校验。资料来自配置目录 CSV 白名单列（`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配，`email` 仅取显式 `email`，`name` 取 `name`，`externalId` 取 `account_id`）、读取/导出前按开关从配置 CSV 预填充缺失字段，以及 OpenProvider/Ultahost/Dynadot 成功连接测试或同步后的只读 API 刷新（API 只写非空字段且不改 `loginName`）；地址、电话、税号、凭据与其他列不进入资料。[账号资料字段与账号列表/导出设计](account-profile-and-export.md)、[账号资料配置预填充与来源标记设计](account-profile-config-prefill.md)
 - `profileSources`：四个资料字段的来源，四个键始终存在；`"config"` 表示来自配置 CSV 导入或自动预填充（账号表以浅色显示），`"api"` 表示由 OpenProvider/Ultahost/Dynadot API 刷新写入（正常色），`null` 表示缺失或历史数据（按正常色）。API 非空返回即使值与现值相同也会把来源更新为 `"api"`；`loginName` 始终保留其来源。来源不进入导出文件。
-- `domainInventory`：外部提供的域名清单（规范化、去重后）；当前仅 Wix 使用，其他注册商与 Mock 账号为空数组。Wix 无全量域名列表端点，同步按该清单逐域名读取。
+- `domainInventory`：外部提供的域名清单（规范化、去重后）；当前仅 Wix 旧清单兼容字段使用，其他注册商与 Mock 账号为空数组。当前 Wix 同步通过 Premium Assets V2 自动发现域名资产，不按该清单逐域名读取。
 - `syncPaused`：用户勾选的“跳过全量刷新”；不影响单账号同步。
 - 账号来源与读写模式不再对外返回：本地 live 账号统一按 CSV 作为唯一配置源匹配，未匹配任何 CSV 行的 live 账号进入待移除账号，Mock 账号不参与 CSV 匹配与待移除推断；SQLite `origin` 与 `mode` 仅作为遗留列保留，业务逻辑不读取，所有账号统一按可写处理。
 - `lastErrorCode` / `lastErrorMessage` / `lastErrorAt`：最近一次同步失败信息；`PROVIDER_AUTH`（401/403）会让账号在下一次全量刷新时自动标记为 `auth_blocked` 跳过。更新凭据、连接测试成功、取消跳过或成功同步后清空。
@@ -753,7 +753,7 @@ interface NamesiloOrderDetail {
 
 ### `GET /accounts/:id/billing`
 
-依次调用 NameSilo `getAccountBalance` 与 `listOrders`（进程内串行，请求间隔不少于 `NAMESILO_DETAIL_DELAY_MS`，默认 1000ms；不自动重试），返回 `NamesiloBillingOverview`。`orders` 按下单时间倒序、时间相同按订单号倒序；空订单返回 `[]`，余额为 0 返回 `"0"`。
+依次调用 NameSilo `getAccountBalance` 与 `listOrders`（与同步、写入/回读共用进程级 `namesilo:ip` 队列，按请求开始时间间隔不少于 `NAMESILO_DETAIL_DELAY_MS`，默认 1000ms；不自动重试），返回 `NamesiloBillingOverview`。`orders` 按下单时间倒序、时间相同按订单号倒序；空订单返回 `[]`，余额为 0 返回 `"0"`。
 
 - 账号不存在：`404 NOT_FOUND`。
 - `kind=mock` 或非 NameSilo 账号：`422 BILLING_UNSUPPORTED`。
@@ -964,7 +964,7 @@ interface OpenproviderBillingList<T> {
 - `force=true`：忽略手动跳过、认证失败阻断与新鲜度阈值，有效 `skipFreshMinutes=0`，所选账号全部进入尝试同步。`force=false`：启用跳过资格；有效阈值取请求 `skipFreshMinutes` 或 `GET /settings` 的 `sync.skipFreshMinutes`（缺失或非法回退 `0`）。
 - `skipFreshMinutes`：可选的 `0–1440` 整数，仅 `force=false` 时生效；显式传入时覆盖已保存设置，省略时读取服务端设置。`SyncRun.skipFreshMinutes` 回显本次任务实际使用的有效阈值。
 - 已有运行中任务返回 `409 SYNC_RUN_ACTIVE`，`details.runId` 为当前任务 ID。
-- 注册商 lane 与并发：Spaceship 最多 3 个账号并发，Hostinger、OpenProvider、NameSilo 与 Wix 各最多 1 个；lane 独立排队，整体安全上限 6 个账号并发。Hostinger 详情节流由 provider 保持 800ms/域名，NameSilo 详情默认 1000ms/域名（`NAMESILO_DETAIL_DELAY_MS` 可覆盖），Wix 按清单默认 1000ms/域名（`WIX_DETAIL_DELAY_MS` 可覆盖）；本轮不做 429 自动重试。
+- 注册商 lane 与并发：Spaceship 3、Hostinger 1、OpenProvider 4、NameSilo 1、Wix 1、Ultahost 8、Dynadot 3；lane 独立排队，整体安全上限 24 个账号并发。Hostinger、NameSilo、Ultahost、Dynadot、Wix 使用进程内共享节流队列，首个请求不额外等待，相邻请求按开始时间间隔节流：Hostinger 默认 700ms/请求（按 token 共享）、NameSilo 默认 1000ms/请求（全局 `namesilo:ip`，同步/账单/写入/回读共享）、Ultahost 默认 1000ms/请求（按 API Key 共享，列表/详情/资料刷新/写入共用）、Dynadot 默认 1000ms/请求（按 API Key 共享）、Wix 多页默认 1000ms/请求（按账号凭据共享）；对应 `*_DETAIL_DELAY_MS` 可覆盖。429 不自动重试。
 - 跳过资格仅在 `force=false` 时按顺序判断：账号 `syncPaused` → `paused`；`lastErrorCode=PROVIDER_AUTH`（401/403）→ `auth_blocked`；`lastListSyncAt` 在阈值内且账号非 `error` → `fresh`。被跳过的条项不访问注册商，状态为 `skipped` 并保留 `skipReason`。
 - 响应 `202`：`SyncRun`。全部账号被跳过时任务立即以 `completed` 结束，`summary.skipped=total`。
 
@@ -1026,7 +1026,7 @@ interface OpenproviderBillingList<T> {
         "processed": 12,
         "total": 26,
         "current": "example.com",
-        "detail": "读取详情 12/25 · 每条间隔 800ms"
+        "detail": "读取详情 12/25 · 按 700ms 间隔节流"
       },
       "stats": {
         "pages": 1,

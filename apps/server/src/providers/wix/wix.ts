@@ -1,4 +1,5 @@
 import { WIX_CAPABILITIES } from "@domain-dashboard/shared";
+import { providerRateLimitIdentity, withProviderRateLimit } from "../rate-limit.js";
 import {
   isSyncAbortError,
   type ProviderAdapter,
@@ -27,23 +28,6 @@ const MAX_ASSET_PAGES = 20;
 function pageDelayMs(): number {
   const value = Number(process.env.WIX_DETAIL_DELAY_MS ?? DEFAULT_PAGE_DELAY_MS);
   return Number.isFinite(value) && value >= 0 ? value : DEFAULT_PAGE_DELAY_MS;
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(new SyncAbortError());
-  if (ms <= 0) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    let timer: ReturnType<typeof setTimeout>;
-    const abort = () => {
-      clearTimeout(timer);
-      reject(new SyncAbortError());
-    };
-    timer = setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", abort, { once: true });
-  });
 }
 
 function connectionMessage(error: unknown): string {
@@ -86,16 +70,26 @@ async function scanWixPremiumAssets(
   const assets = new Map<string, WixPremiumAsset>();
   const seenCursors = new Set<string>();
   const delay = pageDelayMs();
+  const rateLimitKey = providerRateLimitIdentity(
+    "wix",
+    ctx.credentials.apiKey.trim(),
+    ctx.credentials.accountId?.trim() ?? "",
+  );
   let cursor: string | null = null;
   let pages = 0;
 
   while (true) {
     if (ctx.signal?.aborted) throw new SyncAbortError();
-    if (pages > 0) await sleep(delay, ctx.signal);
     pages += 1;
-    const page = await fetchWixPremiumAssetsPage(ctx.credentials, cursor, {
-      signal: ctx.signal,
-    });
+    const page = await withProviderRateLimit(
+      rateLimitKey,
+      delay,
+      () =>
+        fetchWixPremiumAssetsPage(ctx.credentials, cursor, {
+          signal: ctx.signal,
+        }),
+      ctx.signal,
+    );
     for (const rawAsset of page.assets) {
       const normalized = normalizeWixPremiumAsset(rawAsset);
       if (!normalized) continue;

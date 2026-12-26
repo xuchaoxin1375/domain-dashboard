@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { hostingerDelayMs } from "../src/providers/hostinger/api.js";
 import { HostingerProvider } from "../src/providers/hostinger/hostinger.js";
 import type { ProviderContext } from "../src/providers/types.js";
 
@@ -7,6 +8,7 @@ let server: Server;
 let baseUrl = "";
 let lastPutBody: unknown = null;
 let updatedNameservers = ["byte.dns-parking.com", "pixel.dns-parking.com"];
+const requestTimes: number[] = [];
 
 function listItem(domain: string, status: string, type = "domain") {
   return {
@@ -49,6 +51,7 @@ function detail(domain: string) {
 beforeAll(async () => {
   process.env.HOSTINGER_DETAIL_DELAY_MS = "0";
   server = createServer((request, response) => {
+    requestTimes.push(Date.now());
     const url = new URL(request.url ?? "/", "http://localhost");
     response.setHeader("content-type", "application/json");
     if (request.method === "GET" && url.pathname === "/api/domains/v1/portfolio") {
@@ -162,5 +165,23 @@ describe("HostingerProvider", () => {
     expect(test.ok).toBe(false);
     expect(test.message).toBeTruthy();
     process.env.HOSTINGER_API_BASE = baseUrl;
+  });
+
+  it("paces detail requests from the previous request start and defaults to 700ms", async () => {
+    requestTimes.length = 0;
+    process.env.HOSTINGER_DETAIL_DELAY_MS = "40";
+    try {
+      const provider = new HostingerProvider();
+      const domains = [];
+      for await (const domain of provider.listDomains(context())) domains.push(domain);
+      expect(domains).toHaveLength(2);
+    } finally {
+      process.env.HOSTINGER_DETAIL_DELAY_MS = "0";
+    }
+    expect(requestTimes).toHaveLength(2);
+    expect((requestTimes[1] ?? 0) - (requestTimes[0] ?? 0)).toBeGreaterThanOrEqual(32);
+    delete process.env.HOSTINGER_DETAIL_DELAY_MS;
+    expect(hostingerDelayMs()).toBe(700);
+    process.env.HOSTINGER_DETAIL_DELAY_MS = "0";
   });
 });

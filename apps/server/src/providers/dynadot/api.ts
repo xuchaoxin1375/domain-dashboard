@@ -1,10 +1,17 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { Credentials } from "../../security/credentials.js";
+import { providerRateLimitIdentity, withProviderRateLimit } from "../rate-limit.js";
 
 const DEFAULT_BASE_URL = "https://api.dynadot.com/restful/v2";
 const REQUEST_TIMEOUT_MS = 20_000;
 const USER_AGENT = "domain-dashboard/0.2.1";
 const MAX_ERROR_MESSAGE_LENGTH = 200;
+const DEFAULT_DETAIL_DELAY_MS = 1000;
+
+export function dynadotDelayMs(): number {
+  const value = Number(process.env.DYNADOT_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
+  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DETAIL_DELAY_MS;
+}
 
 export interface DynadotPagination {
   page: number | null;
@@ -193,16 +200,33 @@ export interface DynadotRequestOptions {
  * 发送 Dynadot RESTful v2 请求：Authorization Bearer + X-Signature HMAC-SHA256。
  * 不在错误消息、日志或异常中输出凭据、签名或完整 URL。
  */
-export async function dynadotRequest<T>(
+export function dynadotRequest<T>(
   credentials: Credentials,
   method: "GET" | "PUT" | "POST" | "DELETE",
   path: string,
   options: DynadotRequestOptions = {},
 ): Promise<T | undefined> {
-  if (!credentials.apiKey.trim() || !credentials.apiSecret.trim()) {
-    throw new DynadotApiError("PROVIDER_AUTH", "缺少 Dynadot API Key 或 API Secret。", 401);
+  const apiKey = credentials.apiKey.trim();
+  if (!apiKey || !credentials.apiSecret.trim()) {
+    return Promise.reject(
+      new DynadotApiError("PROVIDER_AUTH", "缺少 Dynadot API Key 或 API Secret。", 401),
+    );
   }
+  const key = providerRateLimitIdentity("dynadot", apiKey);
+  return withProviderRateLimit(
+    key,
+    dynadotDelayMs(),
+    () => performDynadotRequest<T>(credentials, method, path, options),
+    options.signal,
+  );
+}
 
+async function performDynadotRequest<T>(
+  credentials: Credentials,
+  method: "GET" | "PUT" | "POST" | "DELETE",
+  path: string,
+  options: DynadotRequestOptions = {},
+): Promise<T | undefined> {
   const url = new URL(`${dynadotBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`);
   for (const [name, value] of Object.entries(options.query ?? {})) {
     if (value === undefined || value === null || value === "") continue;

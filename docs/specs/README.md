@@ -96,3 +96,4 @@
 | [SPEC-0042](0042-account-list-sticky-header.md) | 账号列表吸顶工具栏与表头 | Implemented | 2026-12-25 | [设计说明](../design/account-list-sticky-header.md) |
 | [SPEC-0043](0043-registry-domain-fallback.md) | 注册局基本信息兜底与对比（仅 R-01，已验收；整体目标见 [路线图](../roadmap.md#注册局基本信息兜底)） | Implemented（仅 R-01，已验收） | 2026-12-26 | [设计说明](../design/registry-domain-fallback.md) |
 | [SPEC-0044](0044-unlisted-domain-registry-reference.md) | 本地未收录域名的注册局参考（R-02，已验收；整体目标见 [路线图](../roadmap.md#注册局基本信息兜底)） | Implemented（仅 R-02，已验收） | 2026-12-26 | [设计说明](../design/unlisted-domain-registry-reference.md) |
+| [SPEC-0045](0045-sync-rate-limit-optimization.md) | 注册商同步节流与并发优化 | Implemented | 2026-12-26 | [设计说明](../design/sync-rate-limit-optimization.md) |

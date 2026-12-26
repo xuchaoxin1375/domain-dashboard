@@ -13,18 +13,13 @@ import {
   type NamesiloDomainListItem,
   type NamesiloDomainListReply,
   type NamesiloReply,
+  namesiloDelayMs,
   namesiloRequest,
 } from "./api.js";
 import { mapNamesiloDomain, namesiloNameservers } from "./map.js";
 
-const DEFAULT_DETAIL_DELAY_MS = 1000;
 const LIST_PAGE_SIZE = 1000;
 const MAX_NAMESERVERS = 13;
-
-function detailDelayMs(): number {
-  const value = Number(process.env.NAMESILO_DETAIL_DELAY_MS ?? DEFAULT_DETAIL_DELAY_MS);
-  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DETAIL_DELAY_MS;
-}
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(new SyncAbortError());
@@ -104,7 +99,7 @@ export class NamesiloProvider implements ProviderAdapter {
   }
 
   async *listDomains(ctx: ProviderContext): AsyncIterable<ProviderDomain> {
-    const delay = detailDelayMs();
+    const delay = namesiloDelayMs();
     const items: NamesiloDomainListItem[] = [];
     let page = 1;
     let total: number | null = null;
@@ -120,7 +115,6 @@ export class NamesiloProvider implements ProviderAdapter {
 
     while (true) {
       if (ctx.signal?.aborted) throw new SyncAbortError();
-      if (listRequests > 0) await sleep(delay, ctx.signal);
       listRequests += 1;
       const reply = await namesiloRequest<NamesiloDomainListReply>(
         ctx.credentials,
@@ -170,14 +164,13 @@ export class NamesiloProvider implements ProviderAdapter {
 
     for (const item of items) {
       if (ctx.signal?.aborted) throw new SyncAbortError();
-      await sleep(delay, ctx.signal);
       detailRequests += 1;
       ctx.onProgress?.({
         phase: "details",
         processed,
         total: items.length,
         current: item.domain,
-        detail: `读取详情 ${processed + 1}/${items.length} · 每条间隔 ${delay}ms`,
+        detail: `读取详情 ${processed + 1}/${items.length} · 全局按 ${delay}ms 间隔节流`,
         stats: stats(),
       });
       try {
@@ -263,7 +256,7 @@ export class NamesiloProvider implements ProviderAdapter {
       return writeFailure(error);
     }
 
-    await sleep(detailDelayMs(), ctx.signal);
+    await sleep(namesiloDelayMs(), ctx.signal);
     const readback = await this.readback(ctx, domain.name);
     return { ok: true, nameservers: readback ?? [] };
   }

@@ -45,7 +45,7 @@
   - 详情级 404/业务拒绝保留列表字段占位并继续；认证/限流/Cloudflare/服务/网络错误终止同步并保留旧缓存。
   - 代理配置无效时不发请求、提示配置无效且不回显代理 URL 凭据；未配置代理时可直连，失败时给出 `ULTAHOST_PROXY` 提示。
   - 同步失败账号置 `error`，修复后手动同步恢复；无数据库迁移，代码回滚不破坏数据。
-- 质量目标：默认请求间隔 1000ms（60 次/分钟限流以内），`ULTAHOST_DETAIL_DELAY_MS=0` 可用于测试；sync lane 并发 1；不引入首屏包体变化（仅服务端逻辑与少量表单/提示文案）；不新增前端重型依赖。
+- 质量目标：默认请求间隔 1000ms（60 次/分钟限流以内），`ULTAHOST_DETAIL_DELAY_MS=0` 可用于测试；sync lane 并发 1（2026-12-26 起由 [SPEC-0045](0045-sync-rate-limit-optimization.md) 调整为 8 且按 API Key 共享节流队列）；不引入首屏包体变化（仅服务端逻辑与少量表单/提示文案）；不新增前端重型依赖。
 - 正确结果依据：Ultahost 官方 Client API 文档（`https://api.ultahost.com/` v1.4 Domains/Errors/Rate limits/Changelog）、2026-12-18 本机真实 Key 只读验证（`get_domains` 1 个域名 `entryhardware24us.com`、`get_domain` 字段、`get_profile`）、Cloudflare 挑战与浏览器/代理实测结果、WHMCS `donotrenew`/`idprotection` 字段语义。
 
 ### 验收条件
@@ -53,7 +53,7 @@
 - AC-01 [MUST]：Given 打开账号页新增/编辑弹窗，When 选择 Ultahost，Then 显示“API Key”字段且不要求 API Secret；账号表复用现有共享表格结构与 `ProviderBadge` 显示 `U Ultahost` 徽标；弹窗与页头说明包含 Ultahost 凭据、API 限制与 `ULTAHOST_PROXY` 提示；不新增近似表格或一次性样式。
 - AC-02 [MUST]：Given 配置目录存在 `ultahost.csv`（`account,password,api_key`），When 读取导入列表，Then 识别为 `ultahost`；凭据为 `{ apiKey, apiSecret: "" }`，`password` 忽略且与 `api_key` 在预览掩码；缺少 `api_key` 标记 `missing` 并提示原因；API Key 变化识别为 `update`/`unchanged`；导入后保留已有域名缓存与上次同步时间。
 - AC-03 [MUST]：Given 合法 Ultahost API Key，When 测试连接，Then 调用 `GET get_domains?limit=1&offset=0` 并返回域名总数；Given 401/403 JSON、429 或 Cloudflare 挑战 HTML，Then 分别返回认证失败、限流、代理配置提示，且不回显 API Key 或代理 URL 凭据。
-- AC-04 [MUST]：Given 账号下有多个域名，When 同步，Then `get_domains` 按 `meta.has_more`/`next_offset` 分页读取且不重复/死循环，随后按顺序串行调用 `get_domain`（默认 1000ms 间隔，可被 `ULTAHOST_DETAIL_DELAY_MS` 覆盖）；进度统计正确；详情级 404/拒绝生成带 `syncError` 与 `detailMissing` 的列表占位并继续；认证/限流/Cloudflare/5xx/网络错误终止并置账号 `error`；陈旧域名被删除；同步 lane 并发为 1。
+- AC-04 [MUST]：Given 账号下有多个域名，When 同步，Then `get_domains` 按 `meta.has_more`/`next_offset` 分页读取且不重复/死循环，随后按顺序串行调用 `get_domain`（默认 1000ms 间隔，可被 `ULTAHOST_DETAIL_DELAY_MS` 覆盖）；进度统计正确；详情级 404/拒绝生成带 `syncError` 与 `detailMissing` 的列表占位并继续；认证/限流/Cloudflare/5xx/网络错误终止并置账号 `error`；陈旧域名被删除；同步 lane 并发为 1。（2026-12-26 起同步 lane 并发由 [SPEC-0045](0045-sync-rate-limit-optimization.md) 调整为 8，列表/详情/资料刷新/写入按 API Key 共享节流队列，单账号内请求仍串行。）
 - AC-05 [MUST]：Given `get_domain` 返回域名对象，When 映射并入库，Then 状态、日期、自动续费、隐私、注册日期、premium 按设计表映射；`nameservers=[]`、`nameserversKnown=false`、`locked=false` 且锁定未知；`raw_json`/`flags_json` 不含禁止字段；日志与响应不含 API Key；`registration_date`、`auto_renew`、`privacy`、`expires_at`、`renewal_at`、`is_premium` 等字段在原/导出中符合设计。
 - AC-06 [MUST]：Given Ultahost 域名出现在域名表、移动卡片、详情抽屉与导出中，When 展示自动续费、转移锁、隐私与名称服务器，Then 自动续费显示开启/关闭并计入统计，转移锁显示 `—` 且不计入 `lockOff`，名称服务器显示 `—`/空列表并带“API 不返回当前名称服务器”说明，导出 `locked`/`nameservers`/`ns_provider` 留空；详情抽屉显示限制说明。
 - AC-07 [MUST]：Given 可写 Ultahost 账号域名与目标 NS，When 预览/计划，Then 2–5 个合法 NS 可执行，<2 或 >5 标记 `PROVIDER_NAMESERVER_LIMIT` 不可执行；预览显示当前 NS 未知风险（`CURRENT_NAMESERVERS_UNKNOWN`）且不标记 `ALREADY_MATCHING`；When 执行 apply，Then 适配器校验后 POST `update_nameservers` body 含 `domainid` 与 `ns1..ns5`；HTTP/业务成功时校验响应 `domainid` 与 `ns1..ns5` 回显与目标一致，匹配时返回 `ok=true`、`nameservers=[]` 与“API 已接受请求但无回读需控制台核对”消息，不一致时返回 `ok=true`、`nameservers=[]` 与“响应回显与目标不一致”消息；两种情况下操作项状态均为 `unknown` 且 `errorCode=READBACK_UNVERIFIED`，不显示成功、不把回显作为回读；4xx/429/5xx/挑战/缺 domainid 返回失败且不自动重试；只读账号不可执行。
@@ -124,6 +124,7 @@
 - 2026-12-18：证据回写：E1 `pnpm check` 退出码 0（共享 25、server 361 通过 + 2 跳过、desktop 21、web 29、ops 25、windows 5、electron 6，Biome 0 error）；E2 `pnpm build` 退出码 0（`assets/index-6-39XXK2.js` 357.13 kB minified / 110.30 kB gzip）；E3 实际入口 `http://192.168.1.22:8765/` 经 `.env` 的 `ULTAHOST_PROXY=http://127.0.0.1:7897` 完成真实只读同步、连接测试、页面/详情/导出/1280 量测与日志检查；真实 NS 写入未执行。
 - 2026-12-18：写入回执优化：保持操作项 `unknown`/`READBACK_UNVERIFIED`，增加 HTTP/业务成功响应的 `domainid`/`ns1..ns5` 回显校验与 `unverifiedMessage`，明确“API 已接受请求 / 回显不一致，需控制台核对”提示；回显仅作受理确认，不作回读，不改变 `nameservers=[]` 与未执行真实写入边界；E4 记录回显匹配/不一致、apply 消息测试通过。
 - 2026-12-24：共享 NS 写入语义修订：写入请求未报错（适配器 `ok=true`）但回读为空时，操作项与顶层操作状态记 `presumed_success`（推测成功），保留 `errorCode=READBACK_UNVERIFIED`，汇总计入 `succeeded`，不记为已验证成功；回读非空但不一致仍记 `unknown`。Ultahost 回显匹配与不一致两种成功响应均按 `presumed_success` 记录并保留对应核对提示，`ultahost-account.test.ts` 已按新语义更新；本文历史验证记录中的 `unknown` 为修订前旧语义。
+- 2026-12-26：按 [SPEC-0045](0045-sync-rate-limit-optimization.md) 调整同步节流与并发：`PROVIDER_CONCURRENCY.ultahost` 从 1 提高到 8，列表/详情/资料刷新/写入共用 API Key 级 1000ms 请求开始间隔队列（首请求立即、不再 sleep+响应双算）；原 AC-04 的“lane 并发为 1”由本变更取代，历史 E1 中 lane=1 证据仅对应旧实现。
 
 ### 验证证据
 

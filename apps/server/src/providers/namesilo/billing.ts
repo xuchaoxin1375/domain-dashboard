@@ -9,7 +9,6 @@ import {
 import type { Credentials } from "../../security/credentials.js";
 import { NamesiloApiError, type NamesiloReply, namesiloRequest } from "./api.js";
 
-const DEFAULT_DELAY_MS = 1000;
 const DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
 const ORDER_NUMBER_RE = /^\d{1,20}$/;
 
@@ -29,55 +28,32 @@ interface NamesiloOrderDetailReply extends NamesiloReply {
   order_details?: unknown;
 }
 
-function requestDelayMs(): number {
-  const value = Number(process.env.NAMESILO_DETAIL_DELAY_MS ?? DEFAULT_DELAY_MS);
-  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_DELAY_MS;
-}
-
-function sleep(ms: number): Promise<void> {
-  if (ms <= 0) return Promise.resolve();
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-let queueTail: Promise<void> = Promise.resolve();
-let lastRequestStartedAt = 0;
-
 /**
- * 账单请求进程内串行，按 NameSilo 每 IP 每秒 1 次请求的保守间隔节流。
- * 间隔沿用 NAMESILO_DETAIL_DELAY_MS，测试可设为 0。
+ * 账单请求与同步、写入、回读共用 namesiloRequest 内的进程级每 IP 节流队列
+ * （NAMESILO_DETAIL_DELAY_MS，默认 1000ms，测试可设为 0）。
  */
 async function pacedNamesiloRequest<T extends NamesiloReply>(
   credentials: Credentials,
   operation: string,
   params: Record<string, string | number | undefined> = {},
 ): Promise<T> {
-  const run = queueTail.then(async () => {
-    const wait = lastRequestStartedAt + requestDelayMs() - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastRequestStartedAt = Date.now();
-    try {
-      return await namesiloRequest<T>(credentials, operation, params);
-    } catch (error) {
-      if (
-        error instanceof NamesiloApiError &&
-        credentials.apiKey &&
-        error.message.includes(credentials.apiKey)
-      ) {
-        throw new NamesiloApiError(
-          error.code,
-          error.apiCode,
-          error.message.replaceAll(credentials.apiKey, "[redacted]"),
-          error.httpStatus,
-        );
-      }
-      throw error;
+  try {
+    return await namesiloRequest<T>(credentials, operation, params);
+  } catch (error) {
+    if (
+      error instanceof NamesiloApiError &&
+      credentials.apiKey &&
+      error.message.includes(credentials.apiKey)
+    ) {
+      throw new NamesiloApiError(
+        error.code,
+        error.apiCode,
+        error.message.replaceAll(credentials.apiKey, "[redacted]"),
+        error.httpStatus,
+      );
     }
-  });
-  queueTail = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run;
+    throw error;
+  }
 }
 
 function shapeError(message: string): NamesiloApiError {

@@ -127,8 +127,8 @@ sequenceDiagram
 
 - 首页 `page=1&page_size=100&status=all`；后续按 `pagination_result.has_next_page` 与 `page` 递增推进。遇到空页、`has_next_page=false`、累计数达到 `pagination_result.total`、重复页/页面不前进或超过 500 页（约 50,000 域名）即停止；仍声称有下一页但无法前进时抛出 `PROVIDER_ERROR`，避免死循环。
 - 列表响应已返回 `domain_name`、状态、日期、`glue_info`、`locked`、`privacy`、`renew_option` 等完整字段，同步不逐域名调用详情接口；统计 `listRequests` 为列表请求数、`pages` 为页数，`detailRequests/detailTargets/detailFailures/listOnly` 为 0。
-- 每页请求前（第一页除外）默认等待 `DYNADOT_DETAIL_DELAY_MS`（1000ms），支持 `AbortSignal` 取消。
-- 进程内 `PROVIDER_CONCURRENCY.dynadot = 1`，避免并发请求触发 60 次/分钟限流。
+- 请求按 API Key 共享进程内节流队列，首个请求立即开始，之后按请求开始时间间隔默认 `DYNADOT_DETAIL_DELAY_MS`（1000ms），写入回读前仍保留显式等待，支持 `AbortSignal` 取消。2026-12-26 起替代原先页间 sleep，详见 [注册商同步节流与并发优化](sync-rate-limit-optimization.md) 与 [SPEC-0045](../specs/0045-sync-rate-limit-optimization.md)。
+- `PROVIDER_CONCURRENCY.dynadot = 3`（原为 1）：不同 API Key 的账号可并行，同 Key 账号共享队列串行；Regular 60 次/分钟/Key 仍由节流队列保证。
 - 认证/限流/5xx/网络/挑战/解析错误终止同步并保留旧域名缓存；域名条目名称缺失或不可解析时跳过该条并发出安全 warn 事件，不写入空域名。
 - `getDomain(ctx, name)` 调用 `GET /domains/{domain}`，返回同一映射；404 抛出 `DOMAIN_NOT_FOUND`。
 
@@ -216,7 +216,7 @@ sequenceDiagram
 ## 其他接入点
 
 - 共享层：`packages/shared/src/status.ts`（`PROVIDERS`、`PROVIDER_LABELS`、`PROVIDER_SHORT`、`PROVIDER_AVAILABILITY`、`PROVIDER_INTEGRATIONS`、`PROVIDER_CREDENTIAL_KIND`、`PROVIDER_AUTO_RENEW_KNOWN`、`PROVIDER_LOCK_KNOWN`、`PROVIDER_NAMESERVER_LIMITS`、`DYNADOT_CAPABILITIES`）、`packages/shared/src/dnssec.ts`。
-- 适配器：`apps/server/src/providers/dynadot/{api,map,dynadot}.ts`；`apps/server/src/providers/index.ts` 注册 live 适配器与能力；`apps/server/src/accounts/sync-runs.ts` 增加 `PROVIDER_CONCURRENCY.dynadot = 1`。
+- 适配器：`apps/server/src/providers/dynadot/{api,map,dynadot}.ts`；`apps/server/src/providers/index.ts` 注册 live 适配器与能力；`apps/server/src/accounts/sync-runs.ts` 增加 `PROVIDER_CONCURRENCY.dynadot = 3`（2026-12-26 前为 1，见 SPEC-0045）。
 - 导入：`apps/server/src/import/account-directory.ts`（`SUPPORTED_PROVIDERS`、`PROVIDER_ALIASES`、`credentialsFor`、错误文案）与 `apps/server/src/import/account-upload.ts`（`TARGET_FILE_BY_PROVIDER`、`missingRequiredColumns`、provider 列表文案）。
 - 导出：`apps/server/src/export/domain-export.ts` 的 `registrationDateValue` 增加 Dynadot 分支；其余字段复用通用列。
 - 文档与配置：`.env.example` 增加 `DYNADOT_API_BASE` / `DYNADOT_DETAIL_DELAY_MS`（测试覆盖，默认注释）；`docs/design/openapi.json` 若 provider 枚举导出变化则用 `pnpm openapi:generate` 更新；`docs/provider-api-notes.md` 增加 Dynadot 调研/接入状态与限制；README 更新注册商清单与文档索引。
