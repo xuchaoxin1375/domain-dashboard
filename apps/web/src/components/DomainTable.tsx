@@ -24,7 +24,7 @@ import {
   splitDomain,
 } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
-import { describeDomainListRegistryFallback } from "../lib/registry-ns.js";
+import { describeDomainListRegistryFallback } from "../lib/registry-domain.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import {
   type ColumnConfig,
@@ -208,13 +208,13 @@ function PlainHeader({
   );
 }
 
-function expiryClass(domain: DomainSummary): string {
-  const days = daysUntil(domain.expiresAt);
+function expiryClass(expiresAt: string | null): string {
+  const days = daysUntil(expiresAt);
   return days === null ? "" : days < 0 ? "urgent" : days <= 14 ? "soon" : "";
 }
 
-function expiryRelative(domain: DomainSummary): string {
-  const days = daysUntil(domain.expiresAt);
+function expiryRelative(expiresAt: string | null): string {
+  const days = daysUntil(expiresAt);
   if (days === null) return "无到期数据";
   if (days < 0) return `已过期 ${Math.abs(days)} 天`;
   if (days === 0) return "今天到期";
@@ -258,11 +258,23 @@ function BodyCell({
       </td>
     );
   if (column.key === "expiry") {
+    const fallback = describeDomainListRegistryFallback(domain, "expiry");
+    if (fallback) {
+      return (
+        <td className="is-registry-fallback" title={fallback.title}>
+          <span className="expiry-cell is-registry-fallback">
+            {formatDateShort(fallback.expiresAt)}
+            <span className="expiry-relative">{expiryRelative(fallback.expiresAt)}</span>
+          </span>
+          <span className="sr-only">{fallback.srText}</span>
+        </td>
+      );
+    }
     return (
       <td>
-        <span className={`expiry-cell ${expiryClass(domain)}`}>
+        <span className={`expiry-cell ${expiryClass(domain.expiresAt)}`}>
           {formatDateShort(domain.expiresAt)}
-          <span className="expiry-relative">{expiryRelative(domain)}</span>
+          <span className="expiry-relative">{expiryRelative(domain.expiresAt)}</span>
         </span>
       </td>
     );
@@ -280,7 +292,7 @@ function BodyCell({
       </td>
     );
   if (column.key === "nameservers") {
-    const fallback = describeDomainListRegistryFallback(domain);
+    const fallback = describeDomainListRegistryFallback(domain, "nameservers");
     if (fallback) {
       return (
         <td className="ns-cell is-registry-fallback" title={fallback.title}>
@@ -322,6 +334,17 @@ function BodyCell({
     );
   }
   if (column.key === "locked") {
+    const fallback = describeDomainListRegistryFallback(domain, "locked");
+    if (fallback) {
+      return (
+        <td title={fallback.title}>
+          <span className="bool-cell is-registry-fallback">
+            {fallback.locked ? "已锁" : "未锁"}
+          </span>
+          <span className="sr-only">{fallback.srText}</span>
+        </td>
+      );
+    }
     const known = PROVIDER_LOCK_KNOWN[domain.provider];
     return (
       <td>
@@ -462,22 +485,30 @@ export function DomainTable({
           {items.map((domain) => {
             const open = openCardId === domain.id;
             const { base, suffix } = splitDomain(domain.name, domain.tld);
-            const details: Array<{ label: string; value: string; className?: string }> = [];
-            const registryFallback = describeDomainListRegistryFallback(domain);
+            const expiryFallback = describeDomainListRegistryFallback(domain, "expiry");
+            const nameserverFallback = describeDomainListRegistryFallback(domain, "nameservers");
+            const lockFallback = describeDomainListRegistryFallback(domain, "locked");
+            const details: Array<{
+              label: string;
+              value: string;
+              className?: string;
+              title?: string;
+            }> = [];
             for (const key of prefs.prefs.columnOrder) {
               if (key === "account" || !prefs.prefs.columns[key as OptionalColumnKey]) continue;
               if (key === "nameservers")
                 details.push({
                   label: "名称服务器",
                   value:
-                    registryFallback?.cardText ??
+                    nameserverFallback?.cardText ??
                     (domain.nameservers.map((ns) => ns.host).join(", ") ||
                       (domain.provider === "ultahost"
                         ? "未知（Ultahost API 不返回）"
                         : domain.provider === "wix"
                           ? "未知（Wix 账号资产不返回当前名称服务器）"
                           : "")),
-                  className: registryFallback ? "mono ns-registry-fallback-text" : "mono",
+                  className: nameserverFallback ? "mono registry-fallback-text" : "mono",
+                  title: nameserverFallback?.title,
                 });
               else if (key === "autoRenew")
                 details.push({
@@ -487,11 +518,15 @@ export function DomainTable({
               else if (key === "locked")
                 details.push({
                   label: "转移锁",
-                  value: PROVIDER_LOCK_KNOWN[domain.provider]
-                    ? domain.locked
-                      ? "已锁"
-                      : "未锁"
-                    : "—",
+                  value:
+                    lockFallback?.cardText ??
+                    (PROVIDER_LOCK_KNOWN[domain.provider]
+                      ? domain.locked
+                        ? "已锁"
+                        : "未锁"
+                      : "—"),
+                  className: lockFallback ? "registry-fallback-text" : undefined,
+                  title: lockFallback?.title,
                 });
               else if (key === "privacy")
                 details.push({ label: "隐私保护", value: domain.privacy ? "开启" : "关闭" });
@@ -543,8 +578,13 @@ export function DomainTable({
                       />
                     </div>
                     <div className="domain-card-meta">
-                      <span>
-                        {formatDateShort(domain.expiresAt)} · {expiryRelative(domain)}
+                      <span
+                        className={expiryFallback ? "registry-fallback-text" : undefined}
+                        title={expiryFallback?.title}
+                      >
+                        {expiryFallback
+                          ? expiryFallback.cardText
+                          : `${formatDateShort(domain.expiresAt)} · ${expiryRelative(domain.expiresAt)}`}
                       </span>
                       <span>
                         <ProviderBadge provider={domain.provider} />
@@ -578,7 +618,9 @@ export function DomainTable({
                     {details.map((detail) => (
                       <div key={detail.label} style={{ display: "contents" }}>
                         <dt>{detail.label}</dt>
-                        <dd className={detail.className}>{detail.value}</dd>
+                        <dd className={detail.className} title={detail.title}>
+                          {detail.value}
+                        </dd>
                       </div>
                     ))}
                     <dt>原始状态</dt>

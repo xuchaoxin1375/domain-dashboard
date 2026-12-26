@@ -1,9 +1,9 @@
 # 注册局名称服务器参考
 
-- 状态：Implemented（2026-12-18 用户确认规格并实现验证；`pnpm check`/`pnpm build`、实际入口真实 RDAP 参考、缓存、刷新、失败/刷新失败状态与视口量测通过；原始实现未执行真实 NS 写入；2026-12-24 补充 Wix 自动发现路径因 `flags.nameserversKnown=false` 已继承本参考块，并在 Wix 真实 NS 写入后用作人工核对；2026-12-24 按 [SPEC-0037](../specs/0037-domain-list-registry-nameservers.md) 扩展域名列表浅色兜底与长期缓存）
+- 状态：Implemented（2026-12-18 用户确认规格并实现验证；`pnpm check`/`pnpm build`、实际入口真实 RDAP 参考、缓存、刷新、失败/刷新失败状态与视口量测通过；原始实现未执行真实 NS 写入；2026-12-24 补充 Wix 自动发现路径因 `flags.nameserversKnown=false` 已继承本参考块，并在 Wix 真实 NS 写入后用作人工核对；2026-12-24 按 [SPEC-0037](../specs/0037-domain-list-registry-nameservers.md) 扩展域名列表浅色兜底与长期缓存；2026-12-26 由 [SPEC-0043](../specs/0043-registry-domain-fallback.md) 扩展为通用注册局基本信息快照与对比：列表兜底扩至到期/名称服务器/转移锁三列、缓存改为 `registry_domain_cache` 完整公开快照并保留旧表部分快照回退，详情对比与状态矩阵见 [注册局基本信息兜底与对比设计](registry-domain-fallback.md)）
 - 日期：2026-12-18
 - 分支：`main`
-- 关联：[SPEC-0013](../specs/0013-registry-ns-reference.md)、[域名列表注册局名称服务器兜底与缓存](domain-list-registry-nameservers.md)、[域名列表注册局名称服务器兜底与缓存（SPEC-0037）](../specs/0037-domain-list-registry-nameservers.md)、[Ultahost 真实接入](ultahost-live.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
+- 关联：[SPEC-0013](../specs/0013-registry-ns-reference.md)、[域名列表注册局名称服务器兜底与缓存](domain-list-registry-nameservers.md)、[域名列表注册局名称服务器兜底与缓存（SPEC-0037）](../specs/0037-domain-list-registry-nameservers.md)、[注册局基本信息兜底与对比设计（SPEC-0043）](registry-domain-fallback.md)、[Ultahost 真实接入](ultahost-live.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
 
 ## 背景与目标
 
@@ -15,7 +15,9 @@ Ultahost 官方 Client API 不返回当前名称服务器（NS），因此域名
 
 本改动把现有 `POST /api/v1/domains/:id/whois` 查询结果以精简形式复用到名称服务器区块旁，作为独立只读参考，不改变注册商 NS、导出字段、统计口径或 NS 写入的未知结果语义。
 
-2026-12-24 扩展（[SPEC-0037](../specs/0037-domain-list-registry-nameservers.md)）：用户进一步确认域名列表也对 `nameserversKnown=false` 的域名显示注册局名称服务器兜底。列表项新增 `registryNameservers` 紧凑缓存（SQLite `registry_nameserver_cache`，长期有效、不自动刷新），表格单元格用更浅的 `--c-text-3` 区分非 API 结果并注明“注册局参考”和上次查询时间，窄屏卡片追加“（注册局参考）”；无缓存项由当前页调用 `POST /api/v1/domains/registry-nameservers` 异步补齐。详情抽屉继续作为查看完整来源/时间与手动刷新的入口：已有长期缓存时直接展示缓存并跳过自动查询，仅无缓存时自动查询一次；用户点击“刷新参考”才以 `refresh: true` 重新访问注册局，确定性结果同步更新该缓存并刷新详情与列表。本节以下 2026-12-18 正文保留作当时实现与验证记录，涉及“不改列表”与详情自动查询的范围以 SPEC-0037 为准。
+2026-12-24 扩展（[SPEC-0037](../specs/0037-domain-list-registry-nameservers.md)）：用户进一步确认域名列表也对 `nameserversKnown=false` 的域名显示注册局名称服务器兜底。列表项新增 `registryNameservers` 紧凑缓存（SQLite `registry_nameserver_cache`，长期有效、不自动刷新），表格单元格用更浅的 `--c-text-3` 区分非 API 结果并注明“注册局参考”和上次查询时间，窄屏卡片追加“（注册局参考）”；无缓存项由当前页调用 `POST /api/v1/domains/registry-nameservers` 异步补齐。详情抽屉继续作为查看完整来源/时间与手动刷新的入口：已有长期缓存时直接展示缓存并跳过自动查询，仅无缓存时自动查询一次；用户点击“刷新参考”才以 `refresh: true` 重新访问注册局，确定性结果同步更新该缓存并刷新详情与列表。本节以下 2026-12-18 正文保留作当时实现与验证记录，涉及“不改列表”、仅名称服务器缓存字段名 `registryNameservers` 与 `POST /api/v1/domains/registry-nameservers` 的接口范围已由 [SPEC-0043](../specs/0043-registry-domain-fallback.md) 取代（新字段 `registryDomain`、`POST /api/v1/domains/registry-snapshots`、完整公开快照与三列兜底）；旧 `registry_nameserver_cache` 表仍作为只读回退来源保留。
+
+2026-12-26 扩展（[SPEC-0043](../specs/0043-registry-domain-fallback.md)）：将注册局参考升级为通用注册局基本信息快照与对比层；列表到期时间、名称服务器、转移锁三列对 API 缺失、未知或账号 API 不可用的兜底对象显示浅色注册局参考，详情展示 API 与注册局逐字段对比及完整公开字段，状态矩阵、触发条件与数据模型见 [注册局基本信息兜底与对比设计](registry-domain-fallback.md)。
 
 ## 非目标
 

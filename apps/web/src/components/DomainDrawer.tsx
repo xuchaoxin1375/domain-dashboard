@@ -1,11 +1,15 @@
 import {
   type DnssecDisableResult,
   type DomainDetail,
+  isAccountApiUnavailable,
   isDnssecRiskCode,
+  isRegistryFallbackCandidate,
   type NameserverPreview,
   PROVIDER_LABELS,
   PROVIDER_LOCK_KNOWN,
   PROVIDER_NAMESERVER_LIMITS,
+  type RegistryDomainSnapshot,
+  registryDomainSnapshotFromLookup,
   type WhoisLookupResult,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -26,12 +30,16 @@ import { createIdempotencyKey } from "../lib/ids.js";
 import { formatOperationItemError } from "../lib/nameserver-batches.js";
 import { validateTargetNameservers } from "../lib/nameservers.js";
 import {
-  describeCachedRegistryNameserverReference,
+  compareRegistryDomain,
   describeRegistryNameserverReference,
-  needsRegistryNameserverAutoLookup,
-  needsRegistryNameserverReference,
-  type RegistryNameserverReference,
-} from "../lib/registry-ns.js";
+  needsRegistryDomainAutoLookup,
+  needsRegistryReferenceBlock,
+  REGISTRY_COMPARISON_STATUS_LABELS,
+  REGISTRY_COMPARISON_STATUSES,
+  type RegistryNameserverReferenceView,
+  type RegistryQueryFailure,
+  registryFailureFromLookup,
+} from "../lib/registry-domain.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
 import { ProviderBadge } from "./ProviderBadge.js";
@@ -41,6 +49,7 @@ import { WhoisDetails } from "./WhoisDetails.js";
 
 type NsMode = "view" | "edit" | "confirm" | "running" | "done";
 type DnssecMode = "view" | "confirm" | "running" | "result";
+type QueryMode = "auto" | "manual";
 
 const PUSH_DRAWER_QUERY = "(min-width: 1200px)";
 
@@ -80,7 +89,7 @@ function RegistryNameserverReferenceBlock({
   onRefresh,
   onCopy,
 }: {
-  reference: RegistryNameserverReference | null;
+  reference: RegistryNameserverReferenceView | null;
   pending: boolean;
   refreshError: string;
   onRefresh: () => void;
@@ -116,15 +125,17 @@ function RegistryNameserverReferenceBlock({
           {reference?.source ? (
             <span className="kind-badge">{reference.source === "rdap" ? "RDAP" : "WHOIS"}</span>
           ) : null}
-          {reference?.cached ? <span className="kind-badge">缓存命中</span> : null}
+          {reference?.partial ? <span className="kind-badge">旧缓存部分快照</span> : null}
           <span className="field-help">可能有延迟</span>
         </span>
         <button
           className="btn btn-secondary btn-sm"
           type="button"
           style={{ marginLeft: "auto" }}
-          disabled={buttonDisabled}
-          onClick={onRefresh}
+          aria-disabled={buttonDisabled || undefined}
+          onClick={() => {
+            if (!buttonDisabled) onRefresh();
+          }}
         >
           <Icon
             name={pending ? "loader" : reference ? "refresh" : "loader"}
@@ -271,9 +282,11 @@ export function DomainDrawer({
   const operation = useOperation(operationId);
   const whoisLookup = useDomainWhoisLookup();
   const [whoisResult, setWhoisResult] = useState<WhoisLookupResult | null>(null);
-  const [whoisError, setWhoisError] = useState("");
+  const [whoisFailure, setWhoisFailure] = useState<RegistryQueryFailure | null>(null);
   const [whoisPending, setWhoisPending] = useState(false);
+  const [whoisPendingMode, setWhoisPendingMode] = useState<QueryMode | null>(null);
   const whoisRequestRef = useRef(0);
+  const whoisBusyRef = useRef(false);
   const autoWhoisRef = useRef<string | null>(null);
   const completedOperationRef = useRef<string | null>(null);
   const lastDomainIdRef = useRef<string | null>(null);
@@ -351,10 +364,12 @@ export function DomainDrawer({
     completedOperationRef.current = null;
     autoEditRef.current = null;
     whoisRequestRef.current += 1;
+    whoisBusyRef.current = false;
     autoWhoisRef.current = null;
     setWhoisResult(null);
-    setWhoisError("");
+    setWhoisFailure(null);
     setWhoisPending(false);
+    setWhoisPendingMode(null);
   }, [domainId]);
 
   useEffect(() => {
@@ -408,41 +423,55 @@ export function DomainDrawer({
   }
 
   const queryWhois = useCallback(
-    async (refresh: boolean) => {
-      if (!domain) return;
+    async (refresh: boolean, mode: QueryMode) => {
+      if (!domain || whoisBusyRef.current) return;
+      whoisBusyRef.current = true;
       const requestedId = domain.id;
       const requestId = ++whoisRequestRef.current;
       setWhoisPending(true);
-      setWhoisError("");
+      setWhoisPendingMode(mode);
+      setWhoisFailure(null);
       try {
         const result = await whoisLookup.mutateAsync({ id: requestedId, refresh });
         if (whoisRequestRef.current !== requestId) return;
-        setWhoisResult(result);
-        if (
-          needsRegistryNameserverReference(domain.flags) &&
-          (result.status === "registered" || result.status === "not_registered")
-        ) {
-          // 服务端已把确定性结果同步到长期缓存；重取本地域名与列表，让浅色兜底与上次查询时间即时更新。
-          void queryClient.invalidateQueries({ queryKey: ["domains"] });
-          void queryClient.invalidateQueries({ queryKey: ["domain", requestedId] });
+        const failure = registryFailureFromLookup(result);
+        if (failure) {
+          setWhoisFailure(failure);
+          return;
         }
+        setWhoisResult(result);
+        const snapshot = registryDomainSnapshotFromLookup(result);
+        if (snapshot) {
+          queryClient.setQueryData<DomainDetail>(["domain", requestedId], (current) => {
+            if (!current || current.id !== requestedId) return current;
+            return { ...current, registryDomain: snapshot };
+          });
+        }
+        // 服务端已同步完整快照；重取本地域名与列表，让详情、对比与列表浅色兜底即时更新。
+        void queryClient.invalidateQueries({ queryKey: ["domains"] });
+        void queryClient.invalidateQueries({ queryKey: ["domain", requestedId] });
       } catch (error) {
         if (whoisRequestRef.current !== requestId) return;
-        setWhoisError(error instanceof ApiError ? error.message : "查询失败，请稍后重试。");
+        setWhoisFailure({
+          message: error instanceof ApiError ? error.message : "注册局查询失败，请稍后重试。",
+          errorCode: error instanceof ApiError ? error.code : null,
+        });
       } finally {
-        if (whoisRequestRef.current === requestId) setWhoisPending(false);
+        if (whoisRequestRef.current === requestId) {
+          whoisBusyRef.current = false;
+          setWhoisPending(false);
+          setWhoisPendingMode(null);
+        }
       }
     },
     [domain, queryClient, whoisLookup],
   );
 
   useEffect(() => {
-    if (!domain || !needsRegistryNameserverAutoLookup(domain.flags, domain.registryNameservers)) {
-      return;
-    }
+    if (!domain || !needsRegistryDomainAutoLookup(domain)) return;
     if (autoWhoisRef.current === domain.id) return;
     autoWhoisRef.current = domain.id;
-    void queryWhois(false);
+    void queryWhois(false, "auto");
   }, [domain, queryWhois]);
 
   function resetNameservers() {
@@ -591,15 +620,36 @@ export function DomainDrawer({
   }
 
   const split = domain ? splitDomain(domain.name, domain.tld) : null;
-  const showRegistryReference = domain ? needsRegistryNameserverReference(domain.flags) : false;
-  const cachedRegistryReference = domain
-    ? describeCachedRegistryNameserverReference(domain.registryNameservers)
-    : null;
-  const registryReference = whoisResult
-    ? describeRegistryNameserverReference(whoisResult, "")
-    : (cachedRegistryReference ?? describeRegistryNameserverReference(null, whoisError));
-  const registryRefreshError =
-    (whoisResult || cachedRegistryReference) && whoisError ? whoisError : "";
+  const liveSnapshot = whoisResult ? registryDomainSnapshotFromLookup(whoisResult) : null;
+  const effectiveSnapshot: RegistryDomainSnapshot | null =
+    liveSnapshot ?? domain?.registryDomain ?? null;
+  const registryComparison =
+    domain && effectiveSnapshot?.status === "registered"
+      ? compareRegistryDomain(domain, effectiveSnapshot)
+      : null;
+  const accountUnavailable = domain ? isAccountApiUnavailable(domain) : false;
+  const fallbackCandidate = domain ? isRegistryFallbackCandidate(domain) : false;
+  const showRegistryReference = domain ? needsRegistryReferenceBlock(domain) : false;
+  const registryReference = describeRegistryNameserverReference(
+    effectiveSnapshot,
+    effectiveSnapshot ? "" : (whoisFailure?.message ?? ""),
+    effectiveSnapshot ? null : (whoisFailure?.errorCode ?? null),
+  );
+  const registryRefreshError = effectiveSnapshot && whoisFailure ? whoisFailure.message : "";
+  const registryPendingLabel = effectiveSnapshot ? "刷新中…" : "查询中…";
+  const registryButtonLabel = whoisPending
+    ? registryPendingLabel
+    : effectiveSnapshot
+      ? "刷新注册局数据"
+      : whoisFailure
+        ? "重新查询"
+        : "查询注册局数据";
+  const registrySourceLabel =
+    effectiveSnapshot?.source === "rdap"
+      ? "RDAP"
+      : effectiveSnapshot?.source === "whois"
+        ? "WHOIS"
+        : "注册局";
 
   return (
     <dialog
@@ -1117,14 +1167,12 @@ export function DomainDrawer({
                     reference={registryReference}
                     pending={whoisPending}
                     refreshError={registryRefreshError}
-                    onRefresh={() =>
-                      void queryWhois(Boolean(whoisResult || cachedRegistryReference))
-                    }
+                    onRefresh={() => void queryWhois(true, "manual")}
                     onCopy={(value) => void copy(value)}
                   />
                 ) : null}
               </section>
-              <section className="drawer-section">
+              <section className="drawer-section" aria-label="注册局数据与对比">
                 <div className="drawer-section-title" style={{ flexWrap: "wrap" }}>
                   <span>注册局数据</span>
                   <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -1137,44 +1185,157 @@ export function DomainDrawer({
                     <button
                       className="btn btn-secondary btn-sm"
                       type="button"
-                      disabled={whoisPending}
-                      onClick={() => void queryWhois(Boolean(whoisResult))}
+                      aria-disabled={whoisPending || undefined}
+                      onClick={() => {
+                        if (!whoisPending) void queryWhois(true, "manual");
+                      }}
                     >
                       <Icon
-                        name={whoisPending ? "loader" : whoisResult ? "refresh" : "search"}
+                        name={whoisPending ? "loader" : effectiveSnapshot ? "refresh" : "search"}
                         size={13}
                         className={whoisPending ? "spin" : undefined}
                       />
-                      {whoisPending ? "查询中…" : whoisResult ? "重新查询" : "查询"}
+                      {registryButtonLabel}
                     </button>
                   </span>
                 </div>
-                {!whoisResult && !whoisPending && !whoisError ? (
-                  <div className="callout">
-                    尚未查询该域名的注册局数据。通过 WHOIS / RDAP
-                    查询注册局、注册商、关键日期、状态与名称服务器，不修改任何配置。
-                  </div>
-                ) : null}
-                {whoisPending && !whoisResult ? (
-                  <div className="callout">
-                    <Icon name="loader" size={14} className="spin" /> 正在查询注册局数据…
-                  </div>
-                ) : null}
-                {whoisError ? (
-                  <div
-                    className="alert alert-warning"
-                    style={{ marginBottom: whoisResult ? 8 : 0 }}
-                    role="alert"
-                  >
+                {accountUnavailable ? (
+                  <div className="alert alert-warning" role="status" style={{ marginBottom: 8 }}>
                     <Icon name="alert" size={16} />
                     <div>
-                      <strong>查询未完成</strong>
+                      <strong>账号 API 暂不可用</strong>
                       <br />
-                      {whoisError}
+                      本地 API 值为上次同步结果（最后同步：
+                      {formatDateTime(domain.lastSyncedAt)}），对比仅供参考。
                     </div>
                   </div>
                 ) : null}
-                {whoisResult ? <WhoisDetails result={whoisResult} raw={whoisResult.raw} /> : null}
+                {effectiveSnapshot ? (
+                  <div className="meta-line" style={{ marginBottom: 8 }}>
+                    <span className="kind-badge">{registrySourceLabel}</span>
+                    <span>上次查询：{formatDateTime(effectiveSnapshot.fetchedAt)}</span>
+                    {effectiveSnapshot.partial ? (
+                      <span className="kind-badge">旧缓存部分快照</span>
+                    ) : null}
+                    {whoisPending ? (
+                      <span
+                        role="status"
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                      >
+                        <Icon name="loader" size={12} className="spin" /> 正在刷新注册局数据…
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+                {effectiveSnapshot && whoisFailure ? (
+                  <div className="alert alert-warning" role="alert" style={{ marginBottom: 8 }}>
+                    <Icon name="alert" size={16} />
+                    <div>
+                      <strong>刷新失败，保留上次结果：{whoisFailure.message}</strong>
+                      {whoisFailure.errorCode ? (
+                        <>
+                          <br />
+                          <span className="mono">错误码：{whoisFailure.errorCode}</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+                {effectiveSnapshot?.partial ? (
+                  <div className="callout" role="status" style={{ marginBottom: 8 }}>
+                    <Icon name="info" size={14} />{" "}
+                    旧缓存仅缓存了名称服务器，刷新可获取完整注册局字段。
+                  </div>
+                ) : null}
+                {effectiveSnapshot?.status === "not_registered" ? (
+                  <div className="alert alert-warning" role="alert" style={{ marginBottom: 8 }}>
+                    <Icon name="alert" size={16} />
+                    <div>
+                      <strong>注册局返回未注册</strong>
+                      <br />
+                      可能已过期删除或本地数据过期，请核对；列表不会使用注册局值兜底。
+                    </div>
+                  </div>
+                ) : null}
+                {registryComparison ? (
+                  <section className="registry-compare" aria-label="API 与注册局字段对比">
+                    <div className="callout" role="status">
+                      <strong>API 与注册局对比</strong>
+                      <div className="registry-compare-summary">
+                        {REGISTRY_COMPARISON_STATUSES.map((status) => (
+                          <span key={status}>
+                            {REGISTRY_COMPARISON_STATUS_LABELS[status]}{" "}
+                            {registryComparison.counts[status]}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <ul className="registry-compare-list">
+                      {registryComparison.items.map((item) => (
+                        <li className="registry-compare-row" key={item.key}>
+                          <div className="registry-compare-head">
+                            <strong>{item.label}</strong>
+                            <span
+                              className={`kind-badge registry-compare-status is-${item.status}`}
+                            >
+                              {item.statusLabel}
+                            </span>
+                          </div>
+                          <dl className="registry-compare-values">
+                            <div>
+                              <dt>API</dt>
+                              <dd title={item.apiValue}>{item.apiValue}</dd>
+                            </div>
+                            <div>
+                              <dt>注册局</dt>
+                              <dd title={item.registryValue}>{item.registryValue}</dd>
+                            </div>
+                          </dl>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+                {!effectiveSnapshot && whoisPending ? (
+                  <div className="callout" role="status">
+                    <Icon name="loader" size={14} className="spin" />{" "}
+                    {whoisPendingMode === "auto" ? "正在查询注册局参考…" : "正在查询注册局数据…"}
+                  </div>
+                ) : null}
+                {!effectiveSnapshot && !whoisPending && whoisFailure ? (
+                  <div className="alert alert-warning" role="alert">
+                    <Icon name="alert" size={16} />
+                    <div>
+                      <strong>注册局参考不可用</strong>
+                      <br />
+                      {whoisFailure.message}
+                      {whoisFailure.errorCode ? (
+                        <>
+                          <br />
+                          <span className="mono">错误码：{whoisFailure.errorCode}</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+                {!effectiveSnapshot && !whoisPending && !whoisFailure ? (
+                  <div className="callout">
+                    尚未查询该域名的注册局数据。通过 WHOIS / RDAP
+                    查询注册局、注册商、关键日期、状态与名称服务器，不修改任何配置。
+                    {fallbackCandidate
+                      ? " 当前域名属于注册局参考兜底对象，打开详情会自动查询一次。"
+                      : ""}
+                  </div>
+                ) : null}
+                {effectiveSnapshot && !effectiveSnapshot.partial ? (
+                  <WhoisDetails
+                    result={whoisResult ?? effectiveSnapshot}
+                    raw={whoisResult?.raw ?? null}
+                  />
+                ) : null}
+                <p className="field-help" style={{ marginTop: 8 }}>
+                  来自注册局 WHOIS/RDAP，可能有延迟，仅作参考，不能替代注册商回读或写入确认。
+                </p>
               </section>
               <section className="drawer-section">
                 <div className="drawer-section-title">账号</div>

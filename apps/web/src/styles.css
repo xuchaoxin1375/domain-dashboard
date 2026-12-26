@@ -4745,6 +4745,10 @@ body.col-reordering * {
   font-size: 12px;
 }
 
+.expiry-cell.is-registry-fallback {
+  color: var(--c-text-3);
+}
+
 .expiry-cell.urgent {
   color: var(--c-danger);
   font-weight: 600;
@@ -4796,7 +4800,8 @@ body.col-reordering * {
   white-space: nowrap;
 }
 
-.detail-pairs dd.ns-registry-fallback-text {
+.registry-fallback-text,
+.detail-pairs dd.registry-fallback-text {
   color: var(--c-text-3);
 }
 
@@ -4807,6 +4812,84 @@ body.col-reordering * {
 
 .bool-cell.off {
   color: var(--c-text-3);
+}
+
+.bool-cell.is-registry-fallback {
+  color: var(--c-text-3);
+}
+
+.registry-compare {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+
+.registry-compare-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 4px;
+  color: var(--c-text-2);
+  font-size: 11px;
+}
+
+.registry-compare-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.registry-compare-row {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface);
+}
+
+.registry-compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-xs);
+}
+
+.registry-compare-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.registry-compare-values > div {
+  min-width: 0;
+}
+
+.registry-compare-values dt {
+  margin-bottom: 2px;
+  color: var(--c-text-3);
+  font-size: 10px;
+}
+
+.registry-compare-values dd {
+  margin: 0;
+  color: var(--c-text-2);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .registry-compare-values {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .row-menu {
@@ -8095,6 +8178,17 @@ dialog.modal.modal-import {
 
 .callout strong {
   color: var(--c-text);
+}
+
+.registry-reference-details {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.registry-reference-details > div {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .link-button {

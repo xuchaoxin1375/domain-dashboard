@@ -93,7 +93,8 @@ export const whoisAttemptSchema = z.object({
 });
 export type WhoisAttempt = z.infer<typeof whoisAttemptSchema>;
 
-const whoisResultFields = {
+/** 注册局公开字段集合（不含状态、查询时间、原始响应与缓存命中标记）。 */
+const whoisPublicBaseFields = {
   domain: z.string().min(1).max(300),
   source: z.enum(WHOIS_SOURCES).nullable(),
   tld: z.string().nullable(),
@@ -129,12 +130,20 @@ const whoisResultFields = {
   warnings: z.array(z.string()),
   fetchedAt: nullableIso,
   durationMs: z.number().int().nonnegative(),
+};
+
+/** 注册局快照使用的公开字段：不含 raw、cached 与完整联系人。 */
+export const whoisSnapshotFields = whoisPublicBaseFields;
+
+/** WHOIS 查询结果公开字段（含缓存命中标记）。 */
+export const whoisPublicFields = {
+  ...whoisPublicBaseFields,
   cached: z.boolean(),
 };
 
 /** 单域名查询结果：终态且始终带查询时间与原始响应字段。 */
 export const whoisLookupResultSchema = z.object({
-  ...whoisResultFields,
+  ...whoisPublicFields,
   status: z.enum(WHOIS_TERMINAL_STATUSES),
   fetchedAt: isoString,
   raw: whoisRawSchema.nullable(),
@@ -143,7 +152,7 @@ export type WhoisLookupResult = z.infer<typeof whoisLookupResultSchema>;
 
 /** 批量任务项：带任务态，不含原始响应，未完成时查询字段为空。 */
 export const whoisBatchItemSchema = z.object({
-  ...whoisResultFields,
+  ...whoisPublicFields,
   status: z.enum(WHOIS_ITEM_STATUSES),
   startedAt: nullableIso,
 });

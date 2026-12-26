@@ -26,7 +26,8 @@
 - 命名：`docs/specs/NNNN-<slug>.md`，`NNNN` 为四位递增编号，`<slug>` 使用小写字母和连字符。
 - 模板：复制 [_template.md](_template.md) 后填写；删除不适用的小节时在文中说明原因。
 - 登记：新建 spec 后在本文档的“规格清单”追加一行；仓库根 [README.md](../../README.md) 的文档索引只登记本规范入口。
-- 状态：`Draft`(待确认)、`Accepted`(已确认，作为实现约束)、`Implemented`(必需 AC 已全部 `VERIFIED`)、`Superseded`(被新规格取代)。术语约定：“草稿”只指供方案选择的前端设计稿（如 HTML 稿）；规格、功能设计与实施计划不使用“草稿”作为状态名或代称。
+- 整体目标与分期：用户目标大于单个 spec 或需要分期时，先更新 [路线图与阶段待办](../roadmap.md) 记录完整目标的分期（目标结果、优先级、粗略排期或启动条件、依赖、状态与续接入口）。单个 spec 只承诺本阶段范围；“不包含”区分永久边界与后续阶段，后续阶段不得只写进非目标后失去追踪。阶段完成时更新路线图与 spec，交付摘要与验收简报先说明“本阶段完成、整体目标尚未完成”，列出未执行阶段与下一步入口，再请求本阶段验收。
+- 状态：`Draft`(待确认)、`Accepted`(已确认，作为实现约束)、`Implemented`(必需 AC 已全部 `VERIFIED`，仅表示本规格范围完成)、`Superseded`(被新规格取代)。术语约定：“草稿”只指供方案选择的前端设计稿（如 HTML 稿）；规格、功能设计与实施计划不使用“草稿”作为状态名或代称。
 - 未经确认的规格与设计不进入实现；确认事实与日期写入文档头部的“状态”行。
 
 ### 工作流程
@@ -93,3 +94,5 @@
 | [SPEC-0040](0040-domain-list-sticky-header.md) | 域名列表吸顶工具栏与表头 | Implemented | 2026-12-25 | [设计说明](../design/domain-list-sticky-header.md) |
 | [SPEC-0041](0041-dynadot-live.md) | Dynadot 真实接入（基于官方文档，未用真实账号验证） | Accepted（AC-09 待复跑 pnpm check） | 2026-12-25 | [设计说明](../design/dynadot-live.md) |
 | [SPEC-0042](0042-account-list-sticky-header.md) | 账号列表吸顶工具栏与表头 | Implemented | 2026-12-25 | [设计说明](../design/account-list-sticky-header.md) |
+| [SPEC-0043](0043-registry-domain-fallback.md) | 注册局基本信息兜底与对比（仅 R-01，已验收；整体目标见 [路线图](../roadmap.md#注册局基本信息兜底)） | Implemented（仅 R-01，已验收） | 2026-12-26 | [设计说明](../design/registry-domain-fallback.md) |
+| [SPEC-0044](0044-unlisted-domain-registry-reference.md) | 本地未收录域名的注册局参考（R-02，已验收；整体目标见 [路线图](../roadmap.md#注册局基本信息兜底)） | Implemented（仅 R-02，已验收） | 2026-12-26 | [设计说明](../design/unlisted-domain-registry-reference.md) |

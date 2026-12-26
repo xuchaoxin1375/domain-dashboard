@@ -185,6 +185,17 @@ export const registryNameserverCache = sqliteTable("registry_nameserver_cache", 
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+export const registryDomainCache = sqliteTable("registry_domain_cache", {
+  domain: text("domain").primaryKey(),
+  snapshotJson: text("snapshot_json"),
+  status: text("status"),
+  source: text("source"),
+  fetchedAt: integer("fetched_at", { mode: "timestamp_ms" }),
+  lastAttemptAt: integer("last_attempt_at", { mode: "timestamp_ms" }),
+  lastErrorCode: text("last_error_code"),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 export const whoisJobs = sqliteTable(
   "whois_jobs",
   {

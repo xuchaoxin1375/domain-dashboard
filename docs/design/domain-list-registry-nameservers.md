@@ -1,8 +1,10 @@
 # 域名列表注册局名称服务器兜底与缓存
 
-- 状态：Implemented（2026-12-24 用户确认：仅名称服务器列；长期持久缓存，直到用户手动刷新；兜底浅色并说明为上次查询结果；已实现并通过检查、构建与实际入口验证，证据见 `C:/Users/Administrator/Desktop/code_demo/domain-list-registry-ns-evidence-20261224/verification-summary.md`）
+- 状态：Implemented（2026-12-24 用户确认：仅名称服务器列；长期持久缓存，直到用户手动刷新；兜底浅色并说明为上次查询结果；已实现并通过检查、构建与实际入口验证，证据见 `C:/Users/Administrator/Desktop/code_demo/domain-list-registry-ns-evidence-20261224/verification-summary.md`；2026-12-26 由 [SPEC-0043](../specs/0043-registry-domain-fallback.md) 扩展为注册局基本信息快照与对比：字段扩至到期/名称服务器/转移锁三列、新表 `registry_domain_cache` 完整公开快照、接口 `POST /api/v1/domains/registry-snapshots` 与字段 `registryDomain`，旧 `registry_nameserver_cache` 保留只读回退为部分快照）
 - 日期：2026-12-24
-- 关联：[SPEC-0037](../specs/0037-domain-list-registry-nameservers.md)、[注册局名称服务器参考](registry-ns-reference.md)、[注册局名称服务器参考（SPEC-0013）](../specs/0013-registry-ns-reference.md)、[Wix 账号域名资产自动发现与到期续费接入](wix-premium-assets.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
+- 关联：[SPEC-0037](../specs/0037-domain-list-registry-nameservers.md)、[注册局基本信息兜底与对比设计（SPEC-0043）](registry-domain-fallback.md)、[注册局名称服务器参考](registry-ns-reference.md)、[注册局名称服务器参考（SPEC-0013）](../specs/0013-registry-ns-reference.md)、[Wix 账号域名资产自动发现与到期续费接入](wix-premium-assets.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[API 契约](api-contract.md)、[设计令牌与组件规则](../../DESIGN.md)
+
+> 本文件记录 2026-12-24 SPEC-0037 当时的“仅名称服务器列 / `registryNameservers` / `POST /api/v1/domains/registry-nameservers`”实现与验证。2026-12-26 起当前实现与契约以 [注册局基本信息兜底与对比设计](registry-domain-fallback.md) 与 [SPEC-0043](../specs/0043-registry-domain-fallback.md) 为准；旧表仍作为只读回退来源保留。
 
 ## 背景与目标
 

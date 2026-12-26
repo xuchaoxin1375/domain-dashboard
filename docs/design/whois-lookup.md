@@ -1,6 +1,6 @@
 ## 域名注册局 WHOIS/RDAP 查询设计
 
-- 状态：Accepted，2026-12-15 已按“独立工具页 + 字段补全”改版实现并在实际入口走查；2026-12-20 扩展查询历史与并发设置（[SPEC-0021](../specs/0021-whois-history-concurrency.md)）
+- 状态：Accepted，2026-12-15 已按“独立工具页 + 字段补全”改版实现并在实际入口走查；2026-12-20 扩展查询历史与并发设置（[SPEC-0021](../specs/0021-whois-history-concurrency.md)）；2026-12-26 扩展域名详情长期注册局快照与对比（[SPEC-0043](../specs/0043-registry-domain-fallback.md)，取代 [SPEC-0037](../specs/0037-domain-list-registry-nameservers.md) 的仅名称服务器缓存）；2026-12-26 域名页本地未收录参考入口复用 `/api/v1/whois/lookup`（[SPEC-0044](../specs/0044-unlisted-domain-registry-reference.md)，不写快照或查询历史）
 - 日期：2026-12-15
 - 关联：[API 契约](api-contract.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[账号同步任务与账号域名入口设计](sync-runs-and-account-domains.md)、[DNSSEC 控制与 NS 变更防护](dnssec-control.md)、[域名管理面板架构设计](../architecture.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)
 - 参考实现：`C:/repos/domain-checker` 的核心查询链路、确定性判定规则与历史/并发配置思路；不移植其 Flask 任务中心、暂停/继续、执着模式、查询模式、多主题与 DNS/HTTP 探测。2026-12-20 起批量任务历史、并发配置与重启中断恢复按 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md) 扩展。
@@ -18,7 +18,7 @@
 - 新增独立工具页 `/whois`，在侧边栏“操作”分组提供“注册局查询”入口；页面同时承载单域名深查与批量查询、逐域进度、结果筛选、详情抽屉、失败或超时项重试、CSV 导出与内存任务恢复。
 - 界面名称统一为“注册局查询”（侧边栏、面包屑、页面标题、批量条、状态文案与无障碍标签）；域名页仅保留批量条“注册局查询（N）”跳转工具页并预填当前勾选域名，工具栏不重复提供入口；详情抽屉保留按需单域名查询，并提供“在工具页打开”。
 - 服务端统一封装 RDAP 优先与 WHOIS 回退，并归一化结果；补全 rdapper 可提供的注册局与注册商公开字段，严格区分已注册、未注册、超时、失败与无效，不把空响应、超时或 TLD 不支持误报为未注册。
-- 单域名查询结果与服务端内存缓存仅保存在内存；批量任务另按 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md) 将结构化公开结果写入本地 SQLite 查询历史，不保存原始响应、完整联系人或写入 `domains` 表。
+- 单域名查询结果与服务端内存缓存仅保存在内存；批量任务另按 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md) 将结构化公开结果写入本地 SQLite 查询历史，不保存原始响应、完整联系人或写入 `domains` 表。2026-12-26 起，域名详情查询端点另将任意本地域名的确定性结果写入独立长期快照 `registry_domain_cache`（归一化公开字段，不含 `raw`/`cached` 与完整联系人，供列表兜底与详情对比）；工具页任意域名查询不写快照。
 
 ### 非目标
 
@@ -35,7 +35,7 @@
 - 工具页形态：独立页面替换原域名页 WHOIS 批量弹窗（原 `WhoisBatchDialog` 移除）；域名页仅保留批量条“注册局查询（N）”跳转工具页并预填，工具栏不重复提供入口；路由 `/whois`、服务端 API 与 CSV 文件名前缀保持兼容；详情抽屉保留单域名查询并可跳转到工具页。
 - 字段补全范围：补全注册局与注册商公开字段到共享 DTO、批量结果表（可显示/隐藏与列宽持久化）、详情抽屉与单域名详情视图；联系人保持仅滥用邮箱的隐私边界。
 - 协议与解析：服务端使用 `rdapper`，RDAP 优先、必要时回退 43 端口 WHOIS；锁定精确版本。
-- 结果保留：单域名结果与 1 小时缓存仅内存；批量任务结构化公开结果持久化到 `whois_jobs` / `whois_job_items`（不含 `raw`），历史不自动清理，支持手动删除/清理，详见 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md)。
+- 结果保留：单域名结果与 1 小时缓存仅内存；批量任务结构化公开结果持久化到 `whois_jobs` / `whois_job_items`（不含 `raw`），历史不自动清理，支持手动删除/清理；域名详情确定性结果另保存为 `registry_domain_cache` 完整公开快照（不含 `raw`，长期有效，手动刷新更新），详见 [注册局查询并发状态与查询历史设计](whois-history-concurrency.md) 与 [注册局基本信息兜底与对比设计](registry-domain-fallback.md)。
 
 ### 关键决策
 
@@ -199,11 +199,11 @@ sequenceDiagram
 
 - `POST /api/v1/whois/lookup`：工具页任意单域名查询。
 
-  请求体 `{ "domain": "example.com", "refresh": false }`；`domain` 为 1–300 字符字符串，`refresh` 可省略默认 `false`。无效域名仍返回 `200` 与 `status: "invalid"`；成功结果包含完整字段、尝试路径与 `raw`。`refresh: true` 绕过缓存。
+  请求体 `{ "domain": "example.com", "refresh": false }`；`domain` 为 1–300 字符字符串，`refresh` 可省略默认 `false`。无效域名仍返回 `200` 与 `status: "invalid"`；成功结果包含完整字段、尝试路径与 `raw`。`refresh: true` 绕过缓存。域名页本地未收录参考空态（[SPEC-0044](../specs/0044-unlisted-domain-registry-reference.md)、[设计说明](unlisted-domain-registry-reference.md)）仅在用户点击后复用该端点，沿用进程内 1 小时缓存，不写任何数据库表、快照或查询历史，也不内联展示 `raw`；原始响应通过 `/whois?domain=...` 工具页查看。
 
 - `POST /api/v1/domains/:id/whois`：查询域名详情抽屉当前本地域名。
 
-  请求体 `{ "refresh": false }`(可省略，默认 `false`)。按域名 ID 读取本地域名名称后同步查询；域名不存在返回 `404 NOT_FOUND`。查询失败、超时与无效结果仍返回 `200`，由 `status` 表达，便于前端统一渲染；响应为包含 `raw` 的完整结果。强制刷新 `refresh: true` 绕过缓存。
+  请求体 `{ "refresh": false }`(可省略，默认 `false`)。按域名 ID 读取本地域名名称后同步查询；域名不存在返回 `404 NOT_FOUND`。查询失败、超时与无效结果仍返回 `200`，由 `status` 表达，便于前端统一渲染；响应为包含 `raw` 的完整结果。强制刷新 `refresh: true` 绕过缓存并忽略自动补齐冷却。任意本地域名的确定性结果（`registered` / `not_registered`）同步写入/覆盖完整公开快照 `registry_domain_cache`（不含 `raw`/`cached`）；失败/超时/无效不覆盖旧快照，仅记录尝试时间与错误码。工具页 `POST /api/v1/whois/lookup` 不写快照。
 
 - `POST /api/v1/whois/jobs`：创建批量任务。
 
@@ -302,7 +302,7 @@ sequenceDiagram
   - 名称服务器：主机名与 IPv4/IPv6 glue 地址；DNSSEC DS 记录展开为列表行（keyTag / 算法 / 摘要类型 / 摘要），不另建近似表格。
   - 排障与原始数据：`warnings` 提示；`attempts` 以折叠的结构化有序列表展示阶段、服务器、成功/失败、耗时、错误码/说明与连接/读取阶段；`raw` 存在时以折叠区展示 JSON 或等宽文本。
 - 域名详情抽屉：
-  - 保留“注册局数据”区块（位于名称服务器之后、账号之前），默认首次不自动查询；缺少注册商 NS 的域名（当前为 Ultahost、Wix，`flags.nameserversKnown === false`）打开抽屉时自动调用一次 `POST /domains/:id/whois`，并在 NS 区块显示精简“注册局参考”（来源、查询时间、host、复制、手动刷新及“可能有延迟，不能替代注册商回读或作为写入确认依据”说明）；自动查询与手动查询/重新查询共用同一结果状态与 1 小时内存缓存，不改变主 NS、导出、统计或写入回读语义。详见 [注册局名称服务器参考](registry-ns-reference.md)。
+  - 保留“注册局数据”区块（位于名称服务器之后、账号之前），作为“注册局参考与对比”承载长期快照与实时查询结果：已有本地快照（含旧名称服务器缓存部分快照）直接展示并对比，不自动查询；无快照且为兜底对象（账号 API 不可用、到期缺失、名称服务器未知/为空或注册商不提供转移锁）打开抽屉时自动调用一次 `POST /domains/:id/whois`（`refresh:false`），无快照且字段完整健康的域名不自动查询，可手动“查询注册局数据”；名称服务器区块对缺少注册商 NS 的域名继续显示精简只读参考。对比区展示“一致/有差异/仅注册局提供/仅 API 提供/不可比较”汇总与各字段对比，完整公开字段复用 `WhoisDetails`（长期快照无 `raw` 时不显示原始响应折叠）。手动“刷新注册局数据”以 `refresh:true` 强制查询并忽略冷却；刷新中/失败保留旧快照、旧对比与旧时间并显示脱敏错误。确定性结果写入/更新 `registry_domain_cache` 完整公开快照并同步刷新列表兜底与详情；失败不覆盖旧值。不改变主 NS、导出、统计、筛选/排序或写入回读语义。详见 [注册局基本信息兜底与对比设计](registry-domain-fallback.md)。
   - 查询/重新查询调用 `POST /domains/:id/whois`，已有结果时传 `refresh: true`；标题右侧提供“在工具页打开”链接跳转 `/whois?domain=<name>`。
   - 查询结果复用 `WhoisDetails`，切换或关闭域名时重置并忽略先前请求。
 - 域名页批量条：
@@ -331,6 +331,7 @@ sequenceDiagram
 | IANA Bootstrap 缓存 | 内存，TTL 24 小时，失败负缓存 5 分钟，失败保留旧值 |
 | 原始响应保留 | 仅内存单域名响应；单条上限 200000 字符；批量任务项与 SQLite 历史均不保存 `raw`；不写日志、不进历史与 CSV |
 | 查询历史 | 本地 SQLite `whois_jobs` / `whois_job_items`，保存任务摘要与结构化公开结果（不含 `raw` 与完整联系人）；默认保留，支持分页/搜索/筛选/详情/导出/删除/清空；启动时把遗留 `running` 标记为 `interrupted` |
+| 注册局快照 | 本地 SQLite `registry_domain_cache`，保存域名详情确定性查询得出的完整归一化公开字段（`registered`/`not_registered`，不含 `raw`/`cached` 与完整联系人）；长期有效、不自动过期、仅手动刷新更新；新表无快照时只读回退旧 `registry_nameserver_cache` 转为 `partial=true` 部分快照 |
 | 任务保留 | 内存仅当前或最近一次任务，进程重启后丢失；历史记录持久化，重启后仍可查看，未完成任务显示中断原因 |
 | 联系信息 | 仅返回注册商公开联系方式与 `abuseEmail`；不返回完整联系人对象，不落盘 |
 | 请求保护 | `POST` 均走全局认证与 CSRF 校验；请求体沿用全局 1 MB 上限 |

@@ -1,4 +1,5 @@
 import type {
+  RegistryDomainSnapshot,
   WhoisAttemptPhase,
   WhoisBatchItem,
   WhoisLookupResult,
@@ -9,7 +10,7 @@ import { formatDateLong, formatDateTime, formatDuration } from "../lib/format.js
 import { Icon } from "../lib/icons.js";
 import { WhoisStatusBadge } from "./WhoisStatusBadge.js";
 
-type WhoisDisplayResult = WhoisLookupResult | WhoisBatchItem;
+type WhoisDisplayResult = WhoisLookupResult | WhoisBatchItem | RegistryDomainSnapshot;
 
 const ATTEMPT_PHASE_LABELS: Record<WhoisAttemptPhase, string> = {
   rdap_bootstrap: "RDAP Bootstrap",
@@ -67,6 +68,7 @@ export function WhoisDetails({
 }) {
   const isRegistered = result.status === "registered";
   const isNotRegistered = result.status === "not_registered";
+  const cached = "cached" in result ? result.cached : false;
   const terminalFailure =
     result.status === "failed" || result.status === "timeout" || result.status === "invalid";
   const statusDescriptions = result.statusDetails.filter((detail) => detail.description);
@@ -129,7 +131,7 @@ export function WhoisDetails({
         {result.source ? (
           <span className="kind-badge">{result.source === "rdap" ? "RDAP" : "WHOIS"}</span>
         ) : null}
-        {result.cached ? <span className="kind-badge">缓存命中</span> : null}
+        {cached ? <span className="kind-badge">缓存命中</span> : null}
       </div>
       <div className="meta-line">
         <span>

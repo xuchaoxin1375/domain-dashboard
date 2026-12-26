@@ -7,6 +7,7 @@ export * from "./domains.js";
 export * from "./errors.js";
 export * from "./filter-conditions.js";
 export * from "./nameserver-batch.js";
+export * from "./registry-domain.js";
 export * from "./schemas.js";
 export * from "./settings.js";
 export * from "./status.js";

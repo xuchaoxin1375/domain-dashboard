@@ -30,7 +30,7 @@ import {
   PROVIDERS,
   SORT_ORDERS,
 } from "./status.js";
-import { WHOIS_SOURCES } from "./whois.js";
+import { WHOIS_SOURCES, whoisSnapshotFields } from "./whois.js";
 
 const isoString = z.string().min(1);
 const nullableIso = isoString.nullable();
@@ -128,43 +128,59 @@ export const domainSummarySchema = z.object({
 });
 export type DomainSummary = z.infer<typeof domainSummarySchema>;
 
-export const REGISTRY_NAMESERVER_KINDS = ["available", "empty", "not_registered"] as const;
-export type RegistryNameserverKind = (typeof REGISTRY_NAMESERVER_KINDS)[number];
+export const REGISTRY_DOMAIN_SNAPSHOT_STATUSES = ["registered", "not_registered"] as const;
+export type RegistryDomainSnapshotStatus = (typeof REGISTRY_DOMAIN_SNAPSHOT_STATUSES)[number];
 
-/** 注册局名称服务器兜底缓存：只保存公开、确定性的紧凑结论，不携带完整 WHOIS 记录。 */
-export const registryNameserversSchema = z.object({
-  kind: z.enum(REGISTRY_NAMESERVER_KINDS),
-  nameservers: z.array(z.string().min(1).max(253)),
+/** 域名注册局基本信息长期快照：只保存公开、确定性的归一化字段，不含 raw/cached 与完整联系人。 */
+export const registryDomainSnapshotSchema = z.object({
+  ...whoisSnapshotFields,
+  status: z.enum(REGISTRY_DOMAIN_SNAPSHOT_STATUSES),
+  fetchedAt: isoString,
+  partial: z.boolean(),
+});
+export type RegistryDomainSnapshot = z.infer<typeof registryDomainSnapshotSchema>;
+
+/** 列表与批量补齐用的注册局快照紧凑投影。 */
+export const registryDomainSummarySchema = z.object({
+  status: z.enum(REGISTRY_DOMAIN_SNAPSHOT_STATUSES),
   source: z.enum(WHOIS_SOURCES).nullable(),
   fetchedAt: isoString,
+  partial: z.boolean(),
+  registrar: z.string().nullable(),
+  registry: z.string().nullable(),
+  expiresAt: nullableIso,
+  createdAt: nullableIso,
+  updatedAt: nullableIso,
+  deletionDate: nullableIso,
+  transferLock: z.boolean().nullable(),
+  dnssec: z.boolean().nullable(),
+  privacyEnabled: z.boolean().nullable(),
+  nameservers: z.array(z.string()),
+  statuses: z.array(z.string()),
 });
-export type RegistryNameservers = z.infer<typeof registryNameserversSchema>;
+export type RegistryDomainSummary = z.infer<typeof registryDomainSummarySchema>;
 
 export const domainListItemSchema = domainSummarySchema.extend({
-  registryNameservers: registryNameserversSchema.nullable(),
+  registryDomain: registryDomainSummarySchema.nullable(),
 });
 export type DomainListItem = z.infer<typeof domainListItemSchema>;
 
-export const registryNameserverResolveRequestSchema = z.object({
+export const registryDomainResolveRequestSchema = z.object({
   domainIds: z.array(id).min(1).max(MAX_REGISTRY_NAMESERVER_BATCH),
 });
-export type RegistryNameserverResolveRequest = z.infer<
-  typeof registryNameserverResolveRequestSchema
->;
+export type RegistryDomainResolveRequest = z.infer<typeof registryDomainResolveRequestSchema>;
 
-export const registryNameserverResolveItemSchema = z.object({
+export const registryDomainResolveItemSchema = z.object({
   domainId: id,
-  registryNameservers: registryNameserversSchema.nullable(),
+  registryDomain: registryDomainSummarySchema.nullable(),
   errorCode: z.string().nullable(),
 });
-export type RegistryNameserverResolveItem = z.infer<typeof registryNameserverResolveItemSchema>;
+export type RegistryDomainResolveItem = z.infer<typeof registryDomainResolveItemSchema>;
 
-export const registryNameserverResolveResponseSchema = z.object({
-  items: z.array(registryNameserverResolveItemSchema),
+export const registryDomainResolveResponseSchema = z.object({
+  items: z.array(registryDomainResolveItemSchema),
 });
-export type RegistryNameserverResolveResponse = z.infer<
-  typeof registryNameserverResolveResponseSchema
->;
+export type RegistryDomainResolveResponse = z.infer<typeof registryDomainResolveResponseSchema>;
 
 export const OPERATION_ACTIONS = ["nameservers.update", "dnssec.disable"] as const;
 export type OperationAction = (typeof OPERATION_ACTIONS)[number];
@@ -189,7 +205,7 @@ export const domainDetailSchema = domainSummarySchema.extend({
   rawStatus: z.string(),
   recentOperations: z.array(recentOperationSchema),
   dnssec: domainDnssecSchema,
-  registryNameservers: registryNameserversSchema.nullable(),
+  registryDomain: registryDomainSnapshotSchema.nullable(),
 });
 export type DomainDetail = z.infer<typeof domainDetailSchema>;
 

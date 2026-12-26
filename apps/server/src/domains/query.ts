@@ -560,7 +560,7 @@ export function getDomainDetail(database: AppDatabase, id: string): DomainDetail
       supported,
       canDisable: supported && dnssecStatus === "enabled",
     },
-    registryNameservers: null,
+    registryDomain: null,
   };
 }
 

@@ -52,8 +52,8 @@ import type {
   OpenproviderPaymentList,
   OpenproviderTransactionList,
   Operation,
-  RegistryNameserverResolveRequest,
-  RegistryNameserverResolveResponse,
+  RegistryDomainResolveRequest,
+  RegistryDomainResolveResponse,
   Settings,
   SettingsUpdate,
   StatsSummary,
@@ -398,10 +398,10 @@ export function getDomain(id: string): Promise<DomainDetail> {
   return apiFetch(`/domains/${encodeURIComponent(id)}`);
 }
 
-export function resolveRegistryNameservers(
-  input: RegistryNameserverResolveRequest,
-): Promise<RegistryNameserverResolveResponse> {
-  return apiFetch("/domains/registry-nameservers", {
+export function resolveRegistrySnapshots(
+  input: RegistryDomainResolveRequest,
+): Promise<RegistryDomainResolveResponse> {
+  return apiFetch("/domains/registry-snapshots", {
     method: "POST",
     body: JSON.stringify(input),
   });

@@ -63,7 +63,7 @@ import {
   planNameservers,
   previewNameservers,
   removeAccount,
-  resolveRegistryNameservers,
+  resolveRegistrySnapshots,
   resumeNameserverBatch,
   retryWhoisJob,
   setAccountsSyncPaused,
@@ -523,9 +523,22 @@ export function useDomainWhoisLookup() {
   });
 }
 
-export function useResolveRegistryNameservers() {
+export function useResolveRegistrySnapshots() {
   return useMutation({
-    mutationFn: (domainIds: string[]) => resolveRegistryNameservers({ domainIds }),
+    mutationFn: (domainIds: string[]) => resolveRegistrySnapshots({ domainIds }),
+  });
+}
+
+export function useDomainMatch(domain: string | null, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: ["domain-match", domain],
+    queryFn: () => matchDomains({ names: [domain as string], normalize: true }),
+    enabled: Boolean(domain) && (options.enabled ?? true),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 

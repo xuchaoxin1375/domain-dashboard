@@ -30,7 +30,7 @@ import {
   useDomainFacets,
   useDomains,
   useExportDomains,
-  useResolveRegistryNameservers,
+  useResolveRegistrySnapshots,
   useSettings,
   useStats,
 } from "../api/queries.js";
@@ -64,6 +64,7 @@ import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js"
 import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
+import { UnlistedDomainRegistryReference } from "../components/UnlistedDomainRegistryReference.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import {
   CONDITION_PANEL_COLUMN_OVERLAP_NOTE,
@@ -97,9 +98,10 @@ import { Icon } from "../lib/icons.js";
 import { resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import type { PopoverWidthConfig } from "../lib/popover-width.js";
 import {
-  mergeRegistryNameserverResults,
-  pendingRegistryNameserverDomainIds,
-} from "../lib/registry-ns.js";
+  mergeRegistrySnapshotResults,
+  pendingRegistrySnapshotDomainIds,
+} from "../lib/registry-domain.js";
+import { deriveRegistryReferenceCandidate } from "../lib/registry-reference.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
@@ -163,7 +165,7 @@ export function DomainsPage() {
   );
   const queryClient = useQueryClient();
   const query = useDomains(filters, { enabled: !settingsQuery.isPending });
-  const resolveRegistryNameservers = useResolveRegistryNameservers();
+  const resolveRegistrySnapshots = useResolveRegistrySnapshots();
   const registryRequestKeysRef = useRef(new Set<string>());
   const statsQuery = useStats({});
   const accountsQuery = useAccounts();
@@ -653,7 +655,7 @@ export function DomainsPage() {
     setSelectedDetails((current) => {
       const next = replaceExisting ? new Map<string, DomainListItem>() : new Map(current);
       for (const domain of domains) {
-        next.set(domain.id, { ...domain, registryNameservers: null });
+        next.set(domain.id, { ...domain, registryDomain: null });
       }
       return next;
     });
@@ -807,6 +809,20 @@ export function DomainsPage() {
   const items = query.data?.items ?? [];
   const total = query.data?.total ?? 0;
   const pageSize = filters.pageSize;
+  const registryReferenceCandidate = useMemo(
+    () => deriveRegistryReferenceCandidate(filters.q),
+    [filters.q],
+  );
+  const showRegistryReference =
+    Boolean(registryReferenceCandidate) &&
+    !selectedOnly &&
+    !settingsQuery.isPending &&
+    query.isSuccess &&
+    !query.isFetching &&
+    !query.isPlaceholderData &&
+    query.data !== undefined &&
+    query.data.total === 0 &&
+    query.data.items.length === 0;
   const selectedItems = useMemo(
     () => [...selectedDetails.values()].filter((domain) => selected.has(domain.id)),
     [selectedDetails, selected],
@@ -855,30 +871,30 @@ export function DomainsPage() {
 
   useEffect(() => {
     if (settingsQuery.isPending || query.isPending || query.isPlaceholderData) return;
-    const pendingIds = pendingRegistryNameserverDomainIds(pageItems);
+    const pendingIds = pendingRegistrySnapshotDomainIds(pageItems);
     if (pendingIds.length === 0) return;
     const requestKey = `${JSON.stringify(filters)}::${pendingIds.join("|")}`;
     if (registryRequestKeysRef.current.has(requestKey)) return;
     registryRequestKeysRef.current.add(requestKey);
     const targetKey = ["domains", filters] as const;
-    void resolveRegistryNameservers
+    void resolveRegistrySnapshots
       .mutateAsync(pendingIds)
       .then((response) => {
         queryClient.setQueryData<DomainListResponse>(targetKey, (current) => {
           if (!current) return current;
-          const merged = mergeRegistryNameserverResults(current.items, response);
+          const merged = mergeRegistrySnapshotResults(current.items, response);
           return merged === current.items ? current : { ...current, items: merged };
         });
         setSelectedDetails((current) => {
           let changed = false;
           const next = new Map(current);
           for (const item of response.items) {
-            if (!item.registryNameservers) continue;
+            if (!item.registryDomain) continue;
             const existing = next.get(item.domainId);
             if (!existing) continue;
             next.set(item.domainId, {
               ...existing,
-              registryNameservers: item.registryNameservers,
+              registryDomain: item.registryDomain,
             });
             changed = true;
           }
@@ -886,7 +902,7 @@ export function DomainsPage() {
         });
       })
       .catch(() => {
-        // 补齐失败不阻断列表；保留现有 `—` 或旧缓存，下次加载重新尝试。
+        // 补齐失败不阻断列表；保留现有 API 值、`—` 或旧缓存，下次加载重新尝试。
       });
   }, [
     filters,
@@ -894,7 +910,7 @@ export function DomainsPage() {
     query.isPending,
     query.isPlaceholderData,
     queryClient,
-    resolveRegistryNameservers,
+    resolveRegistrySnapshots,
     settingsQuery.isPending,
   ]);
   useEffect(() => {
@@ -1685,27 +1701,36 @@ export function DomainsPage() {
                     : "先添加一个账号；Spaceship、Hostinger 和 OpenProvider 会同步真实域名。"
           }
           action={
-            hasFilters ? (
-              <button
-                className="btn btn-primary"
-                type="button"
-                onClick={() =>
-                  suggestedBucket
-                    ? updateParams({ bucket: suggestedBucket, page: "1" })
-                    : clearAllFiltersAndSearch()
-                }
-              >
-                {bucketConflictAccount ? "查看账号认证失败" : "清除筛选"}
-              </button>
-            ) : (
-              <button
-                className="btn btn-primary"
-                type="button"
-                onClick={() => navigate("/accounts")}
-              >
-                添加账号
-              </button>
-            )
+            <>
+              {hasFilters ? (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() =>
+                    suggestedBucket
+                      ? updateParams({ bucket: suggestedBucket, page: "1" })
+                      : clearAllFiltersAndSearch()
+                  }
+                >
+                  {bucketConflictAccount ? "查看账号认证失败" : "清除筛选"}
+                </button>
+              ) : (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => navigate("/accounts")}
+                >
+                  添加账号
+                </button>
+              )}
+              {showRegistryReference && registryReferenceCandidate ? (
+                <UnlistedDomainRegistryReference
+                  key={`${registryReferenceCandidate.input}\u0000${registryReferenceCandidate.normalized}`}
+                  candidate={registryReferenceCandidate}
+                  onOpenLocalDomain={openDrawer}
+                />
+              ) : null}
+            </>
           }
         />
       ) : (

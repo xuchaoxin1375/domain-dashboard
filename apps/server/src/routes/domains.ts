@@ -9,8 +9,8 @@ import {
   domainMatchRequestSchema,
   domainMatchResponseSchema,
   idParamSchema,
-  registryNameserverResolveRequestSchema,
-  registryNameserverResolveResponseSchema,
+  registryDomainResolveRequestSchema,
+  registryDomainResolveResponseSchema,
 } from "@domain-dashboard/shared";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
@@ -18,7 +18,7 @@ import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { disableDomainDnssec } from "../dnssec/service.js";
 import { getDomainDetail, getDomainFacets, listDomains, matchDomains } from "../domains/query.js";
-import type { RegistryNameserverService } from "../domains/registry-nameservers.js";
+import type { RegistryDomainService } from "../domains/registry-domain.js";
 import { HttpError } from "../http/errors.js";
 import { requireIdempotencyKey } from "../http/idempotency.js";
 
@@ -26,7 +26,7 @@ export function registerDomainRoutes(
   app: FastifyInstance,
   database: AppDatabase,
   config: AppConfig,
-  registryNameservers: RegistryNameserverService,
+  registryDomains: RegistryDomainService,
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
@@ -42,13 +42,11 @@ export function registerDomainRoutes(
     async (request) => {
       const query = request.query;
       const result = listDomains(database, query);
-      const cached = registryNameservers.getMany(
-        result.items.filter((item) => !item.nameserversKnown).map((item) => item.name),
-      );
+      const snapshots = registryDomains.getSummaries(result.items.map((item) => item.name));
       return {
         items: result.items.map((item) => ({
           ...item,
-          registryNameservers: item.nameserversKnown ? null : (cached.get(item.name) ?? null),
+          registryDomain: snapshots.get(item.name.trim().toLowerCase()) ?? null,
         })),
         page: query.page,
         pageSize: query.pageSize,
@@ -70,19 +68,21 @@ export function registerDomainRoutes(
   );
 
   typed.post(
-    "/registry-nameservers",
+    "/registry-snapshots",
     {
       schema: {
         tags: ["domains"],
-        description:
-          "为当前页 NS 回读受限的域名补齐注册局名称服务器长期缓存；已有缓存直接返回，不访问注册局。",
-        body: registryNameserverResolveRequestSchema,
-        response: { 200: registryNameserverResolveResponseSchema },
+        description: "为当前页兜底对象补齐注册局基本信息长期快照；已有快照直接返回，不访问注册局。",
+        body: registryDomainResolveRequestSchema,
+        response: { 200: registryDomainResolveResponseSchema },
       },
     },
-    async (request) => ({
-      items: await registryNameservers.resolve(request.body.domainIds),
-    }),
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      return {
+        items: await registryDomains.resolve(request.body.domainIds),
+      };
+    },
   );
 
   typed.get(
@@ -112,7 +112,7 @@ export function registerDomainRoutes(
       if (!detail) throw new HttpError(404, "NOT_FOUND", "Domain not found.");
       return {
         ...detail,
-        registryNameservers: detail.nameserversKnown ? null : registryNameservers.get(detail.name),
+        registryDomain: registryDomains.getSnapshot(detail.name),
       };
     },
   );
