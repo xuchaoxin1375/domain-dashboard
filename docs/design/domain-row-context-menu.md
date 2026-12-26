@@ -5,14 +5,14 @@
 - 关联：[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、原型 [context-menu.html](../../prototype/context-menu.html)
 - 参考实现：`apps/web/src/components/DomainTable.tsx` 的桌面行结构与 `.is-active` / `.is-selected` 样式、`apps/web/src/pages/DomainsPage.tsx` 的行操作与批量条动作、`apps/web/src/components/table/` 共享原语；视觉与交互参照 `prototype/context-menu.html`。
 - 复用原语：`Icon`、`ToastProvider`、`useNavigate`、`copyDomain`、`openDrawer`、`toggleSelect` 与现有 `DESIGN.md` 令牌。
-- 与参考实现的差异：仅在桌面域名表行启用右键菜单；移动端卡片保留现有显式“查看详情 / 复制域名”按钮与批量条；菜单项全部复用既有能力，不新增仅右键可见的动作或后端接口。
+- 与参考实现的差异：仅在域名表格视图行启用右键菜单（默认桌面 >800px；窄屏也可主动切换到表格视图）；卡片视图保留现有显式“查看详情 / 复制域名 / 编辑”按钮与批量条；菜单项全部复用既有能力，不新增仅右键可见的动作或后端接口。
 
 ## 目标与范围
 
-- 桌面端域名表（容器宽度大于 800px）支持在数据行上右键打开上下文菜单，为单条域名操作提供快捷入口。
+- 域名表格视图（默认桌面 >800px；窄屏可主动切换为表格视图）支持在数据行上右键打开上下文菜单，为单条域名操作提供快捷入口；卡片视图不启用。
 - 菜单动作：编辑（打开原详情抽屉）、注册局查询（跳转 `/whois?domain=<name>` 并预填单域名查询）、复制域名、勾选或取消勾选此域名。
 - 单个域名的名称服务器变更仍在详情抽屉内编辑；右键菜单不提供“变更名称服务器”或批量向导入口，避免把批量/写操作入口放错层级。
-- 不新增数据库字段、服务端接口、路由或持久化偏好；不改变列宽、列顺序、显隐、导出、批量条与移动端卡片行为。
+- 不新增数据库字段、服务端接口、路由或持久化偏好；不改变列宽、列顺序、显隐、导出、批量条与卡片视图行为。
 
 ## 机制与交互
 
@@ -50,7 +50,7 @@ sequenceDiagram
 
 - `apps/web/src/lib/context-menu.ts`：纯函数 `positionContextMenu`，处理视口翻转、夹取与最小边距，并附单元测试。
 - `apps/web/src/components/table/RowContextMenu.tsx`：共享 portal 菜单组件，负责定位、焦点、键盘、外部点击/滚动/resize 关闭与可访问角色。
-- `apps/web/src/components/DomainTable.tsx`：桌面行绑定 `onContextMenu` / `onKeyDown`，维护当前目标行高亮并渲染菜单；移动端卡片不启用。
+- `apps/web/src/components/DomainTable.tsx`：表格视图行绑定 `onContextMenu` / `onKeyDown`，维护当前目标行高亮并渲染菜单；卡片视图不启用。
 - `apps/web/src/pages/DomainsPage.tsx`：构造域名菜单项并复用现有动作回调（只包含编辑/查看详情、注册局查询、复制域名、勾选或取消勾选）。
 - `apps/web/src/styles.css`：共享 `.row-context-menu*` 浮层与 `.is-context-target` 行高亮样式，复用设计令牌。
 - 文档：`DESIGN.md`、`docs/design/frontend-table-design.md`、`apps/web/src/components/table/README.md`、`README.md` 索引与本文；UI-only 交互改动按 Spec 规范裁剪，不新建 spec，验收条件如下。
@@ -62,7 +62,7 @@ sequenceDiagram
 - AC-03：所有账号菜单首项为“编辑”，打开原详情抽屉；菜单不提供名称服务器向导入口。
 - AC-04：键盘聚焦行内控件后 `Shift+F10`/`ContextMenu` 可打开菜单，`↑/↓/Home/End` 移动、`Enter/Space` 执行、`Esc` 关闭并回焦原控件；点击外部/滚动/resize 关闭。
 - AC-05：菜单在四边翻转并限制在视口内；打开/关闭不改变行高、列宽、滚动位置与勾选。
-- AC-06：既有行点击、编辑按钮、勾选框、列宽/列顺序/显隐、导出、批量条、注册局查询预填与移动端卡片行为不变。
+- AC-06：既有行点击、编辑按钮、勾选框、列宽/列顺序/显隐、导出、批量条、注册局查询预填与卡片视图行为不变。
 - AC-07：`pnpm check`、`pnpm build` 通过；实际入口 8765 走查与用户验收通过。
 
 ## 验证结果

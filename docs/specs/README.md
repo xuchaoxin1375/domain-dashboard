@@ -99,3 +99,4 @@
 | [SPEC-0045](0045-sync-rate-limit-optimization.md) | 注册商同步节流与并发优化 | Implemented | 2026-12-26 | [设计说明](../design/sync-rate-limit-optimization.md) |
 | [SPEC-0046](0046-domain-dedup-stats.md) | 域名去重统计与重复域名 KPI | Implemented | 2026-12-26 | [设计说明](../design/domain-dedup-stats.md) |
 | [SPEC-0047](0047-whois-result-table-standards.md) | 注册局查询结果表规范升级（分页、查找与所选操作） | Implemented | 2026-12-27 | [设计说明](../design/whois-result-table-standards.md) |
+| [SPEC-0048](0048-domain-view-switch.md) | 域名列表卡片视图与表格视图切换 | Accepted | 2026-12-27 | [设计说明](../design/domain-view-switch.md) |

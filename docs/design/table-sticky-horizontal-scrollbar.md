@@ -1,6 +1,6 @@
 # 表格吸底横向滚动条设计
 
-- 状态：Implemented（2026-12-23，已完成实现、自动化、隔离实例与实际入口验证；2026-12-25 域名列表新增吸顶工具栏与表头，见 [域名列表吸顶工具栏与表头设计](domain-list-sticky-header.md) 与 [SPEC-0040](../specs/0040-domain-list-sticky-header.md)，本设计的代理横向滚动条继续作为横滚入口并与吸顶表头同步对齐）
+- 状态：Implemented（2026-12-23，已完成实现、自动化、隔离实例与实际入口验证；2026-12-25 域名列表新增吸顶工具栏与表头，见 [域名列表吸顶工具栏与表头设计](domain-list-sticky-header.md) 与 [SPEC-0040](../specs/0040-domain-list-sticky-header.md)，本设计的代理横向滚动条继续作为横滚入口并与吸顶表头同步对齐；2026-12-27 域名列表新增表格/卡片视图切换，代理横向滚动条仅在表格视图渲染（卡片视图不渲染），窄屏主动表格视图仍按溢出显示，见 [域名列表视图切换设计](domain-view-switch.md) 与 [SPEC-0048](../specs/0048-domain-view-switch.md)）
 - 日期：2026-12-23
 - 关联：[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[表格分页与底部批量条停靠设计](table-pagination-bottom-dock.md)、[SPEC-0029](../specs/0029-table-sticky-horizontal-scrollbar.md)、[设计令牌与组件规则](../../DESIGN.md)
 
@@ -41,7 +41,7 @@
 ### 显隐与同步
 
 - `TableScrollbar` 以 `ResizeObserver` 观察目标滚动容器与内部 `<table>`，在首帧布局、容器/表格尺寸变化及窗口 `resize` 时重新读取 `scrollWidth`、`clientWidth`，并写入代理占位宽度。
-- 仅当 `scrollWidth - clientWidth > 1` 时显示；否则 `hidden` 不占位。≤800px 域名表切为卡片视图时 `.domains-table-scroll` 隐藏、测量为 0，代理条自动隐藏；账号表在窄屏保持表格滚动时仍可用。
+- 仅当 `scrollWidth - clientWidth > 1` 时显示；否则 `hidden` 不占位。域名表切为卡片视图时不渲染 `.domains-table-scroll` 与 `TableScrollbar`，代理条不存在也不占位；窄屏主动选择表格视图时 `.domains-table-scroll` 照常挂载，代理条按溢出显示；账号表在窄屏保持表格滚动时仍可用。
 - 目标滚动容器的 `scroll` 事件把 `scrollLeft` 同步到代理轨；代理轨的 `scroll` 事件把 `scrollLeft` 反向同步到目标；两端相等或差值小于 1px 时不再写入，避免事件回环。列宽拖动/表头拖动接近边缘自动横滚、筛选刷新、列显隐/顺序/列宽变化与 `AnchoredPopover` 滚动跟随均通过同一 `scrollLeft` 状态一致生效。
 - 代理轨使用真实 `overflow-x: auto` 与等宽占位元素，支持鼠标拖动、触控板与触屏滑动；`tabIndex={-1}` 不增加额外 Tab 停靠，键盘仍通过原 `.table-scroll[tabindex="0"]` 的方向键横滚。
 

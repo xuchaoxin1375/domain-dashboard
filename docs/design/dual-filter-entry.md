@@ -51,7 +51,7 @@
 ### 两层职责
 
 - **Excel 列头值筛层（标准默认层）**：沿用现有 4 个表头字段：`status`（域名状态）、`accountDisplayStatus`（账号状态）、`provider`（注册商）、`accountId`（账号）。每个字段多选即时生效，字段内 OR、字段间 AND；勾选/清空/全选/反选/“仅看此项”即写 URL 并重置 `page=1`，关闭不回滚。
-- **Cloudflare 条件层（附加层）**：工具栏“条件筛选”按钮打开 560px 锚定三段式面板，字段/操作符/值条件行；草稿与应用分离；条件之间按 `all`（AND，默认）或 `any`（OR，至少 2 条有效条件时可选）组合。
+- **Cloudflare 条件层（附加层）**：单行工具栏“更多操作”弹窗内的“条件筛选”动作关闭弹窗后打开锚定“更多”按钮的 560px 三段式面板，字段/操作符/值条件行；草稿与应用分离；条件之间按 `all`（AND，默认）或 `any`（OR，至少 2 条有效条件时可选）组合。
 - **总结果**：搜索 `q`、Excel 列头层、Cloudflare 条件层、视图/分类/兼容过滤（`attention`、`bucket`、`expiry`）全部按 AND 组合；`selectedOnly` 本地仅看已选也复用同一匹配语义。`q` 搜索仍独立存在，清除条件层不清搜索，搜索变化回第 1 页。
 
 ### Cloudflare 条件字段（首期 6 个）
@@ -120,7 +120,7 @@
 | `FilterConditionsPanel.tsx`（通用化现有账号组件） | 受控草稿编辑层：`fields` 配置（字段/选项/占位/最大长度/操作符）、`operatorLabels`、`draft`、`focusConditionId`、`onChange`、`onApply`、`onClearAll`、`onClose`、`title`、`panelId`、`appliedCount`、`maxConditions`、可选 `notice`；保留 560px 固定宽三段式、两行窄屏网格、composition/Enter、焦点策略、错误/禁用原因与可访问名称 | 账号页传入账号字段配置与 fresh 提示；域名页传入域名字段配置与列筛重叠提示；移除组件内对 `account-filters` 的导入 |
 | `FilterConditionChips.tsx`（通用化） | 接收通用 `state`、字段配置/摘要函数、`onEdit`/`onRemove`/`onClearAll`、可选 `showClearAll`（域名双入口外层已有统一清除全部时可关闭重复按钮）；保留 match 标签、可编辑文本、独立移除、完整 `title`/可访问名 | 账号页维持原样；域名页条件 chips 嵌入统一 chips 行 |
 | `ColumnFilterPopover.tsx` + `FilterPopoverFooter.tsx`（通用化） | 桌面列头值筛气泡基于 `AnchoredPopover`/`FilterOptionList`/`FilterPopoverFooter`，窄屏 `narrow` 时切换 `FilterBottomSheet` 单字段底部抽屉；props 增加 `fieldKey`、`narrow`、`resize`、`notice`、`entityNoun`、`sortable`/`sortOrder`/`onSortChange`、`exportCount`、`onExportCounts`/`onExportResults`（不提供时不渲染导出按钮）与 `loading`/`error`/`onRetry`；宽度持久化键由宿主配置 | 域名页传入 `domain-dashboard.filter-popover-width:column`、`entityNoun="域名"` 与导出回调；账号页传入账号独立键、`entityNoun="账号"`；桌面行为/存储键保持，窄屏按 SPEC-0039 使用底部抽屉 |
-| `FilterGroupTabsPanel.tsx`（由 `DomainFilterPanel` 泛化） | 复用的窄屏多字段底部抽屉：`FilterBottomSheet`（原生 `<dialog>` 模态、全宽贴底、标题/关闭、焦点圈定）、groups 字段页签/方向键/Home/End/≤360px 2×2、`FilterOptionList` 排序/搜索/批量/说明/左滑清单、底栏跨字段清除/导出菜单/完成；不再使用 `AnchoredPopover` 或窄屏宽度配置 | 域名页配置 `label="筛选域名"`、`entityNoun="域名"` 与导出回调；账号页配置 `label="筛选账号"`、`entityNoun="账号"` 与导出回调；替换原域名专用组件 |
+| `FilterGroupTabsPanel.tsx`（由 `DomainFilterPanel` 泛化） | 复用的多字段底部抽屉：`FilterBottomSheet`（原生 `<dialog>` 模态、≤800px 全宽贴底、桌面卡片视图 `>=801px` 为 560px 居中贴底、标题/关闭、焦点圈定）、groups 字段页签/方向键/Home/End/≤360px 2×2、`FilterOptionList` 排序/搜索/批量/说明/左滑清单、底栏跨字段清除/导出菜单/完成；不再使用 `AnchoredPopover` 或窄屏宽度配置 | 域名页配置 `label="筛选域名"`、`entityNoun="域名"` 与导出回调（卡片视图任意宽度可用）；账号页配置 `label="筛选账号"`、`entityNoun="账号"` 与导出回调；替换原域名专用组件 |
 | `FilterOptionList.tsx` / `FilterOptionRow.tsx` | 共享值清单：排序条、搜索+原序/名称/计数选项排序、批量行全选/反选/重复项/唯一项/说明、唯一滚动区、出现次数、加载/错误/空/无匹配、桌面行悬停/键盘聚焦“仅看此项”推开计数且计数可见、窄屏行高 44px 左滑裁剪揭示（`useSwipeRevealRow`）与 Tab 聚焦自动展开可访问入口、reduced-motion 收敛 | 列头气泡与窄屏底部抽屉共用；纯函数见 `lib/filter-option-utils.ts` |
 | `lib/filter-conditions.ts`（web） | 通用草稿辅助：`FilterConditionDraft`、空白行、创建草稿、切换字段重置、draft→state、移除行、是否包含某字段条件等；账号与域名共用 | 替代 `account-filters.ts` 中页面专用草稿辅助；账号页旧 helper 可薄包装保留以减少改动 |
 | `lib/domain-filter-config.ts`（或合并至 `domain-filters.ts`） | 域名条件字段配置（含动态账号选项合并）、与列头字段的重叠检测、列头/窄屏重叠提示文案、URL/关闭行为配置 | 页面只负责业务适配，不复制面板逻辑 |
@@ -130,9 +130,8 @@
 
 ### 入口、焦点与响应式
 
-- 桌面（>800px）工具栏：保留现有搜索/分类/显示选项/按清单勾选/导出与排序；新增“条件筛选”次按钮（36px 高，filter 图标 + 文本 + 生效条件数徽标；`aria-haspopup="dialog"`、`aria-expanded`、`aria-controls`，可访问名说明数量）。列头漏斗保持 32px 独立命中区，与排序/帮助/列宽把手互不重叠。
-- 窄屏（≤800px 卡片）工具栏：现有列头值筛入口改名/明确为“列筛选”（带已选数，打开原生模态底部抽屉 `FilterGroupTabsPanel`/`FilterBottomSheet`），同时提供“条件筛选”按钮（带条件数）；两个入口互斥打开，关闭相应面板后回焦各自触发按钮；320px/390px 工具栏允许换行且不产生页面横向溢出。
-- 条件面板：560px 固定宽、三段式、≥2 行显示匹配方式按钮、≤640px 条件行两行网格与底栏换行，行为按现有账号 CF 面板；桌面列头气泡保留 280–720px 宽度调整/持久化，窄屏列筛选使用原生模态底部抽屉（全宽、字段页签、左滑与 Tab 等价入口、关闭/遮罩/Esc 回焦）并按 [列头值筛选弹窗原型对齐设计](filter-popover-prototype-alignment.md) 验收。
+- 桌面与窄屏统一单行工具栏（2026-12-27 按 SPEC-0048 最终收纳）：分类下拉 + 搜索（>800px 内联；≤800px 图标按钮 + 搜索弹窗）+ 右对齐“更多”按钮（带生效条件数/列筛计数徽标）；“更多操作”弹窗内提供“条件筛选”与“列筛选”（≤800px 或卡片视图）两个互斥动作，各自带数量徽标与可访问名；选中后先关闭弹窗再打开对应面板/抽屉，关闭/取消/Esc/Apply 后回焦“更多”按钮。列头漏斗保持 32px 独立命中区，与排序/帮助/列宽把手互不重叠；所有宽度工具栏单行且不产生页面横向溢出。
+- 条件面板：560px 固定宽、三段式、≥2 行显示匹配方式按钮、≤640px 条件行两行网格与底栏换行，行为按现有账号 CF 面板；桌面列头气泡保留 280–720px 宽度调整/持久化，窄屏与卡片视图列筛选使用原生模态底部抽屉（≤800px 全宽、桌面卡片 `>=801px` 为 560px 居中贴底、字段页签、左滑与 Tab 等价入口、关闭/遮罩/Esc 回焦）并按 [列头值筛选弹窗原型对齐设计](filter-popover-prototype-alignment.md) 验收。
 - 关闭：条件面板沿用账号页规则（关闭/Esc/点外丢弃草稿；Esc/关闭/Apply 回焦触发；点外不抢焦点）；Excel 桌面列头气泡即时生效（关闭不回滚，Esc/完成回焦触发，点外不抢焦点），窄屏底部抽屉为模态（关闭/遮罩/Esc/完成回焦触发；Esc 先关导出菜单/说明）。点击互斥入口/显示选项时关闭其他气泡。
 - 无障碍：条件 chips 文本与移除是两个独立可聚焦控件；重叠说明可见且不只靠颜色；加载/空/无匹配/错误状态保留外框与可操作清除；读屏可获知匹配方式、条件摘要、统一摘要与结果计数。
 

@@ -1,6 +1,6 @@
 # 域名列表吸顶工具栏与表头设计
 
-- 状态：Implemented（2026-12-25 已实现并验证；表头吸顶已升级为支持环境原生单轴滚动容器 + 未支持环境 JS 回退，见下文“滚动牵引感记录与改进方向”与 [SPEC-0040](../specs/0040-domain-list-sticky-header.md) AC-05；共享 hook/CSS 已泛化供 [账号列表吸顶工具栏与表头设计](account-list-sticky-header.md) 复用，见 [SPEC-0042](../specs/0042-account-list-sticky-header.md)）
+- 状态：Implemented（2026-12-25 已实现并验证；表头吸顶已升级为支持环境原生单轴滚动容器 + 未支持环境 JS 回退，见下文“滚动牵引感记录与改进方向”与 [SPEC-0040](../specs/0040-domain-list-sticky-header.md) AC-05；共享 hook/CSS 已泛化供 [账号列表吸顶工具栏与表头设计](account-list-sticky-header.md) 复用，见 [SPEC-0042](../specs/0042-account-list-sticky-header.md)；2026-12-27 域名列表新增表格/卡片视图切换，吸顶仅在桌面表格视图（>800px 且 `viewMode=table`）启用，卡片视图与 ≤800px 窄屏表格视图均不吸顶，见 [域名列表视图切换设计](domain-view-switch.md) 与 [SPEC-0048](../specs/0048-domain-view-switch.md)）
 - 日期：2026-12-25
 - 关联：[SPEC-0040](../specs/0040-domain-list-sticky-header.md)、[账号列表吸顶工具栏与表头设计](account-list-sticky-header.md)、[SPEC-0042](../specs/0042-account-list-sticky-header.md)、[域名列表双筛选入口与可复用筛选原语设计](dual-filter-entry.md)、[表格吸底横向滚动条设计](table-sticky-horizontal-scrollbar.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[设计令牌与组件规则](../../DESIGN.md)
 
@@ -11,21 +11,21 @@
 | 参考实现 | [`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 的页面表格/工具栏结构与既有筛选、排序、分页、导出、批量条；[`DomainTable.tsx`](../../apps/web/src/components/DomainTable.tsx) 的原生 `.data-table`、表头排序/筛选/状态帮助/列宽把手与列顺序拖动；[`SyncScopeDialog.tsx`](../../apps/web/src/components/SyncScopeDialog.tsx) 的弹窗内“筛选工具区 + 表头”吸顶交互语义 |
 | 复用原语 | `.data-table`、`.table-card`（`overflow: clip`）、`.table-scroll`（`overflow-x: auto`、`tabIndex=0`、可访问名称）、`ResizableColgroup`、`ColumnResizer`、`useColumnOrderDrag`、`.col-check`/`.col-actions` 粘性列、`TableFooter`/`TablePagination`/`TableScrollbar`、`useStickyFooterHeight`、`.toolbar-card`、`.chips-row`、`FilterConditionsPanel`/`ColumnFilterPopover`/`DisplayPanel`/`AnchoredPopover`；不新增表格组件、近似表格或私有单元格样式 |
 | 新增共享层 | [`use-sticky-table-head.ts`](../../apps/web/src/lib/use-sticky-table-head.ts)：纯函数 `computeStickyTableHeadOffset`（JS 回退纵向平移量与末尾夹取）与 `supportsSingleAxisScrollContainers`（`named-feature` + `overflow: auto clip` 计算值探测）；`useStickyTableHead` 在支持单轴滚动容器的浏览器给 `.table-scroll` 写 `data-sticky-head="native"`，仅用 `ResizeObserver` 写入 `--table-sticky-head-top`；未支持浏览器写 `data-sticky-head="fallback"`、监听页面 `scroll`/`resize` 并缓存几何写入 `--table-sticky-head-offset`；两种模式在偏移/高度变化时派发 `ANCHORED_POPOVER_REFRESH_EVENT`，`popover-position.ts` 新增该事件，`useAnchoredPopover` 监听重定位。样式通过 `.table-toolbar-dock` 与 `.table-scroll[data-sticky-head]` 的吸顶、偏移与粘顶规则生效，域名页与账号页共用（泛化见 [SPEC-0042](../specs/0042-account-list-sticky-header.md)） |
-| 与参考实现的差异 | 对话框内表格可把 `.table-scroll` 改成 `overflow: visible` 后用原生 `sticky`；域名页是页面级宽表（默认列宽合计 1766px，始终横向滚动），保留原生横滚与单一 `<table>`，因此工具栏用 CSS `position: sticky` 吸在固定顶栏下；表头在支持单轴滚动容器的 Chromium 156+ 使用 `overflow: auto clip` + 原生 `position: sticky`，不支持时回退 `translateY` 偏移；页面标题/说明/操作按钮与账号作用域条不吸顶；≤800px 卡片视图不吸顶 |
+| 与参考实现的差异 | 对话框内表格可把 `.table-scroll` 改成 `overflow: visible` 后用原生 `sticky`；域名页是页面级宽表（默认列宽合计 1766px，始终横向滚动），保留原生横滚与单一 `<table>`，因此工具栏用 CSS `position: sticky` 吸在固定顶栏下；表头在支持单轴滚动容器的 Chromium 156+ 使用 `overflow: auto clip` + 原生 `position: sticky`，不支持时回退 `translateY` 偏移；页面标题/说明/操作按钮与账号作用域条不吸顶；仅桌面 >800px 表格视图吸顶，卡片视图与 ≤800px 窄屏表格视图不吸顶 |
 
 ## 目标与用户结果
 
-- 桌面域名列表（>800px 表格视图）向下滚动时，工具栏卡片（域名分类、搜索、条件筛选、列筛选、显示选项、按清单勾选、移动端排序/全选、计数与生效 chips）吸在固定顶栏下方，页面标题与说明/操作按钮、账号作用域条随页面滚动。
+- 桌面域名列表（>800px 表格视图）向下滚动时，工具栏卡片（单行：域名分类、搜索、右对齐“更多操作”按钮与生效 chips）吸在固定顶栏下方，页面标题与说明/操作按钮、账号作用域条随页面滚动。
 - 域名表头行吸在工具栏下方；无论表格横向滚动到哪一列、筛选 chips 是否出现/清除、工具栏换行、打开详情抽屉导致主内容变窄，表头始终与工具栏底边和表体列对齐，并在表格末尾随表格归还流内。
 - 保持“页面是唯一纵向滚动容器、表格只在 `.table-scroll` 内横向滚动”：不增加表内纵向滚动，不复制表头/不产生第二套可交互表头，不破坏排序列/筛选漏斗/状态帮助/列宽把手/列顺序拖动/粘性选择与操作列。
-- ≤800px 域名页使用卡片视图，工具栏不吸顶、无表格表头，避免占屏与页面横向溢出。
+- 卡片视图（含 ≤800px 默认卡片与宽屏手动卡片）及 ≤800px 窄屏主动表格视图工具栏不吸顶：卡片视图无表格表头，避免占屏并保持页面无横向溢出；窄屏表格仅在 `.table-scroll` 内横滚。
 
 ## 非目标
 
 - 不修改账号页、WHOIS、批次历史、同步范围弹层等其他页面的表头/工具栏吸顶行为；弹窗内吸顶仍按 [按注册商与指定账号刷新域名设计](sync-scope-selection.md)。
 - 不把页面列表改成固定高度或表内纵向滚动，不复制/克隆 `<thead>`，不改用 `div` ARIA table。
 - 不改变服务端分页、筛选、排序、导出、列宽/列顺序持久化、选择与批量语义；不改变吸底表尾、代理横向滚动条与批量条停靠。
-- 不让页面标题、说明、导出/变更 NS 按钮或账号作用域条吸顶；窄屏卡片视图不启用顶部吸顶。
+- 不让页面标题、说明、导出/变更 NS 按钮或账号作用域条吸顶；卡片视图与 ≤800px 窄屏表格视图不启用顶部吸顶。
 
 ## 方案与机制
 
@@ -39,11 +39,11 @@
 
 - 工具栏外层使用 `.table-toolbar-dock` 包裹 `.toolbar-card`：桌面（`@media (min-width: 801px)`）下 `position: sticky; top: var(--topbar-h); z-index: 20; background: var(--c-bg)`，吸收 12px 底部间距与圆角/间隙背景，避免滚动行从工具栏与表头之间透出。
 - `.table-toolbar-dock` 设 `padding-bottom: 12px; margin-bottom: 4px`，`.table-toolbar-dock > .toolbar-card` 的 `margin-bottom: 0`，合计保持原有 16px 间距；静止时视觉与原布局一致。
-- 工具栏中的分类、搜索、条件筛选、列筛选（窄屏）、显示选项、按清单勾选、移动端排序/全选、计数与生效 chips 全部保持原有 DOM 与交互；条件/显示/列头气泡仍按原定位上下文锚定，工具栏粘顶不改变气泡的 `offsetParent`。
+- 工具栏保持单行（分类、搜索、更多按钮；≤800px 搜索为图标触发按钮）与生效 chips；条件筛选、列筛选/显示选项/视图切换/按清单勾选收进“更多操作”弹窗，选中后打开的面板以工具栏“更多”按钮为锚点（卡片视图列筛选为底部弹窗）；条件/显示/列头气泡仍按原定位上下文锚定，工具栏粘顶不改变气泡的 `offsetParent`；排序/全选在卡片视图顶部 `.domain-cards-controls`。
 
 ### 表头吸顶机制与回退
 
-- `useStickyTableHead(enabled)` 在 `!isNarrow && tableShown` 时启用，`.table-toolbar-dock` 的 ref 与 `.domains-table-scroll` 的 ref 分别由页面传入；复用 `DomainTable` 既有 `scrollRef` 回调 prop 同步对象 ref（供 `TableScrollbar`）与元素 state（供 hook 监听），`DomainTable` 本身无需改动。
+- `useStickyTableHead(enabled)` 在 `!isNarrow && viewMode === "table" && tableShown` 时启用，`.table-toolbar-dock` 的 ref 与 `.domains-table-scroll` 的 ref 分别由页面传入；复用 `DomainTable` 既有 `scrollRef` 回调 prop 同步对象 ref（供 `TableScrollbar`）与元素 state（供 hook 监听），`DomainTable` 本身无需改动。
 - 支持检测：`supportsSingleAxisScrollContainers()` 先检查 `CSS.supports("named-feature(single-axis-scroll-container)")`，再探测 `overflow-x: auto; overflow-y: clip` 的计算值必须为 `auto`/`clip`（特性未生效的引擎会把 `clip` 计算为 `hidden`）；检测失败回退 JS 路径，检测成功给 `.table-scroll` 写 `data-sticky-head="native"`。
 - 原生路径（Chromium 156+）：`@media (min-width: 801px)` 下 `.table-scroll[data-sticky-head="native"]` 设 `overflow-y: clip`，`.data-table thead th` 与 `th.data-col` 设 `position: sticky; top: var(--table-sticky-head-top); transform: none`。`--table-sticky-head-top = 固定顶栏高度（读取 --topbar-h，回退 56）+ dock.offsetHeight`，只在初始挂载、window resize 与 `ResizeObserver(dock)` 高度变化时写入；滚动不执行 JS，也不写 `--table-sticky-head-offset`/`translateY`；吸顶、横向粘列与表格末尾归位由浏览器按单轴滚动容器与 table 包含块完成。
 - 回退路径（不支持单轴滚动容器）：写 `data-sticky-head="fallback"`，`.table-scroll` 保持 `overflow-x: auto`（计算 `overflow-y: auto`）。纯函数 `computeStickyTableHeadOffset({ stickyTop, scrollTop, scrollBottom, headerHeight })` 计算纵向平移量：
@@ -68,7 +68,7 @@
 
 ### 窄屏与回退
 
-- `@media (min-width: 801px)` 之外不声明粘顶/平移规则；`useStickyTableHead` 在 `isNarrow` 或表格未显示时清理 `data-sticky-head`、`--table-sticky-head-offset` 与 `--table-sticky-head-top` 并不监听布局变化；≤800px 为卡片视图，工具栏随页面滚动，表尾按既有窄屏规则为静态。
+- `@media (min-width: 801px)` 之外不声明粘顶/平移规则；`useStickyTableHead` 在 `isNarrow`、卡片视图或表格未显示时清理 `data-sticky-head`、`--table-sticky-head-offset` 与 `--table-sticky-head-top` 并不监听布局变化；卡片视图与 ≤800px 窄屏表格视图工具栏随页面滚动，窄屏表尾按既有规则为静态。
 - 不支持 `ResizeObserver` 时仍有 window `resize`/`scroll` 监听；脚本未运行或 hook 失败时仅表现为表头不吸顶，工具栏仍由 CSS 原样保留，表格、筛选、分页与导出不受影响；无持久化/数据库/接口改动，回滚只需移除 dock 包装、hook 与相关 CSS。
 
 ```mermaid
@@ -94,7 +94,7 @@ flowchart TB
 - **表格限高内部纵向滚动**（不采用）：会改变“页面滚动为主”的列表滚动归属，影响吸底表尾、批量条、抽屉与页面回到底部行为。
 - **把 `.table-scroll` 设为 `overflow: visible` 用原生 sticky**（不可行）：域名表默认列宽 1766px 始终需要横向滚动，放松横向滚动会裁切列或引入页面横向滚动。
 - **工具栏只做表头不做工具栏**：与用户选择的“工具栏 + 表头”不符；分开处理会让搜索/筛选入口滚出视野。
-- **窄屏也吸顶**：390px 工具栏需换行成多行（约 200px 高），会严重挤压卡片列表；桌面 >800px 才启用的取舍已与用户确认。
+- **窄屏也吸顶**：窄屏默认卡片视图无表格表头，吸顶只需为表头服务；桌面 >800px 表格视图才启用，避免挤压窄屏卡片列表。工具栏自身即使单行也不在窄屏吸顶。
 
 ## 失败与回滚
 

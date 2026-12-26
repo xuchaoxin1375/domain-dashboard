@@ -1,21 +1,29 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { Icon } from "../../lib/icons.js";
 
 export type FilterSheetCloseReason = "close" | "escape" | "outside";
 
 /**
- * 窄屏筛选底部抽屉外壳：原生 <dialog> 顶部层提供模态背景 inert、焦点圈定与 Esc；
- * 打开时焦点落在容器本身，关闭（卸载）恢复先前焦点。
+ * 窄屏底部弹窗外壳：原生 <dialog> 顶部层提供模态背景 inert、焦点圈定与 Esc；
+ * 打开时按 initialFocusRef 聚焦目标（缺省为容器本身），关闭（卸载）恢复先前焦点。
  */
 export function FilterBottomSheet({
+  id,
   title,
   closeLabel = "关闭筛选",
+  className,
+  initialFocusRef,
+  footer,
   onClose,
   onEscapeRequest,
   children,
 }: {
+  id?: string;
   title: string;
   closeLabel?: string;
+  className?: string;
+  initialFocusRef?: RefObject<HTMLElement | null>;
+  footer?: ReactNode;
   onClose: (reason: FilterSheetCloseReason) => void;
   onEscapeRequest?: () => boolean;
   children: ReactNode;
@@ -46,19 +54,21 @@ export function FilterBottomSheet({
     previousFocusRef.current =
       active instanceof HTMLElement && active !== document.body ? active : null;
     if (!dialog.open) dialog.showModal();
-    dialog.focus({ preventScroll: true });
+    const focusTarget = initialFocusRef?.current ?? dialog;
+    focusTarget.focus({ preventScroll: true });
     return () => {
       if (dialog.open) dialog.close();
       const previous = previousFocusRef.current;
       previousFocusRef.current = null;
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
-  }, []);
+  }, [initialFocusRef]);
 
   return (
     <dialog
       ref={dialogRef}
-      className="filter-sheet"
+      id={id}
+      className={className ? `filter-sheet ${className}` : "filter-sheet"}
       aria-labelledby={titleId}
       aria-modal="true"
       tabIndex={-1}
@@ -100,6 +110,7 @@ export function FilterBottomSheet({
         </button>
       </div>
       <div className="filter-sheet-body">{children}</div>
+      {footer ? <div className="filter-sheet-footer">{footer}</div> : null}
     </dialog>
   );
 }

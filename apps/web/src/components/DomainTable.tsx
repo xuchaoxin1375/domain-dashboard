@@ -33,6 +33,7 @@ import {
   TABLE_COLUMNS,
   type TablePrefsController,
 } from "../lib/table-prefs.js";
+import type { ListViewMode } from "../lib/view-mode.js";
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
@@ -44,6 +45,17 @@ import { type ColumnOrderDragController, useColumnOrderDrag } from "./table/useC
 
 const SELECT_COLUMN_WIDTH = 44;
 const ACTIONS_COLUMN_WIDTH = 76;
+
+const CARD_SORT_OPTIONS: ReadonlyArray<readonly [string, string]> = [
+  ["name:asc", "域名 A→Z"],
+  ["name:desc", "域名 Z→A"],
+  ["expiresAt:asc", "到期最近"],
+  ["expiresAt:desc", "到期最远"],
+  ["status:asc", "状态"],
+  ["provider:asc", "注册商"],
+  ["updatedAt:desc", "最后同步（最近优先）"],
+  ["updatedAt:asc", "最后同步（最久优先）"],
+];
 
 interface HeaderFilterProps {
   activeFilterColumn?: DomainColumnFilterKey | null;
@@ -384,11 +396,12 @@ export function DomainTable({
   order,
   selectAllLabel = "选择当前页全部域名",
   onSort,
+  onSortChange,
   onOpen,
   onToggleSelect,
   onTogglePage,
   onCopy,
-  isNarrow,
+  viewMode,
   rowContextMenu,
   activeFilterColumn,
   filterValueCounts,
@@ -404,11 +417,12 @@ export function DomainTable({
   order: SortOrder;
   selectAllLabel?: string;
   onSort: (sort: DomainSort) => void;
+  onSortChange: (sort: DomainSort, order: SortOrder) => void;
   onOpen: (id: string) => void;
   onToggleSelect: (domain: DomainListItem) => void;
   onTogglePage: () => void;
   onCopy: (domain: DomainSummary) => void;
-  isNarrow: boolean;
+  viewMode: ListViewMode;
   rowContextMenu?: (domain: DomainListItem) => RowContextMenuEntry[];
   scrollRef?: Ref<HTMLElement>;
 } & HeaderFilterProps) {
@@ -474,14 +488,35 @@ export function DomainTable({
     }
   }
 
-  if (isNarrow) {
+  if (viewMode === "card") {
     return (
       <>
         <div className="domain-cards-toolbar">
           <span>域名状态 · 账号状态</span>
           <StatusHelpButton label="查看判断标准" />
         </div>
-        <div className="domain-cards" style={{ display: "flex" }}>
+        <div className="domain-cards-controls">
+          <select
+            className="select domain-card-sort"
+            aria-label="排序"
+            value={`${sort}:${order}`}
+            onChange={(event) => {
+              const [nextSort, nextOrder] = event.target.value.split(":");
+              if (!nextSort || !nextOrder) return;
+              onSortChange(nextSort as DomainSort, nextOrder as SortOrder);
+            }}
+          >
+            {CARD_SORT_OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <button className="btn btn-secondary btn-sm" type="button" onClick={onTogglePage}>
+            {allSelected ? "取消本页已选" : "选择本页全部域名"}
+          </button>
+        </div>
+        <div className="domain-cards">
           {items.map((domain) => {
             const open = openCardId === domain.id;
             const { base, suffix } = splitDomain(domain.name, domain.tld);
@@ -577,20 +612,33 @@ export function DomainTable({
                         showScope
                       />
                     </div>
-                    <div className="domain-card-meta">
-                      <span
-                        className={expiryFallback ? "registry-fallback-text" : undefined}
-                        title={expiryFallback?.title}
-                      >
-                        {expiryFallback
-                          ? expiryFallback.cardText
-                          : `${formatDateShort(domain.expiresAt)} · ${expiryRelative(domain.expiresAt)}`}
-                      </span>
-                      <span>
-                        <ProviderBadge provider={domain.provider} />
-                      </span>
-                      {prefs.prefs.columns.account ? <span>{domain.accountLabel}</span> : null}
-                    </div>
+                    <dl className="detail-pairs domain-card-fields">
+                      <div style={{ display: "contents" }}>
+                        <dt>到期</dt>
+                        <dd
+                          className={expiryFallback ? "registry-fallback-text" : undefined}
+                          title={expiryFallback?.title}
+                        >
+                          {expiryFallback
+                            ? expiryFallback.cardText
+                            : `${formatDateShort(domain.expiresAt)} · ${expiryRelative(domain.expiresAt)}`}
+                        </dd>
+                      </div>
+                      <div style={{ display: "contents" }}>
+                        <dt>注册商</dt>
+                        <dd>
+                          <ProviderBadge provider={domain.provider} />
+                        </dd>
+                      </div>
+                      {prefs.prefs.columns.account ? (
+                        <div style={{ display: "contents" }}>
+                          <dt>账号</dt>
+                          <dd className="truncate" title={domain.accountLabel}>
+                            {domain.accountLabel}
+                          </dd>
+                        </div>
+                      ) : null}
+                    </dl>
                   </div>
                   <div className="table-actions">
                     <button

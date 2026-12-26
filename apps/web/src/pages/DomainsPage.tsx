@@ -51,6 +51,7 @@ import {
   type ColumnFilterOption,
   ColumnFilterPopover,
 } from "../components/table/ColumnFilterPopover.js";
+import { FilterBottomSheet } from "../components/table/FilterBottomSheet.js";
 import { FilterConditionChips } from "../components/table/FilterConditionChips.js";
 import {
   FilterConditionsPanel,
@@ -64,6 +65,8 @@ import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js"
 import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
+import { ToolbarMoreSheet } from "../components/table/ToolbarMoreSheet.js";
+import { ViewModeToggle } from "../components/table/ViewModeToggle.js";
 import { UnlistedDomainRegistryReference } from "../components/UnlistedDomainRegistryReference.js";
 import { accountDataLabel } from "../lib/accounts.js";
 import {
@@ -104,9 +107,10 @@ import {
 import { deriveRegistryReferenceCandidate } from "../lib/registry-reference.js";
 import { invertSelectionIds } from "../lib/selection.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
-import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 import { useStickyTableHead } from "../lib/use-sticky-table-head.js";
+import { useViewMode } from "../lib/use-view-mode.js";
+import { DOMAINS_VIEW_MODE_STORAGE_KEY } from "../lib/view-mode.js";
 
 const EXPORT_FORMAT_LABELS: Record<DomainExportFormat, string> = {
   xlsx: "XLSX",
@@ -114,6 +118,8 @@ const EXPORT_FORMAT_LABELS: Record<DomainExportFormat, string> = {
 };
 const FILTER_TOAST_KEY = "domains-filter-result";
 const DOMAIN_CONDITION_PANEL_ID = "domain-condition-filter-panel";
+const DOMAIN_SEARCH_PANEL_ID = "domain-search-panel";
+const DOMAIN_SEARCH_INPUT_ID = "domain-search-input";
 
 const COLUMN_FILTER_RESIZE = {
   storageKey: "domain-dashboard.filter-popover-width:column",
@@ -172,7 +178,9 @@ export function DomainsPage() {
   const accountsQuery = useAccounts();
   const accounts = accountsQuery.data?.items ?? [];
   const prefs = useTablePrefs();
-  const isNarrow = useMediaQuery("(max-width: 800px)");
+  const { viewMode, setViewMode, isNarrow } = useViewMode(DOMAINS_VIEW_MODE_STORAGE_KEY);
+  const cardView = viewMode === "card";
+  const fallbackColumnFilterAvailable = isNarrow || cardView;
   const { notify, dismiss } = useToast();
   const exportMutation = useExportDomains();
   const ignoreAuthFailedAccounts =
@@ -181,6 +189,13 @@ export function DomainsPage() {
   const effectiveBucket: DomainBucketFilter = filters.bucket ?? defaultBucket;
 
   const [search, setSearch] = useState(filters.q ?? "");
+  const [searchPanelOpen, setSearchPanelOpen] = useState(false);
+  const searchTriggerRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [pendingMoreAction, setPendingMoreAction] = useState<
+    "condition" | "column" | "display" | "paste" | null
+  >(null);
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainListItem>>(new Map());
@@ -191,11 +206,9 @@ export function DomainsPage() {
     {},
   );
   const [fallbackFilterOpen, setFallbackFilterOpen] = useState(false);
-  const fallbackFilterTriggerRef = useRef<HTMLButtonElement>(null);
   const [displayOpen, setDisplayOpen] = useState(false);
-  const displayTriggerRef = useRef<HTMLButtonElement>(null);
+  const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const [filterOpen, setFilterOpen] = useState(false);
-  const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const conditionChipsRowRef = useRef<HTMLDivElement>(null);
   const pendingConditionChipFocusRef = useRef<number | null>(null);
   const [filterDraft, setFilterDraft] = useState<FilterConditionDraft<DomainFilterField>>(() =>
@@ -206,7 +219,8 @@ export function DomainsPage() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<"filtered" | "selected">("filtered");
   const [exportFormat, setExportFormat] = useState<DomainExportFormat>("xlsx");
-  const facetsEnabled = Boolean(columnFilter) || (isNarrow && fallbackFilterOpen);
+  const facetsEnabled =
+    Boolean(columnFilter) || (fallbackColumnFilterAvailable && fallbackFilterOpen);
   const facetFilters = useMemo(
     () => ({
       q: filters.q,
@@ -227,6 +241,8 @@ export function DomainsPage() {
   });
   const appliedConditionState = useMemo(() => readDomainFilterState(filters), [filters]);
   const activeConditionCount = appliedConditionState.conditions.length;
+  const selectedColumnFilterCount = countSelectedColumnFilterValues(filters);
+  const activeToolbarFilterCount = activeConditionCount + selectedColumnFilterCount;
   const conditionAccountValues = useMemo(() => {
     const values = appliedConditionState.conditions
       .filter((condition) => condition.field === "account")
@@ -302,29 +318,31 @@ export function DomainsPage() {
   function closeFallbackFilter(reason?: PopoverDismissReason) {
     setFallbackFilterOpen(false);
     if (reason !== "outside" || isNarrow) {
-      window.requestAnimationFrame(() => fallbackFilterTriggerRef.current?.focus());
+      window.requestAnimationFrame(() => moreTriggerRef.current?.focus());
     }
   }
 
-  function toggleFallbackFilter() {
-    setFallbackFilterOpen((value) => !value);
-    setColumnFilter(null);
-    setDisplayOpen(false);
-    setFilterOpen(false);
-  }
-
-  function openConditionFilterPanel() {
-    if (filterOpen) {
-      setFilterOpen(false);
+  function toggleSearchPanel() {
+    if (searchPanelOpen) {
+      setSearchPanelOpen(false);
       return;
     }
-    setFilterDraft(createFilterConditionDraft(appliedConditionState, domainFilterPanelSpec));
-    setFilterFocusConditionId(null);
-    setFilterPanelVersion((value) => value + 1);
-    setFilterOpen(true);
+    setMoreOpen(false);
+    setPendingMoreAction(null);
     setColumnFilter(null);
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
+    setFilterOpen(false);
+    setSearchPanelOpen(true);
+  }
+
+  function closeSearchPanel() {
+    setSearchPanelOpen(false);
+  }
+
+  function requestMoreAction(action: "condition" | "column" | "display" | "paste") {
+    setMoreOpen(false);
+    setPendingMoreAction(action);
   }
 
   function openConditionFilterFromChip(index: number) {
@@ -342,7 +360,7 @@ export function DomainsPage() {
   function closeConditionFilterPanel(reason?: FilterConditionsPanelCloseReason) {
     setFilterOpen(false);
     if (reason !== "outside") {
-      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+      window.requestAnimationFrame(() => moreTriggerRef.current?.focus());
     }
   }
 
@@ -386,7 +404,7 @@ export function DomainsPage() {
       setFilterFocusConditionId(null);
       setFilterPanelVersion((value) => value + 1);
     } else {
-      window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+      window.requestAnimationFrame(() => moreTriggerRef.current?.focus());
     }
   }
 
@@ -537,15 +555,53 @@ export function DomainsPage() {
   useEffect(() => {
     if (
       columnFilter &&
-      (isNarrow || !prefs.visibleColumns.some((column) => column.key === columnFilter))
+      (cardView || !prefs.visibleColumns.some((column) => column.key === columnFilter))
     ) {
       setColumnFilter(null);
     }
-  }, [columnFilter, isNarrow, prefs.visibleColumns]);
+  }, [cardView, columnFilter, prefs.visibleColumns]);
 
   useEffect(() => {
-    if (!isNarrow) setFallbackFilterOpen(false);
+    if (!fallbackColumnFilterAvailable) setFallbackFilterOpen(false);
+  }, [fallbackColumnFilterAvailable]);
+
+  useEffect(() => {
+    if (!isNarrow) {
+      setSearchPanelOpen(false);
+      setMoreOpen(false);
+      setPendingMoreAction(null);
+    }
   }, [isNarrow]);
+
+  useEffect(() => {
+    if (moreOpen || !pendingMoreAction) return;
+    const action = pendingMoreAction;
+    const frame = window.requestAnimationFrame(() => {
+      setPendingMoreAction(null);
+      if (action === "condition") {
+        setFilterDraft(createFilterConditionDraft(appliedConditionState, domainFilterPanelSpec));
+        setFilterFocusConditionId(null);
+        setFilterPanelVersion((value) => value + 1);
+        setFilterOpen(true);
+        setColumnFilter(null);
+        setFallbackFilterOpen(false);
+        setDisplayOpen(false);
+      } else if (action === "column") {
+        setFallbackFilterOpen(true);
+        setColumnFilter(null);
+        setDisplayOpen(false);
+        setFilterOpen(false);
+      } else if (action === "display") {
+        setDisplayOpen(true);
+        setColumnFilter(null);
+        setFallbackFilterOpen(false);
+        setFilterOpen(false);
+      } else if (action === "paste") {
+        setPasteOpen(true);
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [appliedConditionState, domainFilterPanelSpec, moreOpen, pendingMoreAction]);
 
   useEffect(() => {
     const pendingIndex = pendingConditionChipFocusRef.current;
@@ -559,7 +615,7 @@ export function DomainsPage() {
       const targetIndex = Math.min(pendingIndex, remaining - 1);
       chips?.[targetIndex]?.focus();
     } else {
-      filterTriggerRef.current?.focus();
+      moreTriggerRef.current?.focus();
     }
   }, [appliedConditionState]);
 
@@ -850,6 +906,9 @@ export function DomainsPage() {
       .sort((left, right) => compareDomainSummaries(left, right, filters.sort, filters.order));
   }, [selectedOnly, selectedItems, filters, ignoreAuthFailedAccounts]);
   const viewTotal = selectedOnly ? selectedViewItems.length : total;
+  const toolbarCountText = selectedOnly
+    ? `仅看已选 · ${viewTotal.toLocaleString("zh-CN")} 个`
+    : `共 ${total.toLocaleString("zh-CN")} 个域名`;
   const totalPages = Math.max(1, Math.ceil(viewTotal / pageSize));
   const page = Math.min(filters.page, totalPages);
   const start = (page - 1) * pageSize;
@@ -883,7 +942,8 @@ export function DomainsPage() {
   );
   const lastSeenFilterSignature = useRef(filterSignature);
   const pendingFilterSignature = useRef<string | null>(null);
-  const immediateFilterPanelOpen = Boolean(columnFilter) || (isNarrow && fallbackFilterOpen);
+  const immediateFilterPanelOpen =
+    Boolean(columnFilter) || (fallbackColumnFilterAvailable && fallbackFilterOpen);
 
   useEffect(() => {
     if (settingsQuery.isPending || query.isPending || query.isPlaceholderData) return;
@@ -1177,7 +1237,7 @@ export function DomainsPage() {
     ? viewTotal > 0
     : !query.isPending && !query.isError && items.length > 0;
   const { stickyDockRef, tableScrollRef, setTableScrollElement } = useStickyTableHead(
-    !isNarrow && tableShown,
+    !isNarrow && viewMode === "table" && tableShown,
   );
 
   const tableCard = (
@@ -1198,11 +1258,12 @@ export function DomainsPage() {
               page: "1",
             })
           }
+          onSortChange={(sort, order) => updateParams({ sort, order, page: "1" })}
           onOpen={openDrawer}
           onToggleSelect={toggleSelect}
           onTogglePage={togglePage}
           onCopy={copyDomain}
-          isNarrow={isNarrow}
+          viewMode={viewMode}
           rowContextMenu={buildDomainContextMenu}
           activeFilterColumn={columnFilter}
           filterValueCounts={filterValueCounts}
@@ -1214,7 +1275,11 @@ export function DomainsPage() {
         <TableFooter
           className="domains-table-footer"
           footerRef={setStickyFooterElement}
-          scrollbar={<TableScrollbar targetRef={tableScrollRef} label="横向滚动域名列表" />}
+          scrollbar={
+            viewMode === "table" ? (
+              <TableScrollbar targetRef={tableScrollRef} label="横向滚动域名列表" />
+            ) : undefined
+          }
           summary={
             <>
               第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}
@@ -1273,6 +1338,7 @@ export function DomainsPage() {
   return (
     <div
       className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}
+      data-view-mode={viewMode}
       style={
         stickyFooterHeight > 0
           ? ({ "--sticky-footer-height": `${stickyFooterHeight}px` } as CSSProperties)
@@ -1389,7 +1455,7 @@ export function DomainsPage() {
 
       <div className="table-toolbar-dock" ref={stickyDockRef}>
         <div className="toolbar-card">
-          <div className="toolbar">
+          <div className={`toolbar toolbar-compact${isNarrow ? " toolbar-narrow" : ""}`}>
             <label
               className="bucket-select"
               title="分类数量按唯一域名去重统计；下方列表仍按账号域名记录展示"
@@ -1422,130 +1488,119 @@ export function DomainsPage() {
                 })}
               </select>
             </label>
-            <label className="search-field">
-              <span className="sr-only">搜索域名</span>
-              <Icon name="search" size={15} />
-              <input
-                type="search"
-                placeholder="搜索域名或 Unicode 名称"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              {search ? (
-                <button
-                  className="search-clear"
-                  type="button"
-                  aria-label="清除搜索"
-                  onClick={() => setSearch("")}
-                >
-                  <Icon name="x" size={14} />
-                </button>
-              ) : null}
-            </label>
-            <button
-              ref={filterTriggerRef}
-              className="btn btn-secondary filter-trigger"
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={filterOpen}
-              aria-controls={DOMAIN_CONDITION_PANEL_ID}
-              aria-label={
-                activeConditionCount > 0
-                  ? `条件筛选，${activeConditionCount} 条条件已生效`
-                  : "条件筛选"
-              }
-              title="按字段、操作符和值组合筛选域名，与列筛选同时生效"
-              onClick={openConditionFilterPanel}
-            >
-              <Icon name="filter" size={15} /> 条件筛选
-              {activeConditionCount > 0 ? (
-                <span className="filter-trigger-count" aria-hidden="true">
-                  {activeConditionCount}
-                </span>
-              ) : null}
-            </button>
             {isNarrow ? (
               <button
-                ref={fallbackFilterTriggerRef}
-                className="btn btn-secondary"
+                ref={searchTriggerRef}
+                className="btn btn-secondary search-trigger"
                 type="button"
+                aria-label={search ? "搜索域名，已有搜索条件" : "搜索域名"}
                 aria-haspopup="dialog"
-                aria-expanded={fallbackFilterOpen}
-                aria-label={
-                  countSelectedColumnFilterValues(filters) > 0
-                    ? `列筛选，已选 ${countSelectedColumnFilterValues(filters)} 项`
-                    : "列筛选"
-                }
-                onClick={toggleFallbackFilter}
+                aria-expanded={searchPanelOpen}
+                aria-controls={searchPanelOpen ? DOMAIN_SEARCH_PANEL_ID : undefined}
+                title={search ? `搜索域名（当前：${search}）` : "搜索域名"}
+                data-active={search ? "true" : undefined}
+                onClick={toggleSearchPanel}
               >
-                <Icon name="filter" size={15} /> 列筛选
-                {countSelectedColumnFilterValues(filters) > 0 ? (
-                  <span className="filter-trigger-count" aria-hidden="true">
-                    {countSelectedColumnFilterValues(filters)}
-                  </span>
-                ) : null}
+                <Icon name="search" size={15} />
               </button>
-            ) : null}
-            <button
-              ref={displayTriggerRef}
-              className="btn btn-secondary"
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={displayOpen}
-              onClick={() => {
-                setDisplayOpen((value) => !value);
+            ) : (
+              <label className="search-field">
+                <span className="sr-only">搜索域名</span>
+                <Icon name="search" size={15} />
+                <input
+                  type="search"
+                  placeholder="搜索域名或 Unicode 名称"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                {search ? (
+                  <button
+                    className="search-clear"
+                    type="button"
+                    aria-label="清除搜索"
+                    onClick={() => setSearch("")}
+                  >
+                    <Icon name="x" size={14} />
+                  </button>
+                ) : null}
+              </label>
+            )}
+            <ToolbarMoreSheet
+              open={moreOpen}
+              onOpenChange={setMoreOpen}
+              triggerRef={moreTriggerRef}
+              triggerBadge={activeToolbarFilterCount}
+              label={
+                activeToolbarFilterCount > 0
+                  ? `更多操作，${activeToolbarFilterCount} 项筛选已生效`
+                  : "更多操作"
+              }
+              title="更多操作"
+              summary={toolbarCountText}
+              onBeforeOpen={() => {
+                setSearchPanelOpen(false);
                 setColumnFilter(null);
                 setFallbackFilterOpen(false);
+                setDisplayOpen(false);
                 setFilterOpen(false);
               }}
+              items={[
+                {
+                  id: "condition-filter",
+                  label: "条件筛选",
+                  icon: "filter",
+                  description: "按字段、操作符和值组合筛选域名，与列筛选同时生效",
+                  badge: activeConditionCount,
+                  ariaLabel:
+                    activeConditionCount > 0
+                      ? `条件筛选，${activeConditionCount} 条条件已生效`
+                      : undefined,
+                  onSelect: () => requestMoreAction("condition"),
+                },
+                ...(fallbackColumnFilterAvailable
+                  ? [
+                      {
+                        id: "column-filter",
+                        label: "列筛选",
+                        icon: "filter" as const,
+                        description: "按域名状态、账号状态、注册商、账号快速筛选",
+                        badge: selectedColumnFilterCount,
+                        ariaLabel:
+                          selectedColumnFilterCount > 0
+                            ? `列筛选，已选 ${selectedColumnFilterCount} 项`
+                            : undefined,
+                        onSelect: () => requestMoreAction("column"),
+                      },
+                    ]
+                  : []),
+                {
+                  id: "display-options",
+                  label: "显示选项",
+                  icon: "columns",
+                  description: "列显隐、列顺序与列宽",
+                  onSelect: () => requestMoreAction("display"),
+                },
+                {
+                  id: "paste-domains",
+                  label: "按清单勾选",
+                  icon: "check",
+                  description: "粘贴或导入域名清单，批量勾选",
+                  onSelect: () => requestMoreAction("paste"),
+                },
+              ]}
             >
-              <Icon name="columns" size={15} /> 显示选项
-            </button>
-            <button
-              className="btn btn-secondary"
-              type="button"
-              title="粘贴或导入域名清单，批量勾选匹配域名"
-              onClick={() => setPasteOpen(true)}
-            >
-              <Icon name="check" size={15} /> 按清单勾选
-            </button>
-            <select
-              className="select mobile-sort"
-              aria-label="排序"
-              value={`${filters.sort}:${filters.order}`}
-              onChange={(event) => {
-                const [sort, order] = event.target.value.split(":");
-                updateParams({ sort, order, page: "1" });
-              }}
-            >
-              {[
-                ["name:asc", "域名 A→Z"],
-                ["name:desc", "域名 Z→A"],
-                ["expiresAt:asc", "到期最近"],
-                ["expiresAt:desc", "到期最远"],
-                ["status:asc", "状态"],
-                ["provider:asc", "注册商"],
-                ["updatedAt:desc", "最后同步（最近优先）"],
-                ["updatedAt:asc", "最后同步（最久优先）"],
-              ].map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <button
-              className="btn btn-secondary mobile-select-all"
-              type="button"
-              onClick={togglePage}
-            >
-              {selectedOnly ? "取消本页已选" : "选择本页全部域名"}
-            </button>
-            <div className="toolbar-spacer" />
-            <span className="toolbar-count">
-              {selectedOnly
-                ? `仅看已选 · ${viewTotal.toLocaleString("zh-CN")} 个`
-                : `共 ${total.toLocaleString("zh-CN")} 个域名`}
-            </span>
+              <div className="toolbar-sheet-section">
+                <span className="toolbar-sheet-section-label">列表视图</span>
+                <ViewModeToggle
+                  value={viewMode}
+                  onChange={(mode) => {
+                    setViewMode(mode);
+                    setMoreOpen(false);
+                  }}
+                  className="toolbar-sheet-view-switch"
+                />
+              </div>
+            </ToolbarMoreSheet>
           </div>
           {hasFilters || selectedOnly ? (
             <div className="chips-row" ref={conditionChipsRowRef}>
@@ -1615,7 +1670,73 @@ export function DomainsPage() {
               </button>
             </div>
           ) : null}
-          {isNarrow && fallbackFilterOpen ? (
+          {isNarrow && searchPanelOpen ? (
+            <FilterBottomSheet
+              id={DOMAIN_SEARCH_PANEL_ID}
+              title="搜索域名"
+              closeLabel="关闭搜索"
+              className="toolbar-sheet search-sheet"
+              initialFocusRef={searchInputRef}
+              onClose={closeSearchPanel}
+              footer={
+                <>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    disabled={!search}
+                    onClick={() => {
+                      setSearch("");
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    清除搜索
+                  </button>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    type="button"
+                    onClick={closeSearchPanel}
+                  >
+                    完成
+                  </button>
+                </>
+              }
+            >
+              <p className="toolbar-sheet-hint">
+                输入域名或 Unicode 名称，结果会随输入即时更新并保留为搜索条件。
+              </p>
+              <label className="search-field search-panel-field">
+                <span className="sr-only">搜索域名</span>
+                <Icon name="search" size={15} />
+                <input
+                  ref={searchInputRef}
+                  id={DOMAIN_SEARCH_INPUT_ID}
+                  type="search"
+                  placeholder="搜索域名或 Unicode 名称"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    closeSearchPanel();
+                  }}
+                />
+                {search ? (
+                  <button
+                    className="search-clear"
+                    type="button"
+                    aria-label="清除搜索"
+                    onClick={() => {
+                      setSearch("");
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    <Icon name="x" size={14} />
+                  </button>
+                ) : null}
+              </label>
+            </FilterBottomSheet>
+          ) : null}
+          {fallbackColumnFilterAvailable && fallbackFilterOpen ? (
             <FilterGroupTabsPanel
               label="筛选域名"
               groups={columnFilterGroups}
@@ -1630,7 +1751,7 @@ export function DomainsPage() {
           {filterOpen ? (
             <FilterConditionsPanel
               key={filterPanelVersion}
-              anchorRef={filterTriggerRef}
+              anchorRef={moreTriggerRef}
               spec={domainFilterPanelSpec}
               panelId={DOMAIN_CONDITION_PANEL_ID}
               title="条件筛选"
@@ -1653,7 +1774,7 @@ export function DomainsPage() {
               prefs={prefs}
               columns={TABLE_COLUMNS}
               optionalColumns={OPTIONAL_COLUMNS}
-              anchorRef={displayTriggerRef}
+              anchorRef={moreTriggerRef}
               onClose={() => setDisplayOpen(false)}
             />
           ) : null}
