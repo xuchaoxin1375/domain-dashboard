@@ -79,7 +79,15 @@ function primaryLabelFor(
   return force ? `强制同步 ${selectedCount} 个账号` : `刷新 ${selectedCount} 个账号`;
 }
 
-export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SyncScopeDialog({
+  open,
+  onClose,
+  initialAccountIds,
+}: {
+  open: boolean;
+  onClose: () => void;
+  initialAccountIds?: readonly string[];
+}) {
   const accountsQuery = useAccounts();
   const settingsQuery = useSettings();
   const { run, starting, start } = useSyncRunContext();
@@ -89,6 +97,7 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     [accounts],
   );
   const liveIds = useMemo(() => liveAccounts.map((account) => account.id), [liveAccounts]);
+  const liveIdSet = useMemo(() => new Set(liveIds), [liveIds]);
   const pendingInitialSyncAccounts = useMemo(
     () => selectAccountsPendingInitialSync(liveAccounts),
     [liveAccounts],
@@ -153,9 +162,10 @@ export function SyncScopeDialog({ open, onClose }: { open: boolean; onClose: () 
     }
     if (!initializedRef.current && liveIds.length > 0) {
       initializedRef.current = true;
-      setSelectedIds(new Set(liveIds));
+      const presetIds = (initialAccountIds ?? []).filter((id) => liveIdSet.has(id));
+      setSelectedIds(presetIds.length > 0 ? new Set(presetIds) : new Set(liveIds));
     }
-  }, [open, liveIds]);
+  }, [open, liveIds, liveIdSet, initialAccountIds]);
 
   useEffect(() => {
     if (onlySelected && selectedIds.size === 0) setOnlySelected(false);

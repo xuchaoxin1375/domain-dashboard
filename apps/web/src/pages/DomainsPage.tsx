@@ -1361,12 +1361,18 @@ export function DomainsPage() {
       <div className="table-toolbar-dock" ref={stickyDockRef}>
         <div className="toolbar-card">
           <div className="toolbar">
-            <label className="bucket-select">
-              <span className="sr-only">域名分类</span>
+            <label
+              className="bucket-select"
+              title="分类数量按唯一域名去重统计；下方列表仍按账号域名记录展示"
+            >
+              <span className="sr-only" id="domain-bucket-count-note">
+                域名分类；分类数量按唯一域名去重统计，下方列表仍按账号域名记录展示
+              </span>
               <select
                 className="select"
                 aria-label="域名分类"
-                title="切换域名分类"
+                aria-describedby="domain-bucket-count-note"
+                title="分类数量按唯一域名去重统计；下方列表仍按账号域名记录展示"
                 value={effectiveBucket}
                 onChange={(event) => {
                   const next = event.target.value as DomainBucketFilter;

@@ -573,37 +573,34 @@ export function countDomainsByAccount(database: AppDatabase): Map<string, number
   return new Map(rows.map((row) => [row.accountId, row.value]));
 }
 
-export function countDomainBuckets(
-  database: AppDatabase,
-  ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database),
-): StatsSummary["buckets"] {
-  const rows = database.db
-    .select({
-      statusNorm: domains.statusNorm,
-      accountStatus: providerAccounts.status,
-      lastErrorCode: providerAccounts.lastErrorCode,
-    })
-    .from(domains)
-    .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id))
-    .all();
-  const buckets = { active: 0, accountBlocked: 0, stopped: 0, total: rows.length };
-  for (const row of rows) {
-    const accountBlocked = row.accountStatus === "error" && row.lastErrorCode === "PROVIDER_AUTH";
-    const stopped = row.statusNorm === "suspended";
-    if (accountBlocked) buckets.accountBlocked += 1;
-    else buckets.active += 1;
-    if (stopped && (!ignoreAuthFailedAccounts || !accountBlocked)) buckets.stopped += 1;
-  }
-  return buckets;
-}
+type StatsSourceRow = {
+  id: string;
+  accountId: string;
+  accountLabel: string;
+  accountStatus: string;
+  accountLastErrorCode: string | null;
+  provider: string;
+  name: string;
+  tld: string;
+  statusNorm: string;
+  expiresAt: Date | null;
+  autoRenew: boolean;
+  flagsJson: string;
+  locked: boolean;
+  privacy: boolean;
+  lastSyncedAt: Date;
+};
 
-export function getStats(database: AppDatabase, query: DomainListQuery): StatsSummary {
-  const ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database);
-  const where = domainWhere(query, ignoreAuthFailedAccounts);
+function readStatsSourceRows(database: AppDatabase, where?: SQL): StatsSourceRow[] {
   const base = database.db
     .select({
-      provider: domains.providerId,
+      id: domains.id,
       accountId: domains.accountId,
+      accountLabel: providerAccounts.label,
+      accountStatus: providerAccounts.status,
+      accountLastErrorCode: providerAccounts.lastErrorCode,
+      provider: domains.providerId,
+      name: domains.name,
       tld: domains.tld,
       statusNorm: domains.statusNorm,
       expiresAt: domains.expiresAt,
@@ -615,7 +612,118 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
     })
     .from(domains)
     .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id));
-  const rows = (where ? base.where(where) : base).all();
+  return (where ? base.where(where) : base).all();
+}
+
+function dedupDomainKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+function isStatsRowBlocked(row: StatsSourceRow): boolean {
+  return row.accountStatus === "error" && row.accountLastErrorCode === "PROVIDER_AUTH";
+}
+
+const ACCOUNT_STATUS_SORT_RANK: Record<string, number> = {
+  connected: 0,
+  error: 1,
+  unknown: 2,
+};
+
+function compareStatsSourceRows(left: StatsSourceRow, right: StatsSourceRow): number {
+  const blockedDiff = Number(isStatsRowBlocked(left)) - Number(isStatsRowBlocked(right));
+  if (blockedDiff !== 0) return blockedDiff;
+  const statusDiff =
+    (ACCOUNT_STATUS_SORT_RANK[left.accountStatus] ?? 3) -
+    (ACCOUNT_STATUS_SORT_RANK[right.accountStatus] ?? 3);
+  if (statusDiff !== 0) return statusDiff;
+  const syncDiff = right.lastSyncedAt.getTime() - left.lastSyncedAt.getTime();
+  if (syncDiff !== 0) return syncDiff;
+  const labelDiff = left.accountLabel.localeCompare(right.accountLabel, "zh-CN", {
+    numeric: true,
+    sensitivity: "base",
+  });
+  if (labelDiff !== 0) return labelDiff;
+  const accountDiff = left.accountId.localeCompare(right.accountId);
+  if (accountDiff !== 0) return accountDiff;
+  return left.id.localeCompare(right.id);
+}
+
+function dedupeStatsSourceRows(rows: readonly StatsSourceRow[]): {
+  rows: StatsSourceRow[];
+  duplicateDomains: number;
+  duplicateAccountIds: string[];
+} {
+  const byKey = new Map<
+    string,
+    { row: StatsSourceRow; recordCount: number; accountIds: Set<string> }
+  >();
+  for (const row of rows) {
+    const key = dedupDomainKey(row.name);
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, { row, recordCount: 1, accountIds: new Set([row.accountId]) });
+      continue;
+    }
+    existing.recordCount += 1;
+    existing.accountIds.add(row.accountId);
+    if (compareStatsSourceRows(row, existing.row) < 0) existing.row = row;
+  }
+  const deduped: StatsSourceRow[] = [];
+  let duplicateDomains = 0;
+  const duplicateAccounts = new Set<string>();
+  for (const entry of byKey.values()) {
+    deduped.push(entry.row);
+    if (entry.recordCount >= 2) {
+      duplicateDomains += 1;
+      for (const accountId of entry.accountIds) duplicateAccounts.add(accountId);
+    }
+  }
+  return {
+    rows: deduped,
+    duplicateDomains,
+    duplicateAccountIds: [...duplicateAccounts].sort(),
+  };
+}
+
+function summarizeGlobalDedup(
+  rows: readonly StatsSourceRow[],
+  ignoreAuthFailedAccounts: boolean,
+): {
+  buckets: StatsSummary["buckets"];
+  duplicateDomains: number;
+  duplicateAccountIds: string[];
+} {
+  const deduped = dedupeStatsSourceRows(rows);
+  const buckets = { active: 0, accountBlocked: 0, stopped: 0, total: deduped.rows.length };
+  for (const row of deduped.rows) {
+    const accountBlocked = isStatsRowBlocked(row);
+    if (accountBlocked) buckets.accountBlocked += 1;
+    else buckets.active += 1;
+    if (row.statusNorm === "suspended" && (!ignoreAuthFailedAccounts || !accountBlocked)) {
+      buckets.stopped += 1;
+    }
+  }
+  return {
+    buckets,
+    duplicateDomains: deduped.duplicateDomains,
+    duplicateAccountIds: deduped.duplicateAccountIds,
+  };
+}
+
+export function countDomainBuckets(
+  database: AppDatabase,
+  ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database),
+): StatsSummary["buckets"] {
+  return summarizeGlobalDedup(readStatsSourceRows(database), ignoreAuthFailedAccounts).buckets;
+}
+
+export function getStats(database: AppDatabase, query: DomainListQuery): StatsSummary {
+  const ignoreAuthFailedAccounts = readIgnoreAuthFailedAccounts(database);
+  const where = domainWhere(query, ignoreAuthFailedAccounts);
+  const allRows = readStatsSourceRows(database);
+  const globalDedup = summarizeGlobalDedup(allRows, ignoreAuthFailedAccounts);
+  const matchedRows = where ? readStatsSourceRows(database, where) : allRows;
+  const rows = dedupeStatsSourceRows(matchedRows).rows;
 
   const accounts = database.db
     .select({ id: providerAccounts.id, label: providerAccounts.label })
@@ -642,6 +750,10 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
   let latestSyncedAt: Date | null = null;
   const now = Date.now();
 
+  for (const row of matchedRows) {
+    if (!latestSyncedAt || row.lastSyncedAt > latestSyncedAt) latestSyncedAt = row.lastSyncedAt;
+  }
+
   for (const row of rows) {
     statusCounts.set(row.statusNorm, (statusCounts.get(row.statusNorm) ?? 0) + 1);
     providerCounts.set(row.provider, (providerCounts.get(row.provider) ?? 0) + 1);
@@ -652,7 +764,6 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
       autoRenewOff += 1;
     if (PROVIDER_LOCK_KNOWN[providerKey] && !row.locked) lockOff += 1;
     if (!row.privacy) privacyOff += 1;
-    if (!latestSyncedAt || row.lastSyncedAt > latestSyncedAt) latestSyncedAt = row.lastSyncedAt;
 
     if (!row.expiresAt) buckets.unknown += 1;
     else {
@@ -690,7 +801,9 @@ export function getStats(database: AppDatabase, query: DomainListQuery): StatsSu
     autoRenewOff,
     lockOff,
     privacyOff,
-    buckets: countDomainBuckets(database, ignoreAuthFailedAccounts),
+    buckets: globalDedup.buckets,
+    duplicateDomains: globalDedup.duplicateDomains,
+    duplicateAccountIds: globalDedup.duplicateAccountIds,
     byProvider: [...providerCounts.entries()].map(([provider, value]) => ({
       provider: provider as StatsSummary["byProvider"][number]["provider"],
       count: value,

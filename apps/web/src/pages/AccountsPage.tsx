@@ -32,6 +32,7 @@ import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
 import { Chip } from "../components/Chip.js";
 import { Dialog } from "../components/Dialog.js";
 import { DisplayPanel } from "../components/DisplayPanel.js";
+import { DuplicateDomainsBanner } from "../components/DuplicateDomainsBanner.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { NamesiloBillingDialog } from "../components/NamesiloBillingDialog.js";
@@ -1117,6 +1118,8 @@ export function AccountsPage() {
 
       <SyncRunPanel />
 
+      <DuplicateDomainsBanner />
+
       <PendingInitialSyncBanner />
 
       <div className="summary-strip">
@@ -1124,13 +1127,13 @@ export function AccountsPage() {
           <strong>{accounts.length}</strong> 个账号
         </div>
         <div className="summary-item">
-          <strong>{buckets.active.toLocaleString("zh-CN")}</strong> 活跃账号域名
+          <strong>{buckets.active.toLocaleString("zh-CN")}</strong> 活跃账号域名（去重）
         </div>
         <div className="summary-item">
-          <strong>{buckets.accountBlocked.toLocaleString("zh-CN")}</strong> 账号认证失败
+          <strong>{buckets.accountBlocked.toLocaleString("zh-CN")}</strong> 账号认证失败（去重）
         </div>
         <div className="summary-item">
-          <strong>{buckets.stopped.toLocaleString("zh-CN")}</strong> 被停止解析
+          <strong>{buckets.stopped.toLocaleString("zh-CN")}</strong> 被停止解析（去重）
         </div>
         <div className="summary-item">
           <strong>{healthy}</strong> 正常连接

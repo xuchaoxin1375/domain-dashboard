@@ -412,6 +412,8 @@ interface StatsSummary {
     stopped: number;
     total: number;
   };
+  duplicateDomains: number;
+  duplicateAccountIds: string[];
   byProvider: Array<{ provider: ProviderId; count: number }>;
   byAccount: Array<{ accountId: string; label: string; count: number }>;
   byTld: Array<{ tld: string; count: number }>;
@@ -429,7 +431,7 @@ interface StatsSummary {
 }
 ```
 
-统计接受与域名列表相同的筛选参数，`bucket` 省略时按设置 `domains.ignoreAuthFailedAccounts` 解析默认口径(开启为 `active`，关闭为 `all`)，显式传值时按该分类过滤；`total`、状态计数、到期分布、注册商/账号/TLD 分布、最近同步时间等按有效口径与筛选条件计算。`buckets` 始终为全库口径，不随筛选或 `bucket` 变化：`active` 为非认证失败账号全部域名、`accountBlocked` 为认证失败账号全部域名、`total` 为全库域名总数；`active + accountBlocked = total`；`stopped` 为当前默认口径内 `suspended` 域名数(忽略开启时仅非认证失败账号，关闭时为全部账号)，是当前口径子集，不能与前两项直接相加。
+统计接受与域名列表相同的筛选参数，`bucket` 省略时按设置 `domains.ignoreAuthFailedAccounts` 解析默认口径(开启为 `active`，关闭为 `all`)，显式传值时按该分类过滤。`total`、状态计数、到期分布、注册商/账号/TLD 分布与最近同步时间等按有效口径与筛选条件计算；2026-12-26 起（SPEC-0046）顶层统计在匹配记录内按 `lower(trim(name))` 去重，再按代表记录规则（非认证失败账号 → 账号连接状态 `connected`/`error`/`unknown` → 域名 `lastSyncedAt` 最新 → 账号标签 `localeCompare("zh-CN")` → 账号 ID → 记录 ID）计算唯一域名，`latestSyncedAt` 仍取匹配原始记录的最大 `lastSyncedAt`；域名列表、`/domains/facets`、域名导出、域名匹配与 NS 候选仍保持账号域名记录口径，不因统计去重而改变。`buckets` 始终为全库唯一域名口径，不随筛选或 `bucket` 变化：`active` 为全局代表记录属于非认证失败账号的唯一域名数、`accountBlocked` 为全局代表记录属于认证失败账号的唯一域名数、`total` 为全库唯一域名数；`active + accountBlocked = total`；`stopped` 为全局代表记录 `suspended` 的唯一域名数(忽略开启时仅非认证失败账号，关闭时为全部账号)，是当前口径子集，不能与前两项直接相加。`duplicateDomains` 为全库去重键对应账号域名记录数 ≥2 的唯一域名数，`duplicateAccountIds` 为至少拥有一条重复分组记录的本地账号 ID 去重升序数组；二者同为全库口径，不随查询筛选、`bucket` 或忽略设置变化。账号表 `domainCount` 与账号下钻亦保持各账号记录数。详见 [域名去重统计与重复域名 KPI 设计](domain-dedup-stats.md)。
 
 ## 认证
 
@@ -1489,7 +1491,7 @@ interface OpenproviderBillingList<T> {
 
 ### `GET /stats/summary`
 
-接受与 `GET /domains` 相同的筛选参数（含多值重复键与 `condition`/`match`；忽略分页与排序）。响应：`StatsSummary`。
+接受与 `GET /domains` 相同的筛选参数（含多值重复键与 `condition`/`match`；忽略分页与排序）。响应：`StatsSummary`。顶层统计与 `buckets`/`duplicateDomains`/`duplicateAccountIds` 的去重口径见上方 `StatsSummary` 说明；域名列表与导出仍按账号域名记录返回。
 
 ### `GET /export/domains.csv`
 

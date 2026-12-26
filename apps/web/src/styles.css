@@ -1511,7 +1511,7 @@ body.sidebar-collapsed .main {
 
 .stat-band {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
   background: var(--c-border);
@@ -1537,8 +1537,12 @@ body.sidebar-collapsed .main {
   transition: background var(--dur-fast) linear;
 }
 
-.stat-cell:hover {
+.stat-cell:not(.stat-cell-static):hover {
   background: var(--c-surface-2);
+}
+
+.stat-cell-static {
+  cursor: default;
 }
 
 .stat-cell:focus-visible {
@@ -1562,7 +1566,7 @@ body.sidebar-collapsed .main {
   transition: color var(--dur-fast) linear;
 }
 
-.stat-cell:hover .stat-go {
+.stat-cell:not(.stat-cell-static):hover .stat-go {
   color: var(--c-primary-text);
 }
 
@@ -8357,6 +8361,10 @@ dialog.modal.modal-import {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .stat-band > .stat-cell:last-child:nth-child(5) {
+    grid-column: 1 / -1;
+  }
+
   .stat-cell {
     padding: 12px;
   }
@@ -8733,7 +8741,9 @@ body.sidebar-collapsed .table-card .bulk-bar {
 
 .pending-sync {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+  min-width: 0;
   margin-bottom: 16px;
 }
 
@@ -8744,6 +8754,7 @@ body.sidebar-collapsed .table-card .bulk-bar {
 .pending-sync-notice {
   align-items: flex-start;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .pending-sync-copy {

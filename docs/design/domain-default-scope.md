@@ -91,7 +91,7 @@
   - `stopped`：当前默认口径内 `suspended` 域名数(忽略开启为 0，关闭为 37)；
   - `total`：全库域名总数；
   - 满足 `active + accountBlocked = total`；`stopped` 是当前口径的子集，不能与前两项直接相加。
-- `StatsSummary.total`、状态计数、到期分布、注册商/账号/TLD 分布、最近同步时间按默认口径或显式 `bucket` 与筛选条件计算；`buckets` 始终为全库口径(其中 `stopped` 跟随默认口径范围)。
+- `StatsSummary.total`、状态计数、到期分布、注册商/账号/TLD 分布、最近同步时间按默认口径或显式 `bucket` 与筛选条件计算；`buckets` 始终为全库口径(其中 `stopped` 跟随默认口径范围)。2026-12-26 起（[SPEC-0046](../specs/0046-domain-dedup-stats.md)）`StatsSummary` 顶层统计与 `buckets` 改为按唯一域名去重口径，并新增 `duplicateDomains`/`duplicateAccountIds` 全库 KPI；域名列表、facet、导出、域名匹配与 NS 候选仍保持账号域名记录口径，默认口径的“忽略认证失败账号”设置继续作用于上述统计与列表范围。
 - `scope=selected` 的按 ID 导出与域名匹配接口不受默认口径影响；`scope=filtered` 按默认口径或显式分类导出。
 - NS 向导候选列表省略 `bucket` 使用默认口径；显式传入的域名 ID 仍通过 ID 匹配与预览，不受候选默认口径限制。
 

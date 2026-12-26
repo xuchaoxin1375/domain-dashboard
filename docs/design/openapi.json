@@ -8063,6 +8063,19 @@
                       ],
                       "additionalProperties": false
                     },
+                    "duplicateDomains": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "duplicateAccountIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
                     "byProvider": {
                       "type": "array",
                       "items": {
@@ -8226,6 +8239,8 @@
                     "lockOff",
                     "privacyOff",
                     "buckets",
+                    "duplicateDomains",
+                    "duplicateAccountIds",
                     "byProvider",
                     "byAccount",
                     "byTld",

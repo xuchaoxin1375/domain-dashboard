@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useAccounts, useDomains, useSettings, useStats } from "../api/queries.js";
 import { AccountStatusBadge } from "../components/AccountStatusBadge.js";
+import { DuplicateDomainsBanner } from "../components/DuplicateDomainsBanner.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
@@ -233,7 +234,7 @@ export function DashboardPage() {
     <>
       <PageHeader
         title="概览"
-        description="本地 SQLite 中的域名资产、状态与名称服务器配置；全量刷新只拉取最新列表，不修改 DNS 或名称服务器。"
+        description="本地 SQLite 中的域名资产与账号分布；KPI 按唯一域名去重统计，重复域名取活跃账号与较新同步记录，全量刷新不修改 DNS 或名称服务器。"
         actions={
           <>
             <SyncFreshnessControl disabled={!hasLiveAccounts} />
@@ -253,6 +254,7 @@ export function DashboardPage() {
       />
 
       <SyncRunPanel />
+      <DuplicateDomainsBanner />
       <PendingInitialSyncBanner />
 
       <div className="overview-stack">
@@ -295,6 +297,19 @@ export function DashboardPage() {
             <span className="stat-value">{domainBuckets.total.toLocaleString("zh-CN")}</span>
             <Icon name="chevronRight" size={14} className="stat-go" />
           </button>
+          <div
+            className="stat-cell stat-cell-static"
+            title="按唯一域名去重后，出现在 2 个及以上账号下的域名数量（全库口径，不随筛选变化）"
+          >
+            <span className="stat-label">重复域名</span>
+            <span className="stat-go" aria-hidden="true">
+              <Icon name="info" size={14} />
+            </span>
+            <span className="stat-value">{stats.duplicateDomains.toLocaleString("zh-CN")}</span>
+            <span className="sr-only">
+              按唯一域名去重后，出现在 2 个及以上账号下的域名数量，全库口径，不随筛选变化
+            </span>
+          </div>
         </section>
 
         <section className="card">
@@ -372,8 +387,8 @@ export function DashboardPage() {
                 <h2 className="card-title">到期分布</h2>
                 <p className="card-subtitle">
                   {ignoreAuthFailedAccounts
-                    ? "按到期时间分组，仅统计活跃账号域名（已忽略账号认证失败账号）；未知不并入正常"
-                    : "按到期时间分组，统计全部本地域名；未知不并入正常"}
+                    ? "按唯一域名去重统计活跃账号域名（已忽略认证失败账号）；重复域名取活跃账号与最近同步记录，未知不并入正常"
+                    : "按唯一域名去重统计全部本地域名；重复域名取活跃账号与最近同步记录，未知不并入正常"}
                 </p>
               </div>
               <button
@@ -419,8 +434,8 @@ export function DashboardPage() {
                 <h2 className="card-title">注册商分布</h2>
                 <p className="card-subtitle">
                   {ignoreAuthFailedAccounts
-                    ? "按活跃账号域名统计，不含账号认证失败账号"
-                    : "按全部本地域名统计"}
+                    ? "按唯一域名去重统计，不含账号认证失败账号"
+                    : "按唯一域名去重统计全部本地域名"}
                 </p>
               </div>
             </div>

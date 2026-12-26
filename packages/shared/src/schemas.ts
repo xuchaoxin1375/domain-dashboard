@@ -356,6 +356,8 @@ export const statsSummarySchema = z.object({
     stopped: z.number().int().nonnegative(),
     total: z.number().int().nonnegative(),
   }),
+  duplicateDomains: z.number().int().nonnegative(),
+  duplicateAccountIds: z.array(id),
   byProvider: z.array(
     z.object({ provider: z.enum(PROVIDERS), count: z.number().int().nonnegative() }),
   ),
