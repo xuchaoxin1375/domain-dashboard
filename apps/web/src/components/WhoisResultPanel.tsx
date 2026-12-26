@@ -9,6 +9,7 @@ import {
 } from "../lib/filter-values.js";
 import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
+import { invertSelectionIds } from "../lib/selection.js";
 import { WHOIS_OPTIONAL_COLUMNS, WHOIS_RESULT_COLUMNS } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
@@ -366,6 +367,11 @@ export function WhoisResultPanel({
     });
   }
 
+  function invertPageSelection() {
+    if (actionPending || pageDomains.length === 0) return;
+    setSelectedDomains((current) => invertSelectionIds(current, pageDomains));
+  }
+
   function selectCurrentFiltered() {
     if (actionPending) return;
     setSelectedDomains(new Set(filteredItems.map((item) => item.domain)));
@@ -443,6 +449,12 @@ export function WhoisResultPanel({
       : retrying
         ? "正在重试…"
         : undefined;
+  const invertDisabled = actionPending || pageDomains.length === 0;
+  const invertTitle = actionPending
+    ? "正在处理所选结果"
+    : pageDomains.length === 0
+      ? "当前页没有可选择的域名"
+      : `切换当前页 ${pageDomains.length} 个域名的勾选状态，其他页与筛选外已选保持不变`;
 
   const cardStyle = {
     "--sticky-footer-height": `${stickyFooterHeight}px`,
@@ -462,6 +474,15 @@ export function WhoisResultPanel({
       <div className="bulk-bar" role="status">
         <span className="bulk-count">{bulkCountText}</span>
         <div className="bulk-actions">
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            disabled={invertDisabled}
+            title={invertTitle}
+            onClick={invertPageSelection}
+          >
+            <Icon name="swap" size={13} /> 反选当前页（{pageDomains.length}）
+          </button>
           <button
             className="btn btn-secondary btn-sm"
             type="button"

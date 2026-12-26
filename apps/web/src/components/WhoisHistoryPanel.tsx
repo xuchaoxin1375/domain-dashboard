@@ -20,6 +20,7 @@ import {
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
+import { invertSelectionIds } from "../lib/selection.js";
 import { useWhoisResultTablePrefs } from "../lib/table-prefs.js";
 import { Dialog } from "./Dialog.js";
 import { EmptyState } from "./EmptyState.js";
@@ -169,6 +170,11 @@ export function WhoisHistoryPanel({
       }
       return next;
     });
+  }
+
+  function invertPageSelection() {
+    if (deleting || pageIds.length === 0) return;
+    setSelectedIds((current) => invertSelectionIds(current, pageIds));
   }
 
   function openDetail(id: string) {
@@ -413,6 +419,21 @@ export function WhoisHistoryPanel({
         <div className="bulk-bar" role="status">
           <span className="bulk-count">已选 {selectedCount} 条</span>
           <div className="bulk-actions">
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={deleting || pageIds.length === 0}
+              title={
+                deleting
+                  ? "正在处理所选记录"
+                  : pageIds.length === 0
+                    ? "当前页没有可选择的历史记录"
+                    : `切换当前页 ${pageIds.length} 条历史记录的勾选状态，其他页与筛选外已选保持不变`
+              }
+              onClick={invertPageSelection}
+            >
+              <Icon name="swap" size={13} /> 反选当前页（{pageIds.length}）
+            </button>
             <button
               className="btn btn-secondary btn-sm"
               type="button"

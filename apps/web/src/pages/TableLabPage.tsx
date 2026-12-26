@@ -15,6 +15,7 @@ import {
   ResizableColgroup,
 } from "../components/table/TableParts.js";
 import { Icon } from "../lib/icons.js";
+import { invertSelectionIds } from "../lib/selection.js";
 import { clampColumnWidth, defaultColumnWidths, tableMinWidth } from "../lib/table-geometry.js";
 import "./table-lab.css";
 
@@ -1244,6 +1245,16 @@ export function TableLabPage() {
     });
   }
 
+  function invertPageSelection() {
+    if (eligible.length === 0) return;
+    setSelected((current) =>
+      invertSelectionIds(
+        current,
+        eligible.map((row) => row.id),
+      ),
+    );
+  }
+
   function toggleRow(id: string) {
     setSelected((current) => {
       const next = new Set(current);
@@ -1438,6 +1449,19 @@ export function TableLabPage() {
                 <span className="lab-muted"> · 本页 {eligible.length} 条可选；只读行已禁用</span>
               </div>
               <div className="lab-bulk-actions">
+                <button
+                  type="button"
+                  className="lab-link"
+                  disabled={eligible.length === 0}
+                  title={
+                    eligible.length === 0
+                      ? "当前页没有可选择的域名"
+                      : `切换当前页 ${eligible.length} 个域名的勾选状态，其他页已选保持不变`
+                  }
+                  onClick={invertPageSelection}
+                >
+                  反选当前页（{eligible.length}）
+                </button>
                 <button type="button" className="lab-link" onClick={() => setSelected(new Set())}>
                   清除选择
                 </button>

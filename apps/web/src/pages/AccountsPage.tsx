@@ -114,6 +114,7 @@ import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-
 import { supportsNamesiloBilling } from "../lib/namesilo-billing.js";
 import { supportsOpenproviderBilling } from "../lib/openprovider-billing.js";
 import type { PopoverWidthConfig } from "../lib/popover-width.js";
+import { invertSelectionIds } from "../lib/selection.js";
 import {
   accountSkipPreview,
   buildSyncScopeRequest,
@@ -789,6 +790,12 @@ export function AccountsPage() {
     setBulkError(null);
   }
 
+  function invertPageSelection() {
+    if (pageIds.length === 0) return;
+    setSelectedIds((current) => invertSelectionIds(current, pageIds));
+    setBulkError(null);
+  }
+
   function toggleAccountSelected(accountId: string) {
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -1081,6 +1088,19 @@ export function AccountsPage() {
             onClick={() => void updateSelectedPaused(false)}
           >
             恢复全量刷新（{selectedLiveCount}）
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            disabled={pageIds.length === 0}
+            title={
+              pageIds.length === 0
+                ? "当前页没有可选择的账号"
+                : `切换当前页 ${pageIds.length} 个账号的勾选状态，其他页与筛选外已选保持不变`
+            }
+            onClick={invertPageSelection}
+          >
+            <Icon name="swap" size={12} /> 反选当前页（{pageIds.length}）
           </button>
           <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
             <Icon name="x" size={12} /> 清除选择

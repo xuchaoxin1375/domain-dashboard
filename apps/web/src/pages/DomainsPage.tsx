@@ -102,6 +102,7 @@ import {
   pendingRegistrySnapshotDomainIds,
 } from "../lib/registry-domain.js";
 import { deriveRegistryReferenceCandidate } from "../lib/registry-reference.js";
+import { invertSelectionIds } from "../lib/selection.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
@@ -643,6 +644,21 @@ export function DomainsPage() {
     });
   }
 
+  function invertPageSelection() {
+    const eligible = pageItems;
+    if (eligible.length === 0) return;
+    const ids = eligible.map((domain) => domain.id);
+    setSelected((current) => invertSelectionIds(current, ids));
+    setSelectedDetails((current) => {
+      const next = new Map(current);
+      for (const domain of eligible) {
+        if (next.has(domain.id)) next.delete(domain.id);
+        else next.set(domain.id, domain);
+      }
+      return next;
+    });
+  }
+
   function applyPastedDomains(
     domains: DomainSummary[],
     { replaceExisting }: { replaceExisting: boolean },
@@ -1097,6 +1113,19 @@ export function DomainsPage() {
           >
             <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
             {selectedOnly ? "退出已选视图" : "仅看已选"}
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            disabled={pageItems.length === 0}
+            title={
+              pageItems.length === 0
+                ? "当前页没有可选择的域名"
+                : `切换当前页 ${pageItems.length} 个域名的勾选状态，其他页与筛选外已选保持不变`
+            }
+            onClick={invertPageSelection}
+          >
+            <Icon name="swap" size={12} /> 反选当前页（{pageItems.length}）
           </button>
           <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
             <Icon name="x" size={12} /> 清除选择
