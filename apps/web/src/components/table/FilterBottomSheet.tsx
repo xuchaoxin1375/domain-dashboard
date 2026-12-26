@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { Icon } from "../../lib/icons.js";
 
 export type FilterSheetCloseReason = "close" | "escape" | "outside";
@@ -16,6 +16,8 @@ export function FilterBottomSheet({
   footer,
   onClose,
   onEscapeRequest,
+  closing = false,
+  onExited,
   children,
 }: {
   id?: string;
@@ -26,19 +28,25 @@ export function FilterBottomSheet({
   footer?: ReactNode;
   onClose: (reason: FilterSheetCloseReason) => void;
   onEscapeRequest?: () => boolean;
+  closing?: boolean;
+  onExited?: () => void;
   children: ReactNode;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const escapeHandledRef = useRef(false);
+  const closingRef = useRef(closing);
+  closingRef.current = closing;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const onEscapeRequestRef = useRef(onEscapeRequest);
   onEscapeRequestRef.current = onEscapeRequest;
+  const onExitedRef = useRef(onExited);
+  onExitedRef.current = onExited;
 
   function requestEscapeClose() {
-    if (escapeHandledRef.current) return;
+    if (closingRef.current || escapeHandledRef.current) return;
     escapeHandledRef.current = true;
     window.setTimeout(() => {
       escapeHandledRef.current = false;
@@ -46,6 +54,28 @@ export function FilterBottomSheet({
     if (onEscapeRequestRef.current?.()) return;
     onCloseRef.current("escape");
   }
+
+  useLayoutEffect(() => {
+    if (!closing) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      onExitedRef.current?.();
+    };
+    const handleAnimationEnd = (event: AnimationEvent) => {
+      if (event.target !== dialog) return;
+      if (event.animationName === "filter-sheet-down") finish();
+    };
+    dialog.addEventListener("animationend", handleAnimationEnd);
+    const timer = window.setTimeout(finish, 240);
+    return () => {
+      window.clearTimeout(timer);
+      dialog.removeEventListener("animationend", handleAnimationEnd);
+    };
+  }, [closing]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -69,6 +99,7 @@ export function FilterBottomSheet({
       ref={dialogRef}
       id={id}
       className={className ? `filter-sheet ${className}` : "filter-sheet"}
+      data-state={closing ? "closing" : "open"}
       aria-labelledby={titleId}
       aria-modal="true"
       tabIndex={-1}
@@ -82,7 +113,7 @@ export function FilterBottomSheet({
         requestEscapeClose();
       }}
       onClick={(event) => {
-        if (event.target !== event.currentTarget) return;
+        if (closingRef.current || event.target !== event.currentTarget) return;
         const rect = event.currentTarget.getBoundingClientRect();
         if (
           event.clientX < rect.left ||
@@ -104,7 +135,9 @@ export function FilterBottomSheet({
           type="button"
           aria-label={closeLabel}
           title={closeLabel}
-          onClick={() => onCloseRef.current("close")}
+          onClick={() => {
+            if (!closingRef.current) onCloseRef.current("close");
+          }}
         >
           <Icon name="x" size={17} />
         </button>

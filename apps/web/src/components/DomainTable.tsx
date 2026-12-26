@@ -11,6 +11,13 @@ import {
   type Ref,
   useState,
 } from "react";
+import type { CardDisplayMode } from "../lib/card-display-mode.js";
+import {
+  buildDomainCardFields,
+  DETAILED_DOMAIN_CARD_FIELD_KEYS,
+  type DomainCardFieldKey,
+  expiryRelative,
+} from "../lib/domain-card-fields.js";
 import {
   type DomainColumnFilterKey,
   getDomainColumnFilter,
@@ -29,12 +36,12 @@ import { tableMinWidth } from "../lib/table-geometry.js";
 import {
   type ColumnConfig,
   type ColumnKey,
-  type OptionalColumnKey,
   TABLE_COLUMNS,
   type TablePrefsController,
 } from "../lib/table-prefs.js";
 import type { ListViewMode } from "../lib/view-mode.js";
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
+import { DomainCardMorePanel } from "./DomainCardMorePanel.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 import { StatusHelpButton } from "./StatusHelpButton.js";
@@ -45,17 +52,6 @@ import { type ColumnOrderDragController, useColumnOrderDrag } from "./table/useC
 
 const SELECT_COLUMN_WIDTH = 44;
 const ACTIONS_COLUMN_WIDTH = 76;
-
-const CARD_SORT_OPTIONS: ReadonlyArray<readonly [string, string]> = [
-  ["name:asc", "域名 A→Z"],
-  ["name:desc", "域名 Z→A"],
-  ["expiresAt:asc", "到期最近"],
-  ["expiresAt:desc", "到期最远"],
-  ["status:asc", "状态"],
-  ["provider:asc", "注册商"],
-  ["updatedAt:desc", "最后同步（最近优先）"],
-  ["updatedAt:asc", "最后同步（最久优先）"],
-];
 
 interface HeaderFilterProps {
   activeFilterColumn?: DomainColumnFilterKey | null;
@@ -225,14 +221,6 @@ function expiryClass(expiresAt: string | null): string {
   return days === null ? "" : days < 0 ? "urgent" : days <= 14 ? "soon" : "";
 }
 
-function expiryRelative(expiresAt: string | null): string {
-  const days = daysUntil(expiresAt);
-  if (days === null) return "无到期数据";
-  if (days < 0) return `已过期 ${Math.abs(days)} 天`;
-  if (days === 0) return "今天到期";
-  return `${days} 天后`;
-}
-
 function BodyCell({
   column,
   domain,
@@ -396,12 +384,12 @@ export function DomainTable({
   order,
   selectAllLabel = "选择当前页全部域名",
   onSort,
-  onSortChange,
   onOpen,
   onToggleSelect,
   onTogglePage,
   onCopy,
   viewMode,
+  cardDisplayMode,
   rowContextMenu,
   activeFilterColumn,
   filterValueCounts,
@@ -417,16 +405,16 @@ export function DomainTable({
   order: SortOrder;
   selectAllLabel?: string;
   onSort: (sort: DomainSort) => void;
-  onSortChange: (sort: DomainSort, order: SortOrder) => void;
   onOpen: (id: string) => void;
   onToggleSelect: (domain: DomainListItem) => void;
   onTogglePage: () => void;
   onCopy: (domain: DomainSummary) => void;
   viewMode: ListViewMode;
+  cardDisplayMode: CardDisplayMode;
   rowContextMenu?: (domain: DomainListItem) => RowContextMenuEntry[];
   scrollRef?: Ref<HTMLElement>;
 } & HeaderFilterProps) {
-  const [openCardId, setOpenCardId] = useState<string | null>(null);
+  const [moreDomainId, setMoreDomainId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     domain: DomainListItem;
     x: number;
@@ -489,93 +477,43 @@ export function DomainTable({
   }
 
   if (viewMode === "card") {
+    const detailed = cardDisplayMode === "detailed";
+    const compactDetailKeys: DomainCardFieldKey[] = [];
+    for (const key of prefs.prefs.columnOrder) {
+      if (
+        (key === "nameservers" ||
+          key === "autoRenew" ||
+          key === "locked" ||
+          key === "privacy" ||
+          key === "lastSync") &&
+        prefs.prefs.columns[key]
+      ) {
+        compactDetailKeys.push(key);
+      }
+    }
+    compactDetailKeys.push("rawStatus");
+    const hasCompactMoreFields = compactDetailKeys.some((key) => key !== "rawStatus");
+    const moreDomain = moreDomainId
+      ? (items.find((domain) => domain.id === moreDomainId) ?? null)
+      : null;
+    const moreFields = moreDomain ? buildDomainCardFields(moreDomain, compactDetailKeys) : [];
     return (
       <>
-        <div className="domain-cards-toolbar">
-          <span>域名状态 · 账号状态</span>
-          <StatusHelpButton label="查看判断标准" />
-        </div>
-        <div className="domain-cards-controls">
-          <select
-            className="select domain-card-sort"
-            aria-label="排序"
-            value={`${sort}:${order}`}
-            onChange={(event) => {
-              const [nextSort, nextOrder] = event.target.value.split(":");
-              if (!nextSort || !nextOrder) return;
-              onSortChange(nextSort as DomainSort, nextOrder as SortOrder);
-            }}
-          >
-            {CARD_SORT_OPTIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <button className="btn btn-secondary btn-sm" type="button" onClick={onTogglePage}>
-            {allSelected ? "取消本页已选" : "选择本页全部域名"}
-          </button>
-        </div>
-        <div className="domain-cards">
+        <div className="domain-cards" data-display-mode={cardDisplayMode}>
           {items.map((domain) => {
-            const open = openCardId === domain.id;
             const { base, suffix } = splitDomain(domain.name, domain.tld);
-            const expiryFallback = describeDomainListRegistryFallback(domain, "expiry");
-            const nameserverFallback = describeDomainListRegistryFallback(domain, "nameservers");
-            const lockFallback = describeDomainListRegistryFallback(domain, "locked");
-            const details: Array<{
-              label: string;
-              value: string;
-              className?: string;
-              title?: string;
-            }> = [];
-            for (const key of prefs.prefs.columnOrder) {
-              if (key === "account" || !prefs.prefs.columns[key as OptionalColumnKey]) continue;
-              if (key === "nameservers")
-                details.push({
-                  label: "名称服务器",
-                  value:
-                    nameserverFallback?.cardText ??
-                    (domain.nameservers.map((ns) => ns.host).join(", ") ||
-                      (domain.provider === "ultahost"
-                        ? "未知（Ultahost API 不返回）"
-                        : domain.provider === "wix"
-                          ? "未知（Wix 账号资产不返回当前名称服务器）"
-                          : "")),
-                  className: nameserverFallback ? "mono registry-fallback-text" : "mono",
-                  title: nameserverFallback?.title,
-                });
-              else if (key === "autoRenew")
-                details.push({
-                  label: "自动续费",
-                  value: domain.autoRenewKnown ? (domain.autoRenew ? "开启" : "关闭") : "—",
-                });
-              else if (key === "locked")
-                details.push({
-                  label: "转移锁",
-                  value:
-                    lockFallback?.cardText ??
-                    (PROVIDER_LOCK_KNOWN[domain.provider]
-                      ? domain.locked
-                        ? "已锁"
-                        : "未锁"
-                      : "—"),
-                  className: lockFallback ? "registry-fallback-text" : undefined,
-                  title: lockFallback?.title,
-                });
-              else if (key === "privacy")
-                details.push({ label: "隐私保护", value: domain.privacy ? "开启" : "关闭" });
-              else if (key === "lastSync")
-                details.push({
-                  label: "最后同步",
-                  value: `${relativeTime(domain.lastSyncedAt)} · ${formatDateTime(domain.lastSyncedAt)}`,
-                });
-            }
+            const summaryKeys: readonly DomainCardFieldKey[] = prefs.prefs.columns.account
+              ? ["expiry", "provider", "account"]
+              : ["expiry", "provider"];
+            const summaryFields = buildDomainCardFields(domain, summaryKeys);
+            const detailFields = detailed
+              ? buildDomainCardFields(domain, DETAILED_DOMAIN_CARD_FIELD_KEYS)
+              : [];
             return (
               <article
                 className="domain-card"
-                data-open={open}
                 data-active={domain.id === activeId}
+                data-display-mode={cardDisplayMode}
                 key={domain.id}
               >
                 <div className="domain-card-head">
@@ -612,33 +550,29 @@ export function DomainTable({
                         showScope
                       />
                     </div>
-                    <dl className="detail-pairs domain-card-fields">
-                      <div style={{ display: "contents" }}>
-                        <dt>到期</dt>
-                        <dd
-                          className={expiryFallback ? "registry-fallback-text" : undefined}
-                          title={expiryFallback?.title}
-                        >
-                          {expiryFallback
-                            ? expiryFallback.cardText
-                            : `${formatDateShort(domain.expiresAt)} · ${expiryRelative(domain.expiresAt)}`}
-                        </dd>
-                      </div>
-                      <div style={{ display: "contents" }}>
-                        <dt>注册商</dt>
-                        <dd>
-                          <ProviderBadge provider={domain.provider} />
-                        </dd>
-                      </div>
-                      {prefs.prefs.columns.account ? (
-                        <div style={{ display: "contents" }}>
-                          <dt>账号</dt>
-                          <dd className="truncate" title={domain.accountLabel}>
-                            {domain.accountLabel}
-                          </dd>
-                        </div>
-                      ) : null}
-                    </dl>
+                    {detailed ? null : (
+                      <dl className="detail-pairs domain-card-fields">
+                        {summaryFields.map((field) => (
+                          <div key={field.key} style={{ display: "contents" }}>
+                            <dt>{field.label}</dt>
+                            <dd
+                              className={
+                                [field.className, field.key === "account" ? "truncate" : null]
+                                  .filter(Boolean)
+                                  .join(" ") || undefined
+                              }
+                              title={field.key === "account" ? field.value : field.title}
+                            >
+                              {field.kind === "provider" ? (
+                                <ProviderBadge provider={domain.provider} />
+                              ) : (
+                                field.value
+                              )}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
                   </div>
                   <div className="table-actions">
                     <button
@@ -652,49 +586,69 @@ export function DomainTable({
                     </button>
                   </div>
                 </div>
-                <button
-                  className="domain-card-expand"
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => setOpenCardId(open ? null : domain.id)}
-                >
-                  <span>{details.length > 0 ? "更多字段与操作" : "原始状态与操作"}</span>
-                  <Icon name="chevronDown" size={14} />
-                </button>
-                <div className="domain-card-details">
-                  <dl className="detail-pairs">
-                    {details.map((detail) => (
-                      <div key={detail.label} style={{ display: "contents" }}>
-                        <dt>{detail.label}</dt>
-                        <dd className={detail.className} title={detail.title}>
-                          {detail.value}
-                        </dd>
-                      </div>
-                    ))}
-                    <dt>原始状态</dt>
-                    <dd className="mono">{domain.statusRaw}</dd>
-                  </dl>
-                  <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      type="button"
-                      onClick={() => onOpen(domain.id)}
-                    >
-                      查看详情
-                    </button>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      type="button"
-                      onClick={() => onCopy(domain)}
-                    >
-                      <Icon name="copy" size={13} /> 复制域名
-                    </button>
+                {detailed ? null : (
+                  <button
+                    className="domain-card-expand"
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={moreDomainId === domain.id}
+                    onClick={() => setMoreDomainId(domain.id)}
+                  >
+                    <span>{hasCompactMoreFields ? "更多字段与操作" : "原始状态与操作"}</span>
+                    <Icon name="chevronRight" size={14} />
+                  </button>
+                )}
+                {detailed ? (
+                  <div className="domain-card-details">
+                    <dl className="detail-pairs domain-card-detail-pairs">
+                      {detailFields.map((field) => (
+                        <div key={field.key} style={{ display: "contents" }}>
+                          <dt>{field.label}</dt>
+                          <dd className={field.className} title={field.title}>
+                            {field.kind === "provider" ? (
+                              <ProviderBadge provider={domain.provider} />
+                            ) : (
+                              field.value
+                            )}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        type="button"
+                        onClick={() => onOpen(domain.id)}
+                      >
+                        查看详情
+                      </button>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        type="button"
+                        onClick={() => onCopy(domain)}
+                      >
+                        <Icon name="copy" size={13} /> 复制域名
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : null}
               </article>
             );
           })}
         </div>
+        {moreDomain ? (
+          <DomainCardMorePanel
+            domain={moreDomain}
+            fields={moreFields}
+            onClose={() => setMoreDomainId(null)}
+            onOpen={() => {
+              const domainId = moreDomain.id;
+              setMoreDomainId(null);
+              onOpen(domainId);
+            }}
+            onCopy={() => onCopy(moreDomain)}
+          />
+        ) : null}
       </>
     );
   }

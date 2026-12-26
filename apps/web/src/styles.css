@@ -50,12 +50,16 @@
   --topbar-h: 56px;
   --content-max: 1440px;
   --drawer-push-width: clamp(360px, 30vw, 440px);
+  --card-more-drawer-width: clamp(270px, 30vw, 360px);
   --filter-popover-height: 380px;
 
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-soft: cubic-bezier(0.4, 0, 1, 1);
   --dur-fast: 120ms;
   --dur-base: 200ms;
   --dur-slow: 280ms;
+  --dur-exit: 160ms;
 
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
@@ -797,8 +801,8 @@ svg {
   margin-left: var(--sidebar-expanded);
   padding-top: var(--topbar-h);
   transition:
-    margin-left var(--dur-slow) var(--ease-out),
-    margin-right var(--dur-slow) var(--ease-out);
+    margin-left var(--dur-slow) var(--ease-emphasized),
+    margin-right var(--dur-slow) var(--ease-emphasized);
 }
 
 .main-inner {
@@ -2115,6 +2119,10 @@ body.sidebar-collapsed .main {
   flex-wrap: nowrap;
 }
 
+.toolbar.toolbar-compact:not(.toolbar-narrow) .bucket-select {
+  flex: none;
+}
+
 .toolbar.toolbar-narrow .bucket-select {
   flex: 1 1 auto;
   min-width: 0;
@@ -2140,6 +2148,17 @@ body.sidebar-collapsed .main {
 .toolbar.toolbar-compact .search-field {
   min-width: 0;
   flex: 0 1 300px;
+}
+
+.toolbar-inline-action {
+  flex: none;
+  height: 36px;
+  padding: 0 10px;
+  gap: 6px;
+}
+
+.toolbar-inline-view-switch {
+  flex: none;
 }
 
 .toolbar-more {
@@ -2268,6 +2287,7 @@ body.sidebar-collapsed .main {
 }
 
 .popover-panel {
+  --popover-enter-y: -6px;
   position: absolute;
   z-index: 30;
   top: calc(100% + 12px);
@@ -2282,7 +2302,8 @@ body.sidebar-collapsed .main {
   border: 1px solid var(--c-border);
   border-radius: var(--radius-md);
   box-shadow: var(--elev-2);
-  animation: pop-in var(--dur-base) var(--ease-out);
+  transform-origin: top center;
+  animation: popover-in var(--dur-base) var(--ease-emphasized) both;
 }
 
 .popover-arrow {
@@ -2298,6 +2319,11 @@ body.sidebar-collapsed .main {
   transform: rotate(45deg);
   pointer-events: none;
   z-index: 1;
+}
+
+.popover-panel[data-placement="above"] {
+  --popover-enter-y: 6px;
+  transform-origin: bottom center;
 }
 
 .popover-panel[data-placement="above"] .popover-arrow {
@@ -3201,7 +3227,12 @@ dialog.filter-sheet {
 dialog.filter-sheet[open] {
   display: flex;
   flex-direction: column;
-  animation: filter-sheet-up 240ms var(--ease-out);
+  animation: filter-sheet-up var(--dur-slow) var(--ease-emphasized) both;
+}
+
+dialog.filter-sheet[data-state="closing"] {
+  animation: filter-sheet-down var(--dur-exit) var(--ease-in-soft) both;
+  pointer-events: none;
 }
 
 dialog.filter-sheet:focus {
@@ -3210,7 +3241,11 @@ dialog.filter-sheet:focus {
 
 dialog.filter-sheet::backdrop {
   background: var(--c-overlay);
-  animation: filter-sheet-backdrop-in 220ms linear;
+  animation: filter-sheet-backdrop-in var(--dur-base) var(--ease-out) both;
+}
+
+dialog.filter-sheet[data-state="closing"]::backdrop {
+  animation: filter-sheet-backdrop-out var(--dur-exit) var(--ease-in-soft) both;
 }
 
 @media (min-width: 801px) {
@@ -3223,12 +3258,23 @@ dialog.filter-sheet::backdrop {
 
 @keyframes filter-sheet-up {
   from {
-    opacity: 0.9;
+    opacity: 0.85;
     transform: translateY(100%);
   }
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes filter-sheet-down {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(100%);
   }
 }
 
@@ -3238,6 +3284,15 @@ dialog.filter-sheet::backdrop {
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes filter-sheet-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 
@@ -3352,7 +3407,35 @@ dialog.filter-sheet.toolbar-sheet {
 }
 
 .toolbar-sheet-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin-bottom: 12px;
+}
+
+dialog.toolbar-sheet[open] .toolbar-sheet-summary,
+dialog.toolbar-sheet[open] .toolbar-sheet-extra,
+dialog.toolbar-sheet[open] .toolbar-sheet-actions {
+  animation: sheet-content-in var(--dur-slow) var(--ease-emphasized) both;
+}
+
+dialog.toolbar-sheet[open] .toolbar-sheet-extra {
+  animation-delay: 24ms;
+}
+
+dialog.toolbar-sheet[open] .toolbar-sheet-actions {
+  animation-delay: 48ms;
+}
+
+@keyframes sheet-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .toolbar-sheet-section {
@@ -3369,6 +3452,11 @@ dialog.filter-sheet.toolbar-sheet {
   color: var(--c-text-3);
   font-size: var(--text-xs);
   font-weight: 600;
+}
+
+.toolbar-sheet-select {
+  width: 100%;
+  height: 40px;
 }
 
 .toolbar-sheet-view-switch {
@@ -5557,28 +5645,6 @@ body.sidebar-collapsed .bulk-bar {
 }
 
 /* 域名卡片视图：仅卡片视图渲染；窄屏单列，宽屏响应式多列网格 */
-.domain-cards-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 12px 0;
-  color: var(--c-text-3);
-  font-size: var(--text-xs);
-}
-
-.domain-cards-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px 0;
-}
-
-.domain-card-sort {
-  min-width: 132px;
-}
-
 .domain-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
@@ -5645,22 +5711,103 @@ body.sidebar-collapsed .bulk-bar {
   font-size: var(--text-xs);
 }
 
-.domain-card-expand svg {
-  transition: transform var(--dur-fast);
-}
-
-.domain-card[data-open="true"] .domain-card-expand svg {
-  transform: rotate(180deg);
-}
-
 .domain-card-details {
-  display: none;
   padding: 10px 12px;
   border-top: 1px solid var(--c-border);
 }
 
-.domain-card[data-open="true"] .domain-card-details {
-  display: block;
+.domain-card-more-panel .filter-sheet-header h2 {
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.domain-card-more-badges {
+  margin-top: 0;
+}
+
+.domain-card-more-fields {
+  margin-top: 12px;
+}
+
+@media (min-width: 801px) {
+  dialog.filter-sheet.domain-card-more-panel.domain-card-more-push {
+    inset: var(--topbar-h) 0 0 auto;
+    width: var(--card-more-drawer-width);
+    max-width: calc(100vw - 16px);
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-left: 1px solid var(--c-border);
+    border-radius: 0;
+    box-shadow: none;
+    z-index: 45;
+  }
+
+  dialog.filter-sheet.domain-card-more-panel.domain-card-more-push[open] {
+    animation: card-more-push-in var(--dur-slow) var(--ease-emphasized) both;
+  }
+
+  dialog.filter-sheet.domain-card-more-panel.domain-card-more-push[data-state="closing"] {
+    animation: card-more-push-out var(--dur-exit) var(--ease-in-soft) both;
+    pointer-events: none;
+  }
+
+  .domain-card-more-push .filter-sheet-header {
+    padding: 16px 8px 10px 16px;
+  }
+
+  .domain-card-more-push .filter-sheet-body {
+    padding: 0 16px 12px;
+  }
+
+  .domain-card-more-push .filter-sheet-footer {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  body.domain-card-more-pushed .main {
+    margin-right: var(--card-more-drawer-width);
+  }
+
+  body.domain-card-more-pushed .main-inner {
+    container-type: inline-size;
+    container-name: pushed-main;
+  }
+
+  body.domain-card-more-pushed .bulk-bar {
+    left: calc(50% + var(--sidebar-expanded) / 2 - var(--card-more-drawer-width) / 2);
+  }
+
+  body.sidebar-collapsed.domain-card-more-pushed .bulk-bar {
+    left: calc(50% + var(--sidebar-rail) / 2 - var(--card-more-drawer-width) / 2);
+  }
+
+  body.domain-card-more-pushed .toast-region {
+    right: calc(var(--card-more-drawer-width) + 18px);
+  }
+}
+
+@keyframes card-more-push-in {
+  from {
+    opacity: 0.85;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes card-more-push-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(100%);
+  }
 }
 
 .detail-pairs {
@@ -5687,6 +5834,10 @@ body.sidebar-collapsed .bulk-bar {
 
 .domain-card-fields dd {
   min-width: 0;
+}
+
+.domain-card-detail-pairs {
+  grid-template-columns: max-content minmax(0, 1fr);
 }
 
 @media (max-width: 800px) {
@@ -5835,12 +5986,16 @@ dialog.drawer {
 }
 
 dialog.drawer[open] {
-  animation: slide-in-right var(--dur-slow) var(--ease-out);
+  animation: slide-in-right var(--dur-slow) var(--ease-emphasized) both;
+}
+
+dialog.drawer::backdrop {
+  animation: modal-backdrop-in var(--dur-base) var(--ease-out) both;
 }
 
 @keyframes slide-in-right {
   from {
-    transform: translateX(24px);
+    transform: translateX(32px);
     opacity: 0;
   }
   to {
@@ -6153,16 +6308,29 @@ dialog.modal {
 }
 
 dialog.modal[open] {
-  animation: modal-in var(--dur-base) var(--ease-out);
+  animation: modal-in var(--dur-base) var(--ease-emphasized) both;
+}
+
+dialog.modal::backdrop {
+  animation: modal-backdrop-in var(--dur-base) var(--ease-out) both;
 }
 
 @keyframes modal-in {
   from {
-    transform: translateY(6px) scale(0.99);
+    transform: translateY(8px) scale(0.985);
     opacity: 0;
   }
   to {
     transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
     opacity: 1;
   }
 }
@@ -8463,10 +8631,10 @@ dialog.modal.modal-import {
   text-underline-offset: 2px;
 }
 
-@keyframes pop-in {
+@keyframes popover-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.99);
+    transform: translateY(var(--popover-enter-y, -6px)) scale(0.985);
   }
   to {
     opacity: 1;
@@ -8866,6 +9034,7 @@ body.sidebar-collapsed .table-card .bulk-bar {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;

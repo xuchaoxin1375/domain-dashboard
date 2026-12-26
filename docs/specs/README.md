@@ -100,3 +100,5 @@
 | [SPEC-0046](0046-domain-dedup-stats.md) | 域名去重统计与重复域名 KPI | Implemented | 2026-12-26 | [设计说明](../design/domain-dedup-stats.md) |
 | [SPEC-0047](0047-whois-result-table-standards.md) | 注册局查询结果表规范升级（分页、查找与所选操作） | Implemented | 2026-12-27 | [设计说明](../design/whois-result-table-standards.md) |
 | [SPEC-0048](0048-domain-view-switch.md) | 域名列表卡片视图与表格视图切换 | Accepted | 2026-12-27 | [设计说明](../design/domain-view-switch.md) |
+| [SPEC-0049](0049-domain-card-display-mode.md) | 域名卡片显示模式（简洁 / 详细）与更多字段侧边抽屉/浮层 | Implemented | 2026-12-27 | [设计说明](../design/domain-card-display-mode.md) |
+| [SPEC-0050](0050-domain-toolbar-adaptive.md) | 域名列表工具栏自适应露出常用操作 | Implemented | 2026-12-27 | [设计说明](../design/domain-toolbar-adaptive.md) |

@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useId } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { Icon, type IconName } from "../../lib/icons.js";
 import { FilterBottomSheet } from "./FilterBottomSheet.js";
 
@@ -45,6 +45,26 @@ export function ToolbarMoreSheet({
   children?: ReactNode;
 }) {
   const sheetId = useId();
+  const [mounted, setMounted] = useState(open);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const pendingItemRef = useRef<(() => void) | null>(null);
+  const renderSheet = open || mounted;
+  const closing = renderSheet && !open;
+
+  useEffect(() => {
+    if (open) {
+      pendingItemRef.current = null;
+      setMounted(true);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (mounted || !pendingItemRef.current) return;
+    const action = pendingItemRef.current;
+    pendingItemRef.current = null;
+    action();
+  }, [mounted]);
 
   function handleToggle() {
     if (open) {
@@ -53,6 +73,11 @@ export function ToolbarMoreSheet({
     }
     onBeforeOpen?.();
     onOpenChange(true);
+  }
+
+  function handleSheetExited() {
+    if (openRef.current) return;
+    setMounted(false);
   }
 
   return (
@@ -75,13 +100,17 @@ export function ToolbarMoreSheet({
           </span>
         ) : null}
       </button>
-      {open ? (
+      {renderSheet ? (
         <FilterBottomSheet
           id={sheetId}
           title={title}
           closeLabel={`关闭${title}`}
           className="toolbar-sheet"
-          onClose={() => onOpenChange(false)}
+          closing={closing}
+          onClose={() => {
+            if (!closing) onOpenChange(false);
+          }}
+          onExited={handleSheetExited}
         >
           {summary ? <p className="toolbar-sheet-summary">{summary}</p> : null}
           {children ? <div className="toolbar-sheet-extra">{children}</div> : null}
@@ -93,8 +122,9 @@ export function ToolbarMoreSheet({
                 type="button"
                 aria-label={item.ariaLabel}
                 onClick={() => {
+                  if (closing) return;
+                  pendingItemRef.current = item.onSelect;
                   onOpenChange(false);
-                  item.onSelect();
                 }}
               >
                 {item.icon ? (

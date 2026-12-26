@@ -64,6 +64,7 @@ describe("ToolbarMoreSheet", () => {
       ),
     );
     expect(html).toContain('class="filter-sheet toolbar-sheet"');
+    expect(html).toContain('data-state="open"');
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("关闭更多操作");

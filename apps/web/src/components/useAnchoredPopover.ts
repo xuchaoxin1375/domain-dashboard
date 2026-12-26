@@ -11,7 +11,9 @@ type AnchoredTarget = { readonly current: HTMLElement | null };
  * 抽屉的平移进场动画不影响其布局宽度，因此按视口右缘与抽屉宽度计算边界。
  */
 function findRightBoundary(viewportWidth: number): number {
-  const drawer = document.querySelector<HTMLElement>("dialog.drawer.drawer-push[open]");
+  const drawer = document.querySelector<HTMLElement>(
+    "dialog.drawer.drawer-push[open], dialog.domain-card-more-push[open]",
+  );
   if (!drawer) return viewportWidth;
   const rect = drawer.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return viewportWidth;
