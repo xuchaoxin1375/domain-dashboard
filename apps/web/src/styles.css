@@ -2161,6 +2161,12 @@ body.sidebar-collapsed .main {
   flex: none;
 }
 
+/* 没有“更多”按钮时，行内最后一项保留与“更多”相同的右对齐位置。 */
+.toolbar.toolbar-compact .toolbar-inline-action:last-child,
+.toolbar.toolbar-compact .toolbar-inline-view-switch:last-child {
+  margin-left: auto;
+}
+
 .toolbar-more {
   display: inline-flex;
   flex: none;

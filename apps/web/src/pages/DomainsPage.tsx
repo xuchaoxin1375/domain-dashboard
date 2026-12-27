@@ -67,7 +67,11 @@ import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js"
 import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
-import { ToolbarMoreSheet } from "../components/table/ToolbarMoreSheet.js";
+import {
+  ToolbarInlineAction,
+  ToolbarMoreSheet,
+  type ToolbarMoreSheetItem,
+} from "../components/table/ToolbarMoreSheet.js";
 import { ViewModeToggle } from "../components/table/ViewModeToggle.js";
 import { UnlistedDomainRegistryReference } from "../components/UnlistedDomainRegistryReference.js";
 import { accountDataLabel } from "../lib/accounts.js";
@@ -113,6 +117,7 @@ import {
 import { deriveRegistryReferenceCandidate } from "../lib/registry-reference.js";
 import { invertSelectionIds } from "../lib/selection.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
+import { planToolbarOverflow } from "../lib/toolbar-overflow.js";
 import { useCardDisplayMode } from "../lib/use-card-display-mode.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 import { useStickyTableHead } from "../lib/use-sticky-table-head.js";
@@ -209,7 +214,7 @@ export function DomainsPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [pendingMoreAction, setPendingMoreAction] = useState<
-    "condition" | "column" | "display" | "paste" | "status-help" | null
+    "condition" | "column" | "display" | "status-help" | null
   >(null);
   const [statusHelpOpen, setStatusHelpOpen] = useState(false);
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
@@ -359,7 +364,7 @@ export function DomainsPage() {
     setSearchPanelOpen(false);
   }
 
-  function requestMoreAction(action: "condition" | "column" | "display" | "paste" | "status-help") {
+  function requestMoreAction(action: "condition" | "column" | "display" | "status-help") {
     actionTriggerRef.current = moreTriggerRef.current;
     setMoreOpen(false);
     setPendingMoreAction(action);
@@ -677,8 +682,6 @@ export function DomainsPage() {
         setColumnFilter(null);
         setFallbackFilterOpen(false);
         setFilterOpen(false);
-      } else if (action === "paste") {
-        setPasteOpen(true);
       } else if (action === "status-help") {
         setStatusHelpOpen(true);
       }
@@ -1420,6 +1423,83 @@ export function DomainsPage() {
     </div>
   );
 
+  const domainMoreHasSections = cardView || !showInlineViewSwitch;
+  const domainMoreItems: ToolbarMoreSheetItem[] = [
+    ...(showInlineToolbarActions
+      ? []
+      : [
+          {
+            id: "condition-filter",
+            label: "条件筛选",
+            icon: "filter" as const,
+            description: "按字段、操作符和值组合筛选域名，与列筛选同时生效",
+            badge: activeConditionCount,
+            ariaLabel:
+              activeConditionCount > 0
+                ? `条件筛选，${activeConditionCount} 条条件已生效`
+                : undefined,
+            onSelect: () => requestMoreAction("condition"),
+          },
+        ]),
+    ...(fallbackColumnFilterAvailable
+      ? [
+          {
+            id: "column-filter",
+            label: "列筛选",
+            icon: "filter" as const,
+            description: "按域名状态、账号状态、注册商、账号快速筛选",
+            badge: selectedColumnFilterCount,
+            ariaLabel:
+              selectedColumnFilterCount > 0
+                ? `列筛选，已选 ${selectedColumnFilterCount} 项`
+                : undefined,
+            onSelect: () => requestMoreAction("column"),
+          },
+        ]
+      : []),
+    ...(showInlineToolbarActions
+      ? []
+      : [
+          {
+            id: "display-options",
+            label: "显示选项",
+            icon: "columns" as const,
+            description: "列显隐、列顺序与列宽",
+            onSelect: () => requestMoreAction("display"),
+          },
+        ]),
+    {
+      id: "paste-domains",
+      label: "按清单勾选",
+      icon: "check" as const,
+      description: "粘贴或导入域名清单，批量勾选",
+      onSelect: () => setPasteOpen(true),
+    },
+    ...(cardView
+      ? [
+          ...(pageItems.length > 0
+            ? [
+                {
+                  id: "select-page",
+                  label: allPageSelected ? "取消本页已选" : "选择本页全部域名",
+                  icon: allPageSelected ? ("checkSquare" as const) : ("square" as const),
+                  description: `当前页 ${pageItems.length} 个域名，不影响其他页已选`,
+                  onSelect: togglePage,
+                },
+              ]
+            : []),
+          {
+            id: "status-help",
+            label: "查看判断标准",
+            icon: "info" as const,
+            description: "域名状态 · 账号状态",
+            onSelect: () => requestMoreAction("status-help"),
+          },
+        ]
+      : []),
+  ];
+  const domainMorePlan = planToolbarOverflow(domainMoreItems, domainMoreHasSections);
+
   return (
     <div
       className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}
@@ -1663,9 +1743,13 @@ export function DomainsPage() {
                 className="toolbar-inline-view-switch"
               />
             ) : null}
+            {domainMorePlan.inlineItem ? (
+              <ToolbarInlineAction item={domainMorePlan.inlineItem} />
+            ) : null}
             <ToolbarMoreSheet
               open={moreOpen}
               onOpenChange={setMoreOpen}
+              showTrigger={domainMorePlan.showMore}
               triggerRef={moreTriggerRef}
               triggerBadge={activeToolbarFilterCount}
               label={
@@ -1682,82 +1766,7 @@ export function DomainsPage() {
                 setDisplayOpen(false);
                 setFilterOpen(false);
               }}
-              items={[
-                ...(showInlineToolbarActions
-                  ? []
-                  : [
-                      {
-                        id: "condition-filter",
-                        label: "条件筛选",
-                        icon: "filter" as const,
-                        description: "按字段、操作符和值组合筛选域名，与列筛选同时生效",
-                        badge: activeConditionCount,
-                        ariaLabel:
-                          activeConditionCount > 0
-                            ? `条件筛选，${activeConditionCount} 条条件已生效`
-                            : undefined,
-                        onSelect: () => requestMoreAction("condition"),
-                      },
-                    ]),
-                ...(fallbackColumnFilterAvailable
-                  ? [
-                      {
-                        id: "column-filter",
-                        label: "列筛选",
-                        icon: "filter" as const,
-                        description: "按域名状态、账号状态、注册商、账号快速筛选",
-                        badge: selectedColumnFilterCount,
-                        ariaLabel:
-                          selectedColumnFilterCount > 0
-                            ? `列筛选，已选 ${selectedColumnFilterCount} 项`
-                            : undefined,
-                        onSelect: () => requestMoreAction("column"),
-                      },
-                    ]
-                  : []),
-                ...(showInlineToolbarActions
-                  ? []
-                  : [
-                      {
-                        id: "display-options",
-                        label: "显示选项",
-                        icon: "columns" as const,
-                        description: "列显隐、列顺序与列宽",
-                        onSelect: () => requestMoreAction("display"),
-                      },
-                    ]),
-                {
-                  id: "paste-domains",
-                  label: "按清单勾选",
-                  icon: "check",
-                  description: "粘贴或导入域名清单，批量勾选",
-                  onSelect: () => requestMoreAction("paste"),
-                },
-                ...(cardView
-                  ? [
-                      ...(pageItems.length > 0
-                        ? [
-                            {
-                              id: "select-page",
-                              label: allPageSelected ? "取消本页已选" : "选择本页全部域名",
-                              icon: allPageSelected
-                                ? ("checkSquare" as const)
-                                : ("square" as const),
-                              description: `当前页 ${pageItems.length} 个域名，不影响其他页已选`,
-                              onSelect: togglePage,
-                            },
-                          ]
-                        : []),
-                      {
-                        id: "status-help",
-                        label: "查看判断标准",
-                        icon: "info" as const,
-                        description: "域名状态 · 账号状态",
-                        onSelect: () => requestMoreAction("status-help"),
-                      },
-                    ]
-                  : []),
-              ]}
+              items={domainMorePlan.moreItems}
             >
               {cardView ? (
                 <DomainCardListOptions

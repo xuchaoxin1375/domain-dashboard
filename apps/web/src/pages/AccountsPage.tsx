@@ -72,7 +72,11 @@ import {
   ResizableColgroup,
 } from "../components/table/TableParts.js";
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
-import { ToolbarMoreSheet } from "../components/table/ToolbarMoreSheet.js";
+import {
+  ToolbarInlineAction,
+  ToolbarMoreSheet,
+  type ToolbarMoreSheetItem,
+} from "../components/table/ToolbarMoreSheet.js";
 import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import { ViewModeToggle } from "../components/table/ViewModeToggle.js";
 import { buildAccountCardSortOptions } from "../lib/account-card-fields.js";
@@ -137,6 +141,7 @@ import {
   type AccountColumnKey,
   useAccountTablePrefs,
 } from "../lib/table-prefs.js";
+import { planToolbarOverflow } from "../lib/toolbar-overflow.js";
 import { useCardDisplayMode } from "../lib/use-card-display-mode.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 import { useStickyTableHead } from "../lib/use-sticky-table-head.js";
@@ -1221,6 +1226,94 @@ export function AccountsPage() {
   }
   const conditionPanelNotice = joinNotices(conditionNoticeNotes);
 
+  const accountMoreHasSections = cardView || !showInlineViewSwitch;
+  const accountMoreItems: ToolbarMoreSheetItem[] = [
+    ...(showInlineToolbarActions
+      ? []
+      : [
+          {
+            id: "condition-filter",
+            label: "条件筛选",
+            icon: "filter" as const,
+            description: "按字段、操作符和值组合筛选账号，与列筛选同时生效",
+            badge: activeFilterCount,
+            ariaLabel:
+              activeFilterCount > 0 ? `条件筛选，${activeFilterCount} 条条件已生效` : undefined,
+            onSelect: () => requestMoreAction("condition"),
+          },
+        ]),
+    ...(fallbackColumnFilterAvailable
+      ? [
+          {
+            id: "column-filter",
+            label: "列筛选",
+            icon: "filter" as const,
+            description: "按账号、注册商、连接状态、跳过全量快速筛选",
+            badge: activeColumnFilterValueCount,
+            ariaLabel:
+              activeColumnFilterValueCount > 0
+                ? `列筛选，已选 ${activeColumnFilterValueCount} 项`
+                : undefined,
+            onSelect: () => requestMoreAction("column"),
+          },
+        ]
+      : []),
+    ...(showInlineToolbarActions
+      ? []
+      : [
+          {
+            id: "display-options",
+            label: "显示选项",
+            icon: "columns" as const,
+            description: "列显隐、列顺序与列宽",
+            onSelect: () => requestMoreAction("display"),
+          },
+        ]),
+    ...(filteredAccounts.length > 0
+      ? [
+          {
+            id: "select-filtered",
+            label: allFilteredSelected
+              ? `取消当前筛选选择（${filteredAccounts.length}）`
+              : `全选当前筛选（${filteredAccounts.length}）`,
+            icon: allFilteredSelected ? ("checkSquare" as const) : ("square" as const),
+            description: "对当前筛选结果跨页生效，不影响其他筛选外已选",
+            onSelect: toggleFilteredSelection,
+          },
+        ]
+      : []),
+    ...(!showInlineToolbarActions && filteredAccounts.length > 0
+      ? [
+          {
+            id: "export-xlsx",
+            label: exportAccountsMutation.isPending ? "正在导出…" : "导出账号 XLSX",
+            icon: "fileDown" as const,
+            description: `全部 ${filteredAccounts.length} 个匹配账号（默认）`,
+            onSelect: () => void exportAccountsNow("xlsx"),
+          },
+          {
+            id: "export-csv",
+            label: "导出账号 CSV",
+            icon: "fileDown" as const,
+            description: `UTF-8 BOM（全部 ${filteredAccounts.length} 个匹配账号）`,
+            onSelect: () => void exportAccountsNow("csv"),
+          },
+        ]
+      : []),
+    ...(cardView && pageAccounts.length > 0
+      ? [
+          {
+            id: "select-page",
+            label: allPageSelected ? "取消本页已选" : "选择本页全部账号",
+            icon: allPageSelected ? ("checkSquare" as const) : ("square" as const),
+            description: `当前页 ${pageAccounts.length} 个账号，不影响其他页已选`,
+            onSelect: togglePageSelection,
+          },
+        ]
+      : []),
+  ];
+  const accountMorePlan = planToolbarOverflow(accountMoreItems, accountMoreHasSections);
+
   const bulkBar =
     selectedAccounts.length > 0 ? (
       <section className="bulk-bar" aria-label="账号批量操作">
@@ -1505,9 +1598,13 @@ export function AccountsPage() {
                 className="toolbar-inline-view-switch"
               />
             ) : null}
+            {accountMorePlan.inlineItem ? (
+              <ToolbarInlineAction item={accountMorePlan.inlineItem} />
+            ) : null}
             <ToolbarMoreSheet
               open={moreOpen}
               onOpenChange={setMoreOpen}
+              showTrigger={accountMorePlan.showMore}
               triggerRef={moreTriggerRef}
               triggerBadge={toolbarFilterCount}
               label={
@@ -1522,93 +1619,7 @@ export function AccountsPage() {
                 setDisplayOpen(false);
                 setFilterOpen(false);
               }}
-              items={[
-                ...(showInlineToolbarActions
-                  ? []
-                  : [
-                      {
-                        id: "condition-filter",
-                        label: "条件筛选",
-                        icon: "filter" as const,
-                        description: "按字段、操作符和值组合筛选账号，与列筛选同时生效",
-                        badge: activeFilterCount,
-                        ariaLabel:
-                          activeFilterCount > 0
-                            ? `条件筛选，${activeFilterCount} 条条件已生效`
-                            : undefined,
-                        onSelect: () => requestMoreAction("condition"),
-                      },
-                    ]),
-                ...(fallbackColumnFilterAvailable
-                  ? [
-                      {
-                        id: "column-filter",
-                        label: "列筛选",
-                        icon: "filter" as const,
-                        description: "按账号、注册商、连接状态、跳过全量快速筛选",
-                        badge: activeColumnFilterValueCount,
-                        ariaLabel:
-                          activeColumnFilterValueCount > 0
-                            ? `列筛选，已选 ${activeColumnFilterValueCount} 项`
-                            : undefined,
-                        onSelect: () => requestMoreAction("column"),
-                      },
-                    ]
-                  : []),
-                ...(showInlineToolbarActions
-                  ? []
-                  : [
-                      {
-                        id: "display-options",
-                        label: "显示选项",
-                        icon: "columns" as const,
-                        description: "列显隐、列顺序与列宽",
-                        onSelect: () => requestMoreAction("display"),
-                      },
-                    ]),
-                ...(filteredAccounts.length > 0
-                  ? [
-                      {
-                        id: "select-filtered",
-                        label: allFilteredSelected
-                          ? `取消当前筛选选择（${filteredAccounts.length}）`
-                          : `全选当前筛选（${filteredAccounts.length}）`,
-                        icon: allFilteredSelected ? ("checkSquare" as const) : ("square" as const),
-                        description: "对当前筛选结果跨页生效，不影响其他筛选外已选",
-                        onSelect: toggleFilteredSelection,
-                      },
-                    ]
-                  : []),
-                ...(!showInlineToolbarActions && filteredAccounts.length > 0
-                  ? [
-                      {
-                        id: "export-xlsx",
-                        label: exportAccountsMutation.isPending ? "正在导出…" : "导出账号 XLSX",
-                        icon: "fileDown" as const,
-                        description: `全部 ${filteredAccounts.length} 个匹配账号（默认）`,
-                        onSelect: () => void exportAccountsNow("xlsx"),
-                      },
-                      {
-                        id: "export-csv",
-                        label: "导出账号 CSV",
-                        icon: "fileDown" as const,
-                        description: `UTF-8 BOM（全部 ${filteredAccounts.length} 个匹配账号）`,
-                        onSelect: () => void exportAccountsNow("csv"),
-                      },
-                    ]
-                  : []),
-                ...(cardView && pageAccounts.length > 0
-                  ? [
-                      {
-                        id: "select-page",
-                        label: allPageSelected ? "取消本页已选" : "选择本页全部账号",
-                        icon: allPageSelected ? ("checkSquare" as const) : ("square" as const),
-                        description: `当前页 ${pageAccounts.length} 个账号，不影响其他页已选`,
-                        onSelect: togglePageSelection,
-                      },
-                    ]
-                  : []),
-              ]}
+              items={accountMorePlan.moreItems}
             >
               {cardView ? (
                 <CardListOptions

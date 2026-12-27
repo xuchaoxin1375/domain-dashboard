@@ -9,7 +9,7 @@
 - 目标：在保持域名页工具栏单行的前提下，按工具栏实际宽度简单自适应：桌面/宽屏空白允许时直接露出常用操作（条件筛选、显示选项、表格/卡片视图切换），窄屏与较窄容器继续使用“更多操作”弹窗，动作不丢失且不重复。
 - 用户/角色：在桌面、平板与窄屏设备上筛选、切换视图与调整显示选项的本地管理员。
 - 成功结果：
-  - 工具栏容器宽度 `≥920px`（且视口 `>800px`）时，行内显示“条件筛选”“显示选项”与 `ViewModeToggle`（表格视图/卡片视图）；“更多操作”弹窗保留列筛选（可用时）与按清单勾选。
+  - 工具栏容器宽度 `≥920px`（且视口 `>800px`）时，行内显示“条件筛选”“显示选项”与 `ViewModeToggle`（表格视图/卡片视图）；表格视图仅剩“按清单勾选”一个动作且无附加分区时，该动作回放到行内并隐藏“更多”；卡片视图保留“更多操作”弹窗（列筛选（可用时）、排序/卡片显示分区、选择本页全部域名、查看判断标准与按清单勾选）。
   - 工具栏容器宽度 `740–919px`（且视口 `>800px`）时，行内显示“条件筛选”“显示选项”；“更多操作”弹窗保留列筛选（可用时）、按清单勾选与列表视图切换。
   - 工具栏容器宽度 `<740px` 或视口 `≤800px` 时，保持紧凑工具栏：分类 + 搜索（>800px 内联，≤800px 图标按钮）+ 更多；“更多操作”弹窗包含条件筛选、列筛选（可用时）、显示选项、按清单勾选与列表视图切换。
   - 所有档位保持工具栏单行（高 36px）、标签完整、页面无横向溢出；侧边栏折叠/展开或窗口缩放后档位随之更新，无需刷新。
@@ -38,10 +38,10 @@
   - `showInlineToolbarActions = !isNarrow && tier !== "compact"`；`showInlineViewSwitch = !isNarrow && tier === "wide"`。视口 `≤800px` 始终为紧凑档。
   - 紧凑档：不渲染行内条件筛选/显示选项/视图切换；“更多操作”弹窗包含条件筛选、列筛选（`isNarrow || cardView` 时）、显示选项、按清单勾选与列表视图区 `ViewModeToggle`。
   - 中档：行内渲染“条件筛选”（带生效条件计数徽标与可访问名）与“显示选项”；“更多操作”弹窗移除条件筛选与显示选项，保留列筛选（可用时）、按清单勾选与列表视图区。
-  - 宽档：额外行内渲染 `ViewModeToggle`（`className="toolbar-inline-view-switch"`）；“更多操作”弹窗移除列表视图区，保留列筛选（可用时）与按清单勾选。
+  - 宽档：额外行内渲染 `ViewModeToggle`（`className="toolbar-inline-view-switch"`）；表格视图的“更多”只剩“按清单勾选”一个动作且无附加分区，按 `planToolbarOverflow` 用 `ToolbarInlineAction` 回放到行内并隐藏“更多”（点击直接打开粘贴弹窗，关闭后回焦该按钮）；卡片视图保留“更多”，含列筛选（可用时）、排序/卡片显示分区、选择本页全部域名、查看判断标准与按清单勾选。
   - 行内按钮带 `aria-haspopup="dialog"` 与 `aria-expanded`；打开条件面板/显示面板时分别锚定对应行内按钮，点击同一按钮可关闭；Esc/完成/应用后焦点回到触发按钮；从“更多操作”弹窗打开时仍锚定并回焦“更多”按钮。
   - 行内 `ViewModeToggle` 直接调用 `handleViewModeChange`：写入 `domain-dashboard.domains-view-mode.v1`，关闭已打开的条件/显示/列筛选/更多弹窗，不重置筛选/排序/页码/选择；不额外请求。
-  - “更多操作”按钮在所有档位始终存在（至少承接“按清单勾选”；卡片视图还承接“列筛选”、排序、卡片显示、选择本页与查看判断标准）；工具栏保持单行（`.toolbar.toolbar-compact { flex-wrap: nowrap }`），行内按钮 `flex: none`、搜索可收缩，页面横向溢出 0。
+  - “更多操作”按钮仅在有多个动作或附加分区时渲染：无动作无分区不渲染触发按钮；无附加分区且只剩一个动作时回放行内并隐藏更多；`ToolbarMoreSheet` 支持 `showTrigger=false` 保留已打开弹窗的退出过渡。卡片视图仍保留“更多”（列筛选、排序/卡片显示分区、选择本页与查看判断标准、按清单勾选）；工具栏保持单行（`.toolbar.toolbar-compact { flex-wrap: nowrap }`），行内按钮 `flex: none`、搜索可收缩，无“更多”时行内最后一项右对齐，页面横向溢出 0。
   - 过渡与衔接：`FilterBottomSheet` 打开 280ms `filter-sheet-up`（`--ease-emphasized`）+ 200ms 遮罩淡入 + 内容依次轻微上移淡入（`sheet-content-in`，延迟 0/24/48ms）；`closing=true` 时保持挂载并写 `data-state="closing"`（`pointer-events: none`），播放 160ms `filter-sheet-down`（`--ease-in-soft`）+ 遮罩淡出，动画结束或 240ms 兜底后 `onExited`，宿主卸载并恢复“更多”焦点。`ToolbarMoreSheet` 在 `open=false` 时保留挂载到退出结束；动作列表点击的 `onSelect` 延后至退出卸载、焦点回到“更多”后执行；直接状态变更（排序/卡片显示/视图切换）即时生效并在退出遮挡下露出更新后的列表。目标功能进入：锚定气泡 200ms `popover-in`（按 placement 方向 6px 位移 + 0.985→1 缩放淡入）、FilterGroupTabsPanel/搜索弹窗复用 `filter-sheet-up`、Dialog 200ms `modal-in`（8px 上移 + 0.985→1 缩放淡入）+ 遮罩淡入；`prefers-reduced-motion: reduce` 下延迟归零且最终状态/焦点/回调顺序不变。
   - 卡片视图（所有宽度、所有档位）在“更多操作”弹窗摘要后渲染 `DomainCardListOptions` 两个 `.toolbar-sheet-section`：“排序”（`select.toolbar-sheet-select`、`aria-label="排序"`，写入同一 `sort`/`order` URL 参数）与“卡片显示”（`CardDisplayModeToggle`，写入 `domain-dashboard.domains-card-display-mode.v1`）；选择后关闭弹窗并回焦“更多”按钮。动作列表在卡片视图追加“选择本页全部域名/取消本页已选”（当前页有域名时，说明当前页数量且不影响其他页已选，执行后关闭弹窗）与“查看判断标准”（说明“域名状态 · 账号状态”，关闭弹窗后下一帧打开受控 `StatusHelpDialog`，关闭后回焦“更多”按钮）。卡片视图不渲染 `.domain-cards-toolbar`/`.domain-cards-controls`，表格视图不渲染这些卡片专属分区与动作。
   - 窄屏既有规则保持：`≤800px` 搜索为 `.search-trigger` 图标按钮并打开底部搜索弹窗；`≤360px` “更多”按钮隐藏图标仅保留文字；分类下拉占据剩余宽度。
@@ -56,8 +56,8 @@
 
 ### 验收条件
 
-- AC-01 [MUST]：Given 域名页工具栏，When 在 801/900/1000/1050/1100/1200/1280/1440 视口中缩放（不刷新），Then 按 `.toolbar.clientWidth` 命中紧凑/中档/宽档：`<740px` 或视口 `≤800px` 无行内动作；`740–919px` 行内仅“条件筛选”“显示选项”；`≥920px` 另有“表格视图/卡片视图”切换；所有宽度工具栏单行高度 36px、分类/搜索/更多始终存在、页面横向溢出 0、按钮文字完整。
-- AC-02 [MUST]：Given 中档或宽档，“更多操作”弹窗内容与行内入口互补不重复：中档含列筛选（可用时）/按清单勾选/列表视图区，不含条件筛选与显示选项；宽档含列筛选（可用时）/按清单勾选，不含条件筛选、显示选项与列表视图区；宽档表格视图下仅含按清单勾选；紧凑档含全部动作与列表视图区；卡片视图所有档位另含“排序”“卡片显示”分区与“选择本页全部域名/取消本页已选”“查看判断标准”动作项（按上面排序/显示模式/选择/查看判断标准语义生效并回焦），且卡片视图无顶部状态说明行/控制条；表格视图不渲染卡片专属分区与动作。
+- AC-01 [MUST]：Given 域名页工具栏，When 在 801/900/1000/1050/1100/1200/1280/1440 视口中缩放（不刷新），Then 按 `.toolbar.clientWidth` 命中紧凑/中档/宽档：`<740px` 或视口 `≤800px` 无行内动作；`740–919px` 行内仅“条件筛选”“显示选项”；`≥920px` 另有“表格视图/卡片视图”切换；宽档表格视图仅剩“按清单勾选”一个动作时回放到行内并隐藏“更多”（不得出现只含一项的“更多操作”）；所有宽度工具栏单行高度 36px、分类/搜索始终存在、页面横向溢出 0、按钮文字完整。
+- AC-02 [MUST]：Given 中档或宽档，“更多操作”弹窗内容与行内入口互补不重复：中档含列筛选（可用时）/按清单勾选/列表视图区，不含条件筛选与显示选项；宽档表格视图不渲染“更多”（按清单勾选回放行内），宽档卡片视图“更多”含列筛选（可用时）/按清单勾选/排序与卡片显示分区/选择本页全部域名/查看判断标准，不含条件筛选、显示选项与列表视图区；紧凑档含全部动作与列表视图区；卡片视图所有档位另含“排序”“卡片显示”分区与“选择本页全部域名/取消本页已选”“查看判断标准”动作项（按上面排序/显示模式/选择/查看判断标准语义生效并回焦），且卡片视图无顶部状态说明行/控制条；表格视图不渲染卡片专属分区与动作。
 - AC-03 [MUST]：Given 1280 宽档，When 点击行内“条件筛选”/“显示选项”/视图切换，Then 条件面板或显示面板锚定对应行内按钮并保持在视口内，`aria-expanded` 正确，点击同一按钮或 Esc/完成/应用后面板关闭并回焦该行内按钮；视图切换写入本地存储、只挂载目标视图 DOM、关闭已打开面板且焦点留在被点击的视图按钮；从“更多操作”弹窗打开条件筛选/显示选项时仍锚定并回焦“更多”按钮；浏览器控制台错误 0。
 - AC-04 [MUST]：Given 实现与文档完成，When 执行 `pnpm typecheck`、`pnpm test`、`pnpm build`（含首屏预算）、改动文件 Biome 检查并在实际入口 8765 走查，Then 自动化与构建通过（`pnpm check` 若仍仅被既有未跟踪 `prototype/filter-popover-draft.html` 阻塞则如实记录）；相关设计/规格/组件说明与索引同步；服务保持 `mode=lan`、`bindHost=0.0.0.0`、`port=8765`、`authMode=password` 与 `buildChanged=false`；用户未跟踪文件 `prototype/filter-popover-draft.html` 与 `docs/references/` 未被触碰。
 - AC-05 [MUST]：Given 域名页“更多操作”弹窗与卡片详情面板，When 点击打开、关闭（按钮/Esc/遮罩）或点击“更多操作”中的功能项，Then 实测动画与真实播放：弹窗/面板打开播放 280ms 强调缓出上滑（右侧推开抽屉为 280ms 右滑）且内容分区轻微延迟淡入，关闭/进入功能先写 `data-state="closing"`（仍在 DOM、布局不变、`pointer-events:none`、不重复触发）播放 160ms 柔和缓入退出，退出完成后卸载并恢复触发按钮焦点；条目动作在退出后执行并打开目标锚定气泡/底部抽屉/模态/状态判断标准弹窗且目标各自播放 200ms `popover-in`/`modal-in`+遮罩淡入或 280ms `filter-sheet-up`，关闭状态无残留 dialog 或动画；`prefers-reduced-motion: reduce` 下动画延迟归零且最终状态/焦点/动作顺序正确；浏览器控制台错误 0。
@@ -104,6 +104,16 @@
   - 状态：VERIFIED
   - 下一步：无
   - 阻塞：无
+- T-05：避免单动作“更多操作”（单动作回放行内 / 空更多隐藏）
+  - AC：AC-01、AC-02
+  - 依赖：T-02
+  - 范围：`ToolbarMoreSheet.tsx`、`toolbar-overflow.ts`、`DomainsPage.tsx`、`styles.css`、`toolbar-more-sheet.test.ts`、`toolbar-overflow.test.ts`
+  - 完成：`planToolbarOverflow` 决策无分区单动作回放、无内容隐藏“更多”；`ToolbarInlineAction` 复用行内按钮样式与可访问属性；宽档表格视图按清单勾选回放并隐藏更多；卡片视图保留更多；`ToolbarMoreSheet` 空内容不渲染且支持 `showTrigger=false` 保留退出过渡
+  - 验证：`pnpm --filter @domain-dashboard/web test`、web build、实际入口 8765 1280 宽档表格/卡片走查
+  - 证据：E5：`toolbar-overflow.test.ts` 4 项与更新后的 `toolbar-more-sheet.test.ts` 7 项通过（web 合计 42 文件/208 项）；实际入口 1280 域名表格视图工具栏宽 942px、高 36px、页面横向溢出 0，行内为分类（184px）/搜索（256px）/条件筛选/显示选项/视图切换/按清单勾选（102px），无“更多”；点击行内“按清单勾选”直接打开“按清单勾选域名”弹窗，Esc 关闭后焦点回到该行内按钮；切到卡片视图后“更多”按钮保留（6 个行内项 + 更多），卡片专属排序/卡片显示/列筛选/选择本页/查看判断标准在弹窗内；中档 900 视口表格视图“更多”保留并含列表视图区 + 按清单勾选；控制台错误 0；全量 `pnpm test` 通过（web 42 文件/208 项，其余包通过）、`pnpm build` 通过（373.28 kB minified / 114.82 kB gzip）
+  - 状态：VERIFIED
+  - 下一步：无
+  - 阻塞：无
 - T-04：更多操作弹窗与功能进入过渡衔接
   - AC：AC-05
   - 依赖：T-02
@@ -120,7 +130,7 @@
 | AC | 正确结果依据 | 实现位置 | 验证方式 | 证据 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | AC-01 | 用户要求宽屏利用空白；简化模式按容器宽度分档 | `use-toolbar-tier.ts`、`DomainsPage.tsx`、`styles.css` | 单测 + 浏览器 801–1440 缩放量测 | E1/E2 | PASS |
-| AC-02 | 动作不丢、不重复、菜单与宽态同源 | `DomainsPage.tsx`、`DomainCardListOptions.tsx` | 浏览器 1280/1200/390 More 弹窗项量测 | E2 | PASS |
+| AC-02 | 动作不丢、不重复、菜单与宽态同源；单动作不塞进只含一项的更多弹窗 | `DomainsPage.tsx`、`DomainCardListOptions.tsx`、`ToolbarMoreSheet.tsx`、`toolbar-overflow.ts` | 浏览器 1280/1200/390 弹窗与单动作回放量测 | E2/E5 | PASS |
 | AC-03 | 既有锚定/回焦与视图切换持久化协议 | `DomainsPage.tsx` | 浏览器行内条件/显示面板与视图切换走查 | E2 | PASS |
 | AC-04 | 项目交付门禁、文档与常驻服务验证 | 上述文件 + 文档 | `pnpm typecheck`/`test`/`build`/Biome/浏览器/日志/ops status | E3 | PASS |
 | AC-05 | 用户反馈“更多展开面板过渡不够流畅、点击进入功能缺少衔接” | `FilterBottomSheet.tsx`、`ToolbarMoreSheet.tsx`、`DomainCardMorePanel.tsx`、`styles.css` | 浏览器 `document.getAnimations()`/中间帧/回调时序走查 | E4 | PASS |
@@ -130,5 +140,6 @@
 - 2026-12-27：新建并实现；用户确认宽屏/桌面端利用空白露出常用操作、采用此前讨论的简单自适应收纳（按工具栏容器宽度三档）；记录 801–1440 多宽度实测与 1280 行内面板/视图切换走查。
 - 2026-12-27：用户确认“卡片视图下，列表头的功能也收纳到更多，不必摆出来，尤其是手机端”，并选择所有宽度收进更多；卡片视图移除顶部状态说明行/控制条，排序、卡片显示、选择本页与查看判断标准统一进入所有宽度的“更多操作”弹窗；表格视图与行内自适应分档保持不变，AC-02/AC-04 同步更新。
 - 2026-12-27：用户反馈“点击更多展开的面板过渡不够流畅丝滑，点击进入功能同样缺少过渡切换，衔接方面也应当注重体验”；新增 `FilterBottomSheet` 进出场、`ToolbarMoreSheet` 退出挂载与条目动作延后、目标气泡/抽屉/模态进入动效与 `prefers-reduced-motion` 收口，新增 AC-05 与 E4（浏览器实测动画与衔接）。
+- 2026-12-27（后续）：用户指出表格视图宽档“更多操作”弹窗只含一个动作不自然；新增共享 `planToolbarOverflow` 与 `ToolbarInlineAction`，无附加分区且只剩一个动作时回放到行内并隐藏“更多”，无内容不渲染“更多”，多项或带附加分区才保留弹窗；宽档表格视图“按清单勾选”改为行内按钮，卡片视图保留“更多”；`ToolbarMoreSheet` 增加空内容不渲染与 `showTrigger=false` 退出过渡支持。新增 T-05/E5 并更新 AC-01/AC-02。
 
 - 2026-12-27（后续）：`useToolbarTier` 支持阈值覆盖且域名默认 740/920 不变；`DomainCardListOptions`/`DomainCardMorePanel` 改为共享原语薄封装；行为与 AC 不变，见 SPEC-0051。

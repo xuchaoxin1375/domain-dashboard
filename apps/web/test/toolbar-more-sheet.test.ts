@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ToolbarMoreSheet } from "../src/components/table/ToolbarMoreSheet.js";
+import { ToolbarInlineAction, ToolbarMoreSheet } from "../src/components/table/ToolbarMoreSheet.js";
 import { ViewModeToggle } from "../src/components/table/ViewModeToggle.js";
 
 describe("ToolbarMoreSheet", () => {
@@ -76,6 +76,52 @@ describe("ToolbarMoreSheet", () => {
     expect(html).toContain('aria-label="条件筛选，2 条条件已生效"');
     expect(html).toContain("显示选项");
     expect(html).toContain("列显隐、列顺序与列宽");
+  });
+
+  it("renders nothing when there are no actions, no sections and no open sheet", () => {
+    const html = renderToStaticMarkup(
+      createElement(ToolbarMoreSheet, {
+        open: false,
+        onOpenChange: vi.fn(),
+        items: [],
+      }),
+    );
+    expect(html).toBe("");
+  });
+
+  it("can hide the trigger while keeping an open sheet mounted for its exit transition", () => {
+    const html = renderToStaticMarkup(
+      createElement(ToolbarMoreSheet, {
+        open: true,
+        showTrigger: false,
+        onOpenChange: vi.fn(),
+        items: [],
+      }),
+    );
+    expect(html).toContain('class="filter-sheet toolbar-sheet"');
+    expect(html).not.toContain("toolbar-more-trigger");
+    expect(html).not.toContain('class="toolbar-more"');
+  });
+
+  it("renders a promoted single action inline with shared button attributes", () => {
+    const html = renderToStaticMarkup(
+      createElement(ToolbarInlineAction, {
+        item: {
+          id: "select-filtered",
+          label: "全选当前筛选（12）",
+          icon: "square",
+          description: "对当前筛选结果跨页生效",
+          badge: 2,
+          ariaLabel: "全选当前筛选，12 个账号",
+          onSelect: vi.fn(),
+        },
+      }),
+    );
+    expect(html).toContain('class="btn btn-secondary btn-sm toolbar-inline-action"');
+    expect(html).toContain('aria-label="全选当前筛选，12 个账号"');
+    expect(html).toContain('title="全选当前筛选（12）：对当前筛选结果跨页生效"');
+    expect(html).toContain("全选当前筛选（12）");
+    expect(html).toContain("filter-trigger-count");
   });
 
   it("supports a custom trigger label and class name", () => {
