@@ -3,6 +3,7 @@
 - 状态：Implemented（2026-12-27 已实现，自动化、构建与 8765 实际入口走查完成）
 - 日期：2026-12-27
 - 关联：[SPEC-0049](../specs/0049-domain-card-display-mode.md)、[域名列表视图切换设计](domain-view-switch.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)
+> 类名迁移说明（2026-12-27 后续）：共享卡片与详情面板已统一为 `.data-cards`/`.data-card*`/`CardDetailPanel`（域名侧 `DomainCardMorePanel` 薄封装）`.card-detail-panel`/`.card-detail-push`/`body.card-detail-pushed`/`--card-detail-drawer-width`；本文中的旧 `.domain-card*`/`domain-card-more-*` 类名指向对应共享类名，行为与验收不变，详见 [SPEC-0051](../specs/0051-account-list-card-view.md)。
 
 ### 目标与非目标
 

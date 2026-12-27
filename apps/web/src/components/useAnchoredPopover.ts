@@ -12,7 +12,7 @@ type AnchoredTarget = { readonly current: HTMLElement | null };
  */
 function findRightBoundary(viewportWidth: number): number {
   const drawer = document.querySelector<HTMLElement>(
-    "dialog.drawer.drawer-push[open], dialog.domain-card-more-push[open]",
+    "dialog.drawer.drawer-push[open], dialog.card-detail-push[open]",
   );
   if (!drawer) return viewportWidth;
   const rect = drawer.getBoundingClientRect();

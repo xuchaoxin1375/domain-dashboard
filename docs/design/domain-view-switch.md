@@ -3,6 +3,7 @@
 - 状态：Accepted（2026-12-27 用户确认并实现；自动化/构建/实际入口走查完成，待用户验收与 skills diff 确认后提交）
 - 日期：2026-12-27
 - 关联：[SPEC-0048](../specs/0048-domain-view-switch.md)、[SPEC-0049](../specs/0049-domain-card-display-mode.md)、[SPEC-0050](../specs/0050-domain-toolbar-adaptive.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[域名卡片显示模式设计](domain-card-display-mode.md)、[域名列表工具栏自适应露出常用操作设计](domain-toolbar-adaptive.md)、[域名列表吸顶工具栏与表头设计](domain-list-sticky-header.md)、[表格吸底横向滚动条设计](table-sticky-horizontal-scrollbar.md)、[表格分页与底部批量条停靠设计](table-pagination-bottom-dock.md)、[域名列表列头多选筛选设计](domain-column-filters.md)、[域名列表双筛选入口与可复用筛选原语设计](dual-filter-entry.md)
+> 类名迁移说明（2026-12-27 后续）：共享卡片与详情面板已统一为 `.data-cards`/`.data-card*`/`CardDetailPanel`（域名侧 `DomainCardMorePanel` 薄封装）`.card-detail-panel`/`.card-detail-push`/`body.card-detail-pushed`/`--card-detail-drawer-width`；本文中的旧 `.domain-card*`/`domain-card-more-*` 类名指向对应共享类名，行为与验收不变，详见 [SPEC-0051](../specs/0051-account-list-card-view.md)。
 
 ## 目标与非目标
 

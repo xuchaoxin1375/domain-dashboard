@@ -7,10 +7,13 @@ export function AccountStatusCell({
   account,
   runItem = null,
   testing = false,
+  showScope = false,
 }: {
   account: Pick<AccountSummary, "status" | "lastErrorCode">;
   runItem?: SyncRunItem | null;
   testing?: boolean;
+  /** 卡片等缺少列头上下文的场景显示“账号：”范围前缀。 */
+  showScope?: boolean;
 }) {
   if (testing) {
     return (
@@ -35,6 +38,7 @@ export function AccountStatusCell({
     <AccountStatusBadge
       status={account.status}
       accountBlocked={account.lastErrorCode === "PROVIDER_AUTH"}
+      showScope={showScope}
     />
   );
 }

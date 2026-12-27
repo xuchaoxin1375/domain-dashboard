@@ -499,7 +499,7 @@ export function DomainTable({
     const moreFields = moreDomain ? buildDomainCardFields(moreDomain, compactDetailKeys) : [];
     return (
       <>
-        <div className="domain-cards" data-display-mode={cardDisplayMode}>
+        <div className="data-cards" data-display-mode={cardDisplayMode}>
           {items.map((domain) => {
             const { base, suffix } = splitDomain(domain.name, domain.tld);
             const summaryKeys: readonly DomainCardFieldKey[] = prefs.prefs.columns.account
@@ -511,12 +511,12 @@ export function DomainTable({
               : [];
             return (
               <article
-                className="domain-card"
+                className="data-card"
                 data-active={domain.id === activeId}
                 data-display-mode={cardDisplayMode}
                 key={domain.id}
               >
-                <div className="domain-card-head">
+                <div className="data-card-head">
                   <input
                     className="row-check"
                     type="checkbox"
@@ -525,8 +525,8 @@ export function DomainTable({
                     onChange={() => onToggleSelect(domain)}
                     style={{ marginTop: 3 }}
                   />
-                  <div className="domain-card-main">
-                    <div className="domain-card-title">
+                  <div className="data-card-main">
+                    <div className="data-card-title">
                       <button
                         className="domain-open"
                         type="button"
@@ -538,7 +538,7 @@ export function DomainTable({
                         </span>
                       </button>
                     </div>
-                    <div className="domain-card-badges">
+                    <div className="data-card-badges">
                       <StatusBadge
                         status={domain.statusNorm}
                         accountBlocked={domain.accountBlocked}
@@ -551,7 +551,7 @@ export function DomainTable({
                       />
                     </div>
                     {detailed ? null : (
-                      <dl className="detail-pairs domain-card-fields">
+                      <dl className="detail-pairs data-card-fields">
                         {summaryFields.map((field) => (
                           <div key={field.key} style={{ display: "contents" }}>
                             <dt>{field.label}</dt>
@@ -588,7 +588,7 @@ export function DomainTable({
                 </div>
                 {detailed ? null : (
                   <button
-                    className="domain-card-expand"
+                    className="data-card-expand"
                     type="button"
                     aria-haspopup="dialog"
                     aria-expanded={moreDomainId === domain.id}
@@ -599,8 +599,8 @@ export function DomainTable({
                   </button>
                 )}
                 {detailed ? (
-                  <div className="domain-card-details">
-                    <dl className="detail-pairs domain-card-detail-pairs">
+                  <div className="data-card-details">
+                    <dl className="detail-pairs data-card-detail-pairs">
                       {detailFields.map((field) => (
                         <div key={field.key} style={{ display: "contents" }}>
                           <dt>{field.label}</dt>
@@ -614,7 +614,7 @@ export function DomainTable({
                         </div>
                       ))}
                     </dl>
-                    <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                    <div className="data-card-detail-actions">
                       <button
                         className="btn btn-secondary btn-sm"
                         type="button"

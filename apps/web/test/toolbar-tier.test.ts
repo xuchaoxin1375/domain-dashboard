@@ -25,4 +25,13 @@ describe("resolveToolbarTier", () => {
     expect(resolveToolbarTier(932)).toBe("wide");
     expect(resolveToolbarTier(1246)).toBe("wide");
   });
+
+  it("supports page-specific threshold overrides", () => {
+    const thresholds = { medium: 700, wide: 980 };
+    expect(resolveToolbarTier(699, thresholds)).toBe("compact");
+    expect(resolveToolbarTier(700, thresholds)).toBe("medium");
+    expect(resolveToolbarTier(979, thresholds)).toBe("medium");
+    expect(resolveToolbarTier(980, thresholds)).toBe("wide");
+    expect(resolveToolbarTier(Number.NaN, thresholds)).toBe("compact");
+  });
 });

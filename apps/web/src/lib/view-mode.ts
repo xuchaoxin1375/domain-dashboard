@@ -1,6 +1,7 @@
 export type ListViewMode = "table" | "card";
 
 export const DOMAINS_VIEW_MODE_STORAGE_KEY = "domain-dashboard.domains-view-mode.v1";
+export const ACCOUNTS_VIEW_MODE_STORAGE_KEY = "domain-dashboard.accounts-view-mode.v1";
 
 export interface ViewModeStorage {
   getItem(key: string): string | null;

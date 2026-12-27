@@ -114,7 +114,7 @@ describe("DomainTable card display mode", () => {
   it("renders compact summary cards without the former top controls and opens more fields from a dialog trigger", () => {
     const html = renderCardTable();
     expect(html).toContain('data-display-mode="compact"');
-    expect(html).toContain("domain-card-expand");
+    expect(html).toContain("data-card-expand");
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html).not.toContain("domain-cards-toolbar");
     expect(html).not.toContain("domain-cards-controls");
@@ -122,7 +122,7 @@ describe("DomainTable card display mode", () => {
     expect(html).not.toContain('aria-label="排序"');
     expect(html).not.toContain("选择本页全部域名");
     expect(html).not.toContain("查看判断标准");
-    expect(html).not.toContain("domain-card-details");
+    expect(html).not.toContain("data-card-details");
     expect(fieldLabels(html)).toEqual(["到期", "注册商"]);
     expect(html).not.toContain("ns1.api.example");
     expect(html).not.toContain("Spaceship Demo");
@@ -131,8 +131,8 @@ describe("DomainTable card display mode", () => {
   it("renders every business field in detailed mode even when display columns are hidden", () => {
     const html = renderCardTable(makePrefs(), "detailed");
     expect(html).toContain('data-display-mode="detailed"');
-    expect(html).toContain("domain-card-details");
-    expect(html).not.toContain("domain-card-expand");
+    expect(html).toContain("data-card-details");
+    expect(html).not.toContain("data-card-expand");
     expect(fieldLabels(html)).toEqual([
       "到期",
       "注册商",

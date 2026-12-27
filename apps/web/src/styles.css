@@ -50,7 +50,7 @@
   --topbar-h: 56px;
   --content-max: 1440px;
   --drawer-push-width: clamp(360px, 30vw, 440px);
-  --card-more-drawer-width: clamp(270px, 30vw, 360px);
+  --card-detail-drawer-width: clamp(270px, 30vw, 360px);
   --filter-popover-height: 380px;
 
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
@@ -5644,8 +5644,8 @@ body.sidebar-collapsed .bulk-bar {
   }
 }
 
-/* 域名卡片视图：仅卡片视图渲染；窄屏单列，宽屏响应式多列网格 */
-.domain-cards {
+/* 列表卡片视图（域名 / 账号共用）：仅卡片视图渲染；窄屏单列，宽屏响应式多列网格 */
+.data-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   align-items: start;
@@ -5653,7 +5653,7 @@ body.sidebar-collapsed .bulk-bar {
   padding: 8px;
 }
 
-.domain-card {
+.data-card {
   border: 1px solid var(--c-border);
   border-radius: var(--radius-md);
   background: var(--c-surface);
@@ -5661,35 +5661,38 @@ body.sidebar-collapsed .bulk-bar {
   overflow: hidden;
 }
 
-.domain-card[data-active="true"] {
+.data-card[data-active="true"],
+.data-card.is-selected {
   border-color: var(--c-primary);
   box-shadow: 0 0 0 1px var(--c-primary-soft);
 }
 
-.domain-card-head {
+.data-card-head {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   padding: 12px;
 }
 
-.domain-card-main {
+.data-card-main {
   min-width: 0;
   flex: 1;
 }
 
-.domain-card-title {
+.data-card-title {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-.domain-card-title .domain-name {
+.data-card-title .domain-name,
+.data-card-title .account-name-copy {
   flex: 1;
+  min-width: 0;
 }
 
-.domain-card-badges {
+.data-card-badges {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -5697,7 +5700,7 @@ body.sidebar-collapsed .bulk-bar {
   margin-top: 6px;
 }
 
-.domain-card-expand {
+.data-card-expand {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5709,30 +5712,47 @@ body.sidebar-collapsed .bulk-bar {
   background: var(--c-surface-2);
   color: var(--c-text-2);
   font-size: var(--text-xs);
+  cursor: pointer;
 }
 
-.domain-card-details {
+.data-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
   padding: 10px 12px;
   border-top: 1px solid var(--c-border);
 }
 
-.domain-card-more-panel .filter-sheet-header h2 {
+.data-card-details {
+  padding: 10px 12px;
+  border-top: 1px solid var(--c-border);
+}
+
+.data-card-detail-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.card-detail-panel .filter-sheet-header h2 {
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
-.domain-card-more-badges {
+.card-detail-panel-badges {
   margin-top: 0;
 }
 
-.domain-card-more-fields {
+.card-detail-panel-fields {
   margin-top: 12px;
 }
 
 @media (min-width: 801px) {
-  dialog.filter-sheet.domain-card-more-panel.domain-card-more-push {
+  dialog.filter-sheet.card-detail-panel.card-detail-push {
     inset: var(--topbar-h) 0 0 auto;
-    width: var(--card-more-drawer-width);
+    width: var(--card-detail-drawer-width);
     max-width: calc(100vw - 16px);
     height: auto;
     max-height: none;
@@ -5744,51 +5764,51 @@ body.sidebar-collapsed .bulk-bar {
     z-index: 45;
   }
 
-  dialog.filter-sheet.domain-card-more-panel.domain-card-more-push[open] {
-    animation: card-more-push-in var(--dur-slow) var(--ease-emphasized) both;
+  dialog.filter-sheet.card-detail-panel.card-detail-push[open] {
+    animation: card-detail-push-in var(--dur-slow) var(--ease-emphasized) both;
   }
 
-  dialog.filter-sheet.domain-card-more-panel.domain-card-more-push[data-state="closing"] {
-    animation: card-more-push-out var(--dur-exit) var(--ease-in-soft) both;
+  dialog.filter-sheet.card-detail-panel.card-detail-push[data-state="closing"] {
+    animation: card-detail-push-out var(--dur-exit) var(--ease-in-soft) both;
     pointer-events: none;
   }
 
-  .domain-card-more-push .filter-sheet-header {
+  .card-detail-push .filter-sheet-header {
     padding: 16px 8px 10px 16px;
   }
 
-  .domain-card-more-push .filter-sheet-body {
+  .card-detail-push .filter-sheet-body {
     padding: 0 16px 12px;
   }
 
-  .domain-card-more-push .filter-sheet-footer {
+  .card-detail-push .filter-sheet-footer {
     padding-right: 16px;
     padding-left: 16px;
   }
 
-  body.domain-card-more-pushed .main {
-    margin-right: var(--card-more-drawer-width);
+  body.card-detail-pushed .main {
+    margin-right: var(--card-detail-drawer-width);
   }
 
-  body.domain-card-more-pushed .main-inner {
+  body.card-detail-pushed .main-inner {
     container-type: inline-size;
     container-name: pushed-main;
   }
 
-  body.domain-card-more-pushed .bulk-bar {
-    left: calc(50% + var(--sidebar-expanded) / 2 - var(--card-more-drawer-width) / 2);
+  body.card-detail-pushed .bulk-bar {
+    left: calc(50% + var(--sidebar-expanded) / 2 - var(--card-detail-drawer-width) / 2);
   }
 
-  body.sidebar-collapsed.domain-card-more-pushed .bulk-bar {
-    left: calc(50% + var(--sidebar-rail) / 2 - var(--card-more-drawer-width) / 2);
+  body.sidebar-collapsed.card-detail-pushed .bulk-bar {
+    left: calc(50% + var(--sidebar-rail) / 2 - var(--card-detail-drawer-width) / 2);
   }
 
-  body.domain-card-more-pushed .toast-region {
-    right: calc(var(--card-more-drawer-width) + 18px);
+  body.card-detail-pushed .toast-region {
+    right: calc(var(--card-detail-drawer-width) + 18px);
   }
 }
 
-@keyframes card-more-push-in {
+@keyframes card-detail-push-in {
   from {
     opacity: 0.85;
     transform: translateX(100%);
@@ -5799,7 +5819,7 @@ body.sidebar-collapsed .bulk-bar {
   }
 }
 
-@keyframes card-more-push-out {
+@keyframes card-detail-push-out {
   from {
     opacity: 1;
     transform: translateX(0);
@@ -5827,16 +5847,16 @@ body.sidebar-collapsed .bulk-bar {
   overflow-wrap: anywhere;
 }
 
-.domain-card-fields {
-  grid-template-columns: 56px minmax(0, 1fr);
+.data-card-fields {
+  grid-template-columns: max-content minmax(0, 1fr);
   margin: 8px 0 0;
 }
 
-.domain-card-fields dd {
+.data-card-fields dd {
   min-width: 0;
 }
 
-.domain-card-detail-pairs {
+.data-card-detail-pairs {
   grid-template-columns: max-content minmax(0, 1fr);
 }
 

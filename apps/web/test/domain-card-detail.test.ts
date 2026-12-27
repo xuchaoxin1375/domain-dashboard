@@ -145,7 +145,7 @@ describe("DomainCardMorePanel", () => {
         onCopy: vi.fn(),
       }),
     );
-    expect(html).toContain('class="filter-sheet toolbar-sheet domain-card-more-panel"');
+    expect(html).toContain('class="filter-sheet toolbar-sheet card-detail-panel"');
     expect(html).toContain('data-state="open"');
     expect(html).toContain("example.com · 更多字段");
     expect(html).toContain('aria-label="关闭更多字段"');

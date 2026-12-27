@@ -102,3 +102,4 @@
 | [SPEC-0048](0048-domain-view-switch.md) | 域名列表卡片视图与表格视图切换 | Accepted | 2026-12-27 | [设计说明](../design/domain-view-switch.md) |
 | [SPEC-0049](0049-domain-card-display-mode.md) | 域名卡片显示模式（简洁 / 详细）与更多字段侧边抽屉/浮层 | Implemented | 2026-12-27 | [设计说明](../design/domain-card-display-mode.md) |
 | [SPEC-0050](0050-domain-toolbar-adaptive.md) | 域名列表工具栏自适应露出常用操作 | Implemented | 2026-12-27 | [设计说明](../design/domain-toolbar-adaptive.md) |
+| [SPEC-0051](0051-account-list-card-view.md) | 账号列表卡片视图、卡片详情与工具栏自适应（共享卡片原语泛化） | Implemented | 2026-12-27 | [设计说明](../design/account-list-card-view.md) |
