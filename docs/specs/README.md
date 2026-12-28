@@ -103,3 +103,4 @@
 | [SPEC-0049](0049-domain-card-display-mode.md) | 域名卡片显示模式（简洁 / 详细）与更多字段侧边抽屉/浮层 | Implemented | 2026-12-27 | [设计说明](../design/domain-card-display-mode.md) |
 | [SPEC-0050](0050-domain-toolbar-adaptive.md) | 域名列表工具栏自适应露出常用操作 | Implemented | 2026-12-27 | [设计说明](../design/domain-toolbar-adaptive.md) |
 | [SPEC-0051](0051-account-list-card-view.md) | 账号列表卡片视图、卡片详情与工具栏自适应（共享卡片原语泛化） | Implemented | 2026-12-27 | [设计说明](../design/account-list-card-view.md) |
+| [SPEC-0052](0052-domain-account-entry.md) | 域名列表页账号入口与上下文配置快捷 | Implemented | 2026-12-28 | [设计说明](../design/domain-account-entry.md) |

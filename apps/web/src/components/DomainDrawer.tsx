@@ -235,9 +235,11 @@ function RegistryNameserverReferenceBlock({
 export function DomainDrawer({
   domainId,
   onClose,
+  onEditAccountConfig,
 }: {
   domainId: string | null;
   onClose: () => void;
+  onEditAccountConfig?: (accountId: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const openedAtRef = useRef(0);
@@ -1350,6 +1352,17 @@ export function DomainDrawer({
                     accountBlocked={domain.accountBlocked}
                   />
                 </div>
+                {onEditAccountConfig ? (
+                  <div className="drawer-section-actions">
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      onClick={() => onEditAccountConfig(domain.accountId)}
+                    >
+                      <Icon name="pencil" size={13} /> 编辑账号配置
+                    </button>
+                  </div>
+                ) : null}
               </section>
               <section className="drawer-section">
                 <div className="drawer-section-title">最近操作</div>

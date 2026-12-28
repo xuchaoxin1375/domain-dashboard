@@ -17,6 +17,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import { Link, useSearchParams } from "react-router";
 import { type AccountExportFormat, ApiError } from "../api/client.js";
 import {
+  invalidateAccountConfigQueries,
   useAccounts,
   useExportAccounts,
   useRemoveAccount,
@@ -555,10 +556,7 @@ export function AccountsPage() {
   const buckets = statsQuery.data.buckets;
 
   function handleImported() {
-    void queryClient.invalidateQueries({ queryKey: ["accounts"] });
-    void queryClient.invalidateQueries({ queryKey: ["domains"] });
-    void queryClient.invalidateQueries({ queryKey: ["stats"] });
-    void queryClient.invalidateQueries({ queryKey: ["account-import-list"] });
+    invalidateAccountConfigQueries(queryClient);
   }
 
   function syncAccount(account: AccountSummary) {

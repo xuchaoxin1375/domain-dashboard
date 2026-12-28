@@ -1155,6 +1155,13 @@ body.sidebar-collapsed .main {
   align-items: stretch;
 }
 
+fieldset.split-btn {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
 .split-btn .split-btn-main {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -6167,6 +6174,14 @@ dialog.drawer::backdrop {
 
 .drawer-section:last-child {
   margin-bottom: 0;
+}
+
+.drawer-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
 }
 
 .drawer-section-title {

@@ -16,7 +16,7 @@ import type {
   SettingsUpdate,
   WhoisHistoryListQuery,
 } from "@domain-dashboard/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type AccountExportFormat,
   advanceNameserverBatch,
@@ -72,6 +72,22 @@ import {
   testAccount,
   updateSettings,
 } from "./client.js";
+
+const ACCOUNT_CONFIG_QUERY_KEYS = [
+  ["accounts"],
+  ["domains"],
+  ["domain-facets"],
+  ["stats"],
+  ["domain"],
+  ["account-import-list"],
+] as const;
+
+/** 账号配置变更后刷新域名页与账号页依赖的查询，保持两个入口的数据口径一致。 */
+export function invalidateAccountConfigQueries(queryClient: QueryClient): void {
+  for (const queryKey of ACCOUNT_CONFIG_QUERY_KEYS) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
 
 export function useAuthStatus() {
   return useQuery({

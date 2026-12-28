@@ -26,6 +26,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { DomainExportFormat } from "../api/client.js";
 import {
+  invalidateAccountConfigQueries,
   useAccounts,
   useDomainFacets,
   useDomains,
@@ -34,6 +35,7 @@ import {
   useSettings,
   useStats,
 } from "../api/queries.js";
+import { AccountImportDialog } from "../components/AccountImportDialog.js";
 import type { PopoverDismissReason } from "../components/AnchoredPopover.js";
 import { Chip } from "../components/Chip.js";
 import { Dialog } from "../components/Dialog.js";
@@ -222,6 +224,8 @@ export function DomainsPage() {
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainListItem>>(new Map());
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [accountConfigOpen, setAccountConfigOpen] = useState(false);
+  const [accountConfigFocusId, setAccountConfigFocusId] = useState<string | null>(null);
   const [columnFilter, setColumnFilter] = useState<DomainColumnFilterKey | null>(null);
   const filterAnchorsRef = useRef<Partial<Record<DomainColumnFilterKey, HTMLButtonElement | null>>>(
     {},
@@ -886,6 +890,20 @@ export function DomainsPage() {
     setExportOpen(true);
   }
 
+  function openAccountConfig(accountId: string | null = null) {
+    setAccountConfigFocusId(accountId);
+    setAccountConfigOpen(true);
+  }
+
+  function closeAccountConfig() {
+    setAccountConfigOpen(false);
+    setAccountConfigFocusId(null);
+  }
+
+  function handleAccountConfigImported() {
+    invalidateAccountConfigQueries(queryClient);
+  }
+
   function exportFilteredFromPopover() {
     setColumnFilter(null);
     setFallbackFilterOpen(false);
@@ -1518,6 +1536,24 @@ export function DomainsPage() {
             <button className="btn btn-primary" type="button" onClick={() => startWizard()}>
               <Icon name="network" size={15} /> 变更名称服务器
             </button>
+            <fieldset className="split-btn" aria-label="账号入口">
+              <Link
+                className="btn btn-secondary split-btn-main"
+                to="/accounts"
+                title="查看与管理账号"
+              >
+                <Icon name="users" size={15} /> 账号
+              </Link>
+              <button
+                className="btn btn-secondary split-btn-toggle"
+                type="button"
+                aria-label="账号配置"
+                title="账号配置"
+                onClick={() => openAccountConfig()}
+              >
+                <Icon name="sliders" size={15} />
+              </button>
+            </fieldset>
             <SplitButton
               label="导出 XLSX"
               icon="fileDown"
@@ -1604,6 +1640,16 @@ export function DomainsPage() {
             )}
           </div>
           <div className="scope-actions">
+            {scopedAccount ? (
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                title="打开账号配置并定位当前账号"
+                onClick={() => openAccountConfig(scopedAccount.id)}
+              >
+                <Icon name="pencil" size={13} /> 编辑账号配置
+              </button>
+            ) : null}
             <Link className="btn btn-secondary btn-sm" to="/accounts">
               <Icon name="arrowLeft" size={13} /> 返回账号列表
             </Link>
@@ -2082,7 +2128,18 @@ export function DomainsPage() {
 
       {!tableShown ? bulkBar : null}
 
-      <DomainDrawer domainId={activeDomainId} onClose={closeDrawer} />
+      <DomainDrawer
+        domainId={activeDomainId}
+        onClose={closeDrawer}
+        onEditAccountConfig={openAccountConfig}
+      />
+
+      <AccountImportDialog
+        open={accountConfigOpen}
+        focusAccountId={accountConfigFocusId}
+        onClose={closeAccountConfig}
+        onImported={handleAccountConfigImported}
+      />
 
       <StatusHelpDialog open={statusHelpOpen} onClose={() => setStatusHelpOpen(false)} />
 
