@@ -23,10 +23,10 @@ import {
   STATUS_LABELS,
   STATUS_ORDER,
 } from "@domain-dashboard/shared";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
-import type { DomainExportFormat } from "../api/client.js";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { type DomainExportFormat, getDomain } from "../api/client.js";
 import {
   invalidateAccountConfigQueries,
   useAccounts,
@@ -47,6 +47,7 @@ import { DomainListPasteDialog } from "../components/DomainListPasteDialog.js";
 import { DomainTable } from "../components/DomainTable.js";
 import { EmptyState } from "../components/EmptyState.js";
 import { LoadingScreen } from "../components/LoadingScreen.js";
+import { NameserverChangeDialog } from "../components/NameserverChangeDialog.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { ProviderBadge } from "../components/ProviderBadge.js";
 import { SplitButton } from "../components/SplitButton.js";
@@ -115,6 +116,7 @@ import { downloadFilterCountsCsv, type FilterCountsExportPayload } from "../lib/
 import { relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { resolveDefaultListPageSize } from "../lib/list-page-size.js";
+import { parseNameserverChangeLocationState } from "../lib/nameserver-change.js";
 import type { PopoverWidthConfig } from "../lib/popover-width.js";
 import {
   mergeRegistrySnapshotResults,
@@ -192,6 +194,7 @@ function compareDomainSummaries(
 
 export function DomainsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const settingsQuery = useSettings();
   const defaultListPageSize = resolveDefaultListPageSize(settingsQuery.data);
@@ -243,6 +246,7 @@ export function DomainsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainListItem>>(new Map());
   const [selectedOnly, setSelectedOnly] = useState(false);
+  const [nameserverDialogOpen, setNameserverDialogOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [accountConfigOpen, setAccountConfigOpen] = useState(false);
   const [accountConfigFocusId, setAccountConfigFocusId] = useState<string | null>(null);
@@ -267,6 +271,49 @@ export function DomainsPage() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<"filtered" | "selected">("filtered");
   const [exportFormat, setExportFormat] = useState<DomainExportFormat>("xlsx");
+  const selectedIds = useMemo(() => [...selected], [selected]);
+  const missingSelectedIds = useMemo(
+    () => selectedIds.filter((id) => !selectedDetails.has(id)),
+    [selectedDetails, selectedIds],
+  );
+  const missingDetailQueries = useQueries({
+    queries: missingSelectedIds.map((id) => ({
+      queryKey: ["domain", id],
+      queryFn: () => getDomain(id),
+      staleTime: 30_000,
+    })),
+  });
+  const selectedDetailsLoading =
+    missingSelectedIds.length > 0 &&
+    missingDetailQueries.some((query) => query.isPending || query.isSuccess);
+  const selectedDetailsError =
+    missingSelectedIds.length > 0 && missingDetailQueries.some((query) => query.isError);
+
+  useEffect(() => {
+    const seed = parseNameserverChangeLocationState(location.state);
+    if (seed.domainIds.length === 0) return;
+    setSelected(new Set(seed.domainIds));
+    setSelectedDetails(new Map());
+    setSelectedOnly(false);
+    if (seed.open) setNameserverDialogOpen(true);
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [location.pathname, location.search, location.state, navigate]);
+
+  useEffect(() => {
+    const loaded = missingDetailQueries.flatMap((query) => (query.data ? [query.data] : []));
+    if (loaded.length === 0) return;
+    setSelectedDetails((current) => {
+      let changed = false;
+      const next = new Map(current);
+      for (const detail of loaded) {
+        if (!selected.has(detail.id) || next.has(detail.id)) continue;
+        next.set(detail.id, { ...detail, registryDomain: null });
+        changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, [missingDetailQueries, selected]);
+
   const facetsEnabled =
     Boolean(columnFilter) || (fallbackColumnFilterAvailable && fallbackFilterOpen);
   const facetFilters = useMemo(
@@ -751,9 +798,8 @@ export function DomainsPage() {
     );
   }
 
-  function startWizard(ids?: string[]) {
-    const query = ids && ids.length > 0 ? `?domains=${ids.map(encodeURIComponent).join(",")}` : "";
-    navigate(`/nameservers/change${query}`);
+  function retrySelectedDetails() {
+    void Promise.all(missingDetailQueries.map((query) => query.refetch()));
   }
 
   function openWhoisQuery() {
@@ -1344,7 +1390,9 @@ export function DomainsPage() {
           <button
             className="btn btn-primary btn-sm"
             type="button"
-            onClick={() => startWizard([...selected])}
+            aria-haspopup="dialog"
+            title={`为已选 ${selected.size} 个域名批量变更名称服务器`}
+            onClick={() => setNameserverDialogOpen(true)}
           >
             <Icon name="network" size={13} /> 变更名称服务器
           </button>
@@ -1571,9 +1619,6 @@ export function DomainsPage() {
         description="服务端分页与筛选；列表只读取本地缓存，不触发注册商同步。默认只显示正常域名，可在工具栏切换分类查看账号认证失败、被停止解析或全部域名。单击行打开详情或编辑。"
         actions={
           <>
-            <button className="btn btn-primary" type="button" onClick={() => startWizard()}>
-              <Icon name="network" size={15} /> 变更名称服务器
-            </button>
             <fieldset className="split-btn" aria-label="账号入口">
               <Link
                 className="btn btn-secondary split-btn-main"
@@ -2220,6 +2265,16 @@ export function DomainsPage() {
         onClose={() => setPasteOpen(false)}
         onApply={applyPastedDomains}
         selectedIds={selected}
+      />
+
+      <NameserverChangeDialog
+        open={nameserverDialogOpen}
+        onClose={() => setNameserverDialogOpen(false)}
+        selectedIds={selectedIds}
+        selectedDomains={selectedItems}
+        detailsLoading={selectedDetailsLoading}
+        detailsError={selectedDetailsError}
+        onRetryDetails={retrySelectedDetails}
       />
 
       <Dialog

@@ -138,7 +138,11 @@ export function NameserverBatchesPage() {
               <Icon name="refresh" size={15} className={query.isFetching ? "spin" : undefined} />{" "}
               {query.isFetching ? "刷新中" : "刷新"}
             </button>
-            <Link className="btn btn-primary" to="/nameservers/change">
+            <Link
+              className="btn btn-primary"
+              to="/domains"
+              title="在域名列表中勾选域名后批量变更名称服务器"
+            >
               <Icon name="plus" size={15} /> 新建名称服务器变更
             </Link>
           </>
@@ -239,7 +243,11 @@ export function NameserverBatchesPage() {
                 清除筛选
               </button>
             ) : (
-              <Link className="btn btn-primary" to="/nameservers/change">
+              <Link
+                className="btn btn-primary"
+                to="/domains"
+                title="在域名列表中勾选域名后批量变更名称服务器"
+              >
                 <Icon name="plus" size={15} /> 新建名称服务器变更
               </Link>
             )

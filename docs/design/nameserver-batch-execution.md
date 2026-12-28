@@ -235,6 +235,10 @@ sequenceDiagram
 
 ## 前端
 
+### 入口调整（2026-12-28，SPEC-0055）
+
+[SPEC-0055](../specs/0055-domain-bulk-nameserver-change.md) 将批量变更入口迁回域名列表：移除独立 `/nameservers/change` 向导页面与侧栏入口（旧地址重定向 `/domains`）；域名列表批量条“变更名称服务器”打开两步弹窗（目标名称服务器 → 确认执行计划），复用本设计的 `POST /nameservers/plan`、`POST /nameservers/batches`、DNSSEC 确认码、幂等键与批次详情跳转，动作范围为全部已选域名。批次历史/详情页“新建变更/发起新的变更”跳转 `/domains`；“重试未成功项（N）”按 failed/unknown/skipped 顺序取前 500 个 ID 通过一次性路由 state 预选并自动打开弹窗。以下“路由与入口 / 向导三步”描述保留为批次机制的历史实现记录，当前入口以本节与 SPEC-0055 为准；批次状态机、限额、执行反馈与续跑语义不变。
+
 ### 路由与入口
 
 - 新增 `/nameservers/batches`：批次历史列表。

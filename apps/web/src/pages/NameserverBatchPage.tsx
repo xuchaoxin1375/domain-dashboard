@@ -50,6 +50,7 @@ import {
   OPERATION_STATUS_LABELS,
   summarizeOperationItems,
 } from "../lib/nameserver-batches.js";
+import { retryableDomainIds } from "../lib/nameserver-change.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import { NAMESERVER_BATCH_RESULT_COLUMNS } from "../lib/table-prefs.js";
 import { useColumnWidths } from "../lib/use-column-widths.js";
@@ -431,16 +432,9 @@ export function NameserverBatchPage() {
   }
 
   function retryFailed() {
-    const ids = resultItems
-      .filter(
-        (item) =>
-          item.status === "failed" || item.status === "unknown" || item.status === "skipped",
-      )
-      .map((item) => item.domainId)
-      .filter((value): value is string => Boolean(value));
+    const ids = retryableDomainIds(resultItems);
     if (ids.length === 0) return;
     const limited = ids.slice(0, MAX_NAMESERVER_SELECTION);
-    const query = limited.map(encodeURIComponent).join(",");
     if (ids.length > MAX_NAMESERVER_SELECTION) {
       notify(
         "info",
@@ -448,7 +442,9 @@ export function NameserverBatchPage() {
         `已带入前 ${MAX_NAMESERVER_SELECTION} 个；其余请分次重试。`,
       );
     }
-    navigate(`/nameservers/change?domains=${query}`);
+    navigate("/domains", {
+      state: { selectDomainIds: limited, openNameserverChange: true },
+    });
   }
 
   return (
@@ -461,7 +457,11 @@ export function NameserverBatchPage() {
             <Link className="btn btn-secondary" to="/nameservers/batches">
               <Icon name="arrowLeft" size={15} /> 批次历史
             </Link>
-            <Link className="btn btn-secondary" to="/nameservers/change">
+            <Link
+              className="btn btn-secondary"
+              to="/domains"
+              title="在域名列表中勾选域名后批量变更名称服务器"
+            >
               <Icon name="plus" size={15} /> 新建变更
             </Link>
           </>
@@ -733,7 +733,11 @@ export function NameserverBatchPage() {
               </button>
             ) : null}
             {terminal ? (
-              <Link className="btn btn-primary" to="/nameservers/change">
+              <Link
+                className="btn btn-primary"
+                to="/domains"
+                title="在域名列表中勾选域名后批量变更名称服务器"
+              >
                 发起新的变更 <Icon name="arrowRight" size={15} />
               </Link>
             ) : null}

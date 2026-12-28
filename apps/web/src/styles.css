@@ -7450,6 +7450,34 @@ dialog.modal.modal-import {
 
 /* ------------------------------------------------------------------ wizard */
 
+.ns-change-dialog .modal-footer {
+  flex-wrap: wrap;
+}
+
+.ns-change-dialog .modal-footer .footer-confirm {
+  flex: 1 1 360px;
+  max-width: none;
+  margin-right: auto;
+}
+
+.ns-change-dialog .wizard-card-head {
+  padding: 0 0 10px;
+  border-bottom: 0;
+}
+
+.ns-change-dialog .wizard-card-body {
+  padding: 0;
+}
+
+.ns-change-dialog .wizard-summary {
+  position: static;
+}
+
+.ns-change-dialog .wizard-card-title:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+
 .wizard-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
@@ -7672,65 +7700,6 @@ dialog.modal.modal-import {
   line-height: 1.5;
 }
 
-.picker-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-
-.picker-filters {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: -4px 0 12px;
-}
-
-.picker-filters .select {
-  min-width: 132px;
-}
-
-@media (max-width: 640px) {
-  .picker-filters .select {
-    flex: 1 1 140px;
-    min-width: 0;
-  }
-}
-
-.picker-list {
-  overflow: hidden;
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius-sm);
-}
-
-.picker-footer {
-  margin-top: 8px;
-  padding-inline: 0;
-}
-
-.picker-footer-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.selected-domains {
-  margin-top: 10px;
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius-sm);
-  background: var(--c-surface-2);
-}
-
-.selected-domains summary {
-  padding: 9px 10px;
-  color: var(--c-text-2);
-  font-size: var(--text-xs);
-  cursor: pointer;
-}
-
 .selected-domain-list {
   max-height: 180px;
   overflow: auto;
@@ -7762,96 +7731,6 @@ dialog.modal.modal-import {
   color: var(--c-text-3);
   font-size: 11px;
   white-space: nowrap;
-}
-
-.selected-domain-row .icon-btn {
-  margin-left: auto;
-}
-
-.picker-account-cell {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.picker-account-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.picker-ns-cell {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.picker-compact-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border-top: 1px solid var(--c-border);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out);
-}
-
-.picker-compact-row:first-child {
-  border-top: 0;
-}
-
-.picker-compact-row:hover {
-  background: var(--c-surface-2);
-}
-
-.picker-compact-row.is-selected {
-  background: var(--c-surface-3);
-}
-
-.picker-compact-row .row-check {
-  flex: none;
-}
-
-.picker-compact-main {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  flex: 1;
-}
-
-.picker-compact-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.picker-compact-head .domain-name {
-  min-width: 0;
-  flex: 1;
-}
-
-.picker-compact-head .status {
-  flex: none;
-}
-
-.picker-compact-badges {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.picker-compact-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-  color: var(--c-text-3);
-  font-size: var(--text-xs);
 }
 
 .ns-input-list {
@@ -9021,6 +8900,18 @@ dialog.modal.modal-import {
 
   .wizard-footer-actions .btn {
     flex: 1;
+  }
+
+  .ns-change-dialog .modal-footer .wizard-footer-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .ns-change-dialog .modal-footer .wizard-footer-actions .btn {
+    width: 100%;
+    flex: none;
+    white-space: normal;
   }
 
   .wizard-card-footer > .btn-primary {

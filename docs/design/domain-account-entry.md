@@ -23,6 +23,7 @@
 ## 交互与状态
 
 - 页头操作顺序保持主操作“变更名称服务器”不变；在其后加入贴合式账号入口组，最后保留既有“导出 XLSX”Split Button。窄屏沿用 `.page-actions` 换行规则，不新增私有布局。
+- 2026-12-28 后续调整（[SPEC-0055](../specs/0055-domain-bulk-nameserver-change.md)）：页头“变更名称服务器”主按钮已移除，批量变更入口统一在域名列表批量条弹窗；账号入口组保留在“导出 XLSX”之前，其余交互不变。
 - 入口组使用 `fieldset.split-btn`（`aria-label="账号入口"`，原生 group 语义，仅对 `fieldset.split-btn` 重置边框/内边距/外边距）+ `.btn.btn-secondary`：高度 36px、左侧主按钮图标 `users` + 文本“账号”，右侧 34px 图标按钮 `sliders`、`aria-label="账号配置"`、`title="账号配置"`；两个按钮均可 Tab 聚焦，Enter/Space 原生触发。
 - `AccountImportDialog` 在域名页保持挂载，通过 `open`/`focusAccountId` 控制；每次打开都由弹窗现有 `loadLatest(false)` 重读配置目录并重置焦点定位状态，关闭后 `focusAccountId` 清空。
 - 作用域条仅在 `scopedAccount` 存在时显示“编辑账号配置”；账号不存在或加载失败时保持既有警告与“返回账号列表”，不显示可定位按钮。
