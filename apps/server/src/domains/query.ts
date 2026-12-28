@@ -19,6 +19,7 @@ import {
   NORMALIZED_STATUSES,
   type NormalizedStatus,
   normalizeDomainName,
+  normalizeDomainSearch,
   type PROVIDER_AUTO_RENEW_KNOWN,
   PROVIDER_DNSSEC_SUPPORTED,
   PROVIDER_LOCK_KNOWN,
@@ -28,21 +29,7 @@ import {
   STATUS_ORDER,
   type StatsSummary,
 } from "@domain-dashboard/shared";
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gte,
-  inArray,
-  like,
-  lt,
-  lte,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { profileFromColumns } from "../accounts/profile.js";
 import type { AppDatabase } from "../db/client.js";
 import { domains, operationItems, operations, providerAccounts } from "../db/schema.js";
@@ -142,7 +129,8 @@ function domainTextConditionSql(
 function domainConditionSql(condition: DomainFilterCondition, now: Date): SQL {
   switch (condition.field) {
     case "domain": {
-      const needle = condition.value.toLowerCase();
+      const needle = normalizeDomainSearch(condition.value).term;
+      if (!needle) return sql`0 = 1`;
       return or(
         domainTextConditionSql(domains.name, condition.operator, needle),
         domainTextConditionSql(domains.unicodeName, condition.operator, needle),
@@ -177,7 +165,15 @@ function domainWhere(
   const conditions: SQL[] = [];
   const now = new Date();
 
-  if (query.q) conditions.push(like(domains.name, `%${query.q}%`));
+  const searchTerm = query.q ? normalizeDomainSearch(query.q).term : "";
+  if (searchTerm) {
+    conditions.push(
+      or(
+        domainTextConditionSql(domains.name, "contains", searchTerm),
+        domainTextConditionSql(domains.unicodeName, "contains", searchTerm),
+      ) as SQL,
+    );
+  }
   if (exclude !== "provider" && query.provider && query.provider.length > 0) {
     conditions.push(inArray(domains.providerId, query.provider));
   }

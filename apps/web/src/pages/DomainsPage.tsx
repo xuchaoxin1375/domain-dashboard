@@ -12,9 +12,11 @@ import {
   type DomainListResponse,
   type DomainSort,
   type DomainSummary,
+  domainFilterConditionSummary,
   EMPTY_DOMAIN_FILTER_STATE,
   LIST_PAGE_SIZE_OPTIONS,
   NORMALIZED_STATUSES,
+  normalizeDomainSearch,
   PROVIDER_LABELS,
   PROVIDERS,
   type SortOrder,
@@ -81,6 +83,7 @@ import {
   type CardDisplayMode,
   DOMAINS_CARD_DISPLAY_MODE_STORAGE_KEY,
 } from "../lib/card-display-mode.js";
+import { copyText } from "../lib/clipboard.js";
 import {
   CONDITION_PANEL_COLUMN_OVERLAP_NOTE,
   columnConditionOverlapNote,
@@ -102,6 +105,7 @@ import {
   summarizeFilterValues,
   toggleOrderedFilterValue,
 } from "../lib/domain-filters.js";
+import { domainWebsiteUrl } from "../lib/domain-website.js";
 import {
   createFilterConditionDraft,
   type FilterConditionDraft,
@@ -143,6 +147,16 @@ const COLUMN_FILTER_RESIZE = {
   minWidth: 280,
   maxWidth: 720,
 } satisfies PopoverWidthConfig;
+
+function describeDomainConditionValueHint(condition: {
+  field: DomainFilterField;
+  operator: "contains" | "equals" | "startsWith" | "endsWith";
+  value: string;
+}): string | null {
+  if (condition.field !== "domain") return null;
+  const resolved = normalizeDomainSearch(condition.value);
+  return resolved.normalized ? `将按 ${resolved.term} 匹配（原值：${resolved.raw}）` : null;
+}
 
 function expiryLabel(value: string): string {
   if (value === "expired") return "已过期";
@@ -211,6 +225,12 @@ export function DomainsPage() {
   const effectiveBucket: DomainBucketFilter = filters.bucket ?? defaultBucket;
 
   const [search, setSearch] = useState(filters.q ?? "");
+  const appliedSearchNormalization = useMemo(
+    () => normalizeDomainSearch(filters.q ?? ""),
+    [filters.q],
+  );
+  const draftSearchNormalization = useMemo(() => normalizeDomainSearch(search), [search]);
+  const hasSearchTerm = Boolean(appliedSearchNormalization.term);
   const [searchPanelOpen, setSearchPanelOpen] = useState(false);
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -844,19 +864,44 @@ export function DomainsPage() {
   }
 
   function copyDomain(domain: DomainSummary) {
-    navigator.clipboard
-      .writeText(domain.name)
-      .then(() => notify("ok", "已复制", domain.name))
-      .catch(() => notify("bad", "复制失败", "请手动选择文本复制。"));
+    void copyText(domain.name).then((copied) => {
+      if (copied) notify("ok", "已复制", domain.name);
+      else notify("bad", "复制失败", "请手动选择文本复制。");
+    });
   }
 
-  function buildDomainContextMenu(domain: DomainListItem): RowContextMenuEntry[] {
+  function buildDomainActions(domain: DomainListItem): RowContextMenuEntry[] {
     const selectedDomain = selected.has(domain.id);
+    const websiteUrl = domainWebsiteUrl(domain.name);
     return [
       {
         kind: "item",
+        id: "copy",
+        label: "复制域名",
+        icon: "copy",
+        onSelect: () => copyDomain(domain),
+      },
+      websiteUrl
+        ? {
+            kind: "item",
+            id: "website",
+            label: "打开网站",
+            icon: "externalLink",
+            href: websiteUrl,
+            external: true,
+          }
+        : {
+            kind: "item",
+            id: "website",
+            label: "打开网站",
+            icon: "externalLink",
+            disabled: true,
+            disabledReason: "域名格式无效",
+          },
+      {
+        kind: "item",
         id: "edit",
-        label: "编辑",
+        label: "编辑名称服务器",
         icon: "pencil",
         onSelect: () => openDrawer(domain.id),
       },
@@ -866,13 +911,6 @@ export function DomainsPage() {
         label: "注册局查询",
         icon: "search",
         onSelect: () => navigate(`/whois?domain=${encodeURIComponent(domain.name)}`),
-      },
-      {
-        kind: "item",
-        id: "copy",
-        label: "复制域名",
-        icon: "copy",
-        onSelect: () => copyDomain(domain),
       },
       {
         kind: "item",
@@ -1024,7 +1062,7 @@ export function DomainsPage() {
     if (query.isSuccess && filters.page > totalPages) updateParams({ page: String(totalPages) });
   }, [filters.page, query.isSuccess, totalPages, updateParams]);
   const hasFilters = Boolean(
-    filters.q ||
+    hasSearchTerm ||
       hasActiveColumnFilters(filters) ||
       activeConditionCount > 0 ||
       filters.attention ||
@@ -1370,7 +1408,7 @@ export function DomainsPage() {
           onCopy={copyDomain}
           viewMode={viewMode}
           cardDisplayMode={cardDisplayMode}
-          rowContextMenu={buildDomainContextMenu}
+          rowActions={buildDomainActions}
           activeFilterColumn={columnFilter}
           filterValueCounts={filterValueCounts}
           onToggleFilter={toggleColumnFilter}
@@ -1723,7 +1761,7 @@ export function DomainsPage() {
                 <Icon name="search" size={15} />
                 <input
                   type="search"
-                  placeholder="搜索域名或 Unicode 名称"
+                  placeholder="搜索域名、Unicode 名称或粘贴网址"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
@@ -1840,10 +1878,24 @@ export function DomainsPage() {
               {selectedOnly ? (
                 <Chip label="视图" value="仅看已选" onRemove={() => setSelectedOnly(false)} />
               ) : null}
-              {filters.q ? (
+              {hasSearchTerm ? (
                 <Chip
                   label="搜索"
-                  value={filters.q}
+                  value={
+                    appliedSearchNormalization.normalized
+                      ? appliedSearchNormalization.term
+                      : appliedSearchNormalization.raw
+                  }
+                  note={
+                    appliedSearchNormalization.normalized
+                      ? `由 ${appliedSearchNormalization.raw} 规范化`
+                      : undefined
+                  }
+                  title={
+                    appliedSearchNormalization.normalized
+                      ? `搜索：${appliedSearchNormalization.term}；原始输入：${appliedSearchNormalization.raw}`
+                      : `搜索：${appliedSearchNormalization.raw}`
+                  }
                   onRemove={() => updateParams({ q: undefined, page: "1" })}
                 />
               ) : null}
@@ -1851,6 +1903,7 @@ export function DomainsPage() {
                 <FilterConditionChips
                   state={appliedConditionState}
                   spec={domainFilterChipsSpec}
+                  summarizeCondition={domainFilterConditionSummary}
                   onEdit={openConditionFilterFromChip}
                   onRemove={removeConditionFilterAt}
                   onClearAll={clearConditionFilterFromChips}
@@ -1935,8 +1988,18 @@ export function DomainsPage() {
               }
             >
               <p className="toolbar-sheet-hint">
-                输入域名或 Unicode 名称，结果会随输入即时更新并保留为搜索条件。
+                输入域名、Unicode 名称或粘贴网址，结果会随输入即时更新并保留为搜索条件。
               </p>
+              {draftSearchNormalization.normalized ? (
+                <p
+                  className="toolbar-sheet-hint search-normalize-hint"
+                  role="status"
+                  aria-live="polite"
+                >
+                  将按 {draftSearchNormalization.term} 搜索（原始输入：
+                  {draftSearchNormalization.raw}）
+                </p>
+              ) : null}
               <label className="search-field search-panel-field">
                 <span className="sr-only">搜索域名</span>
                 <Icon name="search" size={15} />
@@ -1944,7 +2007,7 @@ export function DomainsPage() {
                   ref={searchInputRef}
                   id={DOMAIN_SEARCH_INPUT_ID}
                   type="search"
-                  placeholder="搜索域名或 Unicode 名称"
+                  placeholder="搜索域名、Unicode 名称或粘贴网址"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   onKeyDown={(event) => {
@@ -1996,6 +2059,7 @@ export function DomainsPage() {
                   ? CONDITION_PANEL_COLUMN_OVERLAP_NOTE
                   : undefined
               }
+              describeValueHint={describeDomainConditionValueHint}
               onChange={setFilterDraft}
               onApply={applyConditionFilterState}
               onClearAll={clearConditionFilterFromPanel}
@@ -2021,7 +2085,11 @@ export function DomainsPage() {
             title="没有匹配的已选域名"
             description={
               hasFilters
-                ? "当前搜索或筛选条件没有匹配的已勾选域名。清除筛选，或退出仅看已选查看全部域名。"
+                ? `当前搜索或筛选条件没有匹配的已勾选域名。${
+                    appliedSearchNormalization.normalized
+                      ? `已按 ${appliedSearchNormalization.term} 搜索（原始输入：${appliedSearchNormalization.raw}）。`
+                      : ""
+                  }清除筛选，或退出仅看已选查看全部域名。`
                 : "已勾选的域名不在本地缓存中；请重新勾选，或刷新域名列表后重试。"
             }
             action={
@@ -2069,7 +2137,7 @@ export function DomainsPage() {
             accountScoped &&
             scopedAccount &&
             scopedAccount.domainCount === 0 &&
-            !filters.q &&
+            !hasSearchTerm &&
             !filters.provider &&
             !filters.accountDisplayStatus &&
             !filters.status &&
@@ -2086,7 +2154,11 @@ export function DomainsPage() {
                 : bucketConflictAccount
                   ? "当前分类不包含账号认证失败的域名；账号状态为“认证失败”的域名归在“账号认证失败”分类，请切换分类查看。"
                   : hasFilters
-                    ? "当前筛选条件没有结果。若按被停止解析、赎回期或宽限期等标准状态，或按账号状态筛选，目标域名可能位于“账号认证失败”或“全部域名”分类，可切换分类查看。"
+                    ? `当前筛选条件没有结果。${
+                        appliedSearchNormalization.normalized
+                          ? `已按 ${appliedSearchNormalization.term} 搜索（原始输入：${appliedSearchNormalization.raw}）。`
+                          : ""
+                      }若按被停止解析、赎回期或宽限期等标准状态，或按账号状态筛选，目标域名可能位于“账号认证失败”或“全部域名”分类，可切换分类查看。`
                     : "先添加一个账号；Spaceship、Hostinger 和 OpenProvider 会同步真实域名。"
           }
           action={

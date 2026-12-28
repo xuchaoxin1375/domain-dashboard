@@ -4,17 +4,22 @@ import { Icon } from "../lib/icons.js";
 export function Chip({
   label,
   value,
+  note,
   title,
   onRemove,
 }: {
   label: string;
   value: string;
+  note?: string;
   title?: string;
   onRemove: () => void;
 }) {
   return (
     <span className="chip" title={title ?? `${label}：${value}`}>
-      {label}：{value}
+      <span className="chip-text">
+        {label}：{value}
+        {note ? <span className="chip-note">（{note}）</span> : null}
+      </span>
       <button type="button" aria-label={`移除筛选 ${label}`} onClick={onRemove}>
         <Icon name="x" size={11} />
       </button>

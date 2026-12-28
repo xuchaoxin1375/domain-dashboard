@@ -126,6 +126,7 @@
 | `lib/domain-filter-config.ts`（或合并至 `domain-filters.ts`） | 域名条件字段配置（含动态账号选项合并）、与列头字段的重叠检测、列头/窄屏重叠提示文案、URL/关闭行为配置 | 页面只负责业务适配，不复制面板逻辑 |
 
 - 样式：复用 `.filter-condition-*`、`.filter-option-*`、`.column-filter-*`、`.filter-popover-footer` 与 `.chip`；只新增最小共享样式（例如 `.filter-layer-note` 重叠说明与 chips 分组/来源标记）。必须同步更新 `apps/web/src/components/table/README.md` 的组件契约与示例、`DESIGN.md`、`docs/design/frontend-table-design.md`。
+- 2026-12-28 域名输入规范化增量：顶层 `q` 与条件 `domain` 文本共用共享 `normalizeDomainSearch`（复用 `normalizeDomainName`），URL 保留原始值，服务端同时匹配 `name`/`unicodeName` 且按字面处理 `%`/`_`；列表/分面/统计/筛选导出/仅看已选语义一致；桌面/窄屏搜索反馈、空态、`FilterConditionsPanel` 可选 `describeValueHint` 行内提示与 `FilterConditionChips` 可选 `summarizeCondition`（域名页显示有效词与原始值来源）补齐清晰反馈；详见 [域名搜索词与条件筛选输入规范化设计](domain-search-normalization.md) 与 [SPEC-0054](../specs/0054-domain-search-normalization.md)。
 - 页面适配：`AccountsPage` 改用通用面板/chips，行为不变；`DomainsPage` 增加条件层状态（`filterOpen`、`filterDraft`、`filterTriggerRef`、chips/focus 处理）、`facetFilters` 携带条件参数、导出与本地过滤携带条件层；Excel 列头层现有函数、焦点、宽度持久化、移动端分组面板继续复用。
 
 ### 入口、焦点与响应式

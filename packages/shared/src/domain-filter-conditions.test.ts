@@ -221,6 +221,13 @@ describe("domain filter condition model", () => {
     expect(domainFilterConditionSummary({ field: "expiry", operator: "equals", value: "7d" })).toBe(
       "到期时间 等于 7 天内",
     );
+    expect(
+      domainFilterConditionSummary({
+        field: "domain",
+        operator: "contains",
+        value: "https://www.baidu.com/path",
+      }),
+    ).toBe("域名 包含 baidu.com（由 https://www.baidu.com/path 规范化）");
   });
 
   it("matches domain text across name and unicodeName with all four operators", () => {
@@ -234,6 +241,43 @@ describe("domain filter condition model", () => {
     expect(ids(state([{ field: "domain", operator: "equals", value: "example.com" }]))).toEqual([
       "d-1",
     ]);
+  });
+
+  it("normalizes domain condition values for every operator", () => {
+    expect(
+      ids(
+        state([
+          {
+            field: "domain",
+            operator: "equals",
+            value: "https://www.Example.com/path?x=1",
+          },
+        ]),
+      ),
+    ).toEqual(["d-1"]);
+    expect(
+      ids(
+        state([
+          {
+            field: "domain",
+            operator: "startsWith",
+            value: "HTTPS://WWW.EXAMPLE.COM:443/",
+          },
+        ]),
+      ),
+    ).toEqual(["d-1"]);
+    expect(
+      ids(
+        state([
+          {
+            field: "domain",
+            operator: "endsWith",
+            value: "https://www.example.com/",
+          },
+        ]),
+      ),
+    ).toEqual(["d-1"]);
+    expect(ids(state([{ field: "domain", operator: "contains", value: "https://" }]))).toEqual([]);
   });
 
   it("matches enum fields, expiry windows, AND/OR and same-field intersections", () => {

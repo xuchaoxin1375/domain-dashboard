@@ -159,5 +159,9 @@ describe("DomainCardMorePanel", () => {
     expect(html).toContain("ACTIVE");
     expect(html).toContain("复制域名");
     expect(html).toContain("查看详情");
+    expect(html).toContain("打开网站");
+    expect(html).toContain('href="https://example.com/"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
   });
 });

@@ -29,6 +29,34 @@ export function normalizeDomainName(value: string): string | null {
   return name;
 }
 
+export interface DomainSearchNormalization {
+  /** Trimmed original input. */
+  raw: string;
+  /** Effective lower-case needle used for substring matching. */
+  term: string;
+  /** True only when normalization changed more than case or surrounding whitespace. */
+  normalized: boolean;
+}
+
+/**
+ * Normalize a domain-list search term or domain condition value.
+ *
+ * Reuses `normalizeDomainName` so URL forms such as `https://www.baidu.com`
+ * match `baidu.com`. Invalid or empty-after-cleanup inputs keep the literal
+ * lower-cased text instead of disappearing or broadening the filter.
+ */
+export function normalizeDomainSearch(value: string): DomainSearchNormalization {
+  const raw = value.trim();
+  if (!raw) return { raw, term: "", normalized: false };
+  const normalizedName = normalizeDomainName(raw);
+  const term = normalizedName ?? raw.toLowerCase();
+  return {
+    raw,
+    term,
+    normalized: term !== raw.toLowerCase(),
+  };
+}
+
 const INVENTORY_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 
 /**

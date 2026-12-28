@@ -6,9 +6,14 @@ import {
   type SortOrder,
 } from "@domain-dashboard/shared";
 import {
+  type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type Ref,
+  useEffect,
+  useId,
+  useRef,
   useState,
 } from "react";
 import type { CardDisplayMode } from "../lib/card-display-mode.js";
@@ -42,16 +47,43 @@ import {
 import type { ListViewMode } from "../lib/view-mode.js";
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
 import { DomainCardMorePanel } from "./DomainCardMorePanel.js";
+import { DOMAIN_OPEN_HINT, DomainOpenButton } from "./DomainOpenButton.js";
+import { DomainWebsiteLink } from "./DomainWebsiteLink.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 import { StatusHelpButton } from "./StatusHelpButton.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
-import { RowContextMenu, type RowContextMenuEntry } from "./table/RowContextMenu.js";
+import { focusRowActionBubbleAction, RowActionBubble } from "./table/RowActionBubble.js";
+import {
+  RowContextMenu,
+  type RowContextMenuEntry,
+  type RowContextMenuItem,
+} from "./table/RowContextMenu.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 import { type ColumnOrderDragController, useColumnOrderDrag } from "./table/useColumnOrderDrag.js";
 
 const SELECT_COLUMN_WIDTH = 44;
 const ACTIONS_COLUMN_WIDTH = 76;
+const BUBBLE_OPEN_DELAY_MS = 150;
+const BUBBLE_CLOSE_DELAY_MS = 180;
+
+interface DomainCellHandlers {
+  onClick: () => void;
+  onPointerEnter: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onPointerLeave: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onFocus: (event: ReactFocusEvent<HTMLButtonElement>) => void;
+  onBlur: (event: ReactFocusEvent<HTMLButtonElement>) => void;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  ariaControls?: string;
+}
+
+interface ActionBubbleState {
+  domain: DomainListItem;
+  anchor: HTMLElement;
+  source: "hover" | "focus" | "click";
+  focusOnMount: boolean;
+  openKey: number;
+}
 
 interface HeaderFilterProps {
   activeFilterColumn?: DomainColumnFilterKey | null;
@@ -224,24 +256,27 @@ function expiryClass(expiresAt: string | null): string {
 function BodyCell({
   column,
   domain,
-  onOpen,
-  onCopy,
+  domainHandlers,
 }: {
   column: ColumnConfig;
   domain: DomainListItem;
-  onOpen: () => void;
-  onCopy: () => void;
+  domainHandlers: DomainCellHandlers;
 }) {
   if (column.key === "domain") {
     const { base, suffix } = splitDomain(domain.name, domain.tld);
     return (
       <td>
-        <button className="domain-open" type="button" onClick={onOpen}>
-          <span className="domain-name">
-            {base}
-            <span className="domain-tld">{suffix}</span>
-          </span>
-        </button>
+        <DomainOpenButton
+          base={base}
+          suffix={suffix}
+          onClick={domainHandlers.onClick}
+          onPointerEnter={domainHandlers.onPointerEnter}
+          onPointerLeave={domainHandlers.onPointerLeave}
+          onFocus={domainHandlers.onFocus}
+          onBlur={domainHandlers.onBlur}
+          onKeyDown={domainHandlers.onKeyDown}
+          aria-controls={domainHandlers.ariaControls}
+        />
       </td>
     );
   }
@@ -371,7 +406,6 @@ function BodyCell({
       </td>
     );
   }
-  void onCopy;
   return <td>—</td>;
 }
 
@@ -390,7 +424,7 @@ export function DomainTable({
   onCopy,
   viewMode,
   cardDisplayMode,
-  rowContextMenu,
+  rowActions,
   activeFilterColumn,
   filterValueCounts,
   onToggleFilter,
@@ -411,9 +445,16 @@ export function DomainTable({
   onCopy: (domain: DomainSummary) => void;
   viewMode: ListViewMode;
   cardDisplayMode: CardDisplayMode;
-  rowContextMenu?: (domain: DomainListItem) => RowContextMenuEntry[];
+  rowActions: (domain: DomainListItem) => RowContextMenuEntry[];
   scrollRef?: Ref<HTMLElement>;
 } & HeaderFilterProps) {
+  const actionBubbleId = useId();
+  const actionBubbleAnchorRef = useRef<HTMLElement | null>(null);
+  const actionBubbleRef = useRef<ActionBubbleState | null>(null);
+  const hoverOpenTimerRef = useRef<number | null>(null);
+  const bubbleCloseTimerRef = useRef<number | null>(null);
+  const bubbleSequenceRef = useRef(0);
+  const suppressFocusBubbleRef = useRef<HTMLElement | null>(null);
   const [moreDomainId, setMoreDomainId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     domain: DomainListItem;
@@ -422,6 +463,7 @@ export function DomainTable({
     focusMode: "pointer" | "keyboard";
     returnFocus: HTMLElement | null;
   } | null>(null);
+  const [actionBubble, setActionBubble] = useState<ActionBubbleState | null>(null);
   const drag = useColumnOrderDrag<ColumnKey>({
     getLabel: (key) => findColumn(key).label,
     onMove: prefs.moveColumnTo,
@@ -431,8 +473,249 @@ export function DomainTable({
   const allSelected = items.length > 0 && items.every((domain) => selected.has(domain.id));
   const someSelected = items.some((domain) => selected.has(domain.id));
 
+  useEffect(
+    () => () => {
+      if (hoverOpenTimerRef.current !== null) window.clearTimeout(hoverOpenTimerRef.current);
+      if (bubbleCloseTimerRef.current !== null) window.clearTimeout(bubbleCloseTimerRef.current);
+    },
+    [],
+  );
+
+  function clearHoverOpenTimer() {
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+  }
+
+  function clearBubbleCloseTimer() {
+    if (bubbleCloseTimerRef.current !== null) {
+      window.clearTimeout(bubbleCloseTimerRef.current);
+      bubbleCloseTimerRef.current = null;
+    }
+  }
+
+  function clearBubbleTimers() {
+    clearHoverOpenTimer();
+    clearBubbleCloseTimer();
+  }
+
+  function canShowActionBubble() {
+    return document.querySelector("dialog[open]") === null;
+  }
+
+  function updateActionBubble(next: ActionBubbleState | null) {
+    actionBubbleRef.current = next;
+    if (next) actionBubbleAnchorRef.current = next.anchor;
+    setActionBubble(next);
+  }
+
+  function suppressNextFocusOpen(anchor: HTMLElement) {
+    suppressFocusBubbleRef.current = anchor;
+    window.setTimeout(() => {
+      if (suppressFocusBubbleRef.current === anchor) suppressFocusBubbleRef.current = null;
+    }, 0);
+  }
+
+  function closeActionBubble(restoreFocus: boolean) {
+    clearBubbleTimers();
+    const current = actionBubbleRef.current;
+    updateActionBubble(null);
+    if (restoreFocus && current?.anchor?.isConnected) {
+      suppressNextFocusOpen(current.anchor);
+      current.anchor.focus({ preventScroll: true });
+    }
+  }
+
+  function requestCloseActionBubble(restoreFocus: boolean) {
+    if (!restoreFocus) {
+      closeActionBubble(false);
+      return;
+    }
+    const current = actionBubbleRef.current;
+    const active = document.activeElement;
+    const bubbleElement = document.querySelector(".row-action-bubble");
+    const focusInside =
+      active instanceof HTMLElement &&
+      Boolean(
+        (bubbleElement && bubbleElement.contains(active)) ||
+          (current?.anchor && (current.anchor === active || current.anchor.contains(active))),
+      );
+    closeActionBubble(focusInside);
+  }
+
+  function openActionBubble(
+    domain: DomainListItem,
+    anchor: HTMLElement,
+    source: ActionBubbleState["source"],
+    focusOnMount = false,
+  ) {
+    clearBubbleTimers();
+    bubbleSequenceRef.current += 1;
+    updateActionBubble({
+      domain,
+      anchor,
+      source,
+      focusOnMount,
+      openKey: bubbleSequenceRef.current,
+    });
+  }
+
+  function scheduleActionBubbleClose(delay = BUBBLE_CLOSE_DELAY_MS) {
+    clearBubbleCloseTimer();
+    bubbleCloseTimerRef.current = window.setTimeout(() => {
+      bubbleCloseTimerRef.current = null;
+      closeActionBubble(false);
+    }, delay);
+  }
+
+  function handleDomainPointerEnter(
+    domain: DomainListItem,
+    anchor: HTMLElement,
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) {
+    if (event.pointerType === "touch" || !canShowActionBubble()) return;
+    clearBubbleCloseTimer();
+    if (actionBubbleRef.current?.anchor === anchor) return;
+    clearHoverOpenTimer();
+    hoverOpenTimerRef.current = window.setTimeout(() => {
+      hoverOpenTimerRef.current = null;
+      if (!canShowActionBubble() || !anchor.isConnected) return;
+      openActionBubble(domain, anchor, "hover", false);
+    }, BUBBLE_OPEN_DELAY_MS);
+  }
+
+  function handleDomainPointerLeave(anchor: HTMLElement) {
+    clearHoverOpenTimer();
+    const current = actionBubbleRef.current;
+    if (current?.anchor === anchor && current.source === "hover") {
+      scheduleActionBubbleClose();
+    }
+  }
+
+  function handleDomainFocus(
+    domain: DomainListItem,
+    anchor: HTMLElement,
+    event: ReactFocusEvent<HTMLButtonElement>,
+  ) {
+    if (suppressFocusBubbleRef.current === anchor || !canShowActionBubble()) return;
+    if (!event.currentTarget.matches(":focus-visible")) return;
+    if (actionBubbleRef.current?.anchor === anchor) return;
+    openActionBubble(domain, anchor, "focus", false);
+  }
+
+  function handleDomainBlur(anchor: HTMLElement) {
+    const current = actionBubbleRef.current;
+    if (current?.anchor === anchor && current.source === "focus") {
+      scheduleActionBubbleClose(160);
+    }
+  }
+
+  function handleDomainKeyDown(anchor: HTMLElement, event: ReactKeyboardEvent<HTMLButtonElement>) {
+    const current = actionBubbleRef.current;
+    if (!current || current.anchor !== anchor) return;
+    if (event.key === "Tab" || event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      focusRowActionBubbleAction(event.shiftKey || event.key === "ArrowUp" ? "last" : "first");
+    }
+  }
+
+  function handleActionTriggerFocus(
+    domain: DomainListItem,
+    anchor: HTMLElement,
+    event: ReactFocusEvent<HTMLButtonElement>,
+  ) {
+    if (suppressFocusBubbleRef.current === anchor || !canShowActionBubble()) return;
+    if (!event.currentTarget.matches(":focus-visible")) return;
+    if (actionBubbleRef.current?.anchor === anchor) return;
+    openActionBubble(domain, anchor, "focus", false);
+  }
+
+  function handleActionTriggerBlur(anchor: HTMLElement) {
+    const current = actionBubbleRef.current;
+    if (current?.anchor === anchor && current.source === "focus") {
+      scheduleActionBubbleClose(160);
+    }
+  }
+
+  function handleActionTriggerClick(
+    domain: DomainListItem,
+    anchor: HTMLElement,
+    event: ReactMouseEvent<HTMLButtonElement>,
+  ) {
+    event.stopPropagation();
+    const current = actionBubbleRef.current;
+    if (event.detail === 0) {
+      if (current?.anchor === anchor) {
+        focusRowActionBubbleAction("first");
+      } else {
+        openActionBubble(domain, anchor, "click", true);
+      }
+      return;
+    }
+    if (current?.anchor === anchor) {
+      closeActionBubble(false);
+      return;
+    }
+    openActionBubble(domain, anchor, "click", false);
+  }
+
+  function handleActionTriggerKeyDown(
+    domain: DomainListItem,
+    anchor: HTMLElement,
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+  ) {
+    if (event.key !== "Tab" && event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const current = actionBubbleRef.current;
+    if (current?.anchor === anchor) {
+      event.preventDefault();
+      event.stopPropagation();
+      focusRowActionBubbleAction(event.shiftKey || event.key === "ArrowUp" ? "last" : "first");
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      openActionBubble(domain, anchor, "click", true);
+    }
+  }
+
+  function handleBubblePointerEnter() {
+    clearBubbleCloseTimer();
+  }
+
+  function handleBubblePointerLeave() {
+    if (actionBubbleRef.current?.source === "hover") scheduleActionBubbleClose();
+  }
+
+  function handleBubbleSelect(item: RowContextMenuItem) {
+    const current = actionBubbleRef.current;
+    clearBubbleTimers();
+    updateActionBubble(null);
+    if (current?.anchor?.isConnected) {
+      suppressNextFocusOpen(current.anchor);
+      current.anchor.focus({ preventScroll: true });
+    }
+    item.onSelect?.();
+  }
+
+  function domainCellHandlers(domain: DomainListItem): DomainCellHandlers {
+    return {
+      onClick: () => {
+        closeActionBubble(false);
+        onOpen(domain.id);
+      },
+      onPointerEnter: (event) => handleDomainPointerEnter(domain, event.currentTarget, event),
+      onPointerLeave: (event) => handleDomainPointerLeave(event.currentTarget),
+      onFocus: (event) => handleDomainFocus(domain, event.currentTarget, event),
+      onBlur: (event) => handleDomainBlur(event.currentTarget),
+      onKeyDown: (event) => handleDomainKeyDown(event.currentTarget, event),
+      ariaControls: actionBubble?.domain.id === domain.id ? actionBubbleId : undefined,
+    };
+  }
+
   function openRowContextMenu(event: ReactMouseEvent<HTMLTableRowElement>, domain: DomainListItem) {
-    if (!rowContextMenu) return;
     const target = event.target;
     if (
       target instanceof Element &&
@@ -442,6 +725,7 @@ export function DomainTable({
     }
     if (window.getSelection()?.toString().trim()) return;
     event.preventDefault();
+    closeActionBubble(false);
     setContextMenu({
       domain,
       x: event.clientX,
@@ -455,10 +739,10 @@ export function DomainTable({
     event: ReactKeyboardEvent<HTMLTableRowElement>,
     domain: DomainListItem,
   ) {
-    if (!rowContextMenu) return;
     if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
     event.preventDefault();
     const rect = event.currentTarget.getBoundingClientRect();
+    closeActionBubble(false);
     setContextMenu({
       domain,
       x: Math.min(window.innerWidth - 270, rect.left + 320),
@@ -475,6 +759,24 @@ export function DomainTable({
       current.returnFocus.focus({ preventScroll: true });
     }
   }
+
+  const actionBubbleNode = actionBubble ? (
+    <RowActionBubble
+      key={actionBubble.openKey}
+      id={actionBubbleId}
+      anchorRef={actionBubbleAnchorRef}
+      targetLabel={actionBubble.domain.name}
+      hint={DOMAIN_OPEN_HINT}
+      items={rowActions(actionBubble.domain)}
+      focusOnMount={actionBubble.focusOnMount}
+      onSelectItem={handleBubbleSelect}
+      onClose={requestCloseActionBubble}
+      onPointerEnter={handleBubblePointerEnter}
+      onPointerLeave={handleBubblePointerLeave}
+      onFocus={clearBubbleCloseTimer}
+      onBlur={() => scheduleActionBubbleClose(160)}
+    />
+  ) : null;
 
   if (viewMode === "card") {
     const detailed = cardDisplayMode === "detailed";
@@ -502,6 +804,8 @@ export function DomainTable({
         <div className="data-cards" data-display-mode={cardDisplayMode}>
           {items.map((domain) => {
             const { base, suffix } = splitDomain(domain.name, domain.tld);
+            const bubbleOpen = actionBubble?.domain.id === domain.id;
+            const handlers = domainCellHandlers(domain);
             const summaryKeys: readonly DomainCardFieldKey[] = prefs.prefs.columns.account
               ? ["expiry", "provider", "account"]
               : ["expiry", "provider"];
@@ -511,7 +815,7 @@ export function DomainTable({
               : [];
             return (
               <article
-                className="data-card"
+                className={`data-card${bubbleOpen ? " is-bubble-target" : ""}`}
                 data-active={domain.id === activeId}
                 data-display-mode={cardDisplayMode}
                 key={domain.id}
@@ -527,16 +831,17 @@ export function DomainTable({
                   />
                   <div className="data-card-main">
                     <div className="data-card-title">
-                      <button
-                        className="domain-open"
-                        type="button"
-                        onClick={() => onOpen(domain.id)}
-                      >
-                        <span className="domain-name">
-                          {base}
-                          <span className="domain-tld">{suffix}</span>
-                        </span>
-                      </button>
+                      <DomainOpenButton
+                        base={base}
+                        suffix={suffix}
+                        onClick={handlers.onClick}
+                        onPointerEnter={handlers.onPointerEnter}
+                        onPointerLeave={handlers.onPointerLeave}
+                        onFocus={handlers.onFocus}
+                        onBlur={handlers.onBlur}
+                        onKeyDown={handlers.onKeyDown}
+                        aria-controls={handlers.ariaControls}
+                      />
                     </div>
                     <div className="data-card-badges">
                       <StatusBadge
@@ -575,6 +880,22 @@ export function DomainTable({
                     )}
                   </div>
                   <div className="table-actions">
+                    <button
+                      className="icon-btn icon-btn-sm"
+                      type="button"
+                      aria-label={`复制域名 ${domain.name}`}
+                      title="复制域名"
+                      onClick={() => onCopy(domain)}
+                    >
+                      <Icon name="copy" size={15} />
+                    </button>
+                    <DomainWebsiteLink
+                      domainName={domain.name}
+                      className="icon-btn icon-btn-sm"
+                      ariaLabel={`打开网站 ${domain.name}`}
+                    >
+                      <Icon name="externalLink" size={15} />
+                    </DomainWebsiteLink>
                     <button
                       className="icon-btn icon-btn-sm"
                       type="button"
@@ -629,6 +950,13 @@ export function DomainTable({
                       >
                         <Icon name="copy" size={13} /> 复制域名
                       </button>
+                      <DomainWebsiteLink
+                        domainName={domain.name}
+                        className="btn btn-secondary btn-sm"
+                        ariaLabel={`打开网站 ${domain.name}`}
+                      >
+                        <Icon name="externalLink" size={13} /> 打开网站
+                      </DomainWebsiteLink>
                     </div>
                   </div>
                 ) : null}
@@ -649,6 +977,7 @@ export function DomainTable({
             onCopy={() => onCopy(moreDomain)}
           />
         ) : null}
+        {actionBubbleNode}
       </>
     );
   }
@@ -728,76 +1057,92 @@ export function DomainTable({
                 ),
               )}
               <FillerHeaderCell />
-              <th scope="col" className="col-actions">
-                <span className="sr-only">操作</span>
+              <th scope="col" className="col-actions" style={{ width: ACTIONS_COLUMN_WIDTH }}>
+                操作
               </th>
             </tr>
           </thead>
           <tbody>
-            {items.map((domain) => (
-              <tr
-                className={`is-clickable ${selected.has(domain.id) ? "is-selected" : ""} ${
-                  domain.id === activeId ? "is-active" : ""
-                } ${contextMenu?.domain.id === domain.id ? "is-context-target" : ""}`.trim()}
-                key={domain.id}
-                onContextMenu={(event) => openRowContextMenu(event, domain)}
-                onKeyDown={(event) => handleRowContextKeyDown(event, domain)}
-                onClick={(event) => {
-                  if (
-                    (event.target as HTMLElement).closest(
-                      "button, a, input, select, textarea, label, summary",
-                    )
-                  ) {
-                    return;
-                  }
-                  if (window.getSelection()?.toString().trim()) return;
-                  onOpen(domain.id);
-                }}
-              >
-                <td className="col-check">
-                  <input
-                    className="row-check"
-                    type="checkbox"
-                    aria-label={`选择 ${domain.name}`}
-                    checked={selected.has(domain.id)}
-                    onChange={() => onToggleSelect(domain)}
-                  />
-                </td>
-                {columns.map((column) => (
-                  <BodyCell
-                    key={column.key}
-                    column={column}
-                    domain={domain}
-                    onOpen={() => onOpen(domain.id)}
-                    onCopy={() => onCopy(domain)}
-                  />
-                ))}
-                <FillerBodyCell />
-                <td className="col-actions">
-                  <span className="table-actions">
+            {items.map((domain) => {
+              const bubbleOpen = actionBubble?.domain.id === domain.id;
+              const menuTarget = contextMenu?.domain.id === domain.id || bubbleOpen;
+              const handlers = domainCellHandlers(domain);
+              return (
+                <tr
+                  className={`is-clickable ${selected.has(domain.id) ? "is-selected" : ""} ${
+                    domain.id === activeId ? "is-active" : ""
+                  } ${menuTarget ? "is-context-target" : ""}`.trim()}
+                  key={domain.id}
+                  onContextMenu={(event) => openRowContextMenu(event, domain)}
+                  onKeyDown={(event) => handleRowContextKeyDown(event, domain)}
+                  onClick={(event) => {
+                    if (
+                      (event.target as HTMLElement).closest(
+                        "button, a, input, select, textarea, label, summary",
+                      )
+                    ) {
+                      return;
+                    }
+                    if (window.getSelection()?.toString().trim()) return;
+                    closeActionBubble(false);
+                    onOpen(domain.id);
+                  }}
+                >
+                  <td className="col-check">
+                    <input
+                      className="row-check"
+                      type="checkbox"
+                      aria-label={`选择 ${domain.name}`}
+                      checked={selected.has(domain.id)}
+                      onChange={() => onToggleSelect(domain)}
+                    />
+                  </td>
+                  {columns.map((column) => (
+                    <BodyCell
+                      key={column.key}
+                      column={column}
+                      domain={domain}
+                      domainHandlers={handlers}
+                    />
+                  ))}
+                  <FillerBodyCell />
+                  <td className="col-actions" style={{ width: ACTIONS_COLUMN_WIDTH }}>
                     <button
-                      className="icon-btn icon-btn-sm"
+                      className="icon-btn row-action-trigger"
                       type="button"
-                      aria-label={`编辑 ${domain.name}`}
-                      title="编辑名称服务器"
-                      onClick={() => onOpen(domain.id)}
+                      aria-label={`操作 ${domain.name}`}
+                      title="操作"
+                      aria-haspopup="menu"
+                      aria-expanded={bubbleOpen}
+                      aria-controls={bubbleOpen ? actionBubbleId : undefined}
+                      onClick={(event) =>
+                        handleActionTriggerClick(domain, event.currentTarget, event)
+                      }
+                      onFocus={(event) =>
+                        handleActionTriggerFocus(domain, event.currentTarget, event)
+                      }
+                      onBlur={(event) => handleActionTriggerBlur(event.currentTarget)}
+                      onKeyDown={(event) =>
+                        handleActionTriggerKeyDown(domain, event.currentTarget, event)
+                      }
                     >
-                      <Icon name="pencil" size={15} />
+                      <Icon name="ellipsis" size={16} />
                     </button>
-                  </span>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </section>
-      {contextMenu && rowContextMenu ? (
+      {actionBubbleNode}
+      {contextMenu ? (
         <RowContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
           targetLabel={contextMenu.domain.name}
           ariaLabel={`${contextMenu.domain.name} 操作`}
-          items={rowContextMenu(contextMenu.domain)}
+          items={rowActions(contextMenu.domain)}
           focusMode={contextMenu.focusMode}
           onClose={closeRowContextMenu}
         />

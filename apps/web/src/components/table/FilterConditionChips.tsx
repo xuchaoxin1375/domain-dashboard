@@ -1,4 +1,5 @@
 import {
+  type FilterCondition,
   type FilterConditionSpec,
   type FilterConditionState,
   filterConditionKey,
@@ -18,6 +19,7 @@ export function FilterConditionChips<Field extends string>({
   onRemove,
   onClearAll,
   showClearAll = true,
+  summarizeCondition,
 }: {
   state: FilterConditionState<Field>;
   spec: FilterConditionSpec<Field>;
@@ -25,6 +27,7 @@ export function FilterConditionChips<Field extends string>({
   onRemove: (index: number) => void;
   onClearAll: () => void;
   showClearAll?: boolean;
+  summarizeCondition?: (condition: FilterCondition<Field>) => string;
 }) {
   const conditions = normalizeFilterConditionState(state, spec).conditions;
   const hasConditions = conditions.length > 0;
@@ -36,7 +39,9 @@ export function FilterConditionChips<Field extends string>({
         </span>
       ) : null}
       {conditions.map((condition, index) => {
-        const summary = filterConditionSummary(condition, spec);
+        const summary = summarizeCondition
+          ? summarizeCondition(condition)
+          : filterConditionSummary(condition, spec);
         const conditionKey = filterConditionKey(condition);
         const occurrence = conditions
           .slice(0, index)

@@ -104,3 +104,5 @@
 | [SPEC-0050](0050-domain-toolbar-adaptive.md) | 域名列表工具栏自适应露出常用操作 | Implemented | 2026-12-27 | [设计说明](../design/domain-toolbar-adaptive.md) |
 | [SPEC-0051](0051-account-list-card-view.md) | 账号列表卡片视图、卡片详情与工具栏自适应（共享卡片原语泛化） | Implemented | 2026-12-27 | [设计说明](../design/account-list-card-view.md) |
 | [SPEC-0052](0052-domain-account-entry.md) | 域名列表页账号入口与上下文配置快捷 | Implemented | 2026-12-28 | [设计说明](../design/domain-account-entry.md) |
+| [SPEC-0053](0053-domain-quick-actions.md) | 域名列表快捷操作与悬停操作气泡（复制域名 / 打开网站 / 编辑名称服务器） | Implemented（待用户验收） | 2026-12-28 | [设计说明](../design/domain-quick-actions.md) |
+| [SPEC-0054](0054-domain-search-normalization.md) | 域名搜索词与条件筛选输入规范化 | Implemented（待用户验收） | 2026-12-28 | [设计说明](../design/domain-search-normalization.md) |

@@ -1,4 +1,13 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type FocusEvent as ReactFocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   clampPopoverWidth,
   clearPopoverWidth,
@@ -23,6 +32,15 @@ export function AnchoredPopover({
   className,
   label,
   labelledBy,
+  ariaDescribedBy,
+  role = "dialog",
+  preferAbove,
+  sidePlacement,
+  onKeyDown,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onBlur,
   onDismiss,
   blockDismiss,
   children,
@@ -35,6 +53,15 @@ export function AnchoredPopover({
   className?: string;
   label: string;
   labelledBy?: string;
+  ariaDescribedBy?: string;
+  role?: "dialog" | "menu";
+  preferAbove?: boolean;
+  sidePlacement?: "right" | "left";
+  onKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+  onPointerEnter?: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onPointerLeave?: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onFocus?: (event: ReactFocusEvent<HTMLDivElement>) => void;
+  onBlur?: (event: ReactFocusEvent<HTMLDivElement>) => void;
   onDismiss?: (reason: PopoverDismissReason) => void;
   /** 内层菜单/说明浮层打开时阻止外部 pointerdown 直接关闭整个面板。 */
   blockDismiss?: () => boolean;
@@ -71,6 +98,8 @@ export function AnchoredPopover({
     anchorRef,
     fallbackAnchorRef,
     maxWidth: activeMaxWidth,
+    preferAbove,
+    sidePlacement,
   });
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -108,15 +137,8 @@ export function AnchoredPopover({
     };
   }, [anchorRef, fallbackAnchorRef]);
 
-  return (
-    <div
-      id={id}
-      ref={panelRef}
-      className={className ? `popover-panel ${className}` : "popover-panel"}
-      role="dialog"
-      aria-label={labelledBy ? undefined : label}
-      aria-labelledby={labelledBy}
-    >
+  const content = (
+    <>
       <span className="popover-arrow" aria-hidden="true" />
       {children}
       {resize ? (
@@ -128,6 +150,30 @@ export function AnchoredPopover({
           onReset={resetWidth}
         />
       ) : null}
+    </>
+  );
+  const sharedProps = {
+    id,
+    className: className ? `popover-panel ${className}` : "popover-panel",
+    "aria-label": labelledBy ? undefined : label,
+    "aria-labelledby": labelledBy,
+    "aria-describedby": ariaDescribedBy,
+    onKeyDown,
+    onPointerEnter,
+    onPointerLeave,
+    onFocus,
+    onBlur,
+  };
+  if (role === "menu") {
+    return (
+      <div ref={panelRef} {...sharedProps} role="menu">
+        {content}
+      </div>
+    );
+  }
+  return (
+    <div ref={panelRef} {...sharedProps} role="dialog">
+      {content}
     </div>
   );
 }

@@ -489,11 +489,13 @@ svg {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--c-text-2);
+  text-decoration: none;
 }
 
 .icon-btn:hover {
   background: var(--c-surface-3);
   color: var(--c-text);
+  text-decoration: none;
 }
 
 .icon-btn[disabled] {
@@ -1331,12 +1333,14 @@ fieldset.split-btn {
   font-size: var(--text-sm);
   font-weight: 500;
   text-align: left;
+  text-decoration: none;
 }
 
 .row-context-menu-item:hover:not(:disabled),
 .row-context-menu-item:focus-visible {
   background: var(--c-surface-2);
   outline: none;
+  text-decoration: none;
 }
 
 .row-context-menu-item:focus-visible {
@@ -1391,6 +1395,35 @@ fieldset.split-btn {
   margin: 5px 4px;
   border: 0;
   background: var(--c-border);
+}
+
+/* right-side domain action bubble: shared shell + hint header + menu rows */
+.popover-panel.row-action-bubble {
+  padding: 6px;
+  min-width: 0;
+}
+
+.row-action-bubble-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.row-action-bubble-hint {
+  padding: 5px 9px 7px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--c-border);
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.row-action-bubble-actions {
+  display: flex;
+  flex-direction: column;
 }
 
 /* ------------------------------------------------------------------ cards */
@@ -2272,6 +2305,8 @@ fieldset.split-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: 100%;
+  min-width: 0;
   height: 26px;
   padding: 0 6px 0 9px;
   border: 1px solid var(--c-border);
@@ -2281,7 +2316,19 @@ fieldset.split-btn {
   font-size: var(--text-xs);
 }
 
+.chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip-note {
+  color: var(--c-text-3);
+}
+
 .chip button {
+  flex: none;
   width: 18px;
   height: 18px;
   padding: 0;
@@ -2343,6 +2390,34 @@ fieldset.split-btn {
   top: auto;
   bottom: -7px;
   transform: rotate(225deg);
+}
+
+.popover-panel[data-placement="right"] {
+  --popover-enter-y: 0px;
+  transform-origin: left center;
+}
+
+.popover-panel[data-placement="left"] {
+  --popover-enter-y: 0px;
+  transform-origin: right center;
+}
+
+.popover-panel[data-placement="right"] .popover-arrow,
+.popover-panel[data-placement="left"] .popover-arrow {
+  top: calc(var(--popover-arrow-y, 24px) - 6px);
+  bottom: auto;
+  left: auto;
+}
+
+.popover-panel[data-placement="right"] .popover-arrow {
+  left: -7px;
+  transform: rotate(-45deg);
+}
+
+.popover-panel[data-placement="left"] .popover-arrow {
+  right: -7px;
+  left: auto;
+  transform: rotate(135deg);
 }
 
 .popover-panel[data-anchored="false"] .popover-arrow {
@@ -3419,6 +3494,11 @@ dialog.filter-sheet.toolbar-sheet {
   font-size: var(--text-xs);
 }
 
+.toolbar-sheet-hint.search-normalize-hint {
+  overflow-wrap: anywhere;
+  color: var(--c-primary-text);
+}
+
 .toolbar-sheet-extra {
   display: flex;
   flex-direction: column;
@@ -3692,8 +3772,7 @@ dialog.toolbar-sheet[open] .toolbar-sheet-actions {
 }
 
 .chip.filter-condition-chip .chip-edit {
-  display: inline-flex;
-  align-items: center;
+  display: block;
   width: auto;
   max-width: 300px;
   height: 22px;
@@ -3701,6 +3780,8 @@ dialog.toolbar-sheet[open] .toolbar-sheet-actions {
   border-radius: var(--radius-xs);
   color: var(--c-text);
   font-size: var(--text-xs);
+  line-height: 22px;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3863,6 +3944,15 @@ dialog.toolbar-sheet[open] .toolbar-sheet-actions {
   grid-column: 4;
   grid-row: 1;
   justify-self: end;
+}
+
+.filter-condition-value-hint {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .filter-condition-control {
@@ -5675,7 +5765,8 @@ body.sidebar-collapsed .bulk-bar {
 }
 
 .data-card[data-active="true"],
-.data-card.is-selected {
+.data-card.is-selected,
+.data-card.is-bubble-target {
   border-color: var(--c-primary);
   box-shadow: 0 0 0 1px var(--c-primary-soft);
 }
@@ -6115,6 +6206,13 @@ dialog.drawer::backdrop {
 .drawer-header-main {
   min-width: 0;
   flex: 1;
+}
+
+.drawer-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
 }
 
 .drawer-title-row {
@@ -8464,6 +8562,11 @@ dialog.modal.modal-import {
   color: var(--c-primary-hover);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.row-action-trigger[aria-expanded="true"] {
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
 }
 
 .data-table thead th {

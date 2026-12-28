@@ -40,6 +40,7 @@ export function FilterConditionsPanel<Field extends string>({
   appliedCount,
   focusConditionId,
   notice,
+  describeValueHint,
   onChange,
   onApply,
   onClearAll,
@@ -53,6 +54,11 @@ export function FilterConditionsPanel<Field extends string>({
   appliedCount: number;
   focusConditionId: number | null;
   notice?: ReactNode;
+  describeValueHint?: (condition: {
+    field: Field;
+    operator: FilterConditionOperator;
+    value: string;
+  }) => string | null;
   onChange: (next: FilterConditionDraft<Field>) => void;
   onApply: (next: FilterConditionState<Field>) => void;
   onClearAll: () => void;
@@ -227,6 +233,13 @@ export function FilterConditionsPanel<Field extends string>({
               const config: FilterConditionFieldConfig<Field> =
                 spec.fieldMap[row.field] ?? spec.fieldMap[fallbackField];
               const rowNumber = index + 1;
+              const valueHint = row.value.trim()
+                ? describeValueHint?.({
+                    field: row.field,
+                    operator: row.operator,
+                    value: row.value,
+                  })
+                : null;
               return (
                 <div key={row.id} className="filter-condition-row" data-condition-id={row.id}>
                   <select
@@ -300,6 +313,11 @@ export function FilterConditionsPanel<Field extends string>({
                   >
                     <Icon name="trash" size={15} />
                   </button>
+                  {valueHint ? (
+                    <div className="filter-condition-value-hint" role="note">
+                      {valueHint}
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

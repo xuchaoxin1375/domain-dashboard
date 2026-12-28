@@ -122,6 +122,7 @@ import {
   ACCOUNTS_CARD_DISPLAY_MODE_STORAGE_KEY,
   type CardDisplayMode,
 } from "../lib/card-display-mode.js";
+import { copyText } from "../lib/clipboard.js";
 import { downloadFilterCountsCsv, type FilterCountsExportPayload } from "../lib/filter-export.js";
 import { formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -577,10 +578,10 @@ export function AccountsPage() {
   }
 
   function copyAccountId(account: AccountSummary) {
-    navigator.clipboard
-      .writeText(account.id)
-      .then(() => notify("ok", "已复制", account.id))
-      .catch(() => notify("bad", "复制失败", "请手动选择文本复制。"));
+    void copyText(account.id).then((copied) => {
+      if (copied) notify("ok", "已复制", account.id);
+      else notify("bad", "复制失败", "请手动选择文本复制。");
+    });
   }
 
   async function toggleSyncPaused(account: AccountSummary, skip: boolean) {

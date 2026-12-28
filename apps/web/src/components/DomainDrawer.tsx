@@ -24,6 +24,7 @@ import {
   useOperation,
   usePreviewNameservers,
 } from "../api/queries.js";
+import { copyText } from "../lib/clipboard.js";
 import { formatDateLong, formatDateTime, splitDomain } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { createIdempotencyKey } from "../lib/ids.js";
@@ -42,6 +43,7 @@ import {
 } from "../lib/registry-domain.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
+import { DomainWebsiteLink } from "./DomainWebsiteLink.js";
 import { ProviderBadge } from "./ProviderBadge.js";
 import { StatusBadge } from "./StatusBadge.js";
 import { useToast } from "./ToastProvider.js";
@@ -416,10 +418,9 @@ export function DomainDrawer({
   }, [operationId, operationStatus, domainId, queryClient]);
 
   async function copy(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
+    if (await copyText(value)) {
       notify("ok", "已复制", value);
-    } catch {
+    } else {
       notify("bad", "复制失败", "请手动选择文本复制。");
     }
   }
@@ -700,9 +701,20 @@ export function DomainDrawer({
               </div>
             ) : null}
           </div>
-          <button className="icon-btn" type="button" aria-label="关闭域名详情" onClick={onClose}>
-            <Icon name="x" size={18} />
-          </button>
+          <div className="drawer-header-actions">
+            {domain ? (
+              <DomainWebsiteLink
+                domainName={domain.name}
+                className="icon-btn"
+                ariaLabel={`打开网站 ${domain.name}`}
+              >
+                <Icon name="externalLink" size={17} />
+              </DomainWebsiteLink>
+            ) : null}
+            <button className="icon-btn" type="button" aria-label="关闭域名详情" onClick={onClose}>
+              <Icon name="x" size={18} />
+            </button>
+          </div>
         </div>
         <div className="drawer-body">
           {detail.isPending ? <div className="muted">正在加载域名详情…</div> : null}
@@ -1426,13 +1438,22 @@ export function DomainDrawer({
               </button>
             ) : null}
             {nsMode === "view" || nsMode === "done" ? (
-              <button
-                className="btn btn-secondary"
-                type="button"
-                onClick={() => void copy(domain.name)}
-              >
-                <Icon name="copy" size={15} /> 复制域名
-              </button>
+              <>
+                <button
+                  className="btn btn-secondary"
+                  type="button"
+                  onClick={() => void copy(domain.name)}
+                >
+                  <Icon name="copy" size={15} /> 复制域名
+                </button>
+                <DomainWebsiteLink
+                  domainName={domain.name}
+                  className="btn btn-secondary"
+                  ariaLabel={`打开网站 ${domain.name}`}
+                >
+                  <Icon name="externalLink" size={15} /> 打开网站
+                </DomainWebsiteLink>
+              </>
             ) : null}
             {nsMode === "edit" ? (
               <button className="btn btn-secondary" type="button" onClick={resetNameservers}>

@@ -24,6 +24,7 @@ import {
   matchesDomainConditionState,
   matchesDomainExpiry,
   NORMALIZED_STATUSES,
+  normalizeDomainSearch,
   PROVIDERS,
   type SortOrder,
 } from "@domain-dashboard/shared";
@@ -305,11 +306,11 @@ export function matchesDomainClientFilters(
   ignoreAuthFailedAccounts: boolean,
   now: number = Date.now(),
 ): boolean {
-  if (filters.q) {
-    const query = filters.q.toLowerCase();
+  const searchTerm = filters.q ? normalizeDomainSearch(filters.q).term : "";
+  if (searchTerm) {
     const name = domain.name.toLowerCase();
     const unicode = domain.unicodeName?.toLowerCase() ?? "";
-    if (!name.includes(query) && !unicode.includes(query)) return false;
+    if (!name.includes(searchTerm) && !unicode.includes(searchTerm)) return false;
   }
   if (
     filters.provider &&

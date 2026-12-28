@@ -19,7 +19,12 @@ export interface CardDetailAction {
   variant?: "primary" | "secondary";
   /** 默认在退出完成后执行并关闭面板；为 false 时立即执行且保持面板打开。 */
   closeOnSelect?: boolean;
-  onSelect: () => void;
+  onSelect?: () => void;
+  /** 原生外链动作；点击时关闭面板并交给浏览器/Electron 打开。 */
+  href?: string;
+  external?: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
 }
 
 /**
@@ -187,19 +192,47 @@ export function CardDetailPanel({
       </div>
       {actions.length > 0 ? (
         <div className="filter-sheet-footer">
-          {actions.map((action) => (
-            <button
-              key={action.id}
-              className={`btn btn-${action.variant ?? "secondary"} btn-sm`}
-              type="button"
-              onClick={() => {
-                if (action.closeOnSelect === false) action.onSelect();
-                else requestClose(action.onSelect);
-              }}
-            >
-              {action.icon ? <Icon name={action.icon} size={13} /> : null} {action.label}
-            </button>
-          ))}
+          {actions.map((action) => {
+            const className = `btn btn-${action.variant ?? "secondary"} btn-sm`;
+            const content = (
+              <>
+                {action.icon ? <Icon name={action.icon} size={13} /> : null} {action.label}
+              </>
+            );
+            if (action.href && !action.disabled) {
+              return (
+                <a
+                  key={action.id}
+                  className={className}
+                  href={action.href}
+                  target={action.external ? "_blank" : undefined}
+                  rel={action.external ? "noopener noreferrer" : undefined}
+                  onClick={() => {
+                    action.onSelect?.();
+                    requestClose();
+                  }}
+                >
+                  {content}
+                </a>
+              );
+            }
+            return (
+              <button
+                key={action.id}
+                className={className}
+                type="button"
+                disabled={action.disabled}
+                title={action.disabled ? action.disabledReason : undefined}
+                onClick={() => {
+                  if (action.disabled) return;
+                  if (action.closeOnSelect === false) action.onSelect?.();
+                  else requestClose(action.onSelect);
+                }}
+              >
+                {content}
+              </button>
+            );
+          })}
         </div>
       ) : null}
     </dialog>

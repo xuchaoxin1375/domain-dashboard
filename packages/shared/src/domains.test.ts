@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   normalizeDomainInventory,
   normalizeDomainName,
+  normalizeDomainSearch,
   parseDomainInventoryText,
 } from "./domains.js";
 
@@ -27,6 +28,62 @@ describe("normalizeDomainName", () => {
     expect(normalizeDomainName("https://")).toBeNull();
     expect(normalizeDomainName("two words")).toBeNull();
     expect(normalizeDomainName(`${"a".repeat(254)}.com`)).toBeNull();
+  });
+});
+
+describe("normalizeDomainSearch", () => {
+  it("normalizes pasted URLs and marks structural changes", () => {
+    expect(normalizeDomainSearch(" https://www.baidu.com/path?x=1#top ")).toEqual({
+      raw: "https://www.baidu.com/path?x=1#top",
+      term: "baidu.com",
+      normalized: true,
+    });
+    expect(normalizeDomainSearch("HTTP://WWW.BAIDU.COM:443/")).toEqual({
+      raw: "HTTP://WWW.BAIDU.COM:443/",
+      term: "baidu.com",
+      normalized: true,
+    });
+    expect(normalizeDomainSearch("www.baidu.com.")).toEqual({
+      raw: "www.baidu.com.",
+      term: "baidu.com",
+      normalized: true,
+    });
+  });
+
+  it("keeps ordinary search terms and does not flag case-only changes", () => {
+    expect(normalizeDomainSearch("Baidu")).toEqual({
+      raw: "Baidu",
+      term: "baidu",
+      normalized: false,
+    });
+    expect(normalizeDomainSearch("例子")).toEqual({
+      raw: "例子",
+      term: "例子",
+      normalized: false,
+    });
+    expect(normalizeDomainSearch("www.com")).toEqual({
+      raw: "www.com",
+      term: "www.com",
+      normalized: false,
+    });
+  });
+
+  it("falls back to literal lower-case text and ignores blank input", () => {
+    expect(normalizeDomainSearch("https://")).toEqual({
+      raw: "https://",
+      term: "https://",
+      normalized: false,
+    });
+    expect(normalizeDomainSearch("two words")).toEqual({
+      raw: "two words",
+      term: "two words",
+      normalized: false,
+    });
+    expect(normalizeDomainSearch("   ")).toEqual({
+      raw: "",
+      term: "",
+      normalized: false,
+    });
   });
 });
 

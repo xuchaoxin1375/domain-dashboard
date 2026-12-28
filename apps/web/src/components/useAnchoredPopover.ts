@@ -33,6 +33,8 @@ export function useAnchoredPopover({
   margin = 12,
   narrowInset = 8,
   flipThreshold = 300,
+  preferAbove = false,
+  sidePlacement,
 }: {
   panelRef: RefObject<HTMLElement | null>;
   anchorRef?: AnchoredTarget;
@@ -42,6 +44,8 @@ export function useAnchoredPopover({
   margin?: number;
   narrowInset?: number;
   flipThreshold?: number;
+  preferAbove?: boolean;
+  sidePlacement?: "right" | "left";
 }) {
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -75,6 +79,118 @@ export function useAnchoredPopover({
           ? containerRect.top + container.clientTop + container.clientHeight
           : viewportHeight;
       const rightBoundary = isNarrow ? viewportWidth : findRightBoundary(viewportWidth);
+      const topbarHeight =
+        Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--topbar-h"),
+        ) || 56;
+      const minTop = topbarHeight + margin;
+
+      if (sidePlacement && anchorRect) {
+        const availableHeight = Math.max(0, Math.floor(viewportHeight - minTop - margin));
+        const sideWidth = Math.min(
+          maxWidth,
+          Math.max(0, rightBoundary - margin * 2),
+          Math.max(0, viewportWidth - margin * 2),
+        );
+        const fitsRight = anchorRect.right + gap + sideWidth <= rightBoundary - margin;
+        const fitsLeft = anchorRect.left - gap - sideWidth >= margin;
+        const side =
+          sidePlacement === "right"
+            ? fitsRight
+              ? "right"
+              : fitsLeft
+                ? "left"
+                : null
+            : fitsLeft
+              ? "left"
+              : fitsRight
+                ? "right"
+                : null;
+        panel.style.width = `${sideWidth}px`;
+        panel.style.maxHeight = `${availableHeight}px`;
+        panel.style.top = "auto";
+        panel.style.bottom = "auto";
+        panel.style.right = "auto";
+        panel.style.left = "auto";
+
+        if (side) {
+          const panelHeight = Math.min(panel.scrollHeight, availableHeight);
+          const centeredTop = anchorRect.top + anchorRect.height / 2 - panelHeight / 2;
+          const top = Math.min(
+            Math.max(centeredTop, minTop),
+            Math.max(minTop, viewportHeight - margin - panelHeight),
+          );
+          const left =
+            side === "right" ? anchorRect.right + gap : anchorRect.left - gap - sideWidth;
+          panel.dataset.placement = side;
+          panel.dataset.anchored = "true";
+          if (!containerRect) {
+            panel.style.position = "fixed";
+            panel.style.left = `${left}px`;
+            panel.style.top = `${top}px`;
+          } else {
+            panel.style.position = "absolute";
+            panel.style.left = `${left - (containerLeft ?? 0)}px`;
+            panel.style.top = `${top - containerTop}px`;
+          }
+          const arrowEdge = Math.min(18, panelHeight / 2);
+          const arrowY = Math.min(
+            Math.max(anchorRect.top + anchorRect.height / 2 - top, arrowEdge),
+            Math.max(arrowEdge, panelHeight - arrowEdge),
+          );
+          panel.style.setProperty("--popover-arrow-y", `${arrowY}px`);
+          return;
+        }
+
+        // Narrow viewports fall back to below/above with horizontal clamping.
+        const width = sideWidth;
+        const { left } = computeAnchoredPopoverHorizontal({
+          anchorLeft: anchorRect.left,
+          containerLeft,
+          containerWidth: container?.clientWidth ?? 0,
+          isNarrow,
+          maxWidth: width,
+          margin,
+          narrowInset,
+          viewportWidth,
+          rightBoundary,
+        });
+        const spaceBelow = viewportHeight - (anchorRect.bottom + gap) - margin;
+        const spaceAbove = anchorRect.top - gap - minTop;
+        const naturalHeight = panel.scrollHeight;
+        const fitsBelow = spaceBelow >= naturalHeight;
+        const fitsAbove = spaceAbove >= naturalHeight;
+        const placeAbove = !fitsBelow && (fitsAbove || spaceAbove > spaceBelow);
+        const available = Math.max(0, Math.floor(placeAbove ? spaceAbove : spaceBelow));
+        panel.dataset.placement = placeAbove ? "above" : "below";
+        panel.dataset.anchored = "true";
+        panel.style.maxHeight = `${available}px`;
+        if (!containerRect) {
+          panel.style.position = "fixed";
+          panel.style.left = `${left}px`;
+          if (placeAbove) {
+            panel.style.bottom = `${viewportHeight - anchorRect.top + gap}px`;
+          } else {
+            panel.style.top = `${anchorRect.bottom + gap}px`;
+          }
+        } else {
+          panel.style.position = "absolute";
+          panel.style.left = `${left - (containerLeft ?? 0)}px`;
+          if (placeAbove) {
+            panel.style.bottom = `${containerBottom - anchorRect.top + gap}px`;
+          } else {
+            panel.style.top = `${anchorRect.bottom - containerTop + gap}px`;
+          }
+        }
+        const arrowEdge = Math.min(18, width / 2);
+        const arrowCenter = anchorRect.left + anchorRect.width / 2 - left;
+        const arrowX = Math.min(
+          Math.max(arrowCenter, arrowEdge),
+          Math.max(arrowEdge, width - arrowEdge),
+        );
+        panel.style.setProperty("--popover-arrow-x", `${arrowX}px`);
+        return;
+      }
 
       const { left, width } = computeAnchoredPopoverHorizontal({
         anchorLeft: anchorRect ? anchorRect.left : null,
@@ -88,18 +204,18 @@ export function useAnchoredPopover({
         rightBoundary,
       });
 
-      const topbarHeight =
-        Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue("--topbar-h"),
-        ) || 56;
-      const minTop = topbarHeight + margin;
       const spaceBelow = anchorRect
         ? viewportHeight - (anchorRect.bottom + gap) - margin
         : viewportHeight - margin - minTop;
       const spaceAbove = anchorRect ? anchorRect.top - gap - minTop : 0;
-      const placeAbove = Boolean(
-        anchorRect && spaceBelow < flipThreshold && spaceAbove > spaceBelow,
-      );
+      const naturalHeight = panel.scrollHeight;
+      const fitsAbove = spaceAbove >= naturalHeight;
+      const fitsBelow = spaceBelow >= naturalHeight;
+      const placeAbove = anchorRect
+        ? preferAbove
+          ? fitsAbove || (!fitsBelow && spaceAbove > spaceBelow)
+          : spaceBelow < flipThreshold && spaceAbove > spaceBelow
+        : false;
       const available = Math.max(0, Math.floor(placeAbove ? spaceAbove : spaceBelow));
 
       panel.dataset.placement = placeAbove ? "above" : "below";
@@ -179,5 +295,7 @@ export function useAnchoredPopover({
     margin,
     narrowInset,
     flipThreshold,
+    preferAbove,
+    sidePlacement,
   ]);
 }

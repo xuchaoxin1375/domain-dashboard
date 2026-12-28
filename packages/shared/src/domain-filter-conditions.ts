@@ -1,3 +1,4 @@
+import { normalizeDomainSearch } from "./domains.js";
 import {
   createFilterConditionSpec,
   FILTER_CONDITION_MATCHES,
@@ -103,7 +104,7 @@ export const DOMAIN_FILTER_FIELD_CONFIGS: readonly DomainFilterFieldConfig[] = [
     kind: "text",
     defaultOperator: "contains",
     operators: DOMAIN_FILTER_OPERATORS_BY_KIND.text,
-    placeholder: "域名或 Unicode 名称",
+    placeholder: "域名、Unicode 名称或网址",
     options: [],
     maxLength: MAX_DOMAIN_FILTER_TEXT_LENGTH,
   },
@@ -189,7 +190,11 @@ export function domainFilterValueLabel(field: DomainFilterField, value: string):
 }
 
 export function domainFilterConditionSummary(condition: DomainFilterCondition): string {
-  return filterConditionSummary(condition, DOMAIN_FILTER_SPEC);
+  if (condition.field !== "domain") return filterConditionSummary(condition, DOMAIN_FILTER_SPEC);
+  const search = normalizeDomainSearch(condition.value);
+  if (!search.normalized) return filterConditionSummary(condition, DOMAIN_FILTER_SPEC);
+  const summary = filterConditionSummary({ ...condition, value: search.term }, DOMAIN_FILTER_SPEC);
+  return `${summary}（由 ${search.raw} 规范化）`;
 }
 
 export function domainFilterConditionKey(condition: DomainFilterCondition): string {
@@ -233,7 +238,8 @@ export function hasDomainFilterConditions(state: DomainFilterState): boolean {
 function matchesDomainCondition(domain: DomainSummary, condition: DomainFilterCondition): boolean {
   switch (condition.field) {
     case "domain": {
-      const needle = condition.value.toLowerCase();
+      const needle = normalizeDomainSearch(condition.value).term;
+      if (!needle) return false;
       return (
         matchesFilterText(domain.name, condition.operator, needle) ||
         (domain.unicodeName

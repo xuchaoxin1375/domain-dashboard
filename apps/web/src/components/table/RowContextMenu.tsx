@@ -1,4 +1,4 @@
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { positionContextMenu } from "../../lib/context-menu.js";
@@ -9,7 +9,10 @@ export interface RowContextMenuItem {
   id: string;
   label: string;
   icon: IconName;
-  onSelect: () => void;
+  onSelect?: () => void;
+  /** 原生外链菜单项；启用时渲染为锚点，保留新标签/复制链接语义。 */
+  href?: string;
+  external?: boolean;
   disabled?: boolean;
   disabledReason?: string;
 }
@@ -20,6 +23,150 @@ export interface RowContextMenuSeparator {
 }
 
 export type RowContextMenuEntry = RowContextMenuItem | RowContextMenuSeparator;
+
+function enabledRowMenuItems(menu: ParentNode): HTMLElement[] {
+  return Array.from(
+    menu.querySelectorAll<HTMLElement>(
+      ".row-context-menu-item:not(:disabled):not([aria-disabled='true'])",
+    ),
+  );
+}
+
+/** Row context menu keyboard navigation (Arrow/Home/End/Space on links/Tab/Escape). */
+function handleRowMenuKeyDown(
+  event: ReactKeyboardEvent<HTMLElement>,
+  menu: HTMLElement,
+  onClose: (restoreFocus: boolean) => void,
+) {
+  const enabled = enabledRowMenuItems(menu);
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    onClose(true);
+    return;
+  }
+  if (event.key === "Tab") {
+    event.preventDefault();
+    onClose(true);
+    return;
+  }
+  if (event.key === " " && document.activeElement instanceof HTMLAnchorElement) {
+    event.preventDefault();
+    document.activeElement.click();
+    return;
+  }
+  if (
+    event.key !== "ArrowDown" &&
+    event.key !== "ArrowUp" &&
+    event.key !== "Home" &&
+    event.key !== "End"
+  ) {
+    return;
+  }
+  if (enabled.length === 0) return;
+  event.preventDefault();
+  const currentIndex = enabled.indexOf(document.activeElement as HTMLElement);
+  let nextIndex: number;
+  if (event.key === "ArrowDown") {
+    nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % enabled.length;
+  } else if (event.key === "ArrowUp") {
+    nextIndex = currentIndex <= 0 ? enabled.length - 1 : currentIndex - 1;
+  } else if (event.key === "Home") {
+    nextIndex = 0;
+  } else {
+    nextIndex = enabled.length - 1;
+  }
+  enabled[nextIndex]?.focus({ preventScroll: true });
+}
+
+/** Shared menu action rows, used by the right-click menu and the anchored side bubble. */
+export function RowMenuActionItems({
+  items,
+  onActivate,
+  itemClassName,
+}: {
+  items: RowContextMenuEntry[];
+  onActivate: (item: RowContextMenuItem) => void;
+  itemClassName?: string;
+}) {
+  const className = itemClassName
+    ? `row-context-menu-item ${itemClassName}`
+    : "row-context-menu-item";
+  return (
+    <>
+      {items.map((entry) => {
+        if (entry.kind === "separator") {
+          return <hr key={entry.id} className="row-context-menu-sep" />;
+        }
+        const content: ReactNode = (
+          <>
+            <span className="row-context-menu-icon" aria-hidden="true">
+              <Icon name={entry.icon} size={15} />
+            </span>
+            <span className="row-context-menu-label">{entry.label}</span>
+            {entry.disabled && entry.disabledReason ? (
+              <span className="row-context-menu-hint">{entry.disabledReason}</span>
+            ) : null}
+          </>
+        );
+        if (entry.href && !entry.disabled) {
+          return (
+            <a
+              key={entry.id}
+              className={className}
+              role="menuitem"
+              href={entry.href}
+              target={entry.external ? "_blank" : undefined}
+              rel={entry.external ? "noopener noreferrer" : undefined}
+              onClick={() => onActivate(entry)}
+            >
+              {content}
+            </a>
+          );
+        }
+        return (
+          <button
+            key={entry.id}
+            className={className}
+            type="button"
+            role="menuitem"
+            disabled={entry.disabled}
+            aria-disabled={entry.disabled || undefined}
+            title={entry.disabled ? entry.disabledReason : undefined}
+            onClick={() => {
+              if (!entry.disabled) onActivate(entry);
+            }}
+          >
+            {content}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+/** Row context menu header and item rows. */
+function RowMenuItemContent({
+  targetLabel,
+  items,
+  onActivate,
+}: {
+  targetLabel: string;
+  items: RowContextMenuEntry[];
+  onActivate: (item: RowContextMenuItem) => void;
+}) {
+  return (
+    <>
+      <div className="row-context-menu-header">
+        <Icon name="globe" size={13} />
+        <span className="row-context-menu-target" title={targetLabel}>
+          {targetLabel}
+        </span>
+      </div>
+      <RowMenuActionItems items={items} onActivate={onActivate} />
+    </>
+  );
+}
 
 export function RowContextMenu({
   x,
@@ -64,7 +211,7 @@ export function RowContextMenu({
     const menu = menuRef.current;
     if (!menu) return;
     if (focusMode === "keyboard") {
-      const first = enabledItems(menu)[0];
+      const first = enabledRowMenuItems(menu)[0];
       if (first) first.focus({ preventScroll: true });
       else menu.focus({ preventScroll: true });
     } else {
@@ -93,49 +240,10 @@ export function RowContextMenu({
     };
   }, []);
 
-  function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const menu = menuRef.current;
-    if (!menu) return;
-    const enabled = enabledItems(menu);
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose(true);
-      return;
-    }
-    if (event.key === "Tab") {
-      event.preventDefault();
-      onClose(true);
-      return;
-    }
-    if (
-      event.key !== "ArrowDown" &&
-      event.key !== "ArrowUp" &&
-      event.key !== "Home" &&
-      event.key !== "End"
-    ) {
-      return;
-    }
-    if (enabled.length === 0) return;
-    event.preventDefault();
-    const currentIndex = enabled.indexOf(document.activeElement as HTMLButtonElement);
-    let nextIndex: number;
-    if (event.key === "ArrowDown") {
-      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % enabled.length;
-    } else if (event.key === "ArrowUp") {
-      nextIndex = currentIndex <= 0 ? enabled.length - 1 : currentIndex - 1;
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else {
-      nextIndex = enabled.length - 1;
-    }
-    enabled[nextIndex]?.focus({ preventScroll: true });
-  }
-
   function selectItem(item: RowContextMenuItem) {
     if (item.disabled) return;
     onClose(true);
-    item.onSelect();
+    item.onSelect?.();
   }
 
   return createPortal(
@@ -150,45 +258,14 @@ export function RowContextMenu({
         top: position?.top ?? y,
         visibility: position ? "visible" : "hidden",
       }}
-      onKeyDown={handleMenuKeyDown}
+      onKeyDown={(event) => {
+        const menu = menuRef.current;
+        if (!menu) return;
+        handleRowMenuKeyDown(event, menu, onClose);
+      }}
     >
-      <div className="row-context-menu-header">
-        <Icon name="globe" size={13} />
-        <span className="row-context-menu-target" title={targetLabel}>
-          {targetLabel}
-        </span>
-      </div>
-      {items.map((entry) =>
-        entry.kind === "separator" ? (
-          <hr key={entry.id} className="row-context-menu-sep" />
-        ) : (
-          <button
-            key={entry.id}
-            className="row-context-menu-item"
-            type="button"
-            role="menuitem"
-            disabled={entry.disabled}
-            aria-disabled={entry.disabled || undefined}
-            title={entry.disabled ? entry.disabledReason : undefined}
-            onClick={() => selectItem(entry)}
-          >
-            <span className="row-context-menu-icon" aria-hidden="true">
-              <Icon name={entry.icon} size={15} />
-            </span>
-            <span className="row-context-menu-label">{entry.label}</span>
-            {entry.disabled && entry.disabledReason ? (
-              <span className="row-context-menu-hint">{entry.disabledReason}</span>
-            ) : null}
-          </button>
-        ),
-      )}
+      <RowMenuItemContent targetLabel={targetLabel} items={items} onActivate={selectItem} />
     </div>,
     document.body,
-  );
-}
-
-function enabledItems(menu: HTMLElement): HTMLButtonElement[] {
-  return Array.from(
-    menu.querySelectorAll<HTMLButtonElement>(".row-context-menu-item:not(:disabled)"),
   );
 }

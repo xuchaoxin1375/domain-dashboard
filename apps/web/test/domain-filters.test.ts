@@ -349,4 +349,55 @@ describe("client-side selected-only filtering", () => {
       ),
     ).toBe(false);
   });
+
+  it("normalizes top-level search and domain conditions for selected-only filtering", () => {
+    const wwwDomain = { ...baseDomain, name: "www.baidu.com" };
+    expect(
+      matchesDomainClientFilters(wwwDomain, filters({ q: "https://www.baidu.com/path?x=1" }), true),
+    ).toBe(true);
+    expect(
+      matchesDomainClientFilters(baseDomain, filters({ q: "https://www.baidu.com" }), true),
+    ).toBe(false);
+    expect(
+      matchesDomainClientFilters(
+        { ...baseDomain, name: "xn--bcher-kva.example", unicodeName: "bücher.example" },
+        filters({ q: "https://例子.测试" }),
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      matchesDomainClientFilters(
+        { ...baseDomain, name: "xn--fsqu00a.xn--0zwm56d", unicodeName: "例子.测试" },
+        filters({ q: "https://例子.测试/path" }),
+        true,
+      ),
+    ).toBe(true);
+    expect(matchesDomainClientFilters(baseDomain, filters({ q: "https://" }), true)).toBe(false);
+    expect(matchesDomainClientFilters(baseDomain, filters({ q: "%" }), true)).toBe(false);
+    expect(matchesDomainClientFilters(baseDomain, filters({ q: "   " }), true)).toBe(true);
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({ condition: ["domain:equals:https://www.example.com/path"] }),
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({ condition: ["domain:contains:https://"] }),
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      matchesDomainClientFilters(
+        baseDomain,
+        filters({
+          q: "https://www.example.com/path",
+          condition: ["domain:equals:https://www.example.com/"],
+        }),
+        true,
+      ),
+    ).toBe(true);
+  });
 });
