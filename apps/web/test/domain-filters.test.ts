@@ -8,6 +8,7 @@ import {
   createDomainFilterSpec,
   DOMAIN_COLUMN_FILTERS,
   domainFilterStateQueryValues,
+  domainSelectionFilterQuery,
   hasActiveColumnFilters,
   hasActiveConditionFilters,
   hasOverlappingConditionForColumn,
@@ -72,6 +73,43 @@ describe("domain filter URL state", () => {
     expect(parsed.expiry).toEqual(["7d"]);
     expect(parsed.accountId).toEqual(["a1", "a2"]);
     expect(readDomainFilters(new URLSearchParams("status=active"), 50).status).toEqual(["active"]);
+  });
+
+  it("builds a filter-only selection query without paging or sorting fields", () => {
+    const query = domainSelectionFilterQuery(
+      filters({
+        q: "example",
+        status: ["active", "expired"],
+        provider: ["spaceship"],
+        accountId: ["a-1"],
+        accountDisplayStatus: ["auth_failed"],
+        expiry: ["7d"],
+        attention: "true",
+        bucket: "all",
+        condition: ["domain:contains:example"],
+        match: "any",
+        sort: "expiresAt",
+        order: "desc",
+        page: 3,
+        pageSize: 100,
+      }),
+    );
+    expect(query).toEqual({
+      q: "example",
+      status: ["active", "expired"],
+      provider: ["spaceship"],
+      accountId: ["a-1"],
+      accountDisplayStatus: ["auth_failed"],
+      expiry: ["7d"],
+      attention: "true",
+      bucket: "all",
+      condition: ["domain:contains:example"],
+      match: "any",
+    });
+    expect(query).not.toHaveProperty("page");
+    expect(query).not.toHaveProperty("pageSize");
+    expect(query).not.toHaveProperty("sort");
+    expect(query).not.toHaveProperty("order");
   });
 
   it("writes repeated values and removes the parameter when empty", () => {

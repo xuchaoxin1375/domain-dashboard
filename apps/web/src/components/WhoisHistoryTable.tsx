@@ -124,7 +124,16 @@ export function WhoisHistoryTable({
                 <input
                   className="page-check"
                   type="checkbox"
-                  aria-label="选择当前页全部历史记录"
+                  aria-label={
+                    pageAllSelected
+                      ? `取消本页已选 ${items.length} 个历史记录`
+                      : `选择本页全部 ${items.length} 个历史记录`
+                  }
+                  title={
+                    pageAllSelected
+                      ? `取消本页已选 ${items.length} 个历史记录`
+                      : `选择本页全部 ${items.length} 个历史记录`
+                  }
                   checked={pageAllSelected}
                   disabled={items.length === 0}
                   ref={(element) => {

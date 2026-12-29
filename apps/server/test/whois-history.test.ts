@@ -109,6 +109,45 @@ function expectHttpError(fn: () => unknown): HttpError {
 }
 
 describe("WhoisHistoryStore", () => {
+  it("lists selection ids across all matching history jobs without pagination caps", () => {
+    const database = openTestDatabase();
+    try {
+      const store = new WhoisHistoryStore(database);
+      store.insertJob(
+        makeJob("job-old", [makeItem("alpha.com", "registered")], {
+          createdAt: "2026-12-20T08:00:01.000Z",
+        }),
+      );
+      store.insertJob(
+        makeJob("job-mid", [makeItem("beta.com", "registered")], {
+          createdAt: "2026-12-20T08:00:02.000Z",
+        }),
+      );
+      store.insertJob(
+        makeJob("job-running", [makeItem("gamma.com", "running")], {
+          status: "running",
+          createdAt: "2026-12-20T08:00:03.000Z",
+        }),
+      );
+
+      expect(store.listSelection({})).toEqual({
+        ids: ["job-running", "job-mid", "job-old"],
+        total: 3,
+      });
+      expect(store.listSelection({ status: "completed" })).toEqual({
+        ids: ["job-mid", "job-old"],
+        total: 2,
+      });
+      expect(store.listSelection({ q: "BETA.COM" })).toEqual({
+        ids: ["job-mid"],
+        total: 1,
+      });
+      expect(store.listSelection({ q: "missing.com" })).toEqual({ ids: [], total: 0 });
+    } finally {
+      closeDatabase(database);
+    }
+  });
+
   it("persists structured jobs without raw responses and reads ordered details", () => {
     const database = openTestDatabase();
     try {

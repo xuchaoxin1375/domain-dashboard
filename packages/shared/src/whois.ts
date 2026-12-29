@@ -218,6 +218,20 @@ export const whoisHistoryListResponseSchema = z.object({
 });
 export type WhoisHistoryListResponse = z.infer<typeof whoisHistoryListResponseSchema>;
 
+export const whoisHistorySelectionQuerySchema = z
+  .object({
+    status: z.enum(WHOIS_JOB_STATUSES).optional(),
+    q: z.string().trim().max(200).optional(),
+  })
+  .strict();
+export type WhoisHistorySelectionQuery = z.infer<typeof whoisHistorySelectionQuerySchema>;
+
+export const whoisHistorySelectionResponseSchema = z.object({
+  ids: z.array(z.string().min(1).max(80)),
+  total: z.number().int().nonnegative(),
+});
+export type WhoisHistorySelectionResponse = z.infer<typeof whoisHistorySelectionResponseSchema>;
+
 export const whoisHistoryDeleteBatchRequestSchema = z
   .object({
     ids: z.array(z.string().trim().min(1).max(80)).min(1).max(MAX_WHOIS_HISTORY_DELETE),

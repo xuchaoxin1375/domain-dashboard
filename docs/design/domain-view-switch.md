@@ -45,14 +45,14 @@
 
 ### 单行自适应工具栏与“更多操作”弹窗（所有宽度）
 
-- 参考 `adaptive-responsive-guide` 的“按容器宽度自适应/简化模式”与 `frontend-design` 渐进披露：工具栏始终保持单行；紧凑档（`.toolbar.clientWidth < 740px` 或视口 `≤800px`）主操作常驻、次要动作与视图切换统一收进原生 `<dialog>` 底部“更多操作”弹窗；`740–919px` 行内直接显示“条件筛选”“显示选项”，弹窗保留列筛选/按清单勾选/列表视图区；`≥920px` 再行内显示 `ViewModeToggle`，弹窗仅保留列筛选（可用时）/按清单勾选；动作不丢失、不重复。详见 [域名列表工具栏自适应露出常用操作设计](domain-toolbar-adaptive.md)。
+- 参考 `adaptive-responsive-guide` 的“按容器宽度自适应/简化模式”与 `frontend-design` 渐进披露：工具栏始终保持单行；紧凑档（`.toolbar.clientWidth < 740px` 或视口 `≤800px`）主操作常驻、次要动作与视图切换统一收进原生 `<dialog>` 底部“更多操作”弹窗；`740–919px` 行内直接显示“条件筛选”“显示选项”，弹窗保留列筛选/按清单勾选/全选当前筛选结果/列表视图区；`≥920px` 再行内显示 `ViewModeToggle`，表格视图“更多”保留列筛选（卡片视图可用时）/按清单勾选/全选当前筛选结果（当前筛选有结果时）并因多动作保留“更多”（仅结果为空只剩按清单勾选时回放行内并隐藏“更多”）；动作不丢失、不重复。详见 [域名列表工具栏自适应露出常用操作设计](domain-toolbar-adaptive.md)。
 - 工具栏在所有宽度默认单行（`.toolbar.toolbar-compact`，`flex-wrap: nowrap`）：
   - 分类下拉（≤800px `.toolbar-narrow` 占满剩余宽度，`min-width: 0`；320px 下收紧内边距并在 ≤360px 隐藏“更多”按钮图标仅保留文字，保证当前分类文案完整）。
   - 搜索：`>800px` 保留内联搜索框与清空按钮；`≤800px` 收为 `.search-trigger` 图标触发按钮（`aria-label="搜索域名"`，存在搜索词时为“搜索域名，已有搜索条件”并带激活态 `data-active="true"`）。
   - 右对齐“更多”按钮（`.toolbar-more-trigger`，`ToolbarMoreSheet`）：`aria-haspopup="dialog"`/`aria-expanded`/`aria-controls`，有生效筛选时显示计数徽标并更新可访问名。计数不再占用工具栏行，改由页头 meta 与弹窗摘要展示。
 - “更多操作”弹窗（`ToolbarMoreSheet` 复用 `FilterBottomSheet`，`className="toolbar-sheet"`，`<dialog>` 模态、遮罩、拖动条、标题“更多操作”、右上关闭）：≤800px 全宽贴底，`>800px` 为 560px 居中贴底；高度随内容自适应、最高 `min(680px, calc(100dvh - 24px))`，超限时仅正文内滚；头部显示域名/已选计数摘要。内部依次为：
   - 卡片视图附加区（`DomainCardListOptions`，仅 `viewMode=card` 时渲染）：位于动作列表之前的分区依次为“排序”（`select.toolbar-sheet-select`，与表头排序共用 `filters.sort`/`filters.order` 并写入同一 URL 参数）与“卡片显示”（`CardDisplayModeToggle`，默认简洁，写入 `localStorage` 键 `domain-dashboard.domains-card-display-mode.v1`）；选择排序或显示模式后关闭弹窗并回焦“更多”按钮。弹窗内“列表视图”区在卡片视图同样保留（宽档行内视图切换已显示时不重复渲染）。
-  - 动作列表（`ToolbarMoreSheetItem`，整行按钮最小高度 56px、图标 + 标题 + 说明 + 可选计数徽标 + 右箭头）：条件筛选（带生效条件数）、列筛选（`fallbackColumnFilterAvailable` 时显示，即 ≤800px 或卡片视图；带已选值计数）、显示选项、按清单勾选；卡片视图另追加“选择本页全部域名/取消本页已选”（当前页有域名时显示，与表头全选共用 `togglePage`，说明当前页数量且不影响其他页已选）与“查看判断标准”（说明“域名状态 · 账号状态”，打开既有状态判断标准弹窗）。动作与既有入口同源；选中后先关闭弹窗，再由宿主在下一帧打开对应面板/抽屉/弹窗：
+  - 动作列表（`ToolbarMoreSheetItem`，整行按钮最小高度 56px、图标 + 标题 + 说明 + 可选计数徽标 + 右箭头）：条件筛选（带生效条件数）、列筛选（`fallbackColumnFilterAvailable` 时显示，即 ≤800px 或卡片视图；带已选值计数）、显示选项、按清单勾选、全选当前筛选结果（M）/取消当前筛选已选（M）（当前筛选有结果时；选择范围菜单与表头/卡片本页动作按 SPEC-0056）；卡片视图另追加“选择本页全部 N 个域名/取消本页已选 N 个域名”（当前页有域名时显示，与表头全选共用 `togglePage`，说明当前页数量且不影响其他页已选）与“查看判断标准”（说明“域名状态 · 账号状态”，打开既有状态判断标准弹窗）。动作与既有入口同源；选中后先关闭弹窗，再由宿主在下一帧打开对应面板/抽屉/弹窗：
     - 条件筛选 → `FilterConditionsPanel` 锚定“更多”按钮，保留草稿/应用、两行窄屏布局；关闭/Esc 回焦“更多”按钮，点外不抢焦点。
     - 列筛选 → `FilterGroupTabsPanel`（窄屏全宽贴底、桌面卡片视图 560px 居中贴底）；关闭/Esc/遮罩/完成回焦“更多”按钮。
     - 显示选项 → `DisplayPanel` 锚定“更多”按钮，完成/Esc 回焦“更多”按钮。

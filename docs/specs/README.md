@@ -107,3 +107,4 @@
 | [SPEC-0053](0053-domain-quick-actions.md) | 域名列表快捷操作与悬停操作气泡（复制域名 / 打开网站 / 编辑名称服务器） | Implemented（待用户验收） | 2026-12-28 | [设计说明](../design/domain-quick-actions.md) |
 | [SPEC-0054](0054-domain-search-normalization.md) | 域名搜索词与条件筛选输入规范化 | Implemented（待用户验收） | 2026-12-28 | [设计说明](../design/domain-search-normalization.md) |
 | [SPEC-0055](0055-domain-bulk-nameserver-change.md) | 域名列表批量变更名称服务器弹窗 | Implemented | 2026-12-28 | [设计说明](../design/domain-bulk-nameserver-change.md) |
+| [SPEC-0056](0056-table-selection-scope.md) | 表格选择作用域与当前筛选结果跨页选择 | Implemented | 2026-12-29 | [设计说明](../design/table-selection-scope.md) |

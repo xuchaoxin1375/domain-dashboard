@@ -65,6 +65,7 @@ import {
   type FilterGroupTab,
   FilterGroupTabsPanel,
 } from "../components/table/FilterGroupTabsPanel.js";
+import { SelectionScopeMenu } from "../components/table/SelectionScopeMenu.js";
 import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import {
@@ -130,12 +131,13 @@ import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-
 import { supportsNamesiloBilling } from "../lib/namesilo-billing.js";
 import { supportsOpenproviderBilling } from "../lib/openprovider-billing.js";
 import type { PopoverWidthConfig } from "../lib/popover-width.js";
-import { invertSelectionIds } from "../lib/selection.js";
 import {
-  accountSkipPreview,
-  buildSyncScopeRequest,
-  toggleSyncScopeSelection,
-} from "../lib/sync-scope.js";
+  invertSelectionIds,
+  replaceSelectionIds,
+  summarizeSelection,
+  toggleSelectionIds,
+} from "../lib/selection.js";
+import { accountSkipPreview, buildSyncScopeRequest } from "../lib/sync-scope.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import {
   ACCOUNT_OPTIONAL_COLUMNS,
@@ -153,6 +155,7 @@ import { ACCOUNTS_VIEW_MODE_STORAGE_KEY, type ListViewMode } from "../lib/view-m
 
 const ACCOUNT_ACTIONS_COLUMN_WIDTH = 280;
 const ACCOUNT_SELECT_COLUMN_WIDTH = 44;
+const ACCOUNT_BATCH_ACTION_LIMIT = 200;
 const ACCOUNT_SEARCH_PANEL_ID = "account-search-panel";
 const ACCOUNT_SEARCH_INPUT_ID = "account-search-input";
 /** 账号页工具栏按容器宽度实测阈值（见 docs/design/account-list-card-view.md）。 */
@@ -463,15 +466,15 @@ export function AccountsPage() {
     [selectedAccounts],
   );
   const selectedLiveCount = selectedLiveAccounts.length;
-  const filteredIdSet = useMemo(
-    () => new Set(filteredAccounts.map((account) => account.id)),
+  const filteredIds = useMemo(
+    () => filteredAccounts.map((account) => account.id),
     [filteredAccounts],
   );
-  const hiddenSelectedCount = selectedAccounts.filter(
-    (account) => !filteredIdSet.has(account.id),
-  ).length;
-  const allFilteredSelected =
-    filteredAccounts.length > 0 && filteredAccounts.every((account) => selectedIds.has(account.id));
+  const selectionSummary = useMemo(
+    () => summarizeSelection(selectedIds, filteredIds),
+    [selectedIds, filteredIds],
+  );
+  const allFilteredSelected = selectionSummary.allFilteredSelected;
   const pageIds = pageAccounts.map((account) => account.id);
   const tableShown = accounts.length > 0 && pageAccounts.length > 0;
   const toolbarCountText = `共 ${total.toLocaleString("zh-CN")} 个账号${
@@ -490,13 +493,22 @@ export function AccountsPage() {
       : pausePending
         ? "正在更新全量刷新设置，请稍候"
         : "";
+  const accountBatchOverLimit = selectedLiveCount > ACCOUNT_BATCH_ACTION_LIMIT;
+  const accountBatchLimitReason = `所选可操作账号超过单次上限 ${ACCOUNT_BATCH_ACTION_LIMIT} 个，请缩小选择范围`;
   const bulkSubParts = [
-    hiddenSelectedCount > 0 ? `其中 ${hiddenSelectedCount} 个不在当前筛选结果` : null,
+    hasFilters || selectionSummary.outside > 0
+      ? `当前筛选内 ${selectionSummary.inFilter} 个 · 筛选外 ${selectionSummary.outside} 个`
+      : null,
+    accountBatchOverLimit ? accountBatchLimitReason : null,
     bulkBusyReason || null,
   ].filter((part): part is string => Boolean(part));
-  const bulkSyncDisabled = selectedLiveCount === 0 || syncBusy || pausePending;
-  const bulkSyncDisabledReason =
-    selectedLiveCount === 0 ? "所选账号不参与同步操作" : bulkBusyReason;
+  const bulkSyncDisabled =
+    selectedLiveCount === 0 || accountBatchOverLimit || syncBusy || pausePending;
+  const bulkSyncDisabledReason = accountBatchOverLimit
+    ? accountBatchLimitReason
+    : selectedLiveCount === 0
+      ? "所选账号不参与同步操作"
+      : bulkBusyReason;
 
   useEffect(() => {
     const validIds = new Set(accounts.map((account) => account.id));
@@ -968,24 +980,31 @@ export function AccountsPage() {
 
   function togglePageSelection() {
     if (pageIds.length === 0) return;
-    setSelectedIds((current) => toggleSyncScopeSelection(current, pageIds));
+    setSelectedIds((current) => toggleSelectionIds(current, pageIds));
     setBulkError(null);
   }
 
   function toggleFilteredSelection() {
-    if (filteredAccounts.length === 0) return;
-    setSelectedIds((current) =>
-      toggleSyncScopeSelection(
-        current,
-        filteredAccounts.map((account) => account.id),
-      ),
-    );
+    if (filteredIds.length === 0) return;
+    setSelectedIds((current) => toggleSelectionIds(current, filteredIds));
     setBulkError(null);
   }
 
   function invertPageSelection() {
     if (pageIds.length === 0) return;
     setSelectedIds((current) => invertSelectionIds(current, pageIds));
+    setBulkError(null);
+  }
+
+  function invertFilteredSelection() {
+    if (filteredIds.length === 0) return;
+    setSelectedIds((current) => invertSelectionIds(current, filteredIds));
+    setBulkError(null);
+  }
+
+  function selectOnlyFiltered() {
+    if (filteredIds.length === 0) return;
+    setSelectedIds(replaceSelectionIds(filteredIds));
     setBulkError(null);
   }
 
@@ -1273,10 +1292,10 @@ export function AccountsPage() {
           {
             id: "select-filtered",
             label: allFilteredSelected
-              ? `取消当前筛选选择（${filteredAccounts.length}）`
-              : `全选当前筛选（${filteredAccounts.length}）`,
+              ? `取消当前筛选已选（${filteredAccounts.length}）`
+              : `全选当前筛选结果（${filteredAccounts.length}）`,
             icon: allFilteredSelected ? ("checkSquare" as const) : ("square" as const),
-            description: "对当前筛选结果跨页生效，不影响其他筛选外已选",
+            description: "对当前筛选结果跨页生效，保留筛选外已选",
             onSelect: toggleFilteredSelection,
           },
         ]
@@ -1303,7 +1322,9 @@ export function AccountsPage() {
       ? [
           {
             id: "select-page",
-            label: allPageSelected ? "取消本页已选" : "选择本页全部账号",
+            label: allPageSelected
+              ? `取消本页已选 ${pageAccounts.length} 个账号`
+              : `选择本页全部 ${pageAccounts.length} 个账号`,
             icon: allPageSelected ? ("checkSquare" as const) : ("square" as const),
             description: `当前页 ${pageAccounts.length} 个账号，不影响其他页已选`,
             onSelect: togglePageSelection,
@@ -1356,6 +1377,11 @@ export function AccountsPage() {
             className="btn btn-secondary btn-sm"
             type="button"
             disabled={bulkSyncDisabled}
+            title={
+              bulkSyncDisabled
+                ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
+                : "将所选真实账号设为跳过全量刷新"
+            }
             aria-busy={pausePending || undefined}
             onClick={() => void updateSelectedPaused(true)}
           >
@@ -1365,24 +1391,30 @@ export function AccountsPage() {
             className="btn btn-secondary btn-sm"
             type="button"
             disabled={bulkSyncDisabled}
+            title={
+              bulkSyncDisabled
+                ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
+                : "恢复所选真实账号参与全量刷新"
+            }
             aria-busy={pausePending || undefined}
             onClick={() => void updateSelectedPaused(false)}
           >
             恢复全量刷新（{selectedLiveCount}）
           </button>
-          <button
-            className="btn btn-secondary btn-sm"
-            type="button"
-            disabled={pageIds.length === 0}
-            title={
-              pageIds.length === 0
-                ? "当前页没有可选择的账号"
-                : `切换当前页 ${pageIds.length} 个账号的勾选状态，其他页与筛选外已选保持不变`
-            }
-            onClick={invertPageSelection}
-          >
-            <Icon name="swap" size={12} /> 反选当前页（{pageIds.length}）
-          </button>
+          <SelectionScopeMenu
+            selectedCount={selectionSummary.total}
+            filteredCount={filteredAccounts.length}
+            selectedInFilter={selectionSummary.inFilter}
+            selectedOutside={selectionSummary.outside}
+            allFilteredSelected={allFilteredSelected}
+            pageCount={pageIds.length}
+            pageEmptyReason="当前页没有可选择的账号"
+            filteredEmptyReason="当前筛选没有可选择的账号"
+            onToggleFiltered={toggleFilteredSelection}
+            onInvertPage={invertPageSelection}
+            onInvertFiltered={invertFilteredSelection}
+            onSelectOnlyFiltered={selectOnlyFiltered}
+          />
           <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
             <Icon name="x" size={12} /> 清除选择
           </button>
@@ -1889,7 +1921,16 @@ export function AccountsPage() {
                       <input
                         className="page-check"
                         type="checkbox"
-                        aria-label="选择当前页全部账号"
+                        aria-label={
+                          allPageSelected
+                            ? `取消本页已选 ${pageAccounts.length} 个账号`
+                            : `选择本页全部 ${pageAccounts.length} 个账号`
+                        }
+                        title={
+                          allPageSelected
+                            ? `取消本页已选 ${pageAccounts.length} 个账号`
+                            : `选择本页全部 ${pageAccounts.length} 个账号`
+                        }
                         checked={allPageSelected}
                         ref={(element) => {
                           if (element) element.indeterminate = somePageSelected && !allPageSelected;

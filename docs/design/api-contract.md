@@ -1,6 +1,6 @@
 # 域名控制台 API 契约
 
-- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义；2026-12-24 补充域名列表注册局名称服务器长期缓存与 `/domains/registry-nameservers` 补齐接口（2026-12-26 由 SPEC-0043 的 `registryDomain` 与 `/domains/registry-snapshots` 取代，旧缓存表保留只读回退）；2026-12-26 补充注册局基本信息长期快照、批量补齐与详情对比契约（SPEC-0043）；2026-12-24 账号导出升级为双筛选入口：重复 `provider`/`status`/`sync`/`accountId` 列头层与 `condition`/`match` 条件层按 AND 叠加，旧单值参数由列头层承接
+- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义；2026-12-24 补充域名列表注册局名称服务器长期缓存与 `/domains/registry-nameservers` 补齐接口（2026-12-26 由 SPEC-0043 的 `registryDomain` 与 `/domains/registry-snapshots` 取代，旧缓存表保留只读回退）；2026-12-26 补充注册局基本信息长期快照、批量补齐与详情对比契约（SPEC-0043）；2026-12-24 账号导出升级为双筛选入口：重复 `provider`/`status`/`sync`/`accountId` 列头层与 `condition`/`match` 条件层按 AND 叠加，旧单值参数由列头层承接；2026-12-29 新增只读跨页选择快照 `GET /domains/selection` 与 `GET /whois/history/selection`（SPEC-0056）
 - 版本：`v1`
 - 日期：2026-12-21
 - 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约工具链与文档一致性治理（SPEC-0022）](../specs/0022-api-contract-tooling.md)
@@ -1432,6 +1432,24 @@ interface OpenproviderBillingList<T> {
 }
 ```
 
+### `GET /domains/selection`
+
+按当前筛选条件返回全部匹配域名的跨页选择快照（只读本地数据与注册局缓存，不访问注册局、不触发同步）。查询参数为 `domainFilterQuerySchema` 的筛选字段（`q`、`match`、`condition`、`provider`、`accountId`、`accountDisplayStatus`、`status`、`expiry`、`attention`、`bucket`；忽略分页/排序，传入 `page`/`pageSize`/`sort`/`order` 等未知字段按既有查询校验忽略/拒绝规则处理）；筛选语义、有效 `bucket` 与 `domains.ignoreAuthFailedAccounts` 默认口径与 `GET /domains` 一致。按 `name` 升序返回全部匹配项（不受 `GET /domains` 每页最多 200 条限制），每项为 `DomainListItem`（附带本地 `registryDomain` 摘要，缺失为 `null`）。响应 `{ "items": DomainListItem[], "total": number }`（`total === items.length`），`Cache-Control: no-store`。非法筛选参数返回 `400 VALIDATION_ERROR`；认证与其他 `GET` 路由一致。
+
+```json
+{
+  "items": [
+    {
+      "id": "d1b2…",
+      "name": "example.com",
+      "accountId": "a1b2…",
+      "registryDomain": null
+    }
+  ],
+  "total": 1
+}
+```
+
 ### `GET /domains/:id`
 
 响应：`DomainDetail`。不存在返回 `404 NOT_FOUND`。附带本地 `registryDomain: RegistryDomainSnapshot | null`（新表快照优先，无快照时回退旧表转换为 `partial: true` 部分快照，两者皆无返回 `null`），供详情抽屉直接展示与对比并判断是否需要自动查询；该端点只读本地快照，不触发注册局访问。
@@ -1500,7 +1518,7 @@ interface OpenproviderBillingList<T> {
 | 参数 | 类型 | 说明 |
 |---|---|---|
 | `scope` | `filtered\|selected` | 默认 `filtered` |
-| `ids` | string | `scope=selected` 时必填，逗号分隔，最多 1,000 个；大量 ID 请改用 `POST /export/domains.csv`，避免 URL 超过请求头上限 |
+| `ids` | string | `scope=selected` 时必填，逗号分隔，字符串最长 20,000 字符；大量 ID 请改用 `POST /export/domains.csv`，避免 URL 超过请求头上限 |
 | 其余 | 同 `GET /domains`（含 `match`、重复 `condition` 与列头多选参数） | 仅 `filtered` 时生效；`scope=selected` 时忽略，避免把已选范围再次收窄 |
 
 响应：
@@ -1527,7 +1545,7 @@ interface OpenproviderBillingList<T> {
 }
 ```
 
-- `ids` 1–1,000 个；忽略列表搜索与筛选，只按 ID 读取。
+- `ids` 至少 1 个，去重后按 ID 读取；忽略列表搜索与筛选，不设额外条数上限，受服务端 JSON 请求体上限（1 MiB）约束。
 - 响应与 `GET /export/domains.csv?scope=selected` 相同。
 - `ids` 为空返回 `400 VALIDATION_ERROR`。
 
@@ -1547,7 +1565,7 @@ interface OpenproviderBillingList<T> {
 
 ### `POST /export/domains.xlsx`
 
-用于已选域名导出 XLSX，请求体、`ids` 数量限制（1–1,000）、CSRF 与错误规则与 `POST /export/domains.csv` 相同；响应与 `GET /export/domains.xlsx?scope=selected` 相同。
+用于已选域名导出 XLSX，请求体、`ids`（至少 1 个，受 1 MiB JSON 请求体上限约束，不设额外条数上限）、CSRF 与错误规则与 `POST /export/domains.csv` 相同；响应与 `GET /export/domains.xlsx?scope=selected` 相同。
 
 ## 账号导出
 
@@ -1966,6 +1984,17 @@ interface NameserverBatchDetail extends NameserverBatchCore {
 ```
 
 非法 `page`、`pageSize`、`status`、`q` 或未知查询参数返回 `400 VALIDATION_ERROR`；响应带 `Cache-Control: no-store`。
+
+### `GET /whois/history/selection`
+
+按当前搜索/状态筛选返回全部匹配历史任务 ID 的跨页选择快照（只读，不接受分页参数）。查询参数为严格对象：`q`（可选，trim 后最长 200，匹配任务 ID 或任一域名，大小写不敏感且 `%`、`_`、`\` 按字面量处理）、`status`（可选：`running` / `completed` / `interrupted`）；与 `GET /whois/history` 同筛选语义与 `createdAt DESC, id DESC` 排序。响应 `{ "ids": string[], "total": number }`（`total === ids.length`，不受每页最多 100 条限制），`Cache-Control: no-store`。传入 `page`、`pageSize` 或其他未知字段、非法 `status`/`q` 返回 `400 VALIDATION_ERROR`；认证与其他 `GET` 路由一致。
+
+```json
+{
+  "ids": ["uuid-1", "uuid-2"],
+  "total": 2
+}
+```
 
 ### `GET /whois/history/:id`
 

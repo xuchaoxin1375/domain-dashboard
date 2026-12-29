@@ -7,6 +7,8 @@ import {
   whoisHistoryDeleteResponseSchema,
   whoisHistoryListQuerySchema,
   whoisHistoryListResponseSchema,
+  whoisHistorySelectionQuerySchema,
+  whoisHistorySelectionResponseSchema,
   whoisJobCreateRequestSchema,
   whoisJobResponseSchema,
   whoisJobRetryRequestSchema,
@@ -163,6 +165,23 @@ export function registerWhoisRoutes(
     async (request, reply) => {
       reply.header("cache-control", "no-store");
       return whoisHistory.list(request.query);
+    },
+  );
+
+  typed.get(
+    "/whois/history/selection",
+    {
+      schema: {
+        tags: ["whois"],
+        description:
+          "按当前搜索与状态筛选返回全部匹配历史任务 ID（跨页选择快照，不接受分页参数；只读本地历史）。",
+        querystring: whoisHistorySelectionQuerySchema,
+        response: { 200: whoisHistorySelectionResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      return whoisHistory.listSelection(request.query);
     },
   );
 

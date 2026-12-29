@@ -1,0 +1,133 @@
+## SPEC-0056：表格选择作用域与当前筛选结果跨页选择
+
+- 状态：Implemented（2026-12-29 用户验收通过；用户确认显式作用域 + 跨页动作、批量条“选择范围”菜单、精确选择与两个只读接口，并反馈移除域名导出已选 1,000 条人工上限；实现与验证完成，用户已验收）
+- 日期：2026-12-29
+- 关联：[设计说明（表格选择作用域与当前筛选结果跨页选择）](../design/table-selection-scope.md)、[前端表格设计与开发规范](../design/frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[API 契约](../design/api-contract.md)
+
+### 目标与用户结果
+
+- 目标：消除分页表格中“全选/反选”作用域歧义；表头复选框与卡片本页动作始终明确为当前页，当前筛选结果（全部页）作为显式跨页动作提供，并统一四张主数据表（域名列表、账号列表、注册局查询结果、注册局查询历史）与域名/账号卡片视图入口的文案、计数、已选集合与动作范围。
+- 用户/角色：使用本地域名管理控制台进行筛选、批量导出、批量变更名称服务器、注册局查询、账号批量同步/跳过、历史批量删除的单用户。
+- 成功结果：用户在任何分页表格都能一眼分辨并主动选择“本页”或“当前筛选结果（跨页）”；筛选内/筛选外已选数量同屏可见；需要只处理当前筛选结果时可一步“仅选当前筛选结果（M）”；摘要、主按钮、确认框与最终请求/实际对象始终一致；服务端分页表跨页选择不逐条加载详情、失败或超限时不静默截断。
+
+### 范围
+
+- 包含：
+  - `apps/web/src/lib/selection.ts` 共享选择纯函数（切换、反选、仅选、当前筛选内/外计数）及测试；共享批量条“选择范围”菜单与各表当前筛选切换入口。
+  - 域名列表（表格与卡片视图，“更多操作”与批量条）、账号列表（表格与卡片视图，“更多操作”与批量条）、注册局查询结果工具栏/批量条、注册局查询历史工具栏/批量条。
+  - 新增只读接口 `GET /api/v1/domains/selection`（含共享响应 schema、客户端调用）与 `GET /api/v1/whois/history/selection`（含共享 schema、客户端调用）及服务端测试。
+  - 标题文案/可访问名/摘要统一、当前页动作与跨页动作明确区分；超出现有批量动作上限时的禁用与可读原因；四张表相关的错误、加载、忙态与回焦处理；移除域名导出已选 1,000 条人工上限（2026-12-29 用户反馈其为无依据的保守限制，沿用服务端 1 MiB JSON 请求体技术边界）。
+  - 同步更新 `DESIGN.md`、`docs/design/frontend-table-design.md`、`apps/web/src/components/table/README.md`、`docs/design/api-contract.md`、`docs/design/openapi.json`、根 `README.md` 文档索引与规格清单。
+  - 相关页面级规格/设计说明中与表头“反选当前页”直接按钮、注册局结果替换式全选相关的行为描述同步更新（以本规格为准）。
+- 不包含：
+  - 新增设置页“批量选择”项或修改 `GET/PATCH /api/v1/settings`、共享设置 schema、SQLite 设置键。
+  - 修改同步范围弹层（`SyncScopeDialog`）的“筛选即收窄范围”、默认全选当前筛选结果、表头当前页与“全选当前结果”语义。
+  - 修改列头筛选值清单 `FilterOptionList` 的当前可见选项全选/反选（SPEC-0030）、按清单勾选弹窗、导出弹窗语义、同步范围/账号批量/名称服务器/WHOIS 等批量动作的既有请求体与业务限制。
+  - 选择持久化（URL/localStorage/服务端）、新增分享选择链接、修改数据库 schema、放宽或收紧其余批量动作上限（注册局查询/变更名称服务器 500、账号批量 200、历史删除 500）、改造 `TableLabPage`；域名导出已选不设额外条数上限，仅保留服务端 JSON 请求体 1 MiB 技术边界。
+- 后续阶段：无。
+- 支持范围：本地 Web 控制台（Chromium/Electron 与既有支持浏览器）；验证视口 1280 与 390（320 回流抽查）；不涉及移动端专门实现。
+
+### 约束与正确结果依据
+
+- 状态/权限/数据不变量：
+  - 作用域定义以设计说明为准：当前页集合 P，当前筛选结果集合 F（当前搜索、条件筛选、列头筛选、域名分类/默认统计口径、注册局历史状态筛选等全部生效条件的跨页结果，不受当前页、每页条数、排序与“仅看已选”视图影响），已选集合 S 跨页跨筛选保留；`X=|S|`、`Y=|S∩F|`、`Z=|S\F|`。
+  - 表头复选框只切换 P；`checked` 仅在 P 全部选中时为真，`indeterminate` 表达 P 部分选中；跨页动作永不改变表头复选框的本页作用域。
+  - 当前筛选结果动作的集合语义：未全选 F 时“全选当前筛选结果”执行 `S∪F`；“取消当前筛选已选”执行 `S\F`；反选执行 F 内逐项取反且保留其余已选；仅选执行 `S=F` 并移除筛选外已选；以上除“仅选”外保留筛选外已选。筛选/排序/分页/每页条数/视图变化不改变 S。
+  - 摘要、动作按钮、确认框、最终请求体/任务项/导出内容/删除对象使用同一集合 S；当前筛选内 Y 与筛选外 Z 同屏显示（存在生效筛选或 Z>0 时），不得把“不在当前页”计为“不在当前结果”。
+  - 选择保持精确（F 全部条目/ID，不截断）。超过批量动作现有上限时选择保留、对应动作禁用并显示可读原因，不发送必然失败的请求；上限沿用 `MAX_WHOIS_BATCH=500`、`MAX_NAMESERVER_SELECTION=500`、账号批量 `accountIds≤200`、`MAX_WHOIS_HISTORY_DELETE=500`。域名导出已选移除原 1,000 条人工上限，`exportSelectedRequestSchema.ids` 仅要求至少 1 项，受服务端 1 MiB JSON 请求体边界约束。
+  - 新增接口只读、不修改数据库、不触发同步或外部注册局网络请求；参数校验、认证、缓存头与既有列表路由一致；`total` 与返回条目/ID 数量一致且与列表同筛选口径一致。
+  - 同步范围弹层、列头筛选值清单、按清单勾选、导出弹窗保持原语义；不新增设置项或数据库迁移。
+- 错误与恢复：
+  - 服务端选择请求失败或返回前筛选条件已变化时，原 S、筛选、分页保持不变，不应用部分/过期结果；显示错误与可重试入口（再次触发动作即可重试）。
+  - 结果为空、加载中、动作进行中、超过动作上限时相关入口禁用并显示可读原因；批量动作失败保留选择与筛选（沿用现有行为）。
+  - 批量条/菜单在窄屏、卡片视图下不遮挡分页表尾、最后一行与 Toast，页面无横向溢出；键盘可完成打开菜单、移动、选择、取消并回焦触发按钮。
+- 质量目标：本机约 2000+ 条域名数据时，跨页全选发起一次选择请求且不产生逐条 `GET /api/v1/domains/:id` 请求，完成后摘要/计数/`selectedDetails` 与所选条目一致；四张表在 1280 与 390 视口无页面级横向溢出；服务端选择接口响应时间与载荷在本地实例实测记录。现有表格列宽、排序、筛选、分页、粘性表尾、列宽持久化与卡片协议不回归。
+- 正确结果依据：2026-12-29 用户确认的方向（显式作用域 + 跨页动作）、口径（当前筛选结果的全部页）与覆盖范围（四张主数据表 + 卡片入口）；项目 `AGENTS.md` 筛选/选择/动作范围门禁、`DESIGN.md` 与前端表格设计规范中“摘要、主按钮、确认框与实际请求一致”“禁用须有可读原因”“复用共享原语”的要求；现有批量动作接口上限与既有规格（SPEC-0006、SPEC-0015、SPEC-0030、SPEC-0055）。
+
+### 验收条件
+
+- AC-01 [MUST] Given 四张主数据表在含多页的分页结果中渲染（域名/账号卡片视图含等价入口），When 查看并操作表头复选框或卡片“更多操作”的本页选择动作，Then 可访问名/可见文案明确含“本页”与当前页数量 N（全选态为“取消本页已选 N 个{对象}”，非全选态为“选择本页全部 N 个{对象}”），点击仅切换当前页 P 内全部可选项，其他页与筛选外已选保持；表头 `checked` 仅在 P 全选时为真、`indeterminate` 表达部分选中；P 为空或动作进行中禁用并说明原因；跨页动作不会改变表头复选框的本页作用域。
+- AC-02 [MUST] Given 任一表加载完成且有当前筛选结果 F（M 条，跨页；无搜索/筛选时为当前列表范围内全部结果，域名页含当前分类/默认统计口径），When 查看各入口，Then 表头/卡片本页入口之外提供显式的“全选当前筛选结果（M）/取消当前筛选已选（M）”（账号页与域名页在“更多操作”弹窗、注册局查询结果与注册局查询历史在工具栏、域名/账号卡片视图在“更多操作”），批量条提供共享“选择范围”菜单（含“反选本页（N）”“反选当前筛选结果（M）”及按状态切换的筛选全选/取消；Z>0 时含“仅选当前筛选结果（M）”）；标签与可访问名包含作用域与数量并随 F 全选状态切换；M=0、加载中、失败或动作进行中时相应入口禁用并显示可读原因；F 的定义不受当前页、每页条数、排序与“仅看已选”视图影响。
+- AC-03 [MUST] Given 已选集合 S（当前筛选内 Y、筛选外 Z）与当前筛选结果 F（M），When 分别执行“全选当前筛选结果”“取消当前筛选已选”“反选当前筛选结果”“仅选当前筛选结果”及本页全选/反选，Then 集合严格满足：全选 `S∪F`，取消 `S\F`，反选对 F 内条目逐一取反且 F 外不变，仅选 `S=F`（移除筛选外已选），本页动作只切换 P 且其他页与筛选外保持；筛选、排序、分页、每页条数、视图切换不改变 S；自然路径（先筛选 → 通过选择范围动作选出集合 → 直接执行批量动作，不借助清空/反选绕路）下的最终请求体/任务项/导出内容/删除对象与摘要、按钮数量完全一致。
+- AC-04 [MUST] Given 存在已选条目且存在生效搜索/筛选或 Z>0，When 查看批量条/选择摘要，Then 同屏显示 `已选 X{对象}（当前筛选内 Y{对象} · 筛选外 Z{对象}）`；无筛选且 Z=0 时可简写 `已选 X{对象}`；域名页等其他页已选的当前筛选内条目计入“当前筛选内”，不得再标为“不在当前结果”；批量动作主按钮/确认文案中的数量与 S 一致，筛选变化后 Y/Z 与可用动作即时同步。
+- AC-05 [MUST] Given 账号列表（表格与卡片视图）或注册局查询结果表处于任意筛选/分页/选择状态，When 使用选择范围与批量动作，Then 账号页“更多操作”、卡片入口与批量条联动同一 S，保留筛选外已选并显示 Y/Z，仅当 Z>0 显示“仅选当前筛选结果（M）”；注册局查询结果工具栏为“全选当前筛选结果（M）/取消当前筛选已选（M）”切换动作（保留筛选外已选，不再隐式替换已选），Z>0 时批量条“仅选当前筛选结果（M）”可一步替换并移除筛选外已选；账号批量同步/强制刷新/跳过/恢复与注册局重试/导出使用精确 S（如账号批量接口 `accountIds`、注册局重试/导出域名集合与摘要一致）；账号可操作 live 账号数超过 200 时相关批量按钮禁用并显示原因。
+- AC-06 [MUST] Given 域名列表服务端分页下当前查询命中 M 个域名（跨页；查询含搜索、条件、列头筛选、分类与 `domains.ignoreAuthFailedAccounts` 口径），When 触发“全选当前筛选结果/取消当前筛选已选/反选当前筛选结果/仅选当前筛选结果/反选本页”或卡片“更多操作”等价动作，Then 前端按点击时筛选条件调用 `GET /api/v1/domains/selection`（仅筛选参数，不带 `page`/`pageSize`/`sort`/`order`），响应 `{ items: DomainListItem[], total }` 中 `total===items.length` 且与列表同筛选口径，按动作语义原子更新 `selected` 与 `selectedDetails`（含 `registryDomain` 摘要）；“仅看已选”视图可展示全部新选中域名的完整行且跨页选择不产生逐条 `GET /api/v1/domains/:id` 请求；请求期间防重复并显示忙态，失败或筛选已变化时保留原 S、不应用过期/部分结果并提示可重试；超限时注册局查询（>500）禁用并显示可读原因，变更名称服务器保留既有 500 阻断与理由；导出已选不设人工条数上限，超过 1,000 个已选域名仍可导出（仅受服务端 1 MiB JSON 请求体边界约束）；接口非法参数返回 400 且只读、不访问注册局、认证与其他 GET 路由一致。
+- AC-07 [MUST] Given 注册局查询历史在服务端分页及搜索/状态筛选下命中 M 条记录（跨页），When 触发“全选当前筛选结果/取消当前筛选已选/反选当前筛选结果/仅选当前筛选结果/反选本页”，Then 前端按点击时 `q`/`status` 调用 `GET /api/v1/whois/history/selection`（不接受分页参数，strict 校验拒绝未知字段），返回 `{ ids, total }` 包含全部匹配任务 ID 且 `total===ids.length`、与列表同筛选和排序口径；按动作语义更新 S，摘要与按钮数量一致；失败或筛选已变化时保留原 S 并提示可重试，请求期间防重复；已选超过 500 条时“删除所选”禁用并显示可读原因，≤500 条时确认框冻结精确 ID 且 `POST /api/v1/whois/history/delete-batch` 请求体 `ids` 与已选集合完全一致；列表刷新、搜索、状态筛选、打开详情与清理全部保持既有行为。
+- AC-08 [MUST] Given 四张表处于空结果、首次加载/刷新、选择请求失败/进行中、批量动作进行中或超过动作上限状态，When 仅用键盘或在 1280/390/320 视口操作，Then 所有禁用的选择/批量入口都有可读原因（不仅靠颜色或仅 hover 提示）；批量条“选择范围”菜单可用 Tab 聚焦、Enter/Space 打开、方向键或 Tab 移动、Enter/Space 选择、Esc/点外关闭并回焦触发按钮，选择后按场景保持/回焦触发入口；批量条、菜单、工具栏与“更多操作”弹窗不遮挡分页表尾、最后一行与 Toast，页面无横向溢出，卡片与表格视图切换保留同一 S；控制台无意外错误。
+- AC-09 [MUST] Given 实现完成后回归现有边界，When 走查同步范围弹层、列头筛选值清单、按清单勾选、导出弹窗、表格列宽/排序/筛选/分页/粘性表尾/卡片详情与 TableLab，Then 上述范围与既有规格语义不变（同步范围保持“筛选即收窄范围”与默认全选当前结果；筛选值清单全选/反选仍仅作用于当前搜索可见选项）；未新增设置项、设置接口变更、数据库迁移或一次性表格/私有样式，复用共享选择纯函数、菜单与现有表格原语；既有选择跨页/跨筛选保留与刷新/回读行为不回归。
+- AC-10 [MUST] Given 交付验收，When 运行门禁并完成实际入口验证，Then `pnpm check` 与 `pnpm build`（含首屏预算检查）通过；新增/更新 shared、server、web 测试覆盖纯函数、两个只读选择接口与入口状态；`DESIGN.md`、`docs/design/frontend-table-design.md`、`apps/web/src/components/table/README.md`、`docs/design/api-contract.md`、`docs/design/openapi.json` 与 `README.md` 索引/规格清单已同步；在用户实际入口（默认 `http://127.0.0.1:8765/`，保持原运行与认证模式）加载最新构建，在 1280 与 390 使用代表性数据（域名 2000+ 条、账号多页、注册局结果与多页历史）实际走查本次主路径与失败/超限/空态/窄屏状态，截获最终请求/任务项/导出/删除集合并断言与可见摘要和按钮一致，实际查看截图且浏览器控制台与服务端日志无意外错误；证据记录在仓库外并在本规格记录命令结果与证据位置。
+
+### 风险与恢复边界
+
+- 影响面：前端四张主数据表及共享选择/批量条/工具栏组件、共享选择纯函数、`packages/shared` 两个新增响应/查询 schema、服务端两个新增只读路由、OpenAPI/设计/表格文档。同步范围弹层与筛选值清单不改。
+- 风险等级：L2。新增只读接口与交互作用域调整，不改数据库结构、设置契约或批量动作请求体/上限；服务端分页跨页选择引入一次性全量筛选结果载荷，需要以 2000+ 域名/多页历史验证载荷、耗时与不产生 N+1 请求，并通过筛选条件签名防止过期响应；失败保留原选择、回滚可撤回前端与新增只读路由。
+- 恢复边界：无数据迁移；新增接口为增量只读能力，旧客户端不调用即保持原行为；回滚前端改动不影响已保存数据、设置或既有批量任务；批量动作仍以既有接口与已有错误处理为准。
+
+### 设计说明
+
+详见 [表格选择作用域与当前筛选结果跨页选择设计](../design/table-selection-scope.md)（兼任交互机制图、作用域模型、接口契约、动作上限与错误处理）。设计文档末尾“确认结论”记录了本次用户确认：批量条共享“选择范围”菜单替换“反选当前页（N）”直接按钮；选择保持精确并由超限动作禁用而非预截断；服务端选择接口路径/响应与“当前筛选结果”口径。
+
+### 任务
+
+- T-01：shared 选择纯函数 + 共享“选择范围”菜单 + 账号列表与注册局查询结果表显式作用域动作（含卡片入口、摘要计数与超限提示）
+  - AC：AC-01、AC-02、AC-03、AC-04、AC-05、AC-08、AC-09
+  - 依赖：无
+  - 范围：`apps/web/src/lib/selection.ts`、`apps/web/src/lib/sync-scope.ts`（复用/迁移切换函数）、新增共享菜单组件与共享样式、`AccountsPage.tsx`、`AccountCardList.tsx`/`AccountsPage` More 项、`WhoisResultPanel.tsx`/`WhoisResultTable.tsx`、`WhoisResultPanel` 工具栏与 `whois-result.ts`（如需要）、相关单元测试与文档；不修改设置、同步范围弹层、筛选值清单与 `TableLabPage`
+  - 完成：账号页（表格+卡片）与注册局结果表的表头/卡片本页文案、批量条 Y/Z 摘要、共享选择范围菜单、工具栏/更多操作的筛选切换动作按 AC 工作；账号 >200 超限禁用有可读原因；单测覆盖纯函数与计数；旧替换式全选不再隐式发生
+  - 验证：共享纯函数与页面计数单测；`pnpm typecheck`/`pnpm test`；在隔离或实际入口走查账号/注册局结果表筛选→选择→批量请求断言
+  - 证据：E1（shared 83、web 230 测试通过，含 `selection.test.ts` 全选/反选/仅选/摘要计数、`sync-scope` 委托、账号/结果页文案与菜单）；E2（实际入口 `http://127.0.0.1:8765/accounts`：表头“选择本页全部 50 个账号/取消本页已选 50 个账号”、选择范围菜单 3 项、全选筛选 60、搜索 Garfield 后摘要“当前筛选内 3 · 筛选外 57”与“仅选当前筛选结果（3）”、仅选后 3/3、390 卡片视图更多操作含“全选当前筛选结果（60）”与“选择本页全部 50 个账号”且菜单无溢出；注册局结果面板工具栏切换“取消当前筛选已选（1）”、无匹配时摘要 0/1 且入口禁用“选择当前筛选结果（0）”；截图 `accounts-initial.png`；账号 >200 超限禁用分支未用真实 200+ live 账号触发，标 NOT_RUN，代码路径与文案已检查）
+  - 状态：VERIFIED
+  - 下一步：无
+  - 阻塞：无（账号 >200 真实数据分支未触发，不影响其余 AC 证据）
+- T-02：域名列表跨页选择（只读选择接口、筛选参数快照、selectedDetails/仅看已选与动作上限门禁）
+  - AC：AC-01、AC-02、AC-03、AC-04、AC-06、AC-08、AC-09
+  - 依赖：T-01（共享纯函数与菜单组件）
+  - 范围：`packages/shared` 域名选择响应 schema、`apps/server/src/routes/domains.ts`、`apps/server/src/domains/query.ts`（复用 `domainWhere`/`listAllDomains`/注册局摘要）、`apps/web/src/api/client.ts`、`DomainsPage.tsx`、`DomainTable.tsx`（表头/卡片入口文案与 selectAll 标签透传）、`DomainListPasteDialog` 不改变语义、相关测试与文档；不改设置与导出/名称服务器接口契约
+  - 完成：`GET /api/v1/domains/selection` 与前端 `getDomainSelection` 按当前筛选返回全部条目且无注册局网络请求/无逐条详情请求；域名页/卡片“更多操作”与批量条动作、Y/Z 摘要、过期响应/失败/忙态/上限禁用按 AC 工作；宽档工具栏因新增动作保留“更多操作”并更新对应测试/说明
+  - 验证：server 路由测试与 web 纯函数/接口测试；`pnpm typecheck`/`pnpm test`/`pnpm build`；实际入口域名 2,135 条筛选→全选当前筛选结果→导出/名称服务器/注册局查询/仅看已选走查与请求断言
+  - 证据：E1（server 72 文件/526 通过 + 2 skipped，含 `GET /api/v1/domains/selection` 与 `POST /export/domains.csv` 1,001 个 ID 接受并导出 1,000 行；web 230 项）；E2（实际入口 `http://127.0.0.1:8765/domains?pageSize=10`：共 2,135 域名，跨页全选后批量条摘要“已选 2135 个域名 · 一次最多查询 500 个域名，请缩小选择范围”，导出已选 XLSX 按钮可用且无 1,000 条提示；仅发起 1 次 `/api/v1/domains/selection`，无逐条 `/domains/:id`；“仅看已选”显示 2,135 已选/10 行每页；搜索 abrasive 摘要 1/9，仅选后 1/0；离线失败保留 10 已选并显示“读取当前筛选结果失败，请重试”+Toast，恢复后重试成功 2,135；变更名称服务器 >500 弹窗阻断“一次最多选择 500 个域名”且“生成执行计划”禁用；导出已选 CSV 请求体 `{"ids":["93b18c98-dafc-4339-b97e-c3760db7efa4"]}` 与所选 `abrasiveandmotionus.com` 一致；移除 1,000 条上限后以 2,135 个已选分别导出：`POST /api/v1/export/domains.csv` 与 `POST /api/v1/export/domains.xlsx` 均 200，请求体 83,274 字节、`ids` 2,135 个，Toast 分别“已导出 2135 个已选域名（CSV）”与“…（XLSX）”；无匹配筛选时选择范围菜单四项禁用并显示原因；截图 `domains-2135-export-enabled.png`、`domains-1280-menu.png`、`domains-390-menu-v2.png`、`domains-390-initial.png`；证据目录 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-selection-evidence/`）
+  - 状态：VERIFIED
+  - 下一步：无
+  - 阻塞：无
+- T-03：注册局查询历史跨页选择（只读选择接口、工具栏切换、摘要/删除上限与确认快照）
+  - AC：AC-01、AC-02、AC-03、AC-04、AC-07、AC-08、AC-09
+  - 依赖：T-01（共享纯函数与菜单组件）
+  - 范围：`packages/shared/src/whois.ts` 历史选择查询/响应 schema、`apps/server/src/whois/history.ts`（复用列表筛选条件与排序）、`apps/server/src/routes/whois.ts`、`apps/web/src/api/client.ts`、`WhoisHistoryPanel.tsx`、`WhoisHistoryTable.tsx`、相关测试与文档；不改历史删除/清理接口与运行中任务保护
+  - 完成：`GET /api/v1/whois/history/selection` 返回全部匹配 ID 且与列表同筛选/排序口径；历史工具栏切换动作、批量条菜单、Y/Z 摘要、失败/过期/忙态与 >500 删除禁用原因按 AC 工作；≤500 删除确认冻结精确 ID 且请求体一致
+  - 验证：server 路由测试与 web 测试；`pnpm typecheck`/`pnpm test`；实际入口多页历史筛选→跨页选择→删除确认/请求体断言与空/错误/超限状态
+  - 证据：E1（server `whois-history`/`whois-history-routes` 新增选测通过，覆盖 q/status、跨页、稳定排序、strict 参数、认证；web 230 项）；E2（实际入口注册局历史 16 条：工具栏“全选当前筛选结果（16）”→16 已选，搜索 `cb0c` 后摘要 1/15 且菜单含“仅选当前筛选结果（1）”，仅选后 1/0，网络请求 `/api/v1/whois/history/selection?q=cb0c`；历史详情结果面板工具栏切换与无匹配禁用见 T-01 证据；历史 >500 条删除禁用分支未用真实 >500 条数据触发，标 NOT_RUN，代码路径与文案已检查）
+  - 状态：VERIFIED
+  - 下一步：无
+  - 阻塞：无（历史 >500 真实数据分支未触发，不影响其余 AC 证据）
+- T-04：跨表一致性、文档/契约同步与整体验收
+  - AC：AC-08、AC-09、AC-10
+  - 依赖：T-01、T-02、T-03
+  - 范围：`DESIGN.md`、`docs/design/frontend-table-design.md`、`apps/web/src/components/table/README.md`、`docs/design/api-contract.md`、`docs/design/openapi.json`、`README.md` 索引、相关旧规格链接/变更记录、跨表回归与验收证据；不扩大功能范围
+  - 完成：所有文档与实现一致；四张表与卡片入口跨表回归、键盘/窄屏/错误/超限状态完整走查；`pnpm check`、`pnpm build` 通过；实际入口最新构建 1280/390 走查与请求断言证据记录，保持原服务运行模式
+  - 验证：`pnpm typecheck`、`pnpm test`、`pnpm build`、改动文件 Biome、`pnpm check`（若被既有未跟踪文件阻断则如实记录）；实际入口按 AC-10 走查并实际查看截图、检查控制台与服务端日志；汇总 RTM 证据
+  - 证据：E1（`pnpm typecheck` 退出码 0；`pnpm test` 退出码 0：shared 14/83、server 72/526 通过 + 2 skipped、desktop 5/21、web 46/230、ops 30/30、windows 5/5、electron 6/6；`pnpm build` 退出码 0，首屏预算通过：`assets/index-DYGyyChL.js` 373.36 kB minified / 114.83 kB gzip；改动 24 个 TS/TSX 文件 Biome check 0 error；`pnpm check` 退出码 1 仅因既有未跟踪 `prototype/filter-popover-draft.html` 的 8 条 Biome error（7 条 `useValidAnchor` + 1 条 `useAriaPropsSupportedByRole`），check 内 typecheck 已通过；`pnpm openapi:generate` 已更新 `docs/design/openapi.json`）；E2（实际入口 1280/390/320 走查：账号/域名/注册局结果/历史四表与账号、域名卡片入口，选择范围菜单无页面横向溢出且菜单与批量条重叠 0，Esc 回焦触发按钮，选择归零卸载批量条后回焦可见 `.table-scroll`；导出请求体断言与摘要一致；控制台仅有离线测试刻意产生的 `net::ERR_INTERNET_DISCONNECTED`，服务端 `data/server-current.err.log` 无 error；截图 `accounts-initial.png`、`domains-1280-menu.png`、`domains-390-menu-v2.png`、`domains-390-initial.png`、`domains-2135-export-enabled.png`，证据目录 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-selection-evidence/`）；E3（`DESIGN.md`、`README.md`、`docs/design/frontend-table-design.md`、`apps/web/src/components/table/README.md`、`docs/design/api-contract.md`、`docs/design/openapi.json`、相关页面设计说明与规格索引已同步；未新增设置项或数据库迁移）；E4（实际入口 `http://127.0.0.1:8765/` 保模式重启加载最新构建：`running=true`/`status=ok`/`database=ok`/`mode=lan`/`bindHost=0.0.0.0`/`port=8765`/`authMode=password`/`buildChanged=false`，服务端 PID 37188 `MainWindowHandle=0`，独立复核 health `ok`、数据库 `ok`、页面 HTTP 200；未修改既有未跟踪 `docs/references/` 与 `prototype/filter-popover-draft.html`）
+  - 状态：VERIFIED
+  - 下一步：无
+  - 阻塞：全仓 `pnpm check` 仍被既有未跟踪 `prototype/filter-popover-draft.html` 的 8 条 Biome error 阻断；本次改动文件 Biome/typecheck/test/build 与实际入口验收均通过
+
+### RTM
+
+| AC | 正确结果依据 | 实现位置 | 验证方式 | 证据 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| AC-01 | 用户确认显式作用域；现有表头页选择语义 | 四张表表头/卡片入口、`DomainTable.tsx`、`WhoisResultTable.tsx`、`WhoisHistoryTable.tsx`、`AccountsPage.tsx`、卡片列表 | web 单测 + 实际入口量测 | E1（`selection.test.ts`、`domain-filters.test.ts`）；E2（账号表头“选择本页全部 50 个账号/取消本页已选 50 个账号”、域名表头“选择本页全部 10 个域名”、卡片更多操作文案；截图 `accounts-initial.png`、`domains-390-initial.png`） | PASS |
+| AC-02 | 用户确认跨页口径为当前筛选结果全部页与四张表覆盖 | `SelectionScopeMenu`、各表工具栏/更多操作、批量条 | web 单测 + 实际入口 | E1（`selection.test.ts`）；E2（账号更多操作/注册局结果与历史工具栏、域名更多操作、四表选择范围菜单及 `仅选当前筛选结果` 条件显示；截图 `domains-390-menu-v2.png`） | PASS |
+| AC-03 | 集合语义与项目筛选/选择门禁 | `selection.ts`、`AccountsPage.tsx`、`WhoisResultPanel.tsx`、`DomainsPage.tsx`、`WhoisHistoryPanel.tsx` | 纯函数单测 + 请求体/任务项/导出/删除断言 | E1（纯函数与页面测试）；E2（域名自然路径筛选 abrasive→仅选→导出 CSV 请求体只含所选 ID，2,135 已选导出 CSV/XLSX 请求体 `ids` 2,135 个且与摘要一致；账号/结果/历史批量请求构造由单测覆盖） | PASS |
+| AC-04 | 项目“摘要、主按钮、确认框与请求一致”门禁 | 各表批量条摘要与计数、`DomainsPage.tsx` hiddenSelectedCount 修复 | 页面测试 + 实际入口量测 | E1（web 230 项）；E2（账号 Garfield“当前筛选内 3 · 筛选外 57”、域名 abrasive“当前筛选内 1 个 · 筛选外 0 个”、历史 cb0c“1/15”与无匹配“0/1”摘要即时一致） | PASS |
+| AC-05 | 账号页/注册局结果既有选择与上限契约 | `AccountsPage.tsx`、`WhoisResultPanel.tsx`、`whois-result.ts`、账号/注册局工具栏与更多项 | web 单测 + 请求体断言 | E1（web 230 项）；E2（账号/卡片与注册局结果工具栏、摘要、仅选与保留筛选外已选；>200 真实数据分支未触发：实际仅 60 账号，标 NOT_RUN，代码路径与禁用原因已检查） | PASS |
+| AC-06 | 用户确认当前筛选结果跨页；域名列表/设置口径与动作上限 | `schemas.ts`、`routes/domains.ts`、`domains/query.ts`、`client.ts`、`DomainsPage.tsx`、`DomainTable.tsx` | server 路由测试 + 实际入口 2000+ 条/请求断言 | E1（server 72/526，新增 selection 路由与 1,001-ID 导出测试）；E2（2,135 域名跨页选择仅 1 次 selection 请求、失败保留可重试、>500 名称服务器阻断、2,135 已选 CSV/XLSX 直接导出 200、无 1,000 条人工上限；截图 `domains-2135-export-enabled.png`） | PASS |
+| AC-07 | 用户确认当前筛选结果跨页；历史删除上限与确认快照 | `whois.ts`、`whois/history.ts`、`routes/whois.ts`、`client.ts`、`WhoisHistoryPanel.tsx`、`WhoisHistoryTable.tsx` | server 路由测试 + 实际入口多页历史删除请求断言 | E1（server 历史选择路由与 store 测试）；E2（历史 16 条跨页全选、搜索 cb0c 摘要 1/15、仅选 1/0、selection 请求；>500 删除禁用分支未用 >500 真实数据触发（实际 16 条），标 NOT_RUN，代码路径与原因已检查；历史删除请求体构造由 web 单测覆盖） | PASS |
+| AC-08 | 项目无障碍、禁用原因与响应式门禁 | 共享菜单与样式、四张表批量条/工具栏/卡片 More 入口 | 键盘与 1280/390/320 实际走查 + 截图 | E2（1280/390/320 无页面横向溢出、菜单与批量条重叠 0、Esc 回焦触发按钮、卸载批量条后回焦可见表格滚动区、禁用项可读原因；截图 `domains-1280-menu.png`、`domains-390-menu-v2.png`、`domains-2135-export-enabled.png`；离线测试唯一 console error 为预期 `ERR_INTERNET_DISCONNECTED`） | PASS |
+| AC-09 | 既有规格边界与共享原语复用门禁 | 现有 `SyncScopeDialog`/`FilterOptionList`/表格原语与文档同步项 | 回归检查 + 实际走查 | E1（`sync-scope` 委托共享选择函数、`domain-filters.test.ts` 工具栏分档与 web 全量测试）；E3（文档同步清单；未新增设置项、数据库迁移或一次性表格样式，未修改同步范围弹层/筛选值清单/按清单勾选/导出弹窗语义） | PASS |
+| AC-10 | 项目交付验收门禁 | 测试、文档、实际入口与证据记录 | `pnpm check`/typecheck/test/build、改动文件 Biome、实际入口 1280/390 走查与日志检查 | E1/E3/E4（`pnpm typecheck`/`pnpm test`/`pnpm build` 与改动文件 Biome 通过；`pnpm check` 退出码 1 仅因既有未跟踪 `prototype/filter-popover-draft.html` 8 条 Biome error；实际入口保模式加载最新构建、状态 `running=true/status=ok/mode=lan/0.0.0.0:8765/authMode=password/buildChanged=false`，服务端日志无 error） | PASS（`pnpm check` 受既有未跟踪文件阻断，其余门禁与人工走查通过） |
+
+### 规格变更记录
+
+- 2026-12-29：新建 SPEC-0056（Draft）。用户已确认采用显式作用域 + 跨页动作、跨页口径为当前筛选结果的全部页、覆盖四张主数据表与卡片入口；设计文档待确认项（批量条选择范围菜单替换直接“反选当前页”按钮、精确选择 + 超限动作禁用、接口与当前筛选结果口径）待确认后更新状态并进入实现。
+- 2026-12-29：用户确认方向、批量条“选择范围”菜单、精确选择与只读选择接口后进入实现（Accepted）。
+- 2026-12-29：用户反馈“不需要加特别保守的限制，限制需有合理依据且约束值不能随便定”，明确指出导出已选 1000 个域名是自添堵；本规格移除 `exportSelectedRequestSchema` 的 1,000 条上限、前端对应禁用/回退与原因文案，保留服务端 1 MiB JSON 请求体技术边界，并补充 >1,000 已选导出测试与实际入口走查；其余既有批量上限本次不变。
+- 2026-12-29（验收）：用户确认验收通过，按仓库规范提交并同步推送；相关限制偏好已写入 skills 真源并随用户确认提交推送。

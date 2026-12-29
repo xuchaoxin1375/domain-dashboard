@@ -35,7 +35,7 @@
 
 - 本地 Web/服务端导出的 `GET/POST /api/v1/export/domains.csv` 与 `GET/POST /api/v1/export/domains.xlsx`。
 - 支持已接入的 Spaceship、Hostinger、OpenProvider 与 Mock 数据；未接入注册商不适用。
-- CSV 与 XLSX 均支持空结果（仅表头）与最多 1,000 个已选 ID。
+- CSV 与 XLSX 均支持空结果（仅表头）与已选 ID 导出；不设 1,000 条人工上限（2026-12-29 起由 [SPEC-0056](0056-table-selection-scope.md) 调整，仅受服务端 1 MiB JSON 请求体技术边界约束）。
 
 ## 约束与正确结果依据
 
@@ -220,3 +220,4 @@ flowchart TD
 
 - 2026-12-16：新建 SPEC-0003，记录“增强清单”范围与 26 列契约，待用户确认后进入实现；确认前所有 AC 为 `NOT_RUN`。
 - 2026-12-16：用户确认按“增强清单”实现；完成后全部必需 AC 验证通过，状态更新为 Implemented；用户验收通过，按仓库规范提交并同步远端。
+- 2026-12-29：由 [SPEC-0056](0056-table-selection-scope.md) 调整已选 ID 导出限制：移除 1,000 条人工上限，仅保留服务端 1 MiB JSON 请求体技术边界；26 列契约与其余导出语义不变。

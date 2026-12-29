@@ -416,7 +416,7 @@ export function DomainTable({
   prefs,
   sort,
   order,
-  selectAllLabel = "选择当前页全部域名",
+  selectAllLabel = "选择本页全部域名",
   onSort,
   onOpen,
   onToggleSelect,
@@ -1018,6 +1018,7 @@ export function DomainTable({
                   className="page-check"
                   type="checkbox"
                   aria-label={selectAllLabel}
+                  title={selectAllLabel}
                   checked={allSelected}
                   ref={(element) => {
                     if (element) element.indeterminate = someSelected && !allSelected;

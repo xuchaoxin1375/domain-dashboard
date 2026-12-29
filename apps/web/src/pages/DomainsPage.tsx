@@ -15,6 +15,8 @@ import {
   domainFilterConditionSummary,
   EMPTY_DOMAIN_FILTER_STATE,
   LIST_PAGE_SIZE_OPTIONS,
+  MAX_NAMESERVER_SELECTION,
+  MAX_WHOIS_BATCH,
   NORMALIZED_STATUSES,
   normalizeDomainSearch,
   PROVIDER_LABELS,
@@ -26,7 +28,7 @@ import {
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
-import { type DomainExportFormat, getDomain } from "../api/client.js";
+import { type DomainExportFormat, getDomain, getDomainSelection } from "../api/client.js";
 import {
   invalidateAccountConfigQueries,
   useAccounts,
@@ -69,6 +71,7 @@ import {
   FilterGroupTabsPanel,
 } from "../components/table/FilterGroupTabsPanel.js";
 import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js";
+import { SelectionScopeMenu } from "../components/table/SelectionScopeMenu.js";
 import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
@@ -94,6 +97,7 @@ import {
   type DomainColumnFilterKey,
   type DomainFacetKey,
   domainFilterStateQueryValues,
+  domainSelectionFilterQuery,
   getChipOrder,
   getDomainColumnFilter,
   hasActiveColumnFilters,
@@ -123,7 +127,7 @@ import {
   pendingRegistrySnapshotDomainIds,
 } from "../lib/registry-domain.js";
 import { deriveRegistryReferenceCandidate } from "../lib/registry-reference.js";
-import { invertSelectionIds } from "../lib/selection.js";
+import { invertSelectionIds, replaceSelectionIds, toggleSelectionIds } from "../lib/selection.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { planToolbarOverflow } from "../lib/toolbar-overflow.js";
 import { useCardDisplayMode } from "../lib/use-card-display-mode.js";
@@ -226,6 +230,11 @@ export function DomainsPage() {
     settingsQuery.data?.domains.ignoreAuthFailedAccounts ?? DEFAULT_IGNORE_AUTH_FAILED_ACCOUNTS;
   const defaultBucket: DomainBucketFilter = ignoreAuthFailedAccounts ? "active" : "all";
   const effectiveBucket: DomainBucketFilter = filters.bucket ?? defaultBucket;
+  const selectionFilterQuery = useMemo(() => domainSelectionFilterQuery(filters), [filters]);
+  const selectionFilterSignature = useMemo(
+    () => JSON.stringify({ ...selectionFilterQuery, ignoreAuthFailedAccounts }),
+    [selectionFilterQuery, ignoreAuthFailedAccounts],
+  );
 
   const [search, setSearch] = useState(filters.q ?? "");
   const appliedSearchNormalization = useMemo(
@@ -246,6 +255,13 @@ export function DomainsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainListItem>>(new Map());
   const [selectedOnly, setSelectedOnly] = useState(false);
+  const [selectionBusy, setSelectionBusy] = useState(false);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const selectionBusyRef = useRef(false);
+  const selectionRequestIdRef = useRef(0);
+  const selectionAbortRef = useRef<AbortController | null>(null);
+  const selectionFilterSignatureRef = useRef(selectionFilterSignature);
+  selectionFilterSignatureRef.current = selectionFilterSignature;
   const [nameserverDialogOpen, setNameserverDialogOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [accountConfigOpen, setAccountConfigOpen] = useState(false);
@@ -803,13 +819,25 @@ export function DomainsPage() {
   }
 
   function openWhoisQuery() {
+    if (selected.size > MAX_WHOIS_BATCH) return;
     const names = [...selected]
       .map((id) => selectedDetails.get(id)?.name)
       .filter((name): name is string => Boolean(name));
     navigate(names.length > 0 ? `/whois?domains=${encodeURIComponent(names.join(","))}` : "/whois");
   }
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 筛选签名变化时中止在途选择请求并重置忙态
+  useEffect(() => {
+    selectionAbortRef.current?.abort();
+    selectionAbortRef.current = null;
+    selectionRequestIdRef.current += 1;
+    selectionBusyRef.current = false;
+    setSelectionBusy(false);
+    setSelectionError(null);
+  }, [selectionFilterSignature]);
+
   function toggleSelect(domain: DomainListItem) {
+    if (selectionBusyRef.current) return;
     const adding = !selected.has(domain.id);
     setSelected((current) => {
       const next = new Set(current);
@@ -826,6 +854,7 @@ export function DomainsPage() {
   }
 
   function togglePage() {
+    if (selectionBusyRef.current) return;
     const eligible = pageItems;
     const allSelected = eligible.length > 0 && eligible.every((domain) => selected.has(domain.id));
     setSelected((current) => {
@@ -857,6 +886,7 @@ export function DomainsPage() {
   }
 
   function invertPageSelection() {
+    if (selectionBusyRef.current) return;
     const eligible = pageItems;
     if (eligible.length === 0) return;
     const ids = eligible.map((domain) => domain.id);
@@ -871,10 +901,73 @@ export function DomainsPage() {
     });
   }
 
+  type FilteredSelectionAction = "toggle" | "invert" | "only";
+
+  async function runFilteredSelection(action: FilteredSelectionAction) {
+    if (selectionBusyRef.current) return;
+    const querySnapshot = selectionFilterQuery;
+    const signatureSnapshot = selectionFilterSignature;
+    const requestId = ++selectionRequestIdRef.current;
+    selectionAbortRef.current?.abort();
+    const controller = new AbortController();
+    selectionAbortRef.current = controller;
+    selectionBusyRef.current = true;
+    setSelectionBusy(true);
+    setSelectionError(null);
+    try {
+      const result = await getDomainSelection(querySnapshot, controller.signal);
+      if (
+        requestId !== selectionRequestIdRef.current ||
+        signatureSnapshot !== selectionFilterSignatureRef.current
+      ) {
+        return;
+      }
+      const filteredIds = result.items.map((item) => item.id);
+      setSelected((current) => {
+        if (action === "toggle") return toggleSelectionIds(current, filteredIds);
+        if (action === "invert") return invertSelectionIds(current, filteredIds);
+        return replaceSelectionIds(filteredIds);
+      });
+      setSelectedDetails((current) => {
+        const next = action === "only" ? new Map<string, DomainListItem>() : new Map(current);
+        for (const item of result.items) next.set(item.id, item);
+        return next;
+      });
+    } catch (error) {
+      if (controller.signal.aborted || requestId !== selectionRequestIdRef.current) return;
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setSelectionError("读取当前筛选结果失败，请重试");
+      notify(
+        "bad",
+        "读取当前筛选结果失败",
+        error instanceof Error ? error.message : "请稍后重试。",
+      );
+    } finally {
+      if (requestId === selectionRequestIdRef.current) {
+        selectionBusyRef.current = false;
+        setSelectionBusy(false);
+        if (selectionAbortRef.current === controller) selectionAbortRef.current = null;
+      }
+    }
+  }
+
+  function toggleFilteredSelection() {
+    void runFilteredSelection("toggle");
+  }
+
+  function invertFilteredSelection() {
+    void runFilteredSelection("invert");
+  }
+
+  function selectOnlyFiltered() {
+    void runFilteredSelection("only");
+  }
+
   function applyPastedDomains(
     domains: DomainSummary[],
     { replaceExisting }: { replaceExisting: boolean },
   ) {
+    if (selectionBusyRef.current) return;
     setSelected((current) => {
       const next = replaceExisting ? new Set<string>() : new Set(current);
       for (const domain of domains) next.add(domain.id);
@@ -904,9 +997,11 @@ export function DomainsPage() {
   }
 
   function clearSelection() {
+    if (selectionBusyRef.current) return;
     setSelected(new Set());
     setSelectedDetails(new Map());
     setSelectedOnly(false);
+    setSelectionError(null);
   }
 
   function copyDomain(domain: DomainSummary) {
@@ -969,8 +1064,9 @@ export function DomainsPage() {
   }
 
   function openExportDialog(format: DomainExportFormat, scope?: "filtered" | "selected") {
+    const requested = scope ?? (selectedOnly && selected.size > 0 ? "selected" : "filtered");
     setExportFormat(format);
-    setExportScope(scope ?? (selectedOnly && selected.size > 0 ? "selected" : "filtered"));
+    setExportScope(requested === "selected" && selected.size === 0 ? "filtered" : requested);
     setExportOpen(true);
   }
 
@@ -1030,6 +1126,7 @@ export function DomainsPage() {
   }
 
   async function doExport() {
+    if (exportScope === "selected" && selected.size === 0) return;
     try {
       const result = await exportMutation.mutateAsync({
         ...filters,
@@ -1087,6 +1184,19 @@ export function DomainsPage() {
     () => [...selectedDetails.values()].filter((domain) => selected.has(domain.id)),
     [selectedDetails, selected],
   );
+  const selectionSummary = useMemo(() => {
+    const inFilter = selectedItems.filter((domain) =>
+      matchesDomainClientFilters(domain, filters, ignoreAuthFailedAccounts),
+    ).length;
+    const selectionTotal = selected.size;
+    const outside = Math.max(0, selectionTotal - inFilter);
+    return {
+      total: selectionTotal,
+      inFilter,
+      outside,
+      allFilteredSelected: total > 0 && inFilter === total,
+    };
+  }, [selectedItems, selected.size, filters, ignoreAuthFailedAccounts, total]);
   const selectedViewItems = useMemo(() => {
     if (!selectedOnly) return [];
     return selectedItems
@@ -1234,8 +1344,6 @@ export function DomainsPage() {
   const scopedAccount = scopedAccountId
     ? accounts.find((account) => account.id === scopedAccountId)
     : undefined;
-  const visibleSelectedDomains = pageItems.filter((domain) => selected.has(domain.id));
-  const hiddenSelectedCount = selected.size - visibleSelectedDomains.length;
   const activeDomainId = params.get("domain");
   const bucketCounts = statsQuery.data?.buckets;
   const bucketCount = (value: DomainBucketFilter): number | undefined => {
@@ -1338,13 +1446,23 @@ export function DomainsPage() {
     };
   });
 
+  const whoisQueryOverLimit = selected.size > MAX_WHOIS_BATCH;
+  const bulkSubParts = [
+    hasFilters || selectionSummary.outside > 0
+      ? `当前筛选内 ${selectionSummary.inFilter} 个 · 筛选外 ${selectionSummary.outside} 个`
+      : null,
+    selectionBusy ? "正在读取当前筛选结果…" : null,
+    selectionError,
+    whoisQueryOverLimit ? `一次最多查询 ${MAX_WHOIS_BATCH} 个域名，请缩小选择范围` : null,
+  ].filter((part): part is string => Boolean(part));
+
   const bulkBar =
     selected.size > 0 ? (
       <section className="bulk-bar" aria-label="批量操作">
         <div>
           <span className="bulk-count">已选 {selected.size} 个域名</span>
-          {hiddenSelectedCount > 0 ? (
-            <span className="bulk-sub"> · 其中 {hiddenSelectedCount} 个不在当前结果</span>
+          {bulkSubParts.length > 0 ? (
+            <span className="bulk-sub"> · {bulkSubParts.join(" · ")}</span>
           ) : null}
         </div>
         <div className="bulk-actions">
@@ -1364,25 +1482,38 @@ export function DomainsPage() {
             <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
             {selectedOnly ? "退出已选视图" : "仅看已选"}
           </button>
+          <SelectionScopeMenu
+            selectedCount={selectionSummary.total}
+            filteredCount={total}
+            selectedInFilter={selectionSummary.inFilter}
+            selectedOutside={selectionSummary.outside}
+            allFilteredSelected={selectionSummary.allFilteredSelected}
+            pageCount={pageItems.length}
+            filteredLoading={selectionBusy}
+            pageEmptyReason="当前页没有可选择的域名"
+            filteredEmptyReason="当前筛选没有可选择的域名"
+            onToggleFiltered={toggleFilteredSelection}
+            onInvertPage={invertPageSelection}
+            onInvertFiltered={invertFilteredSelection}
+            onSelectOnlyFiltered={selectOnlyFiltered}
+          />
           <button
             className="btn btn-secondary btn-sm"
             type="button"
-            disabled={pageItems.length === 0}
-            title={
-              pageItems.length === 0
-                ? "当前页没有可选择的域名"
-                : `切换当前页 ${pageItems.length} 个域名的勾选状态，其他页与筛选外已选保持不变`
-            }
-            onClick={invertPageSelection}
+            disabled={selectionBusy}
+            onClick={clearSelection}
           >
-            <Icon name="swap" size={12} /> 反选当前页（{pageItems.length}）
-          </button>
-          <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
             <Icon name="x" size={12} /> 清除选择
           </button>
           <button
             className="btn btn-secondary btn-sm"
             type="button"
+            disabled={whoisQueryOverLimit}
+            title={
+              whoisQueryOverLimit
+                ? `一次最多查询 ${MAX_WHOIS_BATCH} 个域名，请缩小选择范围`
+                : `为已选 ${selected.size} 个域名打开注册局查询`
+            }
             onClick={() => openWhoisQuery()}
           >
             <Icon name="search" size={13} /> 注册局查询（{selected.size}）
@@ -1391,7 +1522,11 @@ export function DomainsPage() {
             className="btn btn-primary btn-sm"
             type="button"
             aria-haspopup="dialog"
-            title={`为已选 ${selected.size} 个域名批量变更名称服务器`}
+            title={
+              selected.size > MAX_NAMESERVER_SELECTION
+                ? `已选超过 ${MAX_NAMESERVER_SELECTION} 个域名，可打开弹窗查看阻断原因`
+                : `为已选 ${selected.size} 个域名批量变更名称服务器`
+            }
             onClick={() => setNameserverDialogOpen(true)}
           >
             <Icon name="network" size={13} /> 变更名称服务器
@@ -1442,7 +1577,11 @@ export function DomainsPage() {
           prefs={prefs}
           sort={filters.sort}
           order={filters.order}
-          selectAllLabel={selectedOnly ? "取消选择当前页已选域名" : "选择当前页全部域名"}
+          selectAllLabel={
+            allPageSelected
+              ? `取消本页已选 ${pageItems.length} 个域名`
+              : `选择本页全部 ${pageItems.length} 个域名`
+          }
           onSort={(sort) =>
             updateParams({
               sort,
@@ -1579,13 +1718,30 @@ export function DomainsPage() {
       description: "粘贴或导入域名清单，批量勾选",
       onSelect: () => setPasteOpen(true),
     },
+    ...(total > 0
+      ? [
+          {
+            id: "select-filtered",
+            label: selectionSummary.allFilteredSelected
+              ? `取消当前筛选已选（${total}）`
+              : `全选当前筛选结果（${total}）`,
+            icon: selectionSummary.allFilteredSelected
+              ? ("checkSquare" as const)
+              : ("square" as const),
+            description: "对当前筛选结果跨页生效，保留筛选外已选",
+            onSelect: toggleFilteredSelection,
+          },
+        ]
+      : []),
     ...(cardView
       ? [
           ...(pageItems.length > 0
             ? [
                 {
                   id: "select-page",
-                  label: allPageSelected ? "取消本页已选" : "选择本页全部域名",
+                  label: allPageSelected
+                    ? `取消本页已选 ${pageItems.length} 个域名`
+                    : `选择本页全部 ${pageItems.length} 个域名`,
                   icon: allPageSelected ? ("checkSquare" as const) : ("square" as const),
                   description: `当前页 ${pageItems.length} 个域名，不影响其他页已选`,
                   onSelect: togglePage,
@@ -2292,7 +2448,9 @@ export function DomainsPage() {
               className="btn btn-primary"
               type="button"
               onClick={() => void doExport()}
-              disabled={exportMutation.isPending}
+              disabled={
+                exportMutation.isPending || (exportScope === "selected" && selected.size === 0)
+              }
             >
               {exportMutation.isPending ? (
                 "正在生成…"
@@ -2335,8 +2493,8 @@ export function DomainsPage() {
               <strong>已选域名</strong>
               <br />
               <span className="subtle">
-                {selected.size} 个域名{selected.size === 0 ? "（先在列表中勾选）" : ""}
-                {selected.size > 0 ? "，包含不在当前筛选结果中的已选项。" : "。"}
+                {selected.size} 个域名
+                {selected.size === 0 ? "（先在列表中勾选）" : "，包含不在当前筛选结果中的已选项。"}
               </span>
             </span>
           </label>

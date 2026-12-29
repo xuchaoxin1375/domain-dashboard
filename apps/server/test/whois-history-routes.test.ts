@@ -259,6 +259,35 @@ describe("WHOIS history routes", () => {
     expect(filtered.statusCode).toBe(200);
     expect(filtered.json().items.map((item: { id: string }) => item.id)).toEqual([jobId]);
 
+    const selection = await app.inject({
+      method: "GET",
+      url: "/api/v1/whois/history/selection?q=B.COM",
+      headers: authHeaders(),
+    });
+    expect(selection.statusCode).toBe(200);
+    expect(selection.json()).toEqual({ ids: [jobId], total: 1 });
+    const selectionByStatus = await app.inject({
+      method: "GET",
+      url: "/api/v1/whois/history/selection?status=completed",
+      headers: authHeaders(),
+    });
+    expect(selectionByStatus.statusCode).toBe(200);
+    expect(selectionByStatus.json()).toEqual({ ids: [jobId], total: 1 });
+    for (const query of ["page=1", "pageSize=10", "status=bad", "unknown=1"]) {
+      const invalidSelection = await app.inject({
+        method: "GET",
+        url: `/api/v1/whois/history/selection?${query}`,
+        headers: authHeaders(),
+      });
+      expect(invalidSelection.statusCode).toBe(400);
+      expect(invalidSelection.json().error.code).toBe("VALIDATION_ERROR");
+    }
+    const unauthenticatedSelection = await app.inject({
+      method: "GET",
+      url: "/api/v1/whois/history/selection",
+    });
+    expect(unauthenticatedSelection.statusCode).toBe(401);
+
     for (const query of ["pageSize=101", "status=bad", "page=0"]) {
       const invalid = await app.inject({
         method: "GET",

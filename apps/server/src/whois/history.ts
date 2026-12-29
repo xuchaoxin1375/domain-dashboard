@@ -2,6 +2,7 @@ import {
   type WhoisBatchItem,
   type WhoisHistoryListQuery,
   type WhoisHistoryListResponse,
+  type WhoisHistorySelectionQuery,
   type WhoisHistorySummary,
   type WhoisJob,
   type WhoisJobStatus,
@@ -38,6 +39,20 @@ function parseSummary(value: string): WhoisSummary {
 function serializeItem(item: WhoisBatchItem): string {
   const { raw: _raw, ...safe } = item as WhoisBatchItem & { raw?: unknown };
   return JSON.stringify(safe);
+}
+
+function historyFilterWhere(query: { status?: WhoisJobStatus; q?: string }): SQL | undefined {
+  const conditions: SQL[] = [];
+  if (query.status) conditions.push(eq(whoisJobs.status, query.status));
+  const search = query.q?.trim();
+  if (search) {
+    const pattern = `%${escapeLike(search.toLowerCase())}%`;
+    const domainMatch = sql`exists (select 1 from ${whoisJobItems} where ${whoisJobItems.jobId} = ${whoisJobs.id} and lower(${whoisJobItems.domain}) like ${pattern} escape '\\')`;
+    const idMatch = sql`lower(${whoisJobs.id}) like ${pattern} escape '\\'`;
+    const combined = or(idMatch, domainMatch);
+    if (combined) conditions.push(combined);
+  }
+  return conditions.length > 0 ? and(...conditions) : undefined;
 }
 
 function parseItem(value: string): WhoisBatchItem {
@@ -137,17 +152,7 @@ export class WhoisHistoryStore implements WhoisJobHistoryRecorder {
   }
 
   list(query: WhoisHistoryListQuery): WhoisHistoryListResponse {
-    const conditions: SQL[] = [];
-    if (query.status) conditions.push(eq(whoisJobs.status, query.status));
-    const search = query.q?.trim();
-    if (search) {
-      const pattern = `%${escapeLike(search.toLowerCase())}%`;
-      const domainMatch = sql`exists (select 1 from ${whoisJobItems} where ${whoisJobItems.jobId} = ${whoisJobs.id} and lower(${whoisJobItems.domain}) like ${pattern} escape '\\')`;
-      const idMatch = sql`lower(${whoisJobs.id}) like ${pattern} escape '\\'`;
-      const combined = or(idMatch, domainMatch);
-      if (combined) conditions.push(combined);
-    }
-    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const where = historyFilterWhere(query);
     const totalRow = this.database.db
       .select({ count: sql<number>`count(*)` })
       .from(whoisJobs)
@@ -168,6 +173,18 @@ export class WhoisHistoryStore implements WhoisJobHistoryRecorder {
       pageSize: query.pageSize,
       total,
     };
+  }
+
+  listSelection(query: WhoisHistorySelectionQuery): { ids: string[]; total: number } {
+    const where = historyFilterWhere(query);
+    const rows = this.database.db
+      .select({ id: whoisJobs.id })
+      .from(whoisJobs)
+      .where(where)
+      .orderBy(desc(whoisJobs.createdAt), desc(whoisJobs.id))
+      .all() as Array<{ id: string }>;
+    const ids = rows.map((row) => row.id);
+    return { ids, total: ids.length };
   }
 
   get(id: string): WhoisJob | null {

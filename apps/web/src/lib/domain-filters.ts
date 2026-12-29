@@ -11,6 +11,7 @@ import {
   type DomainBucketFilter,
   type DomainExpiryFilter,
   type DomainFilterField,
+  type DomainFilterQuery,
   type DomainFilterState,
   type DomainListQuery,
   type DomainSort,
@@ -172,6 +173,12 @@ export function readDomainFilters(
     page: Math.max(1, Number(params.get("page") ?? "1") || 1),
     pageSize: parseListPageSize(params.get("pageSize")) ?? defaultPageSize,
   };
+}
+
+/** 当前筛选条件快照（仅筛选字段，不含分页/排序），用于当前筛选结果选择接口。 */
+export function domainSelectionFilterQuery(filters: DomainListQuery): DomainFilterQuery {
+  const { sort: _sort, order: _order, page: _page, pageSize: _pageSize, ...filterQuery } = filters;
+  return filterQuery;
 }
 
 export function readDomainFilterState(

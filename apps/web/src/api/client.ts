@@ -29,6 +29,7 @@ import type {
   DomainListResponse,
   DomainMatchRequest,
   DomainMatchResponse,
+  DomainSelectionResponse,
   DomainWhoisLookupRequest,
   HealthStatus,
   LifecycleAccepted,
@@ -63,6 +64,8 @@ import type {
   WhoisHistoryDeleteResponse,
   WhoisHistoryListQuery,
   WhoisHistoryListResponse,
+  WhoisHistorySelectionQuery,
+  WhoisHistorySelectionResponse,
   WhoisJob,
   WhoisJobCreateRequest,
   WhoisJobResponse,
@@ -394,6 +397,16 @@ export function getDomainFacets(
   return apiFetch(`/domains/facets?${queryString(filters)}`);
 }
 
+export function getDomainSelection(
+  filters: DomainFilterQuery,
+  signal?: AbortSignal,
+): Promise<DomainSelectionResponse> {
+  return apiFetch(`/domains/selection?${queryString(filters)}`, {
+    cache: "no-store",
+    signal,
+  });
+}
+
 export function getDomain(id: string): Promise<DomainDetail> {
   return apiFetch(`/domains/${encodeURIComponent(id)}`);
 }
@@ -692,6 +705,17 @@ export function exportWhoisHistoryCsv(
 export function getWhoisHistory(query: WhoisHistoryListQuery): Promise<WhoisHistoryListResponse> {
   const search = queryString(query);
   return apiFetch(`/whois/history${search ? `?${search}` : ""}`, { cache: "no-store" });
+}
+
+export function getWhoisHistorySelection(
+  query: WhoisHistorySelectionQuery,
+  signal?: AbortSignal,
+): Promise<WhoisHistorySelectionResponse> {
+  const search = queryString(query);
+  return apiFetch(`/whois/history/selection${search ? `?${search}` : ""}`, {
+    cache: "no-store",
+    signal,
+  });
 }
 
 export function getWhoisHistoryJob(id: string): Promise<WhoisJob> {

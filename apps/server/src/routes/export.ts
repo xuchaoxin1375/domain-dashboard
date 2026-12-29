@@ -196,8 +196,9 @@ export function registerExportRoutes(
       sendExport(reply, "csv", rowsForQuery(database, config, request.query)),
   );
 
-  // POST keeps large selections (up to 500 IDs) out of the request line; a GET
-  // with that many UUIDs exceeds Node's default header size limit.
+  // POST keeps large selections out of the request line; a GET with hundreds of
+  // UUIDs exceeds Node's default header size limit. There is no artificial ID
+  // count cap; the app's 1 MiB JSON bodyLimit is the technical boundary.
   typed.post(
     "/domains.csv",
     {

@@ -1390,6 +1390,69 @@ fieldset.split-btn {
   font-weight: 400;
 }
 
+/* bulk-bar selection scope menu: shared shell on top of row-context-menu */
+.selection-scope-trigger[aria-expanded="true"] {
+  background: var(--c-surface-3);
+}
+
+.selection-scope-menu {
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  max-height: min(420px, calc(100dvh - 24px));
+  overflow-y: auto;
+  z-index: 60;
+}
+
+.selection-scope-menu .selection-scope-head {
+  gap: 6px;
+  white-space: normal;
+}
+
+.selection-scope-summary {
+  min-width: 0;
+  color: var(--c-text-2);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.selection-scope-item {
+  align-items: flex-start;
+  min-height: 40px;
+  white-space: normal;
+}
+
+.selection-scope-item[aria-disabled="true"] {
+  color: var(--c-text-3);
+  cursor: not-allowed;
+  opacity: 0.78;
+}
+
+.selection-scope-item[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
+.selection-scope-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.selection-scope-label {
+  color: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.selection-scope-desc {
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.45;
+}
+
 .row-context-menu-sep {
   height: 1px;
   margin: 5px 4px;

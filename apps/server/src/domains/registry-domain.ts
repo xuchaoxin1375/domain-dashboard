@@ -209,25 +209,32 @@ export class RegistryDomainService {
     const keys = [...new Set(domainNames.map(normalizeCacheDomain).filter(Boolean))];
     const result = new Map<string, RegistryDomainSnapshot>();
     if (keys.length === 0) return result;
-    const rows = this.database.db
-      .select()
-      .from(registryDomainCache)
-      .where(inArray(registryDomainCache.domain, keys))
-      .all() as SnapshotRow[];
-    for (const row of rows) {
-      const snapshot = parseSnapshotRow(row);
-      if (snapshot) result.set(row.domain, snapshot);
+    const chunkSize = 500;
+    for (let index = 0; index < keys.length; index += chunkSize) {
+      const chunk = keys.slice(index, index + chunkSize);
+      const rows = this.database.db
+        .select()
+        .from(registryDomainCache)
+        .where(inArray(registryDomainCache.domain, chunk))
+        .all() as SnapshotRow[];
+      for (const row of rows) {
+        const snapshot = parseSnapshotRow(row);
+        if (snapshot) result.set(row.domain, snapshot);
+      }
     }
     const fallbackKeys = keys.filter((key) => !result.has(key));
     if (fallbackKeys.length > 0) {
-      const oldRows = this.database.db
-        .select()
-        .from(registryNameserverCache)
-        .where(inArray(registryNameserverCache.domain, fallbackKeys))
-        .all() as OldNameserverRow[];
-      for (const row of oldRows) {
-        const snapshot = oldNameserverRowToSnapshot(row);
-        if (snapshot) result.set(row.domain, snapshot);
+      for (let index = 0; index < fallbackKeys.length; index += chunkSize) {
+        const chunk = fallbackKeys.slice(index, index + chunkSize);
+        const oldRows = this.database.db
+          .select()
+          .from(registryNameserverCache)
+          .where(inArray(registryNameserverCache.domain, chunk))
+          .all() as OldNameserverRow[];
+        for (const row of oldRows) {
+          const snapshot = oldNameserverRowToSnapshot(row);
+          if (snapshot) result.set(row.domain, snapshot);
+        }
       }
     }
     return result;

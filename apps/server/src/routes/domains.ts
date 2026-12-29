@@ -8,6 +8,7 @@ import {
   domainListResponseSchema,
   domainMatchRequestSchema,
   domainMatchResponseSchema,
+  domainSelectionResponseSchema,
   idParamSchema,
   registryDomainResolveRequestSchema,
   registryDomainResolveResponseSchema,
@@ -17,7 +18,13 @@ import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { disableDomainDnssec } from "../dnssec/service.js";
-import { getDomainDetail, getDomainFacets, listDomains, matchDomains } from "../domains/query.js";
+import {
+  getDomainDetail,
+  getDomainFacets,
+  listAllDomains,
+  listDomains,
+  matchDomains,
+} from "../domains/query.js";
 import type { RegistryDomainService } from "../domains/registry-domain.js";
 import { HttpError } from "../http/errors.js";
 import { requireIdempotencyKey } from "../http/idempotency.js";
@@ -96,6 +103,35 @@ export function registerDomainRoutes(
       },
     },
     async (request) => getDomainFacets(database, request.query),
+  );
+
+  typed.get(
+    "/selection",
+    {
+      schema: {
+        tags: ["domains"],
+        description:
+          "按当前筛选条件返回全部匹配域名（跨页选择快照，不含分页/排序参数；只读本地数据与注册局缓存，不访问注册局）。",
+        querystring: domainFilterQuerySchema,
+        response: { 200: domainSelectionResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      const items = listAllDomains(database, {
+        ...request.query,
+        sort: "name",
+        order: "asc",
+        page: 1,
+        pageSize: 200,
+      });
+      const snapshots = registryDomains.getSummaries(items.map((item) => item.name));
+      const itemsWithRegistry = items.map((item) => ({
+        ...item,
+        registryDomain: snapshots.get(item.name.trim().toLowerCase()) ?? null,
+      }));
+      return { items: itemsWithRegistry, total: itemsWithRegistry.length };
+    },
   );
 
   typed.get(

@@ -9,12 +9,16 @@ import {
 } from "../lib/filter-values.js";
 import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
-import { invertSelectionIds } from "../lib/selection.js";
+import {
+  invertSelectionIds,
+  replaceSelectionIds,
+  summarizeSelection,
+  toggleSelectionIds,
+} from "../lib/selection.js";
 import { WHOIS_OPTIONAL_COLUMNS, WHOIS_RESULT_COLUMNS } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 import {
-  countSelectedWhoisInFilter,
   countWhoisResultSources,
   countWhoisResultStatuses,
   DEFAULT_WHOIS_RESULT_FILTERS,
@@ -37,6 +41,7 @@ import { DisplayPanel } from "./DisplayPanel.js";
 import { useToast } from "./ToastProvider.js";
 import { type ColumnFilterOption, ColumnFilterPopover } from "./table/ColumnFilterPopover.js";
 import { type FilterGroupTab, FilterGroupTabsPanel } from "./table/FilterGroupTabsPanel.js";
+import { SelectionScopeMenu } from "./table/SelectionScopeMenu.js";
 import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
 import { TableScrollbar } from "./table/TableScrollbar.js";
@@ -159,6 +164,7 @@ export function WhoisResultPanel({
   const sourceCounts = useMemo(() => countWhoisResultSources(sourceFacetItems), [sourceFacetItems]);
   const filtersActive = isWhoisResultFiltered(filters);
   const filteredItems = useMemo(() => filterWhoisResultItems(items, filters), [items, filters]);
+  const filteredDomains = useMemo(() => filteredItems.map((item) => item.domain), [filteredItems]);
   const pagination = useMemo(
     () => paginateWhoisResultItems(filteredItems, page, pageSize),
     [filteredItems, page, pageSize],
@@ -168,10 +174,14 @@ export function WhoisResultPanel({
     if (pagination.page !== page) setPage(pagination.page);
   }, [pagination.page, page]);
 
-  const selectedCount = selectedDomains.size;
-  const selectedInFilter = countSelectedWhoisInFilter(filteredItems, selectedDomains);
-  const selectedOutside = Math.max(0, selectedCount - selectedInFilter);
-  const allFilteredSelected = filteredItems.length > 0 && selectedInFilter === filteredItems.length;
+  const selectionSummary = useMemo(
+    () => summarizeSelection(selectedDomains, filteredDomains),
+    [selectedDomains, filteredDomains],
+  );
+  const selectedCount = selectionSummary.total;
+  const selectedInFilter = selectionSummary.inFilter;
+  const selectedOutside = selectionSummary.outside;
+  const allFilteredSelected = selectionSummary.allFilteredSelected;
   const retryableDomains = useMemo(
     () => retryableWhoisSelectedDomains(items, selectedDomains),
     [items, selectedDomains],
@@ -356,15 +366,7 @@ export function WhoisResultPanel({
 
   function togglePageSelection() {
     if (actionPending) return;
-    setSelectedDomains((current) => {
-      const next = new Set(current);
-      if (pageAllSelected) {
-        for (const domain of pageDomains) next.delete(domain);
-      } else {
-        for (const domain of pageDomains) next.add(domain);
-      }
-      return next;
-    });
+    setSelectedDomains((current) => toggleSelectionIds(current, pageDomains));
   }
 
   function invertPageSelection() {
@@ -372,9 +374,19 @@ export function WhoisResultPanel({
     setSelectedDomains((current) => invertSelectionIds(current, pageDomains));
   }
 
-  function selectCurrentFiltered() {
-    if (actionPending) return;
-    setSelectedDomains(new Set(filteredItems.map((item) => item.domain)));
+  function toggleFilteredSelection() {
+    if (actionPending || filteredDomains.length === 0) return;
+    setSelectedDomains((current) => toggleSelectionIds(current, filteredDomains));
+  }
+
+  function invertFilteredSelection() {
+    if (actionPending || filteredDomains.length === 0) return;
+    setSelectedDomains((current) => invertSelectionIds(current, filteredDomains));
+  }
+
+  function selectOnlyFiltered() {
+    if (actionPending || filteredDomains.length === 0) return;
+    setSelectedDomains(replaceSelectionIds(filteredDomains));
   }
 
   function clearSelection() {
@@ -401,25 +413,20 @@ export function WhoisResultPanel({
     }
   }
 
-  const quickSelectDisabled =
-    actionPending || filteredItems.length === 0 || (allFilteredSelected && selectedOutside === 0);
+  const quickSelectDisabled = actionPending || filteredItems.length === 0;
   const quickSelectLabel =
     filteredItems.length === 0
       ? "选择当前筛选结果（0）"
-      : allFilteredSelected && selectedOutside === 0
-        ? `已全选当前筛选结果（${filteredItems.length}）`
-        : selectedCount === 0
-          ? `选择当前筛选结果（${filteredItems.length}）`
-          : `仅选当前筛选结果（${filteredItems.length}）`;
+      : allFilteredSelected
+        ? `取消当前筛选已选（${filteredItems.length}）`
+        : `全选当前筛选结果（${filteredItems.length}）`;
   const quickSelectTitle = actionPending
     ? "正在处理所选结果"
     : filteredItems.length === 0
       ? "当前筛选没有可选择的域名"
-      : allFilteredSelected && selectedOutside === 0
-        ? "当前筛选结果已全部选中"
-        : selectedCount === 0
-          ? "将当前筛选出的全部结果（跨页）设为已选"
-          : "将已选替换为当前筛选出的全部结果（跨页），并移除筛选外已选";
+      : allFilteredSelected
+        ? `取消当前筛选内的 ${filteredItems.length} 个已选域名，筛选外已选保持不变`
+        : `全选当前筛选出的全部 ${filteredItems.length} 个结果（跨页），筛选外已选保持不变`;
 
   const resultCountText = filtersActive
     ? `共 ${items.length} 条，当前筛选 ${filteredItems.length} 条`
@@ -429,7 +436,7 @@ export function WhoisResultPanel({
     : "";
   const bulkCountText =
     filtersActive || selectedOutside > 0
-      ? `已选 ${selectedCount} 条（当前筛选内 ${selectedInFilter} 条、筛选外 ${selectedOutside} 条）${retrySuffix}`
+      ? `已选 ${selectedCount} 条（当前筛选内 ${selectedInFilter} 条 · 筛选外 ${selectedOutside} 条）${retrySuffix}`
       : `已选 ${selectedCount} 条${retrySuffix}`;
   const retryDisabled = actionPending || running || retryableDomains.length === 0;
   const retryTitle = running
@@ -449,12 +456,6 @@ export function WhoisResultPanel({
       : retrying
         ? "正在重试…"
         : undefined;
-  const invertDisabled = actionPending || pageDomains.length === 0;
-  const invertTitle = actionPending
-    ? "正在处理所选结果"
-    : pageDomains.length === 0
-      ? "当前页没有可选择的域名"
-      : `切换当前页 ${pageDomains.length} 个域名的勾选状态，其他页与筛选外已选保持不变`;
 
   const cardStyle = {
     "--sticky-footer-height": `${stickyFooterHeight}px`,
@@ -474,15 +475,22 @@ export function WhoisResultPanel({
       <div className="bulk-bar" role="status">
         <span className="bulk-count">{bulkCountText}</span>
         <div className="bulk-actions">
-          <button
-            className="btn btn-secondary btn-sm"
-            type="button"
-            disabled={invertDisabled}
-            title={invertTitle}
-            onClick={invertPageSelection}
-          >
-            <Icon name="swap" size={13} /> 反选当前页（{pageDomains.length}）
-          </button>
+          <SelectionScopeMenu
+            selectedCount={selectedCount}
+            filteredCount={filteredItems.length}
+            selectedInFilter={selectedInFilter}
+            selectedOutside={selectedOutside}
+            allFilteredSelected={allFilteredSelected}
+            pageCount={pageDomains.length}
+            busy={actionPending}
+            busyReason="正在处理所选结果"
+            pageEmptyReason="当前页没有可选择的域名"
+            filteredEmptyReason="当前筛选没有可选择的域名"
+            onToggleFiltered={toggleFilteredSelection}
+            onInvertPage={invertPageSelection}
+            onInvertFiltered={invertFilteredSelection}
+            onSelectOnlyFiltered={selectOnlyFiltered}
+          />
           <button
             className="btn btn-secondary btn-sm"
             type="button"
@@ -602,9 +610,10 @@ export function WhoisResultPanel({
             type="button"
             disabled={quickSelectDisabled}
             title={quickSelectTitle}
-            onClick={selectCurrentFiltered}
+            onClick={toggleFilteredSelection}
           >
-            <Icon name="checkSquare" size={15} /> {quickSelectLabel}
+            <Icon name={allFilteredSelected ? "checkSquare" : "square"} size={15} />{" "}
+            {quickSelectLabel}
           </button>
           <button
             ref={displayTriggerRef}

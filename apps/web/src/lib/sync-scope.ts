@@ -33,6 +33,7 @@ import {
   removeFilterConditionAt,
 } from "./filter-conditions.js";
 import { clampPage } from "./pagination.js";
+import { toggleSelectionIds } from "./selection.js";
 
 export { accountDisplayStatus, accountSkipPreview } from "@domain-dashboard/shared";
 
@@ -368,15 +369,7 @@ export function toggleSyncScopeSelection(
   selectedIds: ReadonlySet<string>,
   visibleIds: readonly string[],
 ): Set<string> {
-  const next = new Set(selectedIds);
-  if (visibleIds.length === 0) return next;
-  const allVisibleSelected = visibleIds.every((id) => next.has(id));
-  if (allVisibleSelected) {
-    for (const id of visibleIds) next.delete(id);
-  } else {
-    for (const id of visibleIds) next.add(id);
-  }
-  return next;
+  return toggleSelectionIds(selectedIds, visibleIds);
 }
 
 export function groupLiveAccountsByProvider(accounts: AccountSummary[]): ProviderAccountGroup[] {

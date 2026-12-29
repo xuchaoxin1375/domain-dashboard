@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -173,6 +174,62 @@ describe("domains and stats", () => {
     expect(invalid.json().error.code).toBe("VALIDATION_ERROR");
   });
 
+  it("returns the full filtered domain selection snapshot across pages", async () => {
+    const auth = await loginHeader();
+    const selection = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains/selection?bucket=all",
+      headers: auth,
+    });
+    expect(selection.statusCode).toBe(200);
+    const body = selection.json() as {
+      items: Array<{ id: string; name: string; registryDomain: unknown }>;
+      total: number;
+    };
+    expect(body.total).toBe(1000);
+    expect(body.items).toHaveLength(1000);
+    expect(new Set(body.items.map((item) => item.id)).size).toBe(1000);
+    const names = body.items.map((item) => item.name);
+    expect([...names].sort()).toEqual(names);
+    expect(body.items.every((item) => "registryDomain" in item)).toBe(true);
+
+    const filtered = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains/selection?bucket=all&status=active&status=expired",
+      headers: auth,
+    });
+    expect(filtered.statusCode).toBe(200);
+    const filteredBody = filtered.json() as {
+      items: Array<{ statusNorm: string }>;
+      total: number;
+    };
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains?bucket=all&status=active&status=expired&pageSize=200",
+      headers: auth,
+    });
+    expect(list.statusCode).toBe(200);
+    expect(filteredBody.total).toBe(list.json().total);
+    expect(filteredBody.items).toHaveLength(filteredBody.total);
+    expect(
+      filteredBody.items.every((item) => ["active", "expired"].includes(item.statusNorm)),
+    ).toBe(true);
+
+    const invalid = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains/selection?bucket=all&status=bogus",
+      headers: auth,
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error.code).toBe("VALIDATION_ERROR");
+
+    const unauthenticated = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains/selection?bucket=all",
+    });
+    expect(unauthenticated.statusCode).toBe(401);
+  });
+
   it("filters by attention and stats", async () => {
     const response = await app.inject({
       method: "GET",
@@ -299,6 +356,34 @@ describe("domains and stats", () => {
       .trimEnd()
       .split("\n");
     expect(lines).toHaveLength(501);
+  });
+
+  it("exports a selected list larger than 1000 IDs without an artificial cap", async () => {
+    const ids: string[] = [];
+    for (let page = 1; page <= 5; page += 1) {
+      const list = await app.inject({
+        method: "GET",
+        url: `/api/v1/domains?page=${page}&pageSize=200&sort=name&order=asc`,
+        headers: await loginHeader(),
+      });
+      const items = list.json().items as Array<{ id: string }>;
+      ids.push(...items.map((item) => item.id));
+    }
+    expect(ids).toHaveLength(1000);
+    ids.push(randomUUID());
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/export/domains.csv",
+      headers: authHeaders(),
+      payload: { ids },
+    });
+    expect(response.statusCode).toBe(200);
+    const lines = response.body
+      .replace(/^\uFEFF/, "")
+      .trimEnd()
+      .split("\n");
+    expect(lines).toHaveLength(1001);
   });
 
   it("exports filtered domains as XLSX matching the CSV rows", async () => {

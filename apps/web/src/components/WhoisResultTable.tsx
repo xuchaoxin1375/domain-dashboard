@@ -274,7 +274,16 @@ export function WhoisResultTable({
                     <input
                       className="page-check"
                       type="checkbox"
-                      aria-label={pageAllSelected ? "取消选择当前页全部结果" : "选择当前页全部结果"}
+                      aria-label={
+                        pageAllSelected
+                          ? `取消本页已选 ${items.length} 个结果`
+                          : `选择本页全部 ${items.length} 个结果`
+                      }
+                      title={
+                        pageAllSelected
+                          ? `取消本页已选 ${items.length} 个结果`
+                          : `选择本页全部 ${items.length} 个结果`
+                      }
                       checked={pageAllSelected}
                       disabled={items.length === 0 || selectionDisabled}
                       ref={(element) => {

@@ -322,6 +322,12 @@ export const domainListResponseSchema = z.object({
 });
 export type DomainListResponse = z.infer<typeof domainListResponseSchema>;
 
+export const domainSelectionResponseSchema = z.object({
+  items: z.array(domainListItemSchema),
+  total: z.number().int().nonnegative(),
+});
+export type DomainSelectionResponse = z.infer<typeof domainSelectionResponseSchema>;
+
 export const domainMatchRequestSchema = z.object({
   names: z.array(z.string().trim().min(1).max(300)).min(1).max(MAX_DOMAIN_MATCH),
   normalize: z.boolean().default(true),
@@ -383,6 +389,7 @@ export const exportQuerySchema = domainListQuerySchema.omit({ page: true, pageSi
   scope: z.enum(["filtered", "selected"]).default("filtered"),
   ids: z.string().max(20_000).optional(),
 });
+
 export type ExportQuery = z.infer<typeof exportQuerySchema>;
 
 const accountExportConditionSchema = z.string().superRefine((value, ctx) => {
@@ -411,7 +418,7 @@ export const accountExportQuerySchema = z.object({
 export type AccountExportQuery = z.infer<typeof accountExportQuerySchema>;
 
 export const exportSelectedRequestSchema = z.object({
-  ids: z.array(id).min(1).max(1000),
+  ids: z.array(id).min(1),
 });
 export type ExportSelectedRequest = z.infer<typeof exportSelectedRequestSchema>;
 

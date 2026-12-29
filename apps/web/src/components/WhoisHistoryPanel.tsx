@@ -1,5 +1,6 @@
 import {
   LIST_PAGE_SIZE_OPTIONS,
+  MAX_WHOIS_HISTORY_DELETE,
   WHOIS_JOB_STATUSES,
   type WhoisBatchItem,
   type WhoisHistoryListQuery,
@@ -7,7 +8,7 @@ import {
 } from "@domain-dashboard/shared";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { ApiError } from "../api/client.js";
+import { ApiError, getWhoisHistorySelection } from "../api/client.js";
 import {
   useClearWhoisHistory,
   useDeleteWhoisHistory,
@@ -20,11 +21,17 @@ import {
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
-import { invertSelectionIds } from "../lib/selection.js";
+import {
+  invertSelectionIds,
+  replaceSelectionIds,
+  summarizeSelection,
+  toggleSelectionIds,
+} from "../lib/selection.js";
 import { useWhoisResultTablePrefs } from "../lib/table-prefs.js";
 import { Dialog } from "./Dialog.js";
 import { EmptyState } from "./EmptyState.js";
 import { useToast } from "./ToastProvider.js";
+import { SelectionScopeMenu } from "./table/SelectionScopeMenu.js";
 import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
 import { WhoisDetailDrawer } from "./WhoisDetailDrawer.js";
@@ -63,6 +70,8 @@ export function WhoisHistoryPanel({
   const explicitPageSize = parseListPageSize(params.get("historyPageSize"));
   const historyStatus = readStatus(params.get("historyStatus"));
   const historyQ = (params.get("historyQ") ?? "").trim();
+  const filterActive = Boolean(historyQ || historyStatus);
+  const filterSignature = `${historyQ}\u0000${historyStatus}`;
   const settingsQuery = useSettings();
   const pageSize = explicitPageSize ?? resolveDefaultListPageSize(settingsQuery.data);
   const listQuery = useWhoisHistory(
@@ -83,6 +92,20 @@ export function WhoisHistoryPanel({
   const [searchDraft, setSearchDraft] = useState(historyQ);
   const [confirm, setConfirm] = useState<DeleteConfirmState>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [selectionBusy, setSelectionBusy] = useState(false);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [resolvedSelection, setResolvedSelection] = useState<{
+    signature: string;
+    ids: string[];
+  } | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [summaryRetryNonce, setSummaryRetryNonce] = useState(0);
+  const selectionBusyRef = useRef(false);
+  const selectionRequestIdRef = useRef(0);
+  const selectionAbortRef = useRef<AbortController | null>(null);
+  const filterSignatureRef = useRef(filterSignature);
+  filterSignatureRef.current = filterSignature;
   const cancelRef = useRef<HTMLButtonElement>(null);
   const searchInputId = useId();
 
@@ -133,6 +156,59 @@ export function WhoisHistoryPanel({
     }
   }, [listQuery.data, historyPage, totalPages, updateParams]);
 
+  const hasSelection = selectedIds.size > 0;
+  const resolvedSignature = resolvedSelection?.signature;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 筛选签名变化时中止在途选择请求并重置忙态
+  useEffect(() => {
+    selectionAbortRef.current?.abort();
+    selectionAbortRef.current = null;
+    selectionRequestIdRef.current += 1;
+    selectionBusyRef.current = false;
+    setSelectionBusy(false);
+    setSelectionError(null);
+  }, [filterSignature]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: summaryRetryNonce 用于显式重试重新读取筛选范围
+  useEffect(() => {
+    if (!hasSelection || !filterActive) {
+      setResolvedSelection(null);
+      setSummaryLoading(false);
+      setSummaryError(null);
+      return;
+    }
+    if (resolvedSignature === filterSignature) return;
+    const controller = new AbortController();
+    setSummaryLoading(true);
+    setSummaryError(null);
+    void getWhoisHistorySelection(
+      {
+        ...(historyQ ? { q: historyQ } : {}),
+        ...(historyStatus ? { status: historyStatus } : {}),
+      },
+      controller.signal,
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setResolvedSelection({ signature: filterSignature, ids: result.ids });
+        setSummaryLoading(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setSummaryLoading(false);
+        setSummaryError("读取当前筛选结果失败，请重试");
+      });
+    return () => controller.abort();
+  }, [
+    filterActive,
+    filterSignature,
+    historyQ,
+    historyStatus,
+    hasSelection,
+    resolvedSignature,
+    summaryRetryNonce,
+  ]);
+
   if (jobId) {
     return (
       <WhoisHistoryDetail
@@ -144,14 +220,34 @@ export function WhoisHistoryPanel({
     );
   }
 
-  const hasFilters = Boolean(historyStatus || historyQ);
+  const hasFilters = filterActive;
   const pageIds = items.map((item) => item.id);
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
   const somePageSelected = pageIds.some((id) => selectedIds.has(id));
   const selectedCount = selectedIds.size;
   const deleting = batchDelete.isPending || clearMutation.isPending;
+  const resolvedMatches = resolvedSignature === filterSignature;
+  const summaryPending = filterActive && hasSelection && !resolvedMatches;
+  const selectionSummary = filterActive
+    ? resolvedMatches && resolvedSelection
+      ? summarizeSelection(selectedIds, resolvedSelection.ids)
+      : {
+          total: selectedCount,
+          inFilter: 0,
+          outside: selectedCount,
+          allFilteredSelected: false,
+        }
+    : {
+        total: selectedCount,
+        inFilter: selectedCount,
+        outside: 0,
+        allFilteredSelected: total > 0 && selectedCount >= total,
+      };
+  const deleteOverLimit = selectedCount > MAX_WHOIS_HISTORY_DELETE;
+  const deleteLimitReason = `单次最多删除 ${MAX_WHOIS_HISTORY_DELETE} 条，请缩小选择范围`;
 
   function toggleSelection(id: string) {
+    if (deleting || selectionBusyRef.current) return;
     setSelectedIds((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
@@ -161,20 +257,76 @@ export function WhoisHistoryPanel({
   }
 
   function togglePageSelection() {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (allPageSelected) {
-        for (const id of pageIds) next.delete(id);
-      } else {
-        for (const id of pageIds) next.add(id);
-      }
-      return next;
-    });
+    if (deleting || selectionBusyRef.current || pageIds.length === 0) return;
+    setSelectedIds((current) => toggleSelectionIds(current, pageIds));
   }
 
   function invertPageSelection() {
-    if (deleting || pageIds.length === 0) return;
+    if (deleting || selectionBusyRef.current || pageIds.length === 0) return;
     setSelectedIds((current) => invertSelectionIds(current, pageIds));
+  }
+
+  type FilteredSelectionAction = "toggle" | "invert" | "only";
+
+  async function runFilteredSelection(action: FilteredSelectionAction) {
+    if (deleting || selectionBusyRef.current) return;
+    const signatureSnapshot = filterSignature;
+    const querySnapshot = {
+      ...(historyQ ? { q: historyQ } : {}),
+      ...(historyStatus ? { status: historyStatus } : {}),
+    };
+    const requestId = ++selectionRequestIdRef.current;
+    selectionAbortRef.current?.abort();
+    const controller = new AbortController();
+    selectionAbortRef.current = controller;
+    selectionBusyRef.current = true;
+    setSelectionBusy(true);
+    setSelectionError(null);
+    try {
+      const result = await getWhoisHistorySelection(querySnapshot, controller.signal);
+      if (
+        requestId !== selectionRequestIdRef.current ||
+        signatureSnapshot !== filterSignatureRef.current
+      ) {
+        return;
+      }
+      setResolvedSelection({ signature: signatureSnapshot, ids: result.ids });
+      setSummaryError(null);
+      setSelectedIds((current) => {
+        if (action === "toggle") return toggleSelectionIds(current, result.ids);
+        if (action === "invert") return invertSelectionIds(current, result.ids);
+        return replaceSelectionIds(result.ids);
+      });
+    } catch (error) {
+      if (controller.signal.aborted || requestId !== selectionRequestIdRef.current) return;
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      const message = errorMessage(error, "请稍后重试。");
+      setSelectionError("读取当前筛选结果失败，请重试");
+      notify("bad", "读取当前筛选结果失败", message);
+    } finally {
+      if (requestId === selectionRequestIdRef.current) {
+        selectionBusyRef.current = false;
+        setSelectionBusy(false);
+        if (selectionAbortRef.current === controller) selectionAbortRef.current = null;
+      }
+    }
+  }
+
+  function toggleFilteredSelection() {
+    void runFilteredSelection("toggle");
+  }
+
+  function invertFilteredSelection() {
+    void runFilteredSelection("invert");
+  }
+
+  function selectOnlyFiltered() {
+    void runFilteredSelection("only");
+  }
+
+  function retrySummary() {
+    setSummaryError(null);
+    setSummaryRetryNonce((value) => value + 1);
   }
 
   function openDetail(id: string) {
@@ -183,7 +335,7 @@ export function WhoisHistoryPanel({
   }
 
   function requestBatchDelete() {
-    if (selectedIds.size === 0) return;
+    if (selectedIds.size === 0 || selectedIds.size > MAX_WHOIS_HISTORY_DELETE) return;
     setConfirmError(null);
     setConfirm({ kind: "batch", ids: [...selectedIds] });
   }
@@ -215,6 +367,48 @@ export function WhoisHistoryPanel({
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
   const confirmTitle = confirm?.kind === "batch" ? "删除所选历史记录" : "清理全部查询历史";
+  const filteredToggleDisabled =
+    listQuery.isPending ||
+    (!listQuery.data && listQuery.isError) ||
+    total === 0 ||
+    deleting ||
+    selectionBusy ||
+    summaryPending;
+  const filteredToggleLabel =
+    total === 0
+      ? "选择当前筛选结果（0）"
+      : selectionSummary.allFilteredSelected
+        ? `取消当前筛选已选（${total}）`
+        : `全选当前筛选结果（${total}）`;
+  const filteredToggleTitle = summaryPending
+    ? (summaryError ?? "正在读取当前筛选范围…")
+    : listQuery.isPending
+      ? "正在读取查询历史…"
+      : !listQuery.data && listQuery.isError
+        ? "查询历史加载失败，请重试"
+        : total === 0
+          ? "当前筛选没有可选择的记录"
+          : deleting
+            ? "正在处理所选记录"
+            : selectionBusy
+              ? "正在读取当前筛选结果…"
+              : selectionSummary.allFilteredSelected
+                ? `取消当前筛选内的 ${total} 条已选记录，筛选外已选保持不变`
+                : `全选当前筛选出的全部 ${total} 条记录（跨页），筛选外已选保持不变`;
+  const summaryCountsText =
+    !filterActive || resolvedMatches
+      ? hasFilters || selectionSummary.outside > 0
+        ? `当前筛选内 ${selectionSummary.inFilter} 条 · 筛选外 ${selectionSummary.outside} 条`
+        : null
+      : null;
+  const bulkSubParts = [
+    summaryCountsText,
+    summaryPending && !summaryError ? "正在读取当前筛选范围…" : null,
+    summaryError,
+    selectionError,
+    selectionBusy ? "正在读取当前筛选结果…" : null,
+    deleteOverLimit ? deleteLimitReason : null,
+  ].filter((part): part is string => Boolean(part));
 
   return (
     <div className={selectedCount > 0 ? "page-with-bulk" : undefined}>
@@ -290,6 +484,19 @@ export function WhoisHistoryPanel({
           <span className="toolbar-count" role="status">
             共 {total.toLocaleString("zh-CN")} 条{hasFilters ? "（已筛选）" : ""}
           </span>
+          <button
+            className="btn btn-secondary"
+            type="button"
+            disabled={filteredToggleDisabled}
+            title={filteredToggleTitle}
+            onClick={toggleFilteredSelection}
+          >
+            <Icon
+              name={selectionSummary.allFilteredSelected ? "checkSquare" : "square"}
+              size={14}
+            />{" "}
+            {filteredToggleLabel}
+          </button>
           <button
             className="btn btn-danger"
             type="button"
@@ -417,27 +624,44 @@ export function WhoisHistoryPanel({
 
       {selectedCount > 0 ? (
         <div className="bulk-bar" role="status">
-          <span className="bulk-count">已选 {selectedCount} 条</span>
+          <div>
+            <span className="bulk-count">已选 {selectedCount} 条</span>
+            {bulkSubParts.length > 0 ? (
+              <span className="bulk-sub"> · {bulkSubParts.join(" · ")}</span>
+            ) : null}
+          </div>
           <div className="bulk-actions">
+            {summaryError ? (
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                title="重试读取当前筛选范围"
+                onClick={retrySummary}
+              >
+                重试
+              </button>
+            ) : null}
+            <SelectionScopeMenu
+              selectedCount={selectionSummary.total}
+              filteredCount={total}
+              selectedInFilter={selectionSummary.inFilter}
+              selectedOutside={selectionSummary.outside}
+              allFilteredSelected={selectionSummary.allFilteredSelected}
+              pageCount={pageIds.length}
+              filteredLoading={selectionBusy || summaryLoading || (summaryPending && !summaryError)}
+              busy={deleting || Boolean(summaryError)}
+              busyReason={summaryError ?? (deleting ? "正在处理所选记录" : undefined)}
+              pageEmptyReason="当前页没有可选择的历史记录"
+              filteredEmptyReason="当前筛选没有可选择的记录"
+              onToggleFiltered={toggleFilteredSelection}
+              onInvertPage={invertPageSelection}
+              onInvertFiltered={invertFilteredSelection}
+              onSelectOnlyFiltered={selectOnlyFiltered}
+            />
             <button
               className="btn btn-secondary btn-sm"
               type="button"
-              disabled={deleting || pageIds.length === 0}
-              title={
-                deleting
-                  ? "正在处理所选记录"
-                  : pageIds.length === 0
-                    ? "当前页没有可选择的历史记录"
-                    : `切换当前页 ${pageIds.length} 条历史记录的勾选状态，其他页与筛选外已选保持不变`
-              }
-              onClick={invertPageSelection}
-            >
-              <Icon name="swap" size={13} /> 反选当前页（{pageIds.length}）
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              disabled={deleting}
+              disabled={deleting || selectionBusy}
               onClick={() => setSelectedIds(new Set())}
             >
               清除选择
@@ -445,7 +669,8 @@ export function WhoisHistoryPanel({
             <button
               className="btn btn-primary btn-sm"
               type="button"
-              disabled={deleting}
+              disabled={deleting || deleteOverLimit}
+              title={deleteOverLimit ? deleteLimitReason : undefined}
               onClick={requestBatchDelete}
             >
               <Icon name="trash" size={13} /> 删除所选（{selectedCount}）
