@@ -1263,8 +1263,8 @@ export function DomainsPage() {
   const page = Math.min(filters.page, totalPages);
   const start = (page - 1) * pageSize;
   const pageItems = selectedOnly ? selectedViewItems.slice(start, start + pageSize) : items;
-  const allPageSelected =
-    pageItems.length > 0 && pageItems.every((domain) => selected.has(domain.id));
+  const selectedOnPage = pageItems.filter((domain) => selected.has(domain.id)).length;
+  const allPageSelected = pageItems.length > 0 && selectedOnPage === pageItems.length;
 
   useEffect(() => {
     if (query.isSuccess && filters.page > totalPages) updateParams({ page: String(totalPages) });
@@ -2338,6 +2338,7 @@ export function DomainsPage() {
             selectedOutside={selectionSummary.outside}
             allFilteredSelected={selectionSummary.allFilteredSelected}
             pageCount={pageItems.length}
+            selectedOnPage={selectedOnPage}
             filteredLoading={selectionBusy}
             busy={query.isPending || query.isFetching || query.isError}
             busyReason={query.isError ? "域名列表加载失败，请重试" : "正在更新域名列表，请稍候"}

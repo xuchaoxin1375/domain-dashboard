@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  describeSelectionScopeEffects,
   invertSelectionIds,
+  remainingSelectionCount,
   replaceSelectionIds,
   summarizeSelection,
   toggleSelectionIds,
@@ -88,6 +90,83 @@ describe("summarizeSelection", () => {
       inFilter: 0,
       outside: 1,
       allFilteredSelected: false,
+    });
+  });
+});
+
+describe("describeSelectionScopeEffects", () => {
+  it("describes partial selection with explicit flipped counts", () => {
+    expect(
+      describeSelectionScopeEffects({
+        filteredCount: 2082,
+        selectedInFilter: 3,
+        allFilteredSelected: false,
+        pageCount: 10,
+        selectedOnPage: 3,
+        selectedOutside: 0,
+      }),
+    ).toEqual({
+      toggleFiltered: "筛选内已选 3 条，将新增选中 2079 条",
+      invertPage: "本页已选 3 条：取消 3 条，选中其余 7 条",
+      invertFiltered: "筛选内已选 3 条：取消 3 条，选中其余 2079 条",
+      invertAll: "扣除已选 3 条，选中其余 2079 条",
+      selectOnlyFiltered: "将移除筛选外已选 0 条",
+    });
+    expect(remainingSelectionCount(2082, 10)).toBe(2072);
+    expect(remainingSelectionCount(0, 10)).toBe(0);
+    expect(remainingSelectionCount(10, 10)).toBe(0);
+  });
+
+  it("describes unselected, fully selected and select-only states", () => {
+    expect(
+      describeSelectionScopeEffects({
+        filteredCount: 10,
+        selectedInFilter: 0,
+        allFilteredSelected: false,
+        pageCount: 10,
+        selectedOnPage: 0,
+        selectedOutside: 0,
+      }),
+    ).toEqual({
+      toggleFiltered: "筛选内已选 0 条，将新增选中 10 条",
+      invertPage: "本页已选 0 条：将选中全部 10 条",
+      invertFiltered: "筛选内已选 0 条：将选中全部 10 条",
+      invertAll: "扣除已选 0 条，选中其余 10 条",
+      selectOnlyFiltered: "将移除筛选外已选 0 条",
+    });
+    expect(
+      describeSelectionScopeEffects({
+        filteredCount: 5,
+        selectedInFilter: 5,
+        allFilteredSelected: true,
+        pageCount: 5,
+        selectedOnPage: 5,
+        selectedOutside: 2,
+      }),
+    ).toEqual({
+      toggleFiltered: "筛选内已选 5 条，将全部取消",
+      invertPage: "本页已选 5 条：将全部取消",
+      invertFiltered: "筛选内已选 5 条：将全部取消",
+      invertAll: "扣除已选 5 条，选中其余 0 条",
+      selectOnlyFiltered: "将移除筛选外已选 2 条",
+    });
+  });
+
+  it("clamps inconsistent counts for display while keeping scope totals", () => {
+    expect(
+      describeSelectionScopeEffects({
+        filteredCount: 4,
+        selectedInFilter: 9,
+        allFilteredSelected: false,
+        pageCount: 3,
+        selectedOnPage: -1,
+        selectedOutside: 0,
+      }),
+    ).toMatchObject({
+      toggleFiltered: "筛选内已选 4 条，将新增选中 0 条",
+      invertPage: "本页已选 0 条：将选中全部 3 条",
+      invertFiltered: "筛选内已选 4 条：将全部取消",
+      invertAll: "扣除已选 4 条，选中其余 0 条",
     });
   });
 });

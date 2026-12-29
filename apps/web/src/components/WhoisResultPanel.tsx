@@ -700,6 +700,7 @@ export function WhoisResultPanel({
           selectedOutside={selectedOutside}
           allFilteredSelected={allFilteredSelected}
           pageCount={pageDomains.length}
+          selectedOnPage={selectedOnPage}
           busy={actionPending}
           busyReason="正在处理所选结果"
           pageEmptyReason="当前页没有可选择的域名"

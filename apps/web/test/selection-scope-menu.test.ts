@@ -49,6 +49,7 @@ describe("SelectionScope components", () => {
         selectedOutside: 0,
         allFilteredSelected: false,
         pageCount: 0,
+        selectedOnPage: 0,
         onToggleFiltered: vi.fn(),
         onInvertPage: vi.fn(),
         onInvertFiltered: vi.fn(),

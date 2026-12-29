@@ -502,6 +502,7 @@ export function AccountsPage() {
   );
   const allFilteredSelected = selectionSummary.allFilteredSelected;
   const pageIds = pageAccounts.map((account) => account.id);
+  const selectedOnPage = pageIds.filter((id) => selectedIds.has(id)).length;
   const tableShown = accounts.length > 0 && pageAccounts.length > 0;
   const toolbarCountText = `共 ${total.toLocaleString("zh-CN")} 个账号${
     hasFilters ? `（全部 ${accounts.length} 个）` : ""
@@ -510,8 +511,8 @@ export function AccountsPage() {
   const { stickyDockRef, tableScrollRef, setTableScrollElement } = useStickyTableHead(
     !isNarrow && !cardView && tableShown,
   );
-  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
-  const somePageSelected = pageIds.some((id) => selectedIds.has(id));
+  const allPageSelected = pageIds.length > 0 && selectedOnPage === pageIds.length;
+  const somePageSelected = selectedOnPage > 0;
   const bulkBusyReason = activeRun
     ? "同步任务进行中，完成后可批量操作"
     : starting
@@ -1885,6 +1886,7 @@ export function AccountsPage() {
             selectedOutside={selectionSummary.outside}
             allFilteredSelected={allFilteredSelected}
             pageCount={pageIds.length}
+            selectedOnPage={selectedOnPage}
             pageEmptyReason="当前页没有可选择的账号"
             filteredEmptyReason="当前筛选没有可选择的账号"
             onToggleFiltered={toggleFilteredSelection}

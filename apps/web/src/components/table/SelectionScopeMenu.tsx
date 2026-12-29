@@ -1,5 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef } from "react";
 import { Icon, type IconName } from "../../lib/icons.js";
+import { describeSelectionScopeEffects, remainingSelectionCount } from "../../lib/selection.js";
 import { AnchoredPopover, type PopoverDismissReason } from "../AnchoredPopover.js";
 
 export interface SelectionScopeMenuProps {
@@ -9,6 +10,7 @@ export interface SelectionScopeMenuProps {
   selectedOutside: number;
   allFilteredSelected: boolean;
   pageCount: number;
+  selectedOnPage: number;
   filteredLoading?: boolean;
   filteredLoadingReason?: string;
   busy?: boolean;
@@ -24,6 +26,7 @@ export interface SelectionScopeMenuProps {
 interface ScopeMenuAction {
   id: string;
   label: string;
+  description?: string;
   icon: IconName;
   onSelect: () => void;
   disabledReason?: string;
@@ -100,6 +103,7 @@ function SelectionScopePanel({
   selectedOutside,
   allFilteredSelected,
   pageCount,
+  selectedOnPage,
   filteredLoading = false,
   filteredLoadingReason = "正在读取当前筛选结果…",
   busy = false,
@@ -121,6 +125,15 @@ function SelectionScopePanel({
     ? filteredLoadingReason
     : (busyReason ?? "正在处理，请稍候");
   const filteredDisabledReason = filteredCount === 0 ? filteredEmptyReason : undefined;
+  const effectTexts = describeSelectionScopeEffects({
+    filteredCount,
+    selectedInFilter,
+    allFilteredSelected,
+    pageCount,
+    selectedOnPage,
+    selectedOutside,
+  });
+  const remainingFiltered = remainingSelectionCount(filteredCount, selectedInFilter);
 
   const actions: ScopeMenuAction[] = [
     {
@@ -128,6 +141,7 @@ function SelectionScopePanel({
       label: allFilteredSelected
         ? `取消当前筛选已选（${filteredCount}）`
         : `全选当前筛选结果（${filteredCount}）`,
+      description: effectTexts.toggleFiltered,
       icon: allFilteredSelected ? "checkSquare" : "square",
       onSelect: onToggleFiltered,
       disabledReason: disabledByBusy ? busyDisabledReason : (filteredDisabledReason ?? undefined),
@@ -135,6 +149,7 @@ function SelectionScopePanel({
     {
       id: "invert-page",
       label: `反选本页（${pageCount}）`,
+      description: effectTexts.invertPage,
       icon: "swap",
       onSelect: onInvertPage,
       disabledReason: disabledByBusy
@@ -146,6 +161,15 @@ function SelectionScopePanel({
     {
       id: "invert-filtered",
       label: `反选当前筛选结果（${filteredCount}）`,
+      description: effectTexts.invertFiltered,
+      icon: "swap",
+      onSelect: onInvertFiltered,
+      disabledReason: disabledByBusy ? busyDisabledReason : (filteredDisabledReason ?? undefined),
+    },
+    {
+      id: "invert-all",
+      label: `全部反选（${remainingFiltered}）`,
+      description: effectTexts.invertAll,
       icon: "swap",
       onSelect: onInvertFiltered,
       disabledReason: disabledByBusy ? busyDisabledReason : (filteredDisabledReason ?? undefined),
@@ -155,6 +179,7 @@ function SelectionScopePanel({
           {
             id: "select-only-filtered",
             label: `仅选当前筛选结果（${filteredCount}）`,
+            description: effectTexts.selectOnlyFiltered,
             icon: "check" as const,
             onSelect: onSelectOnlyFiltered,
             disabledReason: disabledByBusy
@@ -259,8 +284,10 @@ function SelectionScopePanel({
               </span>
               <span className="selection-scope-copy">
                 <span className="selection-scope-label">{action.label}</span>
-                {action.disabledReason ? (
-                  <span className="selection-scope-desc">{action.disabledReason}</span>
+                {action.disabledReason || action.description ? (
+                  <span className="selection-scope-desc">
+                    {action.disabledReason ?? action.description}
+                  </span>
                 ) : null}
               </span>
             </button>

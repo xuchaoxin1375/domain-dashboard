@@ -227,8 +227,9 @@ export function WhoisHistoryPanel({
 
   const hasFilters = filterActive;
   const pageIds = items.map((item) => item.id);
-  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
-  const somePageSelected = pageIds.some((id) => selectedIds.has(id));
+  const selectedOnPage = pageIds.filter((id) => selectedIds.has(id)).length;
+  const allPageSelected = pageIds.length > 0 && selectedOnPage === pageIds.length;
+  const somePageSelected = selectedOnPage > 0;
   const selectedCount = selectedIds.size;
   const deleting = batchDelete.isPending || clearMutation.isPending;
   const resolvedMatches = resolvedSignature === filterSignature;
@@ -492,6 +493,7 @@ export function WhoisHistoryPanel({
           selectedOutside={selectionSummary.outside}
           allFilteredSelected={selectionSummary.allFilteredSelected}
           pageCount={pageIds.length}
+          selectedOnPage={selectedOnPage}
           filteredLoading={selectionBusy || summaryLoading || (summaryPending && !summaryError)}
           busy={deleting || Boolean(summaryError) || Boolean(listBusyReason)}
           busyReason={

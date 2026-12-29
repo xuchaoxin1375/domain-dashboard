@@ -57,3 +57,56 @@ export function summarizeSelection<T>(
     allFilteredSelected: filteredIds.length > 0 && inFilter === filteredIds.length,
   };
 }
+
+export interface SelectionScopeEffectCounts {
+  filteredCount: number;
+  selectedInFilter: number;
+  allFilteredSelected: boolean;
+  pageCount: number;
+  selectedOnPage: number;
+  selectedOutside: number;
+}
+
+export interface SelectionScopeEffectTexts {
+  toggleFiltered: string;
+  invertPage: string;
+  invertFiltered: string;
+  invertAll: string;
+  selectOnlyFiltered: string;
+}
+
+/** 指定范围内尚未选中的数量；用于全部反选等动作展示扣除已选后的剩余数量。 */
+export function remainingSelectionCount(total: number, selected: number): number {
+  const current = Math.max(0, Math.min(selected, total));
+  return Math.max(0, total - current);
+}
+
+/** 反选动作的结果说明：括号中的范围总数不变，这里说明当前已选与操作后增减。 */
+function invertScopeDescription(scopeLabel: string, total: number, selected: number) {
+  const current = Math.max(0, Math.min(selected, total));
+  if (current === 0) return `${scopeLabel}已选 0 条：将选中全部 ${total} 条`;
+  if (current >= total) return `${scopeLabel}已选 ${total} 条：将全部取消`;
+  return `${scopeLabel}已选 ${current} 条：取消 ${current} 条，选中其余 ${total - current} 条`;
+}
+
+/** 选择范围菜单的动作结果说明：范围总数仍在按钮标签括号中，副文案说明当前已选与实际增减。 */
+export function describeSelectionScopeEffects({
+  filteredCount,
+  selectedInFilter,
+  allFilteredSelected,
+  pageCount,
+  selectedOnPage,
+  selectedOutside,
+}: SelectionScopeEffectCounts): SelectionScopeEffectTexts {
+  const currentInFilter = Math.max(0, Math.min(selectedInFilter, filteredCount));
+  const remainingFiltered = remainingSelectionCount(filteredCount, currentInFilter);
+  return {
+    toggleFiltered: allFilteredSelected
+      ? `筛选内已选 ${currentInFilter} 条，将全部取消`
+      : `筛选内已选 ${currentInFilter} 条，将新增选中 ${remainingFiltered} 条`,
+    invertPage: invertScopeDescription("本页", pageCount, selectedOnPage),
+    invertFiltered: invertScopeDescription("筛选内", filteredCount, currentInFilter),
+    invertAll: `扣除已选 ${currentInFilter} 条，选中其余 ${remainingFiltered} 条`,
+    selectOnlyFiltered: `将移除筛选外已选 ${selectedOutside} 条`,
+  };
+}
