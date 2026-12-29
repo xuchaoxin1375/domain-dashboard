@@ -32,7 +32,7 @@ import { Dialog } from "./Dialog.js";
 import { EmptyState } from "./EmptyState.js";
 import { useToast } from "./ToastProvider.js";
 import { ActionLimitButton } from "./table/ActionLimitButton.js";
-import { SelectionScopeMenu } from "./table/SelectionScopeMenu.js";
+import { SelectionScopeMenu, SelectionScopeTrigger } from "./table/SelectionScopeMenu.js";
 import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
 import { WhoisDetailDrawer } from "./WhoisDetailDrawer.js";
@@ -95,6 +95,7 @@ export function WhoisHistoryPanel({
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [selectionBusy, setSelectionBusy] = useState(false);
   const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [scopeOpen, setScopeOpen] = useState(false);
   const [resolvedSelection, setResolvedSelection] = useState<{
     signature: string;
     ids: string[];
@@ -108,7 +109,9 @@ export function WhoisHistoryPanel({
   const filterSignatureRef = useRef(filterSignature);
   filterSignatureRef.current = filterSignature;
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const scopeTriggerRef = useRef<HTMLButtonElement>(null);
   const searchInputId = useId();
+  const scopeMenuId = useId();
 
   const updateParams = useCallback(
     (values: Record<string, string | undefined>) => {
@@ -168,6 +171,7 @@ export function WhoisHistoryPanel({
     selectionBusyRef.current = false;
     setSelectionBusy(false);
     setSelectionError(null);
+    setScopeOpen(false);
   }, [filterSignature]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: summaryRetryNonce 用于显式重试重新读取筛选范围
@@ -368,34 +372,11 @@ export function WhoisHistoryPanel({
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
   const confirmTitle = confirm?.kind === "batch" ? "删除所选历史记录" : "清理全部查询历史";
-  const filteredToggleDisabled =
-    listQuery.isPending ||
-    (!listQuery.data && listQuery.isError) ||
-    total === 0 ||
-    deleting ||
-    selectionBusy ||
-    summaryPending;
-  const filteredToggleLabel =
-    total === 0
-      ? "选择当前筛选结果（0）"
-      : selectionSummary.allFilteredSelected
-        ? `取消当前筛选已选（${total}）`
-        : `全选当前筛选结果（${total}）`;
-  const filteredToggleTitle = summaryPending
-    ? (summaryError ?? "正在读取当前筛选范围…")
-    : listQuery.isPending
-      ? "正在读取查询历史…"
-      : !listQuery.data && listQuery.isError
-        ? "查询历史加载失败，请重试"
-        : total === 0
-          ? "当前筛选没有可选择的记录"
-          : deleting
-            ? "正在处理所选记录"
-            : selectionBusy
-              ? "正在读取当前筛选结果…"
-              : selectionSummary.allFilteredSelected
-                ? `取消当前筛选内的 ${total} 条已选记录，筛选外已选保持不变`
-                : `全选当前筛选出的全部 ${total} 条记录（跨页），筛选外已选保持不变`;
+  const listBusyReason = listQuery.isPending
+    ? "正在读取查询历史…"
+    : !listQuery.data && listQuery.isError
+      ? "查询历史加载失败，请重试"
+      : null;
   const summaryCountsText =
     !filterActive || resolvedMatches
       ? hasFilters || selectionSummary.outside > 0
@@ -484,19 +465,13 @@ export function WhoisHistoryPanel({
           <span className="toolbar-count" role="status">
             共 {total.toLocaleString("zh-CN")} 条{hasFilters ? "（已筛选）" : ""}
           </span>
-          <button
+          <SelectionScopeTrigger
+            buttonRef={scopeTriggerRef}
+            open={scopeOpen}
+            controlsId={scopeMenuId}
             className="btn btn-secondary"
-            type="button"
-            disabled={filteredToggleDisabled}
-            title={filteredToggleTitle}
-            onClick={toggleFilteredSelection}
-          >
-            <Icon
-              name={selectionSummary.allFilteredSelected ? "checkSquare" : "square"}
-              size={14}
-            />{" "}
-            {filteredToggleLabel}
-          </button>
+            onClick={() => setScopeOpen((open) => !open)}
+          />
           <button
             className="btn btn-danger"
             type="button"
@@ -506,6 +481,30 @@ export function WhoisHistoryPanel({
             <Icon name="trash" size={14} /> 清理全部
           </button>
         </div>
+        <SelectionScopeMenu
+          id={scopeMenuId}
+          open={scopeOpen}
+          anchorRef={scopeTriggerRef}
+          onOpenChange={setScopeOpen}
+          selectedCount={selectionSummary.total}
+          filteredCount={total}
+          selectedInFilter={selectionSummary.inFilter}
+          selectedOutside={selectionSummary.outside}
+          allFilteredSelected={selectionSummary.allFilteredSelected}
+          pageCount={pageIds.length}
+          filteredLoading={selectionBusy || summaryLoading || (summaryPending && !summaryError)}
+          busy={deleting || Boolean(summaryError) || Boolean(listBusyReason)}
+          busyReason={
+            summaryError ??
+            (deleting ? "正在处理所选记录" : listBusyReason ? listBusyReason : undefined)
+          }
+          pageEmptyReason="当前页没有可选择的历史记录"
+          filteredEmptyReason="当前筛选没有可选择的记录"
+          onToggleFiltered={toggleFilteredSelection}
+          onInvertPage={invertPageSelection}
+          onInvertFiltered={invertFilteredSelection}
+          onSelectOnlyFiltered={selectOnlyFiltered}
+        />
       </div>
 
       {listQuery.isError && listQuery.data ? (
@@ -641,23 +640,6 @@ export function WhoisHistoryPanel({
                 重试
               </button>
             ) : null}
-            <SelectionScopeMenu
-              selectedCount={selectionSummary.total}
-              filteredCount={total}
-              selectedInFilter={selectionSummary.inFilter}
-              selectedOutside={selectionSummary.outside}
-              allFilteredSelected={selectionSummary.allFilteredSelected}
-              pageCount={pageIds.length}
-              filteredLoading={selectionBusy || summaryLoading || (summaryPending && !summaryError)}
-              busy={deleting || Boolean(summaryError)}
-              busyReason={summaryError ?? (deleting ? "正在处理所选记录" : undefined)}
-              pageEmptyReason="当前页没有可选择的历史记录"
-              filteredEmptyReason="当前筛选没有可选择的记录"
-              onToggleFiltered={toggleFilteredSelection}
-              onInvertPage={invertPageSelection}
-              onInvertFiltered={invertFilteredSelection}
-              onSelectOnlyFiltered={selectOnlyFiltered}
-            />
             <button
               className="btn btn-secondary btn-sm"
               type="button"

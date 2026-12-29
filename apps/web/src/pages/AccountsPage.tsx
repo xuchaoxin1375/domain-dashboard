@@ -13,7 +13,15 @@ import {
   type SyncRunSkipReason,
 } from "@domain-dashboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Link, useSearchParams } from "react-router";
 import { type AccountExportFormat, ApiError } from "../api/client.js";
 import {
@@ -66,7 +74,10 @@ import {
   type FilterGroupTab,
   FilterGroupTabsPanel,
 } from "../components/table/FilterGroupTabsPanel.js";
-import { SelectionScopeMenu } from "../components/table/SelectionScopeMenu.js";
+import {
+  SelectionScopeMenu,
+  SelectionScopeTrigger,
+} from "../components/table/SelectionScopeMenu.js";
 import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import {
@@ -234,10 +245,14 @@ export function AccountsPage() {
   const toolbarTier = useToolbarTier(toolbarRef, ACCOUNT_TOOLBAR_TIER_THRESHOLDS);
   const showInlineToolbarActions = !isNarrow && toolbarTier !== "compact";
   const showInlineViewSwitch = !isNarrow && toolbarTier === "wide";
+  const showInlineSelectionScope = showInlineToolbarActions;
   const fallbackColumnFilterAvailable = isNarrow || cardView;
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
   const [displayOpen, setDisplayOpen] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const scopeMenuId = useId();
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
+  const scopeInlineTriggerRef = useRef<HTMLButtonElement>(null);
   const [columnFilter, setColumnFilter] = useState<AccountColumnFilterKey | null>(null);
   const filterAnchorsRef = useRef<
     Partial<Record<AccountColumnFilterKey, HTMLButtonElement | null>>
@@ -247,7 +262,7 @@ export function AccountsPage() {
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [pendingMoreAction, setPendingMoreAction] = useState<
-    "condition" | "column" | "display" | null
+    "condition" | "column" | "display" | "scope" | null
   >(null);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const actionTriggerRef = useRef<HTMLButtonElement>(null);
@@ -308,6 +323,7 @@ export function AccountsPage() {
         setColumnFilter(null);
         setFallbackFilterOpen(false);
         setDisplayOpen(false);
+        setScopeOpen(false);
       }
     },
     [setParams],
@@ -375,15 +391,24 @@ export function AccountsPage() {
         setColumnFilter(null);
         setFallbackFilterOpen(false);
         setDisplayOpen(false);
+        setScopeOpen(false);
       } else if (action === "column") {
         setFallbackFilterOpen(true);
         setColumnFilter(null);
         setDisplayOpen(false);
         setFilterOpen(false);
+        setScopeOpen(false);
       } else if (action === "display") {
         setDisplayOpen(true);
         setColumnFilter(null);
         setFallbackFilterOpen(false);
+        setFilterOpen(false);
+        setScopeOpen(false);
+      } else if (action === "scope") {
+        setScopeOpen(true);
+        setColumnFilter(null);
+        setFallbackFilterOpen(false);
+        setDisplayOpen(false);
         setFilterOpen(false);
       }
     });
@@ -626,6 +651,7 @@ export function AccountsPage() {
     setColumnFilter(null);
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
+    setScopeOpen(false);
     setFilterDraft(createAccountFilterDraft(EMPTY_ACCOUNT_FILTER_STATE));
     setFilterFocusConditionId(null);
     updateParams({
@@ -662,6 +688,7 @@ export function AccountsPage() {
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
     setFilterOpen(false);
+    setScopeOpen(false);
   }
 
   function closeFallbackFilter(reason?: PopoverDismissReason) {
@@ -673,7 +700,7 @@ export function AccountsPage() {
     }
   }
 
-  function requestMoreAction(action: "condition" | "column" | "display") {
+  function requestMoreAction(action: "condition" | "column" | "display" | "scope") {
     actionTriggerRef.current = moreTriggerRef.current;
     setMoreOpen(false);
     setPendingMoreAction(action);
@@ -689,6 +716,7 @@ export function AccountsPage() {
     setColumnFilter(null);
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
+    setScopeOpen(false);
     setFilterOpen(true);
   }
 
@@ -707,6 +735,7 @@ export function AccountsPage() {
     setColumnFilter(null);
     setFallbackFilterOpen(false);
     setFilterOpen(false);
+    setScopeOpen(false);
     setDisplayOpen(true);
   }
 
@@ -716,6 +745,25 @@ export function AccountsPage() {
       return;
     }
     openDisplayPanelFromToolbar(displayTriggerRef.current);
+  }
+
+  function openScopeMenuFromToolbar(trigger: HTMLButtonElement | null) {
+    actionTriggerRef.current = trigger ?? moreTriggerRef.current;
+    setMoreOpen(false);
+    setPendingMoreAction(null);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
+    setFilterOpen(false);
+    setScopeOpen(true);
+  }
+
+  function toggleInlineSelectionScope() {
+    if (scopeOpen) {
+      setScopeOpen(false);
+      return;
+    }
+    openScopeMenuFromToolbar(scopeInlineTriggerRef.current);
   }
 
   function toggleSearchPanel() {
@@ -729,6 +777,7 @@ export function AccountsPage() {
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
     setFilterOpen(false);
+    setScopeOpen(false);
     setSearchPanelOpen(true);
   }
 
@@ -744,6 +793,7 @@ export function AccountsPage() {
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
     setFilterOpen(false);
+    setScopeOpen(false);
   }
 
   function handleCardDisplayModeChange(mode: CardDisplayMode) {
@@ -1287,19 +1337,17 @@ export function AccountsPage() {
             onSelect: () => requestMoreAction("display"),
           },
         ]),
-    ...(filteredAccounts.length > 0
-      ? [
+    ...(showInlineSelectionScope
+      ? []
+      : [
           {
-            id: "select-filtered",
-            label: allFilteredSelected
-              ? `取消当前筛选已选（${filteredAccounts.length}）`
-              : `全选当前筛选结果（${filteredAccounts.length}）`,
-            icon: allFilteredSelected ? ("checkSquare" as const) : ("square" as const),
-            description: "对当前筛选结果跨页生效，保留筛选外已选",
-            onSelect: toggleFilteredSelection,
+            id: "selection-scope",
+            label: "选择范围",
+            icon: "checkSquare" as const,
+            description: "全选或反选当前筛选结果、反选本页；筛选外已选时可仅选当前筛选结果",
+            onSelect: () => requestMoreAction("scope"),
           },
-        ]
-      : []),
+        ]),
     ...(!showInlineToolbarActions && filteredAccounts.length > 0
       ? [
           {
@@ -1405,20 +1453,6 @@ export function AccountsPage() {
           >
             恢复全量刷新（{selectedLiveCount}）
           </ActionLimitButton>
-          <SelectionScopeMenu
-            selectedCount={selectionSummary.total}
-            filteredCount={filteredAccounts.length}
-            selectedInFilter={selectionSummary.inFilter}
-            selectedOutside={selectionSummary.outside}
-            allFilteredSelected={allFilteredSelected}
-            pageCount={pageIds.length}
-            pageEmptyReason="当前页没有可选择的账号"
-            filteredEmptyReason="当前筛选没有可选择的账号"
-            onToggleFiltered={toggleFilteredSelection}
-            onInvertPage={invertPageSelection}
-            onInvertFiltered={invertFilteredSelection}
-            onSelectOnlyFiltered={selectOnlyFiltered}
-          />
           <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
             <Icon name="x" size={12} /> 清除选择
           </button>
@@ -1585,6 +1619,13 @@ export function AccountsPage() {
                   <Icon name="columns" size={14} />
                   <span>显示选项</span>
                 </button>
+                <SelectionScopeTrigger
+                  buttonRef={scopeInlineTriggerRef}
+                  open={scopeOpen}
+                  controlsId={scopeMenuId}
+                  className="btn btn-secondary btn-sm toolbar-inline-action"
+                  onClick={toggleInlineSelectionScope}
+                />
                 <SplitButton
                   buttonClassName="btn-secondary"
                   label={exportAccountsMutation.isPending ? "正在导出…" : "导出账号 XLSX"}
@@ -1833,6 +1874,24 @@ export function AccountsPage() {
               onClose={() => setDisplayOpen(false)}
             />
           ) : null}
+          <SelectionScopeMenu
+            id={scopeMenuId}
+            open={scopeOpen}
+            anchorRef={actionTriggerRef}
+            onOpenChange={setScopeOpen}
+            selectedCount={selectionSummary.total}
+            filteredCount={filteredAccounts.length}
+            selectedInFilter={selectionSummary.inFilter}
+            selectedOutside={selectionSummary.outside}
+            allFilteredSelected={allFilteredSelected}
+            pageCount={pageIds.length}
+            pageEmptyReason="当前页没有可选择的账号"
+            filteredEmptyReason="当前筛选没有可选择的账号"
+            onToggleFiltered={toggleFilteredSelection}
+            onInvertPage={invertPageSelection}
+            onInvertFiltered={invertFilteredSelection}
+            onSelectOnlyFiltered={selectOnlyFiltered}
+          />
         </div>
       </div>
 

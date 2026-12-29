@@ -26,7 +26,15 @@ import {
   STATUS_ORDER,
 } from "@domain-dashboard/shared";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { type DomainExportFormat, getDomain, getDomainSelection } from "../api/client.js";
 import {
@@ -72,7 +80,10 @@ import {
   FilterGroupTabsPanel,
 } from "../components/table/FilterGroupTabsPanel.js";
 import type { RowContextMenuEntry } from "../components/table/RowContextMenu.js";
-import { SelectionScopeMenu } from "../components/table/SelectionScopeMenu.js";
+import {
+  SelectionScopeMenu,
+  SelectionScopeTrigger,
+} from "../components/table/SelectionScopeMenu.js";
 import { TableFooter } from "../components/table/TableFooter.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import { TableScrollbar } from "../components/table/TableScrollbar.js";
@@ -223,6 +234,7 @@ export function DomainsPage() {
   const toolbarTier = useToolbarTier(toolbarRef);
   const showInlineToolbarActions = !isNarrow && toolbarTier !== "compact";
   const showInlineViewSwitch = !isNarrow && toolbarTier === "wide";
+  const showInlineSelectionScope = showInlineToolbarActions;
   const cardView = viewMode === "card";
   const fallbackColumnFilterAvailable = isNarrow || cardView;
   const { notify, dismiss } = useToast();
@@ -249,7 +261,7 @@ export function DomainsPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [pendingMoreAction, setPendingMoreAction] = useState<
-    "condition" | "column" | "display" | "status-help" | null
+    "condition" | "column" | "display" | "scope" | "status-help" | null
   >(null);
   const [statusHelpOpen, setStatusHelpOpen] = useState(false);
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
@@ -273,9 +285,12 @@ export function DomainsPage() {
   );
   const [fallbackFilterOpen, setFallbackFilterOpen] = useState(false);
   const [displayOpen, setDisplayOpen] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const scopeMenuId = useId();
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const conditionInlineTriggerRef = useRef<HTMLButtonElement>(null);
   const displayInlineTriggerRef = useRef<HTMLButtonElement>(null);
+  const scopeInlineTriggerRef = useRef<HTMLButtonElement>(null);
   const actionTriggerRef = useRef<HTMLButtonElement>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const conditionChipsRowRef = useRef<HTMLDivElement>(null);
@@ -401,6 +416,7 @@ export function DomainsPage() {
         setColumnFilter(null);
         setFallbackFilterOpen(false);
         setDisplayOpen(false);
+        setScopeOpen(false);
       }
     },
     [setParams],
@@ -425,6 +441,7 @@ export function DomainsPage() {
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
     setFilterOpen(false);
+    setScopeOpen(false);
   }
 
   function closeFallbackFilter(reason?: PopoverDismissReason) {
@@ -445,6 +462,7 @@ export function DomainsPage() {
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
     setFilterOpen(false);
+    setScopeOpen(false);
     setSearchPanelOpen(true);
   }
 
@@ -452,7 +470,7 @@ export function DomainsPage() {
     setSearchPanelOpen(false);
   }
 
-  function requestMoreAction(action: "condition" | "column" | "display" | "status-help") {
+  function requestMoreAction(action: "condition" | "column" | "display" | "scope" | "status-help") {
     actionTriggerRef.current = moreTriggerRef.current;
     setMoreOpen(false);
     setPendingMoreAction(action);
@@ -468,6 +486,7 @@ export function DomainsPage() {
     setColumnFilter(null);
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
+    setScopeOpen(false);
     setFilterOpen(true);
   }
 
@@ -486,6 +505,7 @@ export function DomainsPage() {
     setColumnFilter(null);
     setFallbackFilterOpen(false);
     setFilterOpen(false);
+    setScopeOpen(false);
     setDisplayOpen(true);
   }
 
@@ -497,6 +517,25 @@ export function DomainsPage() {
     openDisplayPanelFromToolbar(displayInlineTriggerRef.current);
   }
 
+  function openScopeMenuFromToolbar(trigger: HTMLButtonElement | null) {
+    actionTriggerRef.current = trigger ?? moreTriggerRef.current;
+    setMoreOpen(false);
+    setPendingMoreAction(null);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
+    setFilterOpen(false);
+    setScopeOpen(true);
+  }
+
+  function toggleInlineSelectionScope() {
+    if (scopeOpen) {
+      setScopeOpen(false);
+      return;
+    }
+    openScopeMenuFromToolbar(scopeInlineTriggerRef.current);
+  }
+
   function handleViewModeChange(mode: ListViewMode) {
     setViewMode(mode);
     setMoreOpen(false);
@@ -505,6 +544,7 @@ export function DomainsPage() {
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
     setFilterOpen(false);
+    setScopeOpen(false);
   }
 
   function handleCardSortChange(nextSort: DomainSort, nextOrder: SortOrder) {
@@ -527,6 +567,7 @@ export function DomainsPage() {
     setColumnFilter(null);
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
+    setScopeOpen(false);
     setFilterOpen(true);
   }
 
@@ -607,6 +648,7 @@ export function DomainsPage() {
     setColumnFilter(null);
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
+    setScopeOpen(false);
     setParams(new URLSearchParams({ page: "1", pageSize: String(pageSize) }), {
       replace: true,
     });
@@ -760,15 +802,24 @@ export function DomainsPage() {
         setColumnFilter(null);
         setFallbackFilterOpen(false);
         setDisplayOpen(false);
+        setScopeOpen(false);
       } else if (action === "column") {
         setFallbackFilterOpen(true);
         setColumnFilter(null);
         setDisplayOpen(false);
         setFilterOpen(false);
+        setScopeOpen(false);
       } else if (action === "display") {
         setDisplayOpen(true);
         setColumnFilter(null);
         setFallbackFilterOpen(false);
+        setFilterOpen(false);
+        setScopeOpen(false);
+      } else if (action === "scope") {
+        setScopeOpen(true);
+        setColumnFilter(null);
+        setFallbackFilterOpen(false);
+        setDisplayOpen(false);
         setFilterOpen(false);
       } else if (action === "status-help") {
         setStatusHelpOpen(true);
@@ -1483,21 +1534,6 @@ export function DomainsPage() {
             <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
             {selectedOnly ? "退出已选视图" : "仅看已选"}
           </button>
-          <SelectionScopeMenu
-            selectedCount={selectionSummary.total}
-            filteredCount={total}
-            selectedInFilter={selectionSummary.inFilter}
-            selectedOutside={selectionSummary.outside}
-            allFilteredSelected={selectionSummary.allFilteredSelected}
-            pageCount={pageItems.length}
-            filteredLoading={selectionBusy}
-            pageEmptyReason="当前页没有可选择的域名"
-            filteredEmptyReason="当前筛选没有可选择的域名"
-            onToggleFiltered={toggleFilteredSelection}
-            onInvertPage={invertPageSelection}
-            onInvertFiltered={invertFilteredSelection}
-            onSelectOnlyFiltered={selectOnlyFiltered}
-          />
           <button
             className="btn btn-secondary btn-sm"
             type="button"
@@ -1708,6 +1744,17 @@ export function DomainsPage() {
             onSelect: () => requestMoreAction("display"),
           },
         ]),
+    ...(showInlineSelectionScope
+      ? []
+      : [
+          {
+            id: "selection-scope",
+            label: "选择范围",
+            icon: "checkSquare" as const,
+            description: "全选或反选当前筛选结果、反选本页；筛选外已选时可仅选当前筛选结果",
+            onSelect: () => requestMoreAction("scope"),
+          },
+        ]),
     {
       id: "paste-domains",
       label: "按清单勾选",
@@ -1715,7 +1762,7 @@ export function DomainsPage() {
       description: "粘贴或导入域名清单，批量勾选",
       onSelect: () => setPasteOpen(true),
     },
-    ...(total > 0
+    ...(showInlineSelectionScope && total > 0
       ? [
           {
             id: "select-filtered",
@@ -2016,6 +2063,13 @@ export function DomainsPage() {
                   <Icon name="columns" size={14} />
                   <span>显示选项</span>
                 </button>
+                <SelectionScopeTrigger
+                  buttonRef={scopeInlineTriggerRef}
+                  open={scopeOpen}
+                  controlsId={scopeMenuId}
+                  className="btn btn-secondary btn-sm toolbar-inline-action"
+                  onClick={toggleInlineSelectionScope}
+                />
               </>
             ) : null}
             {showInlineViewSwitch ? (
@@ -2273,6 +2327,27 @@ export function DomainsPage() {
               onClose={() => setDisplayOpen(false)}
             />
           ) : null}
+          <SelectionScopeMenu
+            id={scopeMenuId}
+            open={scopeOpen}
+            anchorRef={actionTriggerRef}
+            onOpenChange={setScopeOpen}
+            selectedCount={selectionSummary.total}
+            filteredCount={total}
+            selectedInFilter={selectionSummary.inFilter}
+            selectedOutside={selectionSummary.outside}
+            allFilteredSelected={selectionSummary.allFilteredSelected}
+            pageCount={pageItems.length}
+            filteredLoading={selectionBusy}
+            busy={query.isPending || query.isFetching || query.isError}
+            busyReason={query.isError ? "域名列表加载失败，请重试" : "正在更新域名列表，请稍候"}
+            pageEmptyReason="当前页没有可选择的域名"
+            filteredEmptyReason="当前筛选没有可选择的域名"
+            onToggleFiltered={toggleFilteredSelection}
+            onInvertPage={invertPageSelection}
+            onInvertFiltered={invertFilteredSelection}
+            onSelectOnlyFiltered={selectOnlyFiltered}
+          />
         </div>
       </div>
 

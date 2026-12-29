@@ -1390,20 +1390,33 @@ fieldset.split-btn {
   font-weight: 400;
 }
 
-/* bulk-bar selection scope menu: shared shell on top of row-context-menu */
+/* toolbar selection scope menu: shared shell on anchored popover + row-context-menu */
 .selection-scope-trigger[aria-expanded="true"] {
   background: var(--c-surface-3);
 }
 
-.selection-scope-menu {
-  width: 300px;
+.popover-panel.selection-scope-panel {
+  padding: 6px;
+  min-width: 0;
   max-width: calc(100vw - 24px);
-  max-height: min(420px, calc(100dvh - 24px));
-  overflow-y: auto;
   z-index: 60;
 }
 
-.selection-scope-menu .selection-scope-head {
+.selection-scope-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.selection-scope-actions {
+  display: flex;
+  flex-direction: column;
+}
+
+.selection-scope-head {
   gap: 6px;
   white-space: normal;
 }

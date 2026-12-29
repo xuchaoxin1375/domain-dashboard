@@ -1,5 +1,5 @@
 import { LIST_PAGE_SIZE_OPTIONS, type WhoisBatchItem } from "@domain-dashboard/shared";
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSettings } from "../api/queries.js";
 import { downloadFilterCountsCsv, type FilterCountsExportPayload } from "../lib/filter-export.js";
 import {
@@ -41,7 +41,7 @@ import { DisplayPanel } from "./DisplayPanel.js";
 import { useToast } from "./ToastProvider.js";
 import { type ColumnFilterOption, ColumnFilterPopover } from "./table/ColumnFilterPopover.js";
 import { type FilterGroupTab, FilterGroupTabsPanel } from "./table/FilterGroupTabsPanel.js";
-import { SelectionScopeMenu } from "./table/SelectionScopeMenu.js";
+import { SelectionScopeMenu, SelectionScopeTrigger } from "./table/SelectionScopeMenu.js";
 import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
 import { TableScrollbar } from "./table/TableScrollbar.js";
@@ -100,6 +100,8 @@ export function WhoisResultPanel({
   const [pageSizeOverride, setPageSizeOverride] = useState<number | null>(null);
   const [selectedDomains, setSelectedDomains] = useState<Set<string>>(() => new Set());
   const [displayOpen, setDisplayOpen] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const scopeMenuId = useId();
   const [columnFilter, setColumnFilter] = useState<WhoisColumnFilterKey | null>(null);
   const [fallbackFilterOpen, setFallbackFilterOpen] = useState(false);
   const filterAnchorsRef = useRef<Record<WhoisColumnFilterKey, HTMLButtonElement | null>>({
@@ -107,6 +109,7 @@ export function WhoisResultPanel({
     source: null,
   });
   const fallbackFilterTriggerRef = useRef<HTMLButtonElement>(null);
+  const scopeTriggerRef = useRef<HTMLButtonElement>(null);
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLElement>(null);
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
@@ -122,6 +125,7 @@ export function WhoisResultPanel({
     setPageSizeOverride(null);
     setSelectedDomains(new Set());
     setDisplayOpen(false);
+    setScopeOpen(false);
     setColumnFilter(null);
     setFallbackFilterOpen(false);
   }, [jobKey]);
@@ -314,6 +318,7 @@ export function WhoisResultPanel({
     setColumnFilter((current) => (current === key ? null : key));
     setFallbackFilterOpen(false);
     setDisplayOpen(false);
+    setScopeOpen(false);
   }
 
   function closeFallbackFilter(reason?: "outside" | "escape") {
@@ -326,6 +331,18 @@ export function WhoisResultPanel({
   function toggleFallbackFilter() {
     setFallbackFilterOpen((value) => !value);
     setColumnFilter(null);
+    setDisplayOpen(false);
+    setScopeOpen(false);
+  }
+
+  function toggleSelectionScope() {
+    if (scopeOpen) {
+      setScopeOpen(false);
+      return;
+    }
+    setScopeOpen(true);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
     setDisplayOpen(false);
   }
 
@@ -413,21 +430,6 @@ export function WhoisResultPanel({
     }
   }
 
-  const quickSelectDisabled = actionPending || filteredItems.length === 0;
-  const quickSelectLabel =
-    filteredItems.length === 0
-      ? "选择当前筛选结果（0）"
-      : allFilteredSelected
-        ? `取消当前筛选已选（${filteredItems.length}）`
-        : `全选当前筛选结果（${filteredItems.length}）`;
-  const quickSelectTitle = actionPending
-    ? "正在处理所选结果"
-    : filteredItems.length === 0
-      ? "当前筛选没有可选择的域名"
-      : allFilteredSelected
-        ? `取消当前筛选内的 ${filteredItems.length} 个已选域名，筛选外已选保持不变`
-        : `全选当前筛选出的全部 ${filteredItems.length} 个结果（跨页），筛选外已选保持不变`;
-
   const resultCountText = filtersActive
     ? `共 ${items.length} 条，当前筛选 ${filteredItems.length} 条`
     : `共 ${items.length} 条`;
@@ -475,22 +477,6 @@ export function WhoisResultPanel({
       <div className="bulk-bar" role="status">
         <span className="bulk-count">{bulkCountText}</span>
         <div className="bulk-actions">
-          <SelectionScopeMenu
-            selectedCount={selectedCount}
-            filteredCount={filteredItems.length}
-            selectedInFilter={selectedInFilter}
-            selectedOutside={selectedOutside}
-            allFilteredSelected={allFilteredSelected}
-            pageCount={pageDomains.length}
-            busy={actionPending}
-            busyReason="正在处理所选结果"
-            pageEmptyReason="当前页没有可选择的域名"
-            filteredEmptyReason="当前筛选没有可选择的域名"
-            onToggleFiltered={toggleFilteredSelection}
-            onInvertPage={invertPageSelection}
-            onInvertFiltered={invertFilteredSelection}
-            onSelectOnlyFiltered={selectOnlyFiltered}
-          />
           <button
             className="btn btn-secondary btn-sm"
             type="button"
@@ -605,16 +591,14 @@ export function WhoisResultPanel({
           ) : null}
           <span className="field-help">{resultCountText}</span>
           <div className="toolbar-spacer" />
-          <button
+          <SelectionScopeTrigger
+            buttonRef={scopeTriggerRef}
+            open={scopeOpen}
+            controlsId={scopeMenuId}
             className="btn btn-secondary"
-            type="button"
-            disabled={quickSelectDisabled}
-            title={quickSelectTitle}
-            onClick={toggleFilteredSelection}
-          >
-            <Icon name={allFilteredSelected ? "checkSquare" : "square"} size={15} />{" "}
-            {quickSelectLabel}
-          </button>
+            iconSize={15}
+            onClick={toggleSelectionScope}
+          />
           <button
             ref={displayTriggerRef}
             className="btn btn-secondary"
@@ -625,6 +609,7 @@ export function WhoisResultPanel({
               setDisplayOpen((value) => !value);
               setColumnFilter(null);
               setFallbackFilterOpen(false);
+              setScopeOpen(false);
             }}
           >
             <Icon name="columns" size={15} /> 显示选项
@@ -704,6 +689,26 @@ export function WhoisResultPanel({
             onClose={() => setDisplayOpen(false)}
           />
         ) : null}
+        <SelectionScopeMenu
+          id={scopeMenuId}
+          open={scopeOpen}
+          anchorRef={scopeTriggerRef}
+          onOpenChange={setScopeOpen}
+          selectedCount={selectedCount}
+          filteredCount={filteredItems.length}
+          selectedInFilter={selectedInFilter}
+          selectedOutside={selectedOutside}
+          allFilteredSelected={allFilteredSelected}
+          pageCount={pageDomains.length}
+          busy={actionPending}
+          busyReason="正在处理所选结果"
+          pageEmptyReason="当前页没有可选择的域名"
+          filteredEmptyReason="当前筛选没有可选择的域名"
+          onToggleFiltered={toggleFilteredSelection}
+          onInvertPage={invertPageSelection}
+          onInvertFiltered={invertFilteredSelection}
+          onSelectOnlyFiltered={selectOnlyFiltered}
+        />
       </div>
 
       <WhoisResultTable

@@ -1,6 +1,6 @@
 # 注册局查询结果表规范升级设计
 
-- 状态：Accepted(2026-12-27 用户确认，作为实现约束；同日按用户纠正修订：筛选采用项目 Excel 轻量版列头值筛规范，取消工具栏状态/来源常驻下拉，并同步用户要求的 skills 反平铺/空间控制指导；2026-12-29 选择作用域按 [SPEC-0056](../specs/0056-table-selection-scope.md) 修订：工具栏按钮改为“全选当前筛选结果（M）/取消当前筛选已选（M）”切换并保留筛选外已选，批量条使用共享“选择范围”菜单（反选本页/反选当前筛选结果/仅选当前筛选结果），表头与批量条摘要文案同步)
+- 状态：Accepted(2026-12-27 用户确认，作为实现约束；同日按用户纠正修订：筛选采用项目 Excel 轻量版列头值筛规范，取消工具栏状态/来源常驻下拉，并同步用户要求的 skills 反平铺/空间控制指导；2026-12-29 选择作用域按 [SPEC-0056](../specs/0056-table-selection-scope.md) 修订：工具栏以共享“选择范围”菜单入口提供全选/取消当前筛选结果、反选本页、反选当前筛选结果与仅选当前筛选结果（存在筛选外已选时），未选中也可主动打开，批量条不再放置选择范围入口，表头与批量条摘要文案同步)
 - 日期：2026-12-27
 - 关联：[SPEC-0047](../specs/0047-whois-result-table-standards.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[表格筛选与批量操作差距清单与方案](table-filter-bulk-gap-inventory.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[API 契约](api-contract.md)、[表格分页与底部批量条停靠设计](table-pagination-bottom-dock.md)、[表格吸底横向滚动条设计](table-sticky-horizontal-scrollbar.md)
 
@@ -20,7 +20,7 @@
 | --- | --- |
 | 参考实现 | [`WhoisResultTable.tsx`](../../apps/web/src/components/WhoisResultTable.tsx) 与页面 [`WhoisToolPage.tsx`](../../apps/web/src/pages/WhoisToolPage.tsx)、[`WhoisHistoryPanel.tsx`](../../apps/web/src/components/WhoisHistoryPanel.tsx) 的既有结果表/详情；Excel 列头值筛复用 [`ColumnFilterPopover.tsx`](../../apps/web/src/components/table/ColumnFilterPopover.tsx)、[`FilterOptionList.tsx`](../../apps/web/src/components/table/FilterOptionList.tsx)、[`FilterOptionRow.tsx`](../../apps/web/src/components/table/FilterOptionRow.tsx)、[`FilterPopoverFooter.tsx`](../../apps/web/src/components/table/FilterPopoverFooter.tsx)、[`FilterGroupTabsPanel.tsx`](../../apps/web/src/components/table/FilterGroupTabsPanel.tsx) 与 [`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx)、[`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 的列头接线、`filterAnchorsRef`/`activeFilterAnchorRef`、chips 与计数导出写法；[`WhoisHistoryTable.tsx`](../../apps/web/src/components/WhoisHistoryTable.tsx) 的 44px `.col-check` 选择列与分页表尾接线；[`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx)、[`DomainsPage.tsx`](../../apps/web/src/pages/DomainsPage.tsx) 的卡内批量条停靠与 `TableFooter`/`TableScrollbar`/`useStickyFooterHeight` 接线；[`NameserverBatchPage.tsx`](../../apps/web/src/pages/NameserverBatchPage.tsx) 的本地分页与 `TableFooter` 范围统计；[`SyncScopeDialog.tsx`](../../apps/web/src/components/SyncScopeDialog.tsx) 的默认每页条数跟随设置与筛选后一步选择当前结果路径 |
 | 复用原语 | `.data-table`、`table-layout: fixed`、`ResizableColgroup`、`ColumnResizer`、`FillerHeaderCell`/`FillerBodyCell`、`useColumnOrderDrag`（忽略 `.th-filter`）、`DisplayPanel` + `useWhoisResultTablePrefs`、`TableFooter`、`TablePagination`、`TableScrollbar`、`useStickyFooterHeight`、`.col-check`/`.page-check`/`.row-check`、`.bulk-bar`/`.bulk-count`/`.bulk-actions`、`.table-card .bulk-bar`、`.search-field`/`.search-clear`、`.toolbar-card`/`.toolbar`/`.toolbar-count`、`.th-head`/`.th-filter`/`.th-label`、`.chips-row`/`.chip`/`Chip`、`ColumnFilterPopover`、`FilterOptionList`、`FilterOptionRow`、`FilterPopoverFooter`、`FilterExportMenu`、`FilterGroupTabsPanel`、`FilterBottomSheet`、`AnchoredPopover`、`useMediaQuery`、`toggleOrderedFilterValue`/`normalizeOrderedFilterValues`/`summarizeFilterValues`、`downloadFilterCountsCsv`/`FilterCountsExportPayload`、`.import-empty`、`.import-cell-text`、`.domain-open`/`.domain-name`、`WhoisStatusBadge`、`Icon`、`Dialog`、`ToastProvider`、`resolveDefaultListPageSize`/`parseListPageSize`/`LIST_PAGE_SIZE_OPTIONS` |
-| 新增共享/抽取 | 前端纯函数与作用域辅助 `apps/web/src/lib/whois-result.ts`（多选列筛选、状态/来源面计数、分页切片/夹取、已选内/外统计、可重试所选筛选）；共用结果面板 `apps/web/src/components/WhoisResultPanel.tsx`（工具栏搜索/窄屏列筛选触发/显示选项/快捷选择 + `WhoisResultTable` + 列头漏斗接线 + 卡内批量条 + `TableFooter`/`TableScrollbar` + chips/清除 + 空态），供批量任务与历史详情共同使用；`FilterCountsExportSource` 增加 `"whois"` 复用共享计数导出；`WHOIS_RESULT_COLUMNS` 状态/来源列宽调整为容纳 32px 漏斗（状态 112/104、来源 100/92，旧默认/最小 104/96、84/76）；服务端 `whoisJobCsv` 可选域名子集过滤与 `WhoisJobManager.retry(id, domains?)` 可选子集；共享 schema `whoisJobRetryRequestSchema`、`whoisExportQuerySchema` |
+| 新增共享/抽取 | 前端纯函数与作用域辅助 `apps/web/src/lib/whois-result.ts`（多选列筛选、状态/来源面计数、分页切片/夹取、已选内/外统计、可重试所选筛选）；共用结果面板 `apps/web/src/components/WhoisResultPanel.tsx`（工具栏搜索/窄屏列筛选触发/计数/共享“选择范围”菜单入口/显示选项 + `WhoisResultTable` + 列头漏斗接线 + 卡内批量条 + `TableFooter`/`TableScrollbar` + chips/清除 + 空态），供批量任务与历史详情共同使用；`FilterCountsExportSource` 增加 `"whois"` 复用共享计数导出；`WHOIS_RESULT_COLUMNS` 状态/来源列宽调整为容纳 32px 漏斗（状态 112/104、来源 100/92，旧默认/最小 104/96、84/76）；服务端 `whoisJobCsv` 可选域名子集过滤与 `WhoisJobManager.retry(id, domains?)` 可选子集；共享 schema `whoisJobRetryRequestSchema`、`whoisExportQuerySchema` |
 | 与参考实现的差异 | 结果表原有列显隐/顺序/列宽与行详情保持不变；新增 44px 粘左选择列但无粘右操作列（行点击与域名按钮打开详情）；筛选采用 Excel 轻量版列头值筛（状态/来源漏斗 + 共享锚定气泡/窄屏底部抽屉 + chips），不含 Cloudflare 条件层/双入口/URL 同步；本表不支持排序，因此列头气泡不显示排序条与排序选项，选项排序仍提供“原序/名称/计数”；本地模型分页而非服务端分页；批量条新增在结果卡内、停靠共享吸底表尾上方；历史详情复用同一面板但不提供重试动作，导出支持所选子集；不新增任何 `.xxx-table`、近似筛选弹窗或一次性表格 CSS |
 
 ## 数据与交互规格
@@ -33,7 +33,7 @@
 
 ### 筛选与查找（Excel 轻量版，禁止平铺）
 
-- 工具栏常驻只保留：搜索框、窄屏（≤800px）单一“列筛选”触发按钮（带已选值总数徽标）、计数说明、选择快捷按钮与显示选项按钮；**不再渲染状态/来源等常驻下拉或字段条**。快捷选择与显示选项的行为同既有设计。
+- 工具栏常驻只保留：搜索框、窄屏（≤800px）单一“列筛选”触发按钮（带已选值总数徽标）、计数说明、共享“选择范围”菜单入口与显示选项按钮；**不再渲染状态/来源等常驻下拉或字段条**。选择范围菜单与显示选项的行为同既有设计（未选中时也可打开选择范围菜单）。
   - 搜索框：`type="search"` + 搜索图标 + 清空按钮（`aria-label="清除搜索"`），占位“搜索域名或注册商”；匹配 `domain` 与 `registrar`（大小写不敏感）；输入法组合期间不更新生效筛选，`compositionend` 后一次更新；清空恢复搜索为空并回第 1 页。
   - 计数说明：未筛选 `共 N 条`；有筛选 `共 N 条，当前筛选 M 条`（N=任务总数，M=筛选结果总数），与表尾范围统计一致；另设 `sr-only role=status aria-live=polite` 播报已应用筛选与结果数。
 - 列头漏斗与共享气泡/抽屉：
@@ -61,22 +61,21 @@
 - 表头 checkbox（`.page-check`）：仅管理当前页 `pageItems`；全部当前页已选则 checked，部分已选则 `indeterminate`，文案/可访问名含“本页”与当前页数量（`选择本页全部 N 个结果`/`取消本页已选 N 个结果`）；无当前页行时禁用。
 - 行 checkbox（`.row-check`，位于 `.col-check` 粘左单元格）：点击阻止行点击；`aria-label="选择结果 <domain>"`；行选中态使用既有 `.is-selected`。
 - 选择列粘左 44px 背景不透明并跟随 hover/selected（共享 `.col-check` 规则），`ResizableColgroup leadingWidth={44}`，`min-width = tableMinWidth(columns, widths, 44)`。
-- 快捷选择按钮（工具栏，靠近计数/显示选项，按 SPEC-0056 修订）：
-  - 作为“全选当前筛选结果（M）/取消当前筛选已选（M）”切换动作：未全选当前筛选结果时点击加入全部当前筛选结果域名（跨页）并保留筛选外已选；已全选时点击移除当前筛选结果内已选并保留筛选外已选；M=0、加载/失败或操作进行中禁用并说明原因。
-  - 替换式“仅选当前筛选结果（M）”不在工具栏内隐式执行，改由批量条“选择范围”菜单在存在筛选外已选（Z>0）时提供，点击替换已选为当前筛选结果并移除筛选外已选，说明与 `title` 明示范围，一步收窄作用域。
-- 批量条（仅 `selectedDomains.size > 0` 时渲染在 `.table-card` 内、`.table-footer` 之前，使用 `.bulk-bar` 共享卡内 sticky 样式，停靠在吸底表尾上方 12px）：
+- 选择范围入口（工具栏，靠近计数/显示选项，按 SPEC-0056 验收后调整）：
+  - 工具栏以共享 `SelectionScopeTrigger`“选择范围”按钮替换原直接切换按钮，锚定展开共享 `SelectionScopeMenu`（portal、`role="menu"`）；未选中条目也可主动打开，菜单项包含“全选当前筛选结果（M）/取消当前筛选已选（M）”切换（未全选时加入全部当前筛选结果域名并保留筛选外已选，已全选时移除当前筛选结果内已选并保留筛选外已选）、反选本页（N）、反选当前筛选结果（M），存在筛选外已选（Z>0）时提供“仅选当前筛选结果（M）”替换已选为当前筛选结果并移除筛选外已选；M=0、操作进行中或列表不可用时菜单内动作禁用并显示可读原因；Esc/动作后回焦触发按钮，窄屏沿用工具栏换行。
+  - 批量条（仅 `selectedDomains.size > 0` 时渲染在 `.table-card` 内、`.table-footer` 之前，使用 `.bulk-bar` 共享卡内 sticky 样式，停靠在吸底表尾上方 12px）：
   - `role="status"`，`.bulk-count` 显示：无筛选外已选且未启用筛选时 `已选 X 条`；否则 `已选 X 条（当前筛选内 A 条 · 筛选外 B 条）`；批量任务视图追加 `，可重试 N 条`（N=已选中状态为 `failed`/`timeout` 的数量，说明仅失败/超时可重试）。
-  - 操作区使用共享 `SelectionScopeMenu`“选择范围”菜单（含全选/取消当前筛选结果、反选本页（N）、反选当前筛选结果（M），Z>0 时含仅选当前筛选结果（M）；当前页为空、当前筛选为空或操作进行中禁用并说明原因）与“清除选择”；批量任务视图主按钮“重试所选（N）”（`title` 在 N=0 时说明“所选记录中没有失败或超时项”；运行中/重试中禁用并说明原因），次按钮“导出所选 CSV（X）”；历史详情仅“导出所选 CSV（X）”主按钮。导出按钮在任务运行中/导出中禁用并说明原因。
-  - 动作作用域为全部已选集合（跨筛选）；可见摘要同时给出筛选内/外数量，用户可通过“仅选当前筛选结果（M）”一步收窄；结果为空但仍有已选时批量条仍可清除/导出（导出/重试仍作用于已选集合）。
+  - 操作区放置“清除选择”与批量动作（不再放置“选择范围”菜单）；批量任务视图主按钮“重试所选（N）”（`title` 在 N=0 时说明“所选记录中没有失败或超时项”；运行中/重试中禁用并说明原因），次按钮“导出所选 CSV（X）”；历史详情仅“导出所选 CSV（X）”主按钮。导出按钮在任务运行中/导出中禁用并说明原因。
+  - 动作作用域为全部已选集合（跨筛选）；可见摘要同时给出筛选内/外数量，用户可通过工具栏“选择范围”菜单的“仅选当前筛选结果（M）”一步收窄；结果为空但仍有已选时批量条仍可清除/导出（导出/重试仍作用于已选集合）。
 - 作用域矩阵：
 
 | 用户动作 | 可见结果 | 选择/动作范围 | 摘要与按钮 | 实际请求/结果 |
 | --- | --- | --- | --- | --- |
 | 输入搜索/列头勾选/清除状态或来源 | 仅缩小可见列表并回第 1 页 | 不改变已选；筛选外已选保留 | 计数显示总数/筛选数；chips 与字段漏斗激活态同步；批量条显示筛选内/外数量 | 无请求（本地过滤，即时生效） |
 | 勾选当前页表头 checkbox | 当前页可见行 | 仅当前页行加入/移出已选 | 行 checkbox、批量条计数同步；半选为 indeterminate | 无请求，仅本地状态 |
-| 点击“选择范围”菜单的“反选本页（N）” | 当前筛选页 | 仅切换当前页可选项；其他页与筛选外已选保留 | 菜单显示当前页可选数；批量条计数与筛选内/外摘要同步；整页取消且无页外已选时批量条收起 | 无请求，仅本地状态 |
-| 点击工具栏“全选当前筛选结果（M）/取消当前筛选已选（M）”或菜单的“反选当前筛选结果（M）” | 当前筛选全部结果（跨页） | 全选加入 F、取消移除 F、反选对 F 逐一取反；筛选外已选保留 | 批量条摘要显示筛选内/外数量，标签随全选状态切换 | 后续动作请求/导出仅包含该集合 |
-| 点击菜单“仅选当前筛选结果（M）”（Z>0 时显示） | 当前筛选全部结果（跨页） | 替换已选为当前筛选全部结果，移除筛选外已选 | 批量条摘要显示筛选内 M、筛选外 0 | 后续动作请求/导出仅包含该集合 |
+| 点击工具栏“选择范围”菜单的“反选本页（N）” | 当前筛选页 | 仅切换当前页可选项；其他页与筛选外已选保留 | 菜单显示当前页可选数；批量条计数与筛选内/外摘要同步；整页取消且无页外已选时批量条收起 | 无请求，仅本地状态 |
+| 点击工具栏“选择范围”菜单的“全选当前筛选结果（M）/取消当前筛选已选（M）”或“反选当前筛选结果（M）” | 当前筛选全部结果（跨页） | 全选加入 F、取消移除 F、反选对 F 逐一取反；筛选外已选保留 | 菜单与批量条摘要显示筛选内/外数量，标签随全选状态切换 | 后续动作请求/导出仅包含该集合 |
+| 点击工具栏“选择范围”菜单的“仅选当前筛选结果（M）”（Z>0 时显示） | 当前筛选全部结果（跨页） | 替换已选为当前筛选全部结果，移除筛选外已选 | 批量条摘要显示筛选内 M、筛选外 0 | 后续动作请求/导出仅包含该集合 |
 | 点击“导出所选 CSV（X）” | 当前筛选/页 | 全部已选域名 | 按钮与 toast 显示所选数量 | 两种任务导出接口带重复 `domain` 参数；CSV 数据行恰为已选域名（任务原顺序） |
 | 点击“重试所选（N）” | 当前筛选/页 | 已选中且状态为 `failed`/`timeout` 的域名 | 按钮显示 N；N=0 禁用并说明 | `POST /whois/jobs/:id/retry` 请求体 `{ domains: [...] }` 恰为该集合；成功清空选择并刷新 |
 | 点击“导出全部 CSV” | 全部结果 | 整任务全部域名 | 按钮文案明确“导出全部 CSV”，禁用时说明运行中原因 | 原导出接口无 `domain` 参数，保持导出全部与既有文件 |
@@ -108,7 +107,7 @@
 
 - `apps/web/src/lib/whois-result.ts`：纯函数（无 React）：多选筛选模型 `{ query, statuses[], sources[] }`、固定选项顺序、`filterWhoisResultItems`、`countWhoisResultStatuses`、`countWhoisResultSources`、`isWhoisResultFiltered`/`hasWhoisColumnFilters`、`paginateWhoisResultItems`、`countSelectedWhoisInFilter`、`retryableWhoisSelectedDomains`、`selectedWhoisDomainsInTaskOrder`；供结果面板与单测使用。
 - `apps/web/src/components/WhoisResultTable.tsx`：保持纯表格呈现与既有 `whoisRowMessage`；增加选择 props、`scrollRef`、`cardStyle`、`bulkBar`、`footer`、`emptyState`、`label` 及列头筛选 props（`activeColumnFilter`、`columnFilterCounts`、`onToggleColumnFilter`、`onFilterButtonRef`）；状态/来源表头渲染 `.th-head` + `.th-filter`（图标 `filter`），其余列沿用 `.th-label`；表卡内顺序固定为 `.table-scroll` → `bulkBar`（可选）→ `footer`（空态时为 `emptyState` → `bulkBar`）；保持 `.data-table`、共享列宽/顺序/拖拽/填充列/单元格模板。
-- `apps/web/src/components/WhoisResultPanel.tsx`：props 包含 `jobKey`、`items`、`prefs`、`activeDomain`、`onOpen`、`onRetrySelected?`、`onExportSelected`、`retrying`/`exporting`/`running`、`label`；内部管理 `filters`（query/statuses/sources）、查询输入草稿与 composition、列头筛选当前字段/锚点 ref、窄屏分组抽屉、分页与每页、已选集合、`useSettings` 默认每页条数、显示选项；渲染工具栏（搜索/窄屏列筛选/计数/快捷选择/显示选项）、chips 与清除、可访问播报、`ColumnFilterPopover`/`FilterGroupTabsPanel`、表格（含列头漏斗 props）、空态、卡内批量条与共享 `TableFooter`/`TableScrollbar`/`TablePagination`；计数导出用 `downloadFilterCountsCsv` + toast，筛选结果导出复用 `onExportSelected`。批量查询与历史详情只传自己的导出/重试回调与标签，不复制筛选/选择/分页逻辑。
+- `apps/web/src/components/WhoisResultPanel.tsx`：props 包含 `jobKey`、`items`、`prefs`、`activeDomain`、`onOpen`、`onRetrySelected?`、`onExportSelected`、`retrying`/`exporting`/`running`、`label`；内部管理 `filters`（query/statuses/sources）、查询输入草稿与 composition、列头筛选当前字段/锚点 ref、窄屏分组抽屉、分页与每页、已选集合、`useSettings` 默认每页条数、显示选项、选择范围菜单开合；渲染工具栏（搜索/窄屏列筛选/计数/共享“选择范围”菜单入口/显示选项）、chips 与清除、可访问播报、`ColumnFilterPopover`/`FilterGroupTabsPanel`、表格（含列头漏斗 props）、空态、卡内批量条与共享 `TableFooter`/`TableScrollbar`/`TablePagination`；计数导出用 `downloadFilterCountsCsv` + toast，筛选结果导出复用 `onExportSelected`。批量查询与历史详情只传自己的导出/重试回调与标签，不复制筛选/选择/分页逻辑。
 - 样式：只复用共享 class 与既有变量；不新增一次性表格/筛选样式；`WhoisResultPanel` 外层仅用 `display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0` 防止宽表把 grid 项撑出页面；空态 `.import-empty` 在卡片内仅去掉重复边框（最小内联）；无需其他 CSS。
 
 ## 机制图
@@ -125,7 +124,7 @@ flowchart TB
   D --> E["WhoisResultTable 当前页<br/>44px 粘左选择列 + 共享列宽/顺序"]
   D --> F["TableFooter<br/>范围统计 + 每页 + TablePagination<br/>TableScrollbar 代理横滚"]
   E --> G["选择状态 Set&lt;domain&gt;<br/>当前页表头三态 / 行勾选 / 跨页保留"]
-  C --> H["快捷按钮：选择/仅选当前筛选结果（M）<br/>一步替换已选为当前筛选全部结果"]
+  C --> H["工具栏“选择范围”菜单<br/>全选/取消/反选/仅选当前筛选结果（M）"]
   H --> G
   G --> I["卡内 .bulk-bar（表尾上方）<br/>已选 X（筛选内 A / 筛选外 B / 可重试 N）"]
   I --> J["导出所选 CSV（X）"]
@@ -146,8 +145,8 @@ sequenceDiagram
   participant API as Whois API
   U->>P: 状态列头漏斗打开值筛气泡，勾选“查询失败”（跨多页）
   P->>P: 本地过滤并回第 1 页；已选保留
-  U->>P: 点击“选择当前筛选结果（M）”
-  P->>P: selected = 当前筛选全部域名（跨页，替换旧选择）
+  U->>P: 打开工具栏“选择范围”菜单并点击“全选当前筛选结果（M）”
+  P->>P: selected = selected ∪ 当前筛选全部域名（跨页；Z>0 时菜单另提供“仅选当前筛选结果（M）”）
   P->>T: 行 checkbox 与当前页表头三态同步
   P-->>U: 批量条显示“已选 M 条（当前筛选内 M、筛选外 0），可重试 N 条”
   alt 重试所选
@@ -182,7 +181,7 @@ sequenceDiagram
   - `pnpm openapi:generate` 与 `pnpm check`、`pnpm build`（含首屏预算）。
 - 实际入口走查（1280 及更宽视口，保持服务运行模式不变）：
   - 批量任务与历史详情分别验证分页、每页切换默认值、范围统计、吸底表尾、代理横滚条与同步、表尾不遮最后一行、卡内批量条停靠表尾上方。
-  - Excel 轻量版筛选：工具栏只有搜索框/窄屏列筛选/计数/快捷选择/显示选项，无状态/来源常驻下拉；状态/来源列头漏斗与文案/列宽把手重叠 0；气泡固定 320×380、宽度拖动/键盘/持久化、搜索+原序/名称/计数排序、全选/反选/重复项/唯一项/说明、行悬停/键盘“仅看此项”、清除保持打开、完成/Esc/点外回焦与不回滚；分面计数排除当前字段；chips/清除全部/空态清除一致；导出计数 CSV 与导出筛选结果（请求 range 与摘要一致）；窄屏真实视口底部抽屉（状态/来源页签、44px 行、左滑与 Tab 等价入口、关闭回焦）；隐藏列保留筛选与 chips；筛选变化回第 1 页且已选保留。
+  - Excel 轻量版筛选：工具栏只有搜索框/窄屏列筛选/计数/选择范围菜单/显示选项，无状态/来源常驻下拉；状态/来源列头漏斗与文案/列宽把手重叠 0；气泡固定 320×380、宽度拖动/键盘/持久化、搜索+原序/名称/计数排序、全选/反选/重复项/唯一项/说明、行悬停/键盘“仅看此项”、清除保持打开、完成/Esc/点外回焦与不回滚；分面计数排除当前字段；chips/清除全部/空态清除一致；导出计数 CSV 与导出筛选结果（请求 range 与摘要一致）；窄屏真实视口底部抽屉（状态/来源页签、44px 行、左滑与 Tab 等价入口、关闭回焦）；隐藏列保留筛选与 chips；筛选变化回第 1 页且已选保留。
   - 自然路径：筛选失败项跨页 → 一步选择当前筛选结果 → 批量条筛选内/外计数与可重试数 → 重试所选请求体/导出所选查询参数/CSV 行集合与摘要一致；另验证选择含筛选外项时数量显示与一步收窄；清除选择与运行中禁用原因。
   - 列宽默认/最小宽度与 `<th>` 渲染、表头文案与列宽把手重叠 0、单元格子元素越界 0、长值 `title`、拖拽/键盘/恢复/刷新持久化；行详情抽屉正常；控制台与服务端日志无新增异常。
 - 证据产物放仓库外证据目录，RTM 记录实际命令退出码、量测值与截图查看结论；未执行项如实标记。
