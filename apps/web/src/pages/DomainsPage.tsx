@@ -2086,6 +2086,7 @@ export function DomainsPage() {
               open={moreOpen}
               onOpenChange={setMoreOpen}
               showTrigger={domainMorePlan.showMore}
+              narrow={isNarrow}
               triggerRef={moreTriggerRef}
               triggerBadge={activeToolbarFilterCount}
               label={

@@ -2,7 +2,8 @@
 
 - 状态：Implemented（2026-12-27 已实现并完成自动化、构建与 8765 实际入口走查；2026-12-29 按 SPEC-0056 验收后调整，中/宽档行内增加“选择范围”菜单并替代原宽档表格直接筛选切换按钮，紧凑/窄屏经“更多操作”打开同一菜单）
 - 日期：2026-12-27
-- 关联：[SPEC-0051](../specs/0051-account-list-card-view.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[域名列表视图切换设计](domain-view-switch.md)、[域名卡片显示模式设计](domain-card-display-mode.md)、[域名列表工具栏自适应露出常用操作设计](domain-toolbar-adaptive.md)
+- 关联：[SPEC-0051](../specs/0051-account-list-card-view.md)、[SPEC-0057](../specs/0057-toolbar-more-popover.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[域名列表视图切换设计](domain-view-switch.md)、[域名卡片显示模式设计](domain-card-display-mode.md)、[域名列表工具栏自适应露出常用操作设计](domain-toolbar-adaptive.md)
+> 2026-12-29 按 [SPEC-0057](../specs/0057-toolbar-more-popover.md) 更新：`ToolbarMoreSheet` 在桌面 >800px 改为 360px 锚定气泡（悬停约 120ms 展开/移出约 200ms 收起、点击切换、Esc/关闭/选择回焦“更多”），≤800px 仍为 `FilterBottomSheet` 全宽底部抽屉；工具栏分档、`planToolbarOverflow`、动作项/分区与交接目标面板语义不变，下文桌面语境的“更多操作弹窗”按锚定气泡理解。
 
 ### 目标与非目标
 

@@ -1682,6 +1682,7 @@ export function AccountsPage() {
               open={moreOpen}
               onOpenChange={setMoreOpen}
               showTrigger={accountMorePlan.showMore}
+              narrow={isNarrow}
               triggerRef={moreTriggerRef}
               triggerBadge={toolbarFilterCount}
               label={

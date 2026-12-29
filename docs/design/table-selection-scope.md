@@ -2,7 +2,8 @@
 
 - 状态：Implemented（2026-12-29 用户验收通过；用户确认显式作用域 + 跨页动作、精确选择与两个只读接口，并反馈移除域名导出已选 1,000 条人工上限；验收后按用户反馈将“选择范围”入口从批量条移到工具栏/更多操作，未选中条目也可主动打开，不保存默认偏好；调整已验收并提交同步；验收后选择范围菜单补充结果说明及第 4 项“全部反选（M-Y）”的调整已通过用户验收并提交同步）
 - 日期：2026-12-29
-- 关联：[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[SPEC-0056](../specs/0056-table-selection-scope.md)
+- 关联：[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[SPEC-0056](../specs/0056-table-selection-scope.md)、[SPEC-0057](../specs/0057-toolbar-more-popover.md)
+> 2026-12-29 后续：共享“更多操作”在桌面 >800px 改为 360px 锚定气泡（悬停约 120ms 展开/移出约 200ms 收起、点击切换），≤800px 仍为底部抽屉（见 [SPEC-0057](../specs/0057-toolbar-more-popover.md)）；选择作用域、菜单项/计数/说明与交接目标语义不变，下文“更多操作弹窗”在桌面语境按锚定气泡理解。
 
 ### 背景与问题
 

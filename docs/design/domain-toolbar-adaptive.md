@@ -4,6 +4,7 @@
 - 日期：2026-12-27
 - 关联：[SPEC-0050](../specs/0050-domain-toolbar-adaptive.md)、[SPEC-0048](0048-domain-view-switch.md)、[域名列表视图切换设计](domain-view-switch.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)
 > 原语迁移说明（2026-12-27 后续）：`useToolbarTier(ref, thresholds?)` 支持阈值覆盖（域名默认 `740/920` 不变），`DomainCardListOptions`/`DomainCardMorePanel` 改为共享 `CardListOptions`/`CardDetailPanel` 薄封装；域名行为与验收不变，账号页复用见 [SPEC-0051](../specs/0051-account-list-card-view.md)。
+> 2026-12-29 按 [SPEC-0057](../specs/0057-toolbar-more-popover.md) 更新：`ToolbarMoreSheet` 在桌面 >800px 改为 360px 锚定气泡（`AnchoredPopover` portal，悬停约 120ms 展开/移出约 200ms 收起、点击切换、Esc/关闭/选择回焦“更多”，点外与失焦关闭不抢焦点），≤800px 仍为 `FilterBottomSheet` 全宽底部抽屉；档位阈值、`planToolbarOverflow`、动作项与交接目标面板语义不变，下文中桌面语境的“更多操作弹窗”按锚定气泡理解。
 
 ### 目标与非目标
 

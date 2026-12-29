@@ -161,6 +161,7 @@ export function AnchoredPopover({
     "aria-label": labelledBy ? undefined : label,
     "aria-labelledby": labelledBy,
     "aria-describedby": ariaDescribedBy,
+    tabIndex: -1,
     onKeyDown,
     onPointerEnter,
     onPointerLeave,
@@ -172,5 +173,5 @@ export function AnchoredPopover({
       {content}
     </div>
   );
-  return portal ? createPortal(panel, document.body) : panel;
+  return portal && typeof document !== "undefined" ? createPortal(panel, document.body) : panel;
 }

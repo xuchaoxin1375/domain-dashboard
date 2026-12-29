@@ -1,7 +1,13 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ToolbarInlineAction, ToolbarMoreSheet } from "../src/components/table/ToolbarMoreSheet.js";
+import {
+  TOOLBAR_MORE_HOVER_CLOSE_DELAY_MS,
+  TOOLBAR_MORE_HOVER_OPEN_DELAY_MS,
+  TOOLBAR_MORE_PANEL_WIDTH,
+  ToolbarInlineAction,
+  ToolbarMoreSheet,
+} from "../src/components/table/ToolbarMoreSheet.js";
 import { ViewModeToggle } from "../src/components/table/ViewModeToggle.js";
 
 describe("ToolbarMoreSheet", () => {
@@ -28,12 +34,13 @@ describe("ToolbarMoreSheet", () => {
     expect(html).not.toContain("显示选项");
   });
 
-  it("renders an open native dialog sheet with summary, controls and action rows", () => {
+  it("renders an open native dialog sheet on narrow viewports with summary, controls and action rows", () => {
     const html = renderToStaticMarkup(
       createElement(
         ToolbarMoreSheet,
         {
           open: true,
+          narrow: true,
           onOpenChange: vi.fn(),
           title: "更多操作",
           summary: "共 12 个域名",
@@ -65,6 +72,7 @@ describe("ToolbarMoreSheet", () => {
     );
     expect(html).toContain('class="filter-sheet toolbar-sheet"');
     expect(html).toContain('data-state="open"');
+    expect(html).not.toContain("toolbar-more-panel");
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("关闭更多操作");
@@ -78,6 +86,68 @@ describe("ToolbarMoreSheet", () => {
     expect(html).toContain("列显隐、列顺序与列宽");
   });
 
+  it("renders an anchored popover on desktop with the same content template and no modal dialog", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        ToolbarMoreSheet,
+        {
+          open: true,
+          triggerRef: { current: null },
+          onOpenChange: vi.fn(),
+          title: "更多操作",
+          summary: "共 2,082 个域名",
+          items: [
+            {
+              id: "paste-domains",
+              label: "按清单勾选",
+              icon: "check",
+              description: "粘贴或导入域名清单，批量勾选",
+              onSelect: vi.fn(),
+            },
+            {
+              id: "select-filtered",
+              label: "全选当前筛选结果（2082）",
+              icon: "square",
+              description: "对当前筛选结果跨页生效，保留筛选外已选",
+              badge: 3,
+              onSelect: vi.fn(),
+            },
+          ],
+        },
+        createElement(ViewModeToggle, {
+          value: "card",
+          onChange: vi.fn(),
+          className: "toolbar-sheet-view-switch",
+        }),
+      ),
+    );
+    expect(html).toContain('class="popover-panel toolbar-more-panel"');
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain('class="popover-arrow"');
+    expect(html).toContain("aria-labelledby=");
+    expect(html).toContain("<h2 id=");
+    expect(html).toContain("更多操作");
+    expect(html).toContain("关闭更多操作");
+    expect(html).toContain("共 2,082 个域名");
+    expect(html).toContain("列表视图");
+    expect(html).toContain("toolbar-sheet-view-switch");
+    expect(html).toContain("按清单勾选");
+    expect(html).toContain("粘贴或导入域名清单，批量勾选");
+    expect(html).toContain("全选当前筛选结果（2082）");
+    expect(html).toContain("对当前筛选结果跨页生效，保留筛选外已选");
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain("aria-controls=");
+    expect(html).not.toContain("<dialog");
+    expect(html).not.toContain('class="filter-sheet toolbar-sheet"');
+  });
+
+  it("keeps the desktop popover hover timings and width contract explicit", () => {
+    expect(TOOLBAR_MORE_HOVER_OPEN_DELAY_MS).toBe(120);
+    expect(TOOLBAR_MORE_HOVER_CLOSE_DELAY_MS).toBe(200);
+    expect(TOOLBAR_MORE_PANEL_WIDTH).toBe(360);
+  });
+
   it("renders nothing when there are no actions, no sections and no open sheet", () => {
     const html = renderToStaticMarkup(
       createElement(ToolbarMoreSheet, {
@@ -89,10 +159,11 @@ describe("ToolbarMoreSheet", () => {
     expect(html).toBe("");
   });
 
-  it("can hide the trigger while keeping an open sheet mounted for its exit transition", () => {
+  it("can hide the trigger while keeping an open narrow sheet mounted for its exit transition", () => {
     const html = renderToStaticMarkup(
       createElement(ToolbarMoreSheet, {
         open: true,
+        narrow: true,
         showTrigger: false,
         onOpenChange: vi.fn(),
         items: [],
