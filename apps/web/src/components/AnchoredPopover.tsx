@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   clampPopoverWidth,
   clearPopoverWidth,
@@ -34,6 +35,7 @@ export function AnchoredPopover({
   labelledBy,
   ariaDescribedBy,
   role = "dialog",
+  portal = false,
   preferAbove,
   sidePlacement,
   onKeyDown,
@@ -54,7 +56,8 @@ export function AnchoredPopover({
   label: string;
   labelledBy?: string;
   ariaDescribedBy?: string;
-  role?: "dialog" | "menu";
+  role?: "dialog" | "menu" | "tooltip";
+  portal?: boolean;
   preferAbove?: boolean;
   sidePlacement?: "right" | "left";
   onKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
@@ -164,16 +167,10 @@ export function AnchoredPopover({
     onFocus,
     onBlur,
   };
-  if (role === "menu") {
-    return (
-      <div ref={panelRef} {...sharedProps} role="menu">
-        {content}
-      </div>
-    );
-  }
-  return (
-    <div ref={panelRef} {...sharedProps} role="dialog">
+  const panel = (
+    <div ref={panelRef} {...sharedProps} role={role}>
       {content}
     </div>
   );
+  return portal ? createPortal(panel, document.body) : panel;
 }

@@ -31,6 +31,7 @@ import { useWhoisResultTablePrefs } from "../lib/table-prefs.js";
 import { Dialog } from "./Dialog.js";
 import { EmptyState } from "./EmptyState.js";
 import { useToast } from "./ToastProvider.js";
+import { ActionLimitButton } from "./table/ActionLimitButton.js";
 import { SelectionScopeMenu } from "./table/SelectionScopeMenu.js";
 import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
@@ -407,7 +408,6 @@ export function WhoisHistoryPanel({
     summaryError,
     selectionError,
     selectionBusy ? "正在读取当前筛选结果…" : null,
-    deleteOverLimit ? deleteLimitReason : null,
   ].filter((part): part is string => Boolean(part));
 
   return (
@@ -666,15 +666,15 @@ export function WhoisHistoryPanel({
             >
               清除选择
             </button>
-            <button
+            <ActionLimitButton
               className="btn btn-primary btn-sm"
               type="button"
-              disabled={deleting || deleteOverLimit}
-              title={deleteOverLimit ? deleteLimitReason : undefined}
+              limitReason={deleteOverLimit ? deleteLimitReason : undefined}
+              disabled={deleting}
               onClick={requestBatchDelete}
             >
               <Icon name="trash" size={13} /> 删除所选（{selectedCount}）
-            </button>
+            </ActionLimitButton>
           </div>
         </div>
       ) : null}

@@ -48,6 +48,7 @@ import { SyncFreshnessControl } from "../components/SyncFreshnessControl.js";
 import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { useToast } from "../components/ToastProvider.js";
+import { ActionLimitButton } from "../components/table/ActionLimitButton.js";
 import { CardListOptions } from "../components/table/CardListOptions.js";
 import {
   type ColumnFilterOption,
@@ -499,7 +500,6 @@ export function AccountsPage() {
     hasFilters || selectionSummary.outside > 0
       ? `当前筛选内 ${selectionSummary.inFilter} 个 · 筛选外 ${selectionSummary.outside} 个`
       : null,
-    accountBatchOverLimit ? accountBatchLimitReason : null,
     bulkBusyReason || null,
   ].filter((part): part is string => Boolean(part));
   const bulkSyncDisabled =
@@ -1345,9 +1345,10 @@ export function AccountsPage() {
         </div>
         <div className="bulk-actions">
           <div className="split-btn">
-            <button
+            <ActionLimitButton
               className="btn btn-primary btn-sm split-btn-main"
               type="button"
+              limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
               title={
                 bulkSyncDisabled
                   ? bulkSyncDisabledReason || "当前不可刷新所选账号"
@@ -1357,11 +1358,12 @@ export function AccountsPage() {
               onClick={() => void refreshSelected()}
             >
               <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
-            </button>
-            <button
+            </ActionLimitButton>
+            <ActionLimitButton
               className="btn btn-secondary btn-sm split-btn-toggle"
               type="button"
               aria-label="强制刷新所选…"
+              limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
               title={
                 bulkSyncDisabled
                   ? bulkSyncDisabledReason || "当前不可强制刷新所选账号"
@@ -1371,11 +1373,12 @@ export function AccountsPage() {
               onClick={openForceConfirm}
             >
               <Icon name="alert" size={15} />
-            </button>
+            </ActionLimitButton>
           </div>
-          <button
+          <ActionLimitButton
             className="btn btn-secondary btn-sm"
             type="button"
+            limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
             disabled={bulkSyncDisabled}
             title={
               bulkSyncDisabled
@@ -1386,10 +1389,11 @@ export function AccountsPage() {
             onClick={() => void updateSelectedPaused(true)}
           >
             跳过全量刷新（{selectedLiveCount}）
-          </button>
-          <button
+          </ActionLimitButton>
+          <ActionLimitButton
             className="btn btn-secondary btn-sm"
             type="button"
+            limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
             disabled={bulkSyncDisabled}
             title={
               bulkSyncDisabled
@@ -1400,7 +1404,7 @@ export function AccountsPage() {
             onClick={() => void updateSelectedPaused(false)}
           >
             恢复全量刷新（{selectedLiveCount}）
-          </button>
+          </ActionLimitButton>
           <SelectionScopeMenu
             selectedCount={selectionSummary.total}
             filteredCount={filteredAccounts.length}

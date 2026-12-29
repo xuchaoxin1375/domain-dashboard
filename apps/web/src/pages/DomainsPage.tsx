@@ -55,6 +55,7 @@ import { ProviderBadge } from "../components/ProviderBadge.js";
 import { SplitButton } from "../components/SplitButton.js";
 import { StatusHelpDialog } from "../components/StatusHelpButton.js";
 import { useToast } from "../components/ToastProvider.js";
+import { ActionLimitButton } from "../components/table/ActionLimitButton.js";
 import {
   type ColumnFilterOption,
   ColumnFilterPopover,
@@ -1447,13 +1448,13 @@ export function DomainsPage() {
   });
 
   const whoisQueryOverLimit = selected.size > MAX_WHOIS_BATCH;
+  const whoisQueryLimitReason = `一次最多查询 ${MAX_WHOIS_BATCH} 个域名，请缩小选择范围`;
   const bulkSubParts = [
     hasFilters || selectionSummary.outside > 0
       ? `当前筛选内 ${selectionSummary.inFilter} 个 · 筛选外 ${selectionSummary.outside} 个`
       : null,
     selectionBusy ? "正在读取当前筛选结果…" : null,
     selectionError,
-    whoisQueryOverLimit ? `一次最多查询 ${MAX_WHOIS_BATCH} 个域名，请缩小选择范围` : null,
   ].filter((part): part is string => Boolean(part));
 
   const bulkBar =
@@ -1505,19 +1506,15 @@ export function DomainsPage() {
           >
             <Icon name="x" size={12} /> 清除选择
           </button>
-          <button
+          <ActionLimitButton
             className="btn btn-secondary btn-sm"
             type="button"
-            disabled={whoisQueryOverLimit}
-            title={
-              whoisQueryOverLimit
-                ? `一次最多查询 ${MAX_WHOIS_BATCH} 个域名，请缩小选择范围`
-                : `为已选 ${selected.size} 个域名打开注册局查询`
-            }
+            limitReason={whoisQueryOverLimit ? whoisQueryLimitReason : undefined}
+            title={`为已选 ${selected.size} 个域名打开注册局查询`}
             onClick={() => openWhoisQuery()}
           >
             <Icon name="search" size={13} /> 注册局查询（{selected.size}）
-          </button>
+          </ActionLimitButton>
           <button
             className="btn btn-primary btn-sm"
             type="button"

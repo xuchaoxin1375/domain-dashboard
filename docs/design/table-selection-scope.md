@@ -120,10 +120,10 @@ flowchart TD
 
 | 页面 | 动作 | 现有上限 | 超限表现 |
 | --- | --- | --- | --- |
-| 域名列表 | 注册局查询 | `MAX_WHOIS_BATCH = 500` | 批量条“注册局查询”禁用并显示“一次最多查询 500 个域名，请缩小选择范围” |
-| 域名列表 | 变更名称服务器 | `MAX_NAMESERVER_SELECTION = 500` | 保留弹窗既有超限阻断与禁用理由，不截断提交；批量条提示所选数量 |
-| 账号列表 | 刷新所选/强制刷新/跳过全量/恢复全量刷新 | `syncRunCreateRequestSchema` 与 `accountSyncPausedBatchRequestSchema` 的 `accountIds` 最多 200 | 相关按钮禁用，批量条显示“所选可操作账号超过单次上限 200 个，请缩小选择范围” |
-| 注册局查询历史 | 删除所选 | `MAX_WHOIS_HISTORY_DELETE = 500` | 删除所选按钮禁用并显示“单次最多删除 500 条，请缩小选择范围” |
+| 域名列表 | 注册局查询 | `MAX_WHOIS_BATCH = 500` | 批量条“注册局查询”禁用（`aria-disabled`）；仅在悬停、聚焦或点击该按钮时显示锚定原因气泡“一次最多查询 500 个域名，请缩小选择范围”，不常驻批量条摘要 |
+| 域名列表 | 变更名称服务器 | `MAX_NAMESERVER_SELECTION = 500` | 保留弹窗既有超限阻断与禁用理由，不截断提交；批量条不常驻限制提示 |
+| 账号列表 | 刷新所选/强制刷新/跳过全量/恢复全量刷新 | `syncRunCreateRequestSchema` 与 `accountSyncPausedBatchRequestSchema` 的 `accountIds` 最多 200 | 相关按钮禁用（`aria-disabled`）；仅在悬停、聚焦或点击对应按钮时显示锚定原因气泡“所选可操作账号超过单次上限 200 个，请缩小选择范围”，不常驻批量条摘要 |
+| 注册局查询历史 | 删除所选 | `MAX_WHOIS_HISTORY_DELETE = 500` | 删除所选按钮禁用（`aria-disabled`）；仅在悬停、聚焦或点击按钮时显示锚定原因气泡“单次最多删除 500 条，请缩小选择范围”，不常驻批量条摘要 |
 
 - 上限判断按动作实际作用对象计算（如账号页只计 live 账号用于刷新/跳过/恢复；历史删除按全部已选 ID 计）。确认框/弹窗冻结快照语义保持不变。
 - 域名导出已选 XLSX/CSV 不设额外条数上限：POST 请求体 `exportSelectedRequestSchema.ids` 只要求至少 1 项，实际边界为服务端 JSON 请求体上限（1 MiB）；超过 1,000 个已选域名仍可直接导出。
@@ -139,7 +139,7 @@ flowchart TD
 | 请求返回前搜索/筛选/分类已变化 | 丢弃过期响应，不改变 S；按新条件重新触发时使用新快照 |
 | 筛选变化使部分已选落到筛选外 | S 保留，摘要显示筛选内/外计数，`仅选当前筛选结果（M）` 一步收窄 |
 | 本页部分选中后点击表头复选框 | 补齐当前页全部可选项，保留其他页与筛选外已选；再次点击取消当前页已选 |
-| 已选超过批量动作上限 | 选择集合保持精确；超限动作禁用并显示原因，其他未超限动作仍可用；不静默截断或发请求 |
+| 已选超过批量动作上限 | 选择集合保持精确；超限动作禁用，限制原因仅在对应动作悬停/聚焦/点击时以锚定气泡显示（不常驻批量条摘要，导出等无关动作不受干扰）；其他未超限动作仍可用；不静默截断或发请求 |
 | 批量动作执行中（重试/导出/删除/同步等） | 选择类动作与批量按钮按各页既有 `actionPending`/busy 状态禁用并说明原因；动作失败保留选择与筛选 |
 | 1280/窄屏/卡片视图 | 批量条与菜单不遮挡分页表尾、最后一行与 Toast；页面无横向溢出；键盘可达并可回焦触发按钮 |
 
@@ -162,10 +162,12 @@ flowchart TD
 - 选择保持精确、不为动作上限预先截断选择；超限动作禁用并显示可读原因。
 - 服务端选择接口为只读 `GET /api/v1/domains/selection` 与 `GET /api/v1/whois/history/selection`；“当前筛选结果”包含域名当前分类/默认统计口径，“仅看已选”视图不缩小作用域。
 - 2026-12-29 用户反馈“不需要加特别保守的限制，限制要有合理依据且约束值不能随便定”，明确指出域名导出已选 1,000 条是自添堵；因此移除 `exportSelectedRequestSchema` 的 1,000 条人工上限及前端对应禁用/回退，仅保留服务端 1 MiB JSON 请求体技术边界，实际入口 2,135 个已选域名导出 CSV/XLSX 均成功。
+- 2026-12-29 验收后用户反馈提示时机与对比度：批量条不再常驻动作上限提示（例如导出全部域名时不再出现“一次最多查询 500 个域名”），改为共享 `ActionLimitButton` 仅在对应动作悬停/聚焦/点击时显示锚定原因气泡；批量条辅助文字 12px、对比度实测 12.46:1，深色条文本选中态改为主色底白字，选择范围菜单禁用项取消整体透明度后对比度 8.24:1；锚定气泡 portal 到 body 并在 390 窄屏锚定整条批量条，避免遮挡控件。用户随后指出原生 `title` 与自定义气泡重复提示，超限时已移除原生 `title`，只保留一个自定义原因气泡。
 
-### 验证记录（2026-12-29，已验收）
+### 验证记录（2026-12-29，已验收；含验收后提示时机与对比度调整）
 
-- 自动化：`pnpm typecheck` 通过；`pnpm test` 通过（shared 83、server 526 通过 + 2 skipped、desktop 21、web 230、ops 30、windows 5、electron 6）；`pnpm build` 通过，首屏 `assets/index-DYGyyChL.js` 373.36 kB minified / 114.83 kB gzip；改动 24 个 TS/TSX 文件 Biome check 0 error；`pnpm check` 仅因既有未跟踪 `prototype/filter-popover-draft.html` 的 8 条 Biome error 失败，check 内 typecheck 通过。
+- 自动化：验收后调整重跑 `pnpm typecheck` 通过；`pnpm test` 通过（shared 83、server 526 通过 + 2 skipped、desktop 21、web 230、ops 30、windows 5、electron 6）；`pnpm build` 通过，首屏 `assets/index-BDf3aVIv.js` 373.36 kB minified / 114.83 kB gzip；本次调整 5 个 TS/TSX 文件 Biome check 0 error；`pnpm check` 仅因既有未跟踪 `prototype/filter-popover-draft.html` 的 8 条 Biome error 失败，check 内 typecheck 通过。
 - 实际入口（`http://127.0.0.1:8765/`，保持 `lan`/`password`/`0.0.0.0:8765`，`buildChanged=false`）：完成账号/域名/注册局结果/历史四表与卡片入口走查；账号搜索筛选内/外摘要与仅选、域名 2,135 条单次 selection 请求、失败保留与重试、>500 名称服务器阻断、2,135 已选导出 CSV/XLSX 请求体 2,135 个 ID 且响应 200、历史搜索 cb0c 选择与仅选、禁用原因、1280/390/320 布局与键盘焦点、控制台仅有离线测试刻意产生的 `ERR_INTERNET_DISCONNECTED`、服务端 `data/server-current.err.log` 无 error。
-- 截图（仓库外 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-selection-evidence/`）：`accounts-initial.png`、`domains-1280-menu.png`、`domains-390-menu-v2.png`、`domains-390-initial.png`、`domains-2135-export-enabled.png`。
+- 截图（仓库外 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-selection-evidence/`）：`accounts-initial.png`、`domains-1280-menu.png`、`domains-390-menu-v2.png`、`domains-390-initial.png`、`domains-2135-export-enabled.png`；验收后调整：`domains-2135-clean-bulk.png`、`domains-1280-query-limit-tooltip-v2.png`、`domains-390-query-limit-tooltip-v2.png`、`domains-bulk-sub-selected.png`、`domains-menu-disabled-contrast.png`。
+- 验收后调整（提示时机与对比度）：全部 2,135 域名选中时批量条只显示“已选 2135 个域名”，导出已选 XLSX 直接可用（POST 2,135 IDs 200）；点击“注册局查询（2135）”才显示原因气泡，1280 位于批量条上方间距 12px 且与批量条重叠 0，390 位于上方且无横向溢出/与批量条重叠 0（截图 `domains-390-query-limit-tooltip-v2.png` 实看）；`Esc` 关闭并保留触发按钮焦点；超限按钮原生 `title` 为 `null`、页面仅 1 个 `.action-limit-popover`（截图 `domains-1280-query-limit-tooltip-v3.png`），无重复提示；批量条辅助文字 12px 实测 `rgba(255,255,255,.86)` 对 `#1d1f23` 对比度 12.46:1，选中态为主色底白字（截图 `domains-bulk-sub-selected.png`）；选择范围无匹配菜单四个禁用项透明度 1、文字对比度实测 8.24:1（截图 `domains-menu-disabled-contrast.png`）；账号卡片入口选择 50 账号批量条无限制提示，注册局历史 16 条批量条无限制提示；服务端日志无新增 error。
 - 未用真实数据触发的边界：账号 >200 live 账号超限禁用（实际 60 账号）、注册局历史 >500 条删除禁用（实际 16 条）；代码路径与可读原因已检查，验收记录标 NOT_RUN。

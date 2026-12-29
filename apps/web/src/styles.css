@@ -1354,7 +1354,7 @@ fieldset.split-btn {
 .row-context-menu-item:disabled {
   color: var(--c-text-3);
   cursor: not-allowed;
-  opacity: 0.68;
+  opacity: 1;
 }
 
 .row-context-menu-icon {
@@ -1372,7 +1372,7 @@ fieldset.split-btn {
 }
 
 .row-context-menu-item:disabled .row-context-menu-icon {
-  color: var(--c-border-strong);
+  color: var(--c-text-3);
 }
 
 .row-context-menu-label {
@@ -1422,9 +1422,9 @@ fieldset.split-btn {
 }
 
 .selection-scope-item[aria-disabled="true"] {
-  color: var(--c-text-3);
+  color: var(--c-text-2);
   cursor: not-allowed;
-  opacity: 0.78;
+  opacity: 1;
 }
 
 .selection-scope-item[aria-disabled="true"]:hover {
@@ -1447,10 +1447,29 @@ fieldset.split-btn {
 }
 
 .selection-scope-desc {
-  color: var(--c-text-3);
+  color: var(--c-text-2);
   font-size: var(--text-xs);
   font-weight: 400;
   line-height: 1.45;
+}
+
+.popover-panel.action-limit-popover {
+  z-index: 65;
+  padding: 8px 10px;
+  max-width: calc(100vw - 24px);
+  color: var(--c-text);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.popover-panel.action-limit-popover .popover-arrow {
+  display: none;
+}
+
+.action-limit-popover-text {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .row-context-menu-sep {
@@ -5724,9 +5743,15 @@ body.sidebar-collapsed .bulk-bar {
 }
 
 .bulk-sub {
-  color: rgba(255, 255, 255, 0.65);
-  font-size: 11px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: var(--text-xs);
   font-weight: 400;
+  line-height: 1.45;
+}
+
+.bulk-bar ::selection {
+  background: var(--c-primary);
+  color: #fff;
 }
 
 .bulk-actions {
@@ -5779,6 +5804,21 @@ body.sidebar-collapsed .bulk-bar {
 .bulk-bar .btn-secondary:hover {
   background: rgba(255, 255, 255, 0.18);
   border-color: rgba(255, 255, 255, 0.55);
+}
+
+.bulk-bar .btn-secondary[disabled],
+.bulk-bar .btn-secondary[aria-disabled="true"] {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.82);
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.bulk-bar .btn-primary[disabled],
+.bulk-bar .btn-primary[aria-disabled="true"] {
+  opacity: 0.78;
+  cursor: not-allowed;
 }
 
 .page-with-bulk {
