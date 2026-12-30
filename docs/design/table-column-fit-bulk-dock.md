@@ -1,0 +1,88 @@
+# 表格列宽自适应与批量操作浮条主题材质设计
+
+- 状态：Implemented（2026-12-29 用户确认范围：落地 skills `851a7e3` 列宽自适应与 `63c36cb` 批量操作浮条材质；列宽自适应仅覆盖域名、账号、注册局查询结果三张带显示选项的主表，未接入的其他可调列表格保留双击恢复默认；2026-12-30 用户从三版浅色毛玻璃对比稿选定 B 云蓝可见浅色配方并应用到项目；实现、自动化与 8765 实际入口自验完成，待用户验收）
+- 日期：2026-12-29
+- 关联：[SPEC-0058](../specs/0058-table-column-fit-bulk-dock.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)
+
+## 背景与问题
+
+- skills 今日更新两项表格规范：列宽自适应（最适合列宽）与批量操作浮条（Bulk Action Dock）主题化材质。
+- 当前三张带显示选项的主表（域名表、账号表、注册局查询结果表）共用 `ColumnResizer` 与 `DisplayPanel`：双击分隔线只恢复默认宽度，显示选项“列宽”页签只有只读宽度值，用户要把含长域名/注册商/说明的列调到“当前页刚好容纳”只能反复拖动。
+- 改造前 `.bulk-bar` 使用 `background: var(--c-text)` + 白色文字的深色反相条，与项目浅色单主题的 Cloudflare-inspired 表面不一致，也不满足新规范的主题一致、磨砂/实色回退、文本对比度与 `role="toolbar"` 语义要求。
+- 其他可调列宽表格（注册局历史、同步范围弹层、账号导入两表、导入预览、Openprovider/NameSilo 账单、名称服务器批次结果）不在本次列宽自适应范围；`ColumnResizer` 未传 `onAutoFit` 时保留双击恢复默认的兼容行为。
+
+## 目标与用户结果
+
+- 在域名、账号、注册局查询结果三张主表的“显示选项 → 列宽”页签中，可逐列点击“最适合”或顶部“全部自适应”，按表头与当前页已渲染数据行自然内容宽度一次计算并写入现有列宽偏好，立即作用于表格与面板宽度值。
+- 双击表格视图可见列的列宽分隔线，按当前页内容自适应为最适合列宽；`Enter` 与底栏“恢复默认列宽/恢复全部默认”仍恢复设计默认宽度。
+- 隐藏列在列宽页签标注“（隐藏）”且单列“最适合”禁用；“全部自适应”只处理当前可见列并保持隐藏列原宽度、显隐与顺序；卡片视图与加载中/无表格数据时所有自适应入口禁用并在面板内显示可见原因。
+- 四条批量浮条（域名页、账号页、注册局查询结果、注册局查询历史）统一使用主题化浅色可见磨砂 Dock（B 云蓝着色底 76%，白底复合色 `#e0eaf9`、与白底对比 1.22:1），保留现有动作、选择作用域、停靠位置与回退逻辑；无磨砂能力、减少透明或高对比需求时回退不透明主题实色。
+
+## 非目标
+
+- 不改其他可调列宽表格的交互或新增列宽自适应入口；不新增 `TableLabPage` 功能。
+- 不新增“自动宽度”偏好字段或存储键，不改列宽、显隐、顺序的持久化结构；不把最适合结果写回默认宽度或列规格。
+- 不修改列宽拖动/键盘/取消/排序/列序/选择/筛选/导出/批量业务语义；不修改批量条动作集合与顺序（不重新加入已由 SPEC-0056 移入“选择范围”菜单的“反选当前页”）。
+- 不修改后端、API 契约、数据库、设置项、认证或服务运行模式；不引入深色主题或主题切换，沿用项目浅色单主题令牌。
+
+## 参考实现与复用清单（动手门禁）
+
+| 项 | 内容 |
+| --- | --- |
+| 参考实现 | [`DisplayPanel.tsx`](../../apps/web/src/components/DisplayPanel.tsx) 的三页签显示选项与 `AnchoredPopover` 外壳；[`DomainTable.tsx`](../../apps/web/src/components/DomainTable.tsx) / [`AccountsPage.tsx`](../../apps/web/src/pages/AccountsPage.tsx) / [`WhoisResultTable.tsx`](../../apps/web/src/components/WhoisResultTable.tsx) 的 `.data-table` + `ResizableColgroup` + `ColumnResizer` + `useColumnOrderDrag` 表头协议；[`styles.css`](../../apps/web/src/styles.css) 的 `.display-*`、`.bulk-bar` 与 `.btn-*` 基线；同级项目 cf_dashboard 的列宽自适应实现作为口径对照（不直接复制其选择器） |
+| 复用原语 | `AnchoredPopover`（360px 三段式气泡、箭头、点外/Esc/回焦）、`ColumnResizer`、`ResizableColgroup`、`FillerHeaderCell`/`FillerBodyCell`、`useColumnOrderDrag`（表头已提供 `data-column-key`）、`TablePrefsController` / `useColumnWidths`、`clampColumnWidth`、`Icon`、`.btn` 主题按钮、`.sr-only`、`.display-guide` 信息卡、`aria-live` 状态区；`.bulk-bar`/`.bulk-count`/`.bulk-sub`/`.bulk-actions`/`.page-with-bulk` 停靠与布局保持不变 |
+| 新增实现 | 共享 `components/table/column-fit.ts`（离屏自动布局测量，移除固定列/列组/把手后按 `th[data-column-key]` 与当前页行取自然宽度并向上取整）；共享 `components/table/useColumnAutoFit.ts`（`fitColumn(key)` / `fitVisible()`，按列 `min/max` 夹取并调用 `setWidth`）；`ColumnResizer` 可选 `onAutoFit`（未传时双击恢复默认）；`DisplayPanel` 可选 `fit`/`fitUnavailableReason`、列宽页签“全部自适应”/每列“最适合”/隐藏标注/可见禁用原因/播报；`.display-width-*`、`.display-fit-*` 共享样式；`.bulk-bar` 主题化 `--dock-*` 令牌、磨砂材质与 `@supports not`/`prefers-reduced-transparency`/`prefers-contrast` 回退；三条主表 Page/Table 接线 `tableRef` 与 `onAutoFit`；四处 `.bulk-bar` 容器的 `role="toolbar"`/可访问名 |
+| 与参考实现的差异 | 项目表格固定列为 `.col-check`/`.col-filler`/`.col-actions`（不是参考的 `.check-cell` 等），测量克隆需按项目类名移除固定列；项目列配置与持久化在 `table-prefs.ts` 的 `widths`，不自建偏好；项目是浅色单主题，只定义浅色 `--dock-*` 令牌与回退，不引入深色块；域名/账号页存在卡片视图切换与加载占位，`fitUnavailableReason` 由宿主按视图/加载/无表格数据计算并在面板中显示可见原因 |
+
+## 列宽自适应机制
+
+```mermaid
+flowchart TD
+  U1["用户双击可见列分隔线"] --> CR["ColumnResizer.onAutoFit"]
+  U2["用户点击每列“最适合”或顶部“全部自适应”"] --> DP["DisplayPanel 列宽页签"]
+  DP -->|"隐藏列单列按钮禁用"| H["不测量、不改宽度，可见原因"]
+  DP -->|"卡片/加载/无表格数据"| H
+  CR --> FIT["useColumnAutoFit"]
+  DP --> FIT
+  FIT --> CHECK{"表格 ref 已连接且可见？"}
+  CHECK -- "否" --> FAIL["fitColumn 返回 null / fitVisible 返回 0，不写宽度并播报"]
+  CHECK -- "是" --> CLONE["克隆当前表格到离屏自动布局容器，移除 caption/colgroup/把手/固定列，重置单元格宽度与定位"]
+  CLONE --> MEASURE["按 thead th[data-column-key] 与当前页已渲染单元格取自然宽度最大值并向上取整"]
+  MEASURE --> CLAMP["clampColumnWidth 夹取到该列 min/max"]
+  CLAMP --> SET["调用 prefs.setWidth 写入现有 widths 偏好"]
+  SET --> SYNC["表头/colgroup/表格 min-width/面板当前宽度值与 aria-live 更新"]
+```
+
+- **默认列宽与最适合列宽**：默认列宽来自 `TABLE_COLUMNS` / `ACCOUNT_TABLE_COLUMNS` / `WHOIS_RESULT_COLUMNS`；最适合列宽只按表头与当前页已渲染数据行测量一次，向上取整并夹取 `min/max`，结果作为普通像素值写入 `widths`，不新增存储字段、不覆盖列配置默认宽度，也不随筛选/分页/窗口自动重算。
+- **测量范围**：只读取当前页 DOM，不请求接口、不计入其他页或筛选外内容；固定列（选择列、填充列、操作列）与隐藏列不参与；克隆前原始表格完全只读，测量容器移除前不修改页面状态。
+- **入口分工**：列宽页签每列“最适合”只改目标可见列；顶部“全部自适应”只改当前渲染的可见列；隐藏列保留原宽度、显隐与顺序；双击分隔线与同列按钮共用同一控制器，结果一致，焦点留在分隔线且不误触排序/列序拖动；`Enter` 与底栏恢复动作仍恢复默认列宽。
+- **禁用原因**：卡片视图提示“当前为卡片视图，切换到表格视图后可用”；加载中按访问页提示“正在读取域名/账号，加载完成后可用”；无表格数据提示“当前没有可调整列宽的表格数据”；隐藏列行标注“（隐藏）”且该列按钮禁用；未提供 `fit` 时提示“当前表格不支持自适应列宽”。原因显示在面板内 `role="note"` 并通过 `aria-describedby` 关联，不只靠 title 或置灰；禁用态不测量、不改宽。
+- **宿主接线**：`DomainTable` 由 `DomainsPage` 持有 `tableRef` 与 `useColumnAutoFit`（`TABLE_COLUMNS`），向表头和 `DisplayPanel` 共享；`AccountsPage` 对 `ACCOUNT_TABLE_COLUMNS` 同理并传卡片/空数据原因；`WhoisResultTable` 由 `WhoisResultPanel` 持有 `tableRef` 与控制器（`WHOIS_RESULT_COLUMNS`），批量查询与历史详情共用同一面板与原因（空结果时禁用）。
+- **失败与回滚**：无表格、隐藏/固定列、测量为空或异常时不写宽度；`setWidth` 仍经过既有 `clampColumnWidth`；回滚可移除 `onAutoFit`/`fit` 接线恢复双击恢复默认与只读列宽页签，不动持久化数据。
+
+## 批量操作浮条主题材质
+
+- **适用范围**：域名页 `.bulk-bar`、账号页 `.bulk-bar`、注册局查询结果与注册局查询历史 `.bulk-bar` 共用同一套样式与语义；动作、计数文案、选择作用域、停靠位置、窄屏换行、批量条与表尾/Toast 避让关系不变。
+- **语义**：四个容器使用 `role="toolbar"` 与可访问名称（保留“批量操作”“账号批量操作”，结果/历史设为“注册局查询结果批量操作”“注册局查询历史批量操作”），保留按钮可访问名与顺序；结果/历史的已选计数继续通过 `sr-only` 状态区或可见摘要提供。
+- **可见浅色配方（B 云蓝）**：2026-12-30 在真实域名表/账号表上对比三版浅色候选（A 冷雾灰、B 云蓝、C 深钢蓝）后，用户选定 B 云蓝并应用到项目。`--dock-tint: color-mix(in srgb, color-mix(in srgb, var(--c-primary-soft) 82%, var(--c-primary)) 64%, var(--c-surface))`，`--dock-bg: color-mix(in srgb, var(--dock-tint) 76%, transparent)`，`--dock-border: color-mix(in srgb, var(--c-primary) 28%, transparent)`；阴影 `0 16px 38px -14px rgba(14, 48, 94, 0.28), 0 2px 6px rgba(14, 48, 94, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(0, 81, 195, 0.12)`；`--dock-sheen` 顶部白高光 0.56→0.14→0（至 72%），`--dock-grain` SVG 颗粒 opacity 0.18；白底复合色 `#e0eaf9`、与白底对比 1.22:1（满足可见磨砂可辨判据 ≥1.15:1），不再使用近白微调导致白底上近乎透明的旧配方。结构参考经典毛玻璃的干净配方：单一半透明着色底 + 背景模糊/饱和度 + 1px 描边 + 顶部内高光 + 柔和中性投影，不引入多色色散、彩色光晕或指针跟随高光。
+- **材质令牌**：使用项目浅色语义令牌派生 `--dock-tint`、`--dock-bg` 半透明底、`--dock-border`/`--dock-solid-border`、`--dock-shadow`/`--dock-solid-shadow`、`--dock-ink`/`--dock-muted`、`--dock-hover`、`--dock-divider`、`--dock-btn-border`、`--dock-backdrop`（`blur(18px) saturate(170%)`）、`--dock-sheen`（顶部内高光）与 `--dock-grain`（细颗粒）；不使用固定反相黑底或白字。
+- **对比与按钮**：浮条正文使用 `--c-text`，辅助文本使用 `color-mix(in srgb, var(--c-text) 60%, var(--c-text-2))`（12px 小字对最差背景实测 5.62:1）；保留 `.btn-primary` 主题蓝底白字（7.08:1）、`.btn-secondary` 白底深字与边框（16.5:1）、禁用态显式使用主题弱底/深色文本且 `opacity: 1`（5.23:1），已选计数 7.24:1，不靠整体透明度压暗文字；自定义 `aria-disabled` 原因气泡沿用 `ActionLimitButton`，不新增原生 `title` 双提示。
+- **回退**：`@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))`、`@media (prefers-reduced-transparency: reduce)` 与 `@media (prefers-contrast: more)` 切换为不透明主题实色背景（`--dock-solid-bg`）、移除背景图与模糊、加实色边框与阴影；高对比下加强边框。Toast 令牌与样式不改动。
+- **边界**：保持项目现有批量条动作顺序与集合（本变更不重新加入“反选当前页”；该动作在项目 SPEC-0056 中由工具栏“选择范围”菜单承接），不改变批量动作请求、确认或选择语义；不改变卡片/窄屏停靠规则。
+
+## 验证计划
+
+- 自动化：新增 `column-fit` / `DisplayPanel` 相关单测（测量/夹取/隐藏列与禁用原因渲染；`ColumnResizer` 回退契约）；运行 `pnpm typecheck`、`pnpm test`、`pnpm build`（含首屏预算）、改动文件 Biome；如全仓 `pnpm check` 仍被既有未跟踪 `prototype/filter-popover-draft.html` 阻断则如实记录。
+- 实际入口 `http://127.0.0.1:8765/`（保持 `mode=lan`、`bindHost=0.0.0.0`、`port=8765`、`authMode=password`）：保模式加载最新构建，在 1280 宽实际走查三张主表：列宽页签单列/全部自适应与 hidden 禁用、双击自适应与焦点保持、Enter/底栏恢复默认、刷新持久化、卡片视图禁用与原因；走查四处批量浮条外观/`role="toolbar"`/文本与按钮对比度、无 `--dock` 回退/`prefers-reduced-transparency`/`prefers-contrast`（浏览器模拟）及窄屏/Toast/表尾不遮挡；页面横向溢出 0、浏览器控制台错误 0、服务端日志无 error；截图与量测保存仓库外证据目录。
+- 文档：同步 `DESIGN.md`、`docs/design/frontend-table-design.md`、`apps/web/src/components/table/README.md`、`AGENTS.md`、`README.md`、`docs/design/display-options-tabs.md`（指示后续取代关系）与 `docs/specs/README.md`。
+
+## 验证记录（2026-12-30，自验完成，待用户验收）
+
+- 自动化：`pnpm typecheck` 退出码 0；`pnpm test` 退出码 0（shared 14 文件/83 项、server 72 文件/526 通过 + 2 skipped、desktop 5/21、web 48 文件/241 项（新增 `display-panel-fit.test.ts` 4 项）、ops 30、windows 5、electron 6）；`pnpm build` 退出码 0，`check-budget` 通过（`assets/index-mCSCAaUe.js` 373.66 kB minified / 114.94 kB gzip）；改动文件 Biome check 0 error（`styles.css` 与 `DomainTable.tsx` 仅既有 warning）；全仓 `pnpm check` 退出码 1 仅因既有未跟踪 `prototype/filter-popover-draft.html` 的 8 条 Biome error（check 内 typecheck/test 通过），证据 `pnpm-test.log`、`pnpm-check.log`、`biome-check.log`。
+- 实际入口（`http://127.0.0.1:8765/`，`node scripts/ops.mjs restart` 保模式加载最新构建：`running=true`/`status=ok`/`database=ok`/`mode=lan`/`bindHost=0.0.0.0`/`port=8765`/`authMode=password`/`buildChanged=false`，PID 18400 `MainWindowHandle=0`，服务端监听 `0.0.0.0:8765`；页面 `meta[name=web-build-id]`=`my9ee33u-jkyjm25a` 与 dist 一致；`server-live-20261229-column-fit.err.log` 仅 ops 停止/启动记录，当前 PID 18400 的 out 日志无 4xx/5xx 或错误级别）：
+  - 列宽自适应 74/74 项检查通过（`column-fit-results.json`，console/page error 与 ≥400 响应 0、非 GET 请求 0），覆盖域名/账号/注册局查询结果三张表：默认列宽与配置一致；单列“最适合”只改目标列并夹取 min/max，隐藏列保持原宽度且行标注“（隐藏）”/按钮禁用；全部自适应同步表格、面板宽度值与 `widths` 存储并只改可见列，重复触发稳定；双击分隔线与同列按钮结果一致且焦点留在分隔线、`aria-sort` 与 `columnOrder` 不变；`Enter` 恢复默认宽度且不影响其他列；刷新持久化；底栏“恢复默认列宽”回到全部默认；域名/账号卡片视图禁用全部自适应入口并显示“当前为卡片视图，切换到表格视图后可用”，禁用态点击不改宽度。实测 fit-all 宽度（双击结果一致）：域名 `domain 210 / status 184 / accountStatus 124 / expiry 120 / provider 132 / account 240 / nameservers 202 / autoRenew 84 / locked 70 / lastSync 136`（隐藏 `privacy 78` 不变）；账号 `account 306 / loginName 256 / email 251 / name 128 / provider 140 / status 148 / domainCount 96 / lastSync 136 / skipSync 148`（经 UI 隐藏 `externalId 140` 不变）；注册局结果 `domain 182 / status 104 / registrar 140 / expiresAt 104 / source 92 / message 180 / registry 140 / createdAt 104 / updatedAt 104 / nameservers 160 / statuses 160 / abuseEmail 160 / dnssec 84 / fetchedAt 152 / durationMs 84`（隐藏 `whoisServer 180` 不变）。
+  - 列宽自适应补充 7/7 项通过（`column-fit-extra-results.json`、`narrow-panel-results.json`）：域名页延迟 `/api/v1/domains` 加载时“显示选项 → 列宽”显示“正在读取域名，加载完成后可用”并禁用全部自适应，加载完成后恢复可用（仅隐藏列禁用）；注册局结果搜索无匹配时表格卸载并显示“当前没有可调整列宽的表格数据”，全部自适应禁用；390 视口三张表显示选项面板均在视口内、列宽控件无越界且页面横向溢出 0。
+  - 批量操作浮条 54/54 项检查通过（`bulk-dock-results.json`）：域名、账号、注册局查询结果、注册局查询历史四条浮条及 390 域名卡片视图均渲染 `role="toolbar"` 与对应可访问名称，主题化浅色可见磨砂底（`color(srgb 0.837465 0.890522 0.96672 / 0.76)`；白底复合色 `#e0eaf9`、与白底对比 1.22:1，满足可见磨砂可辨判据 ≥1.15:1）、`blur(18px) saturate(1.7)`、高光/颗粒背景图、1px 描边与阴影，非反相黑条；最差背景对比度实测（`extra-contrast.json`）：已选计数 7.24:1、主按钮 7.08:1、次按钮 16.5:1、辅助文字 5.62:1、禁用按钮 5.23:1；域名/账号滚动到底部时浮条位于吸底表尾上方不重叠；模拟 `prefers-reduced-transparency: reduce` 与 `prefers-contrast: more` 时回退不透明实色、移除背景图与模糊（高对比加强边框）；样式表含 `@supports not` 无 `backdrop-filter` 的 `.bulk-bar` 实色回退规则；既有动作、选择与停靠行为不变，Toast 令牌未改动。
+  - 截图（已实际查看，仓库外 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-column-fit-dock-evidence/`）：三版浅色材质对比稿与截图 `draft-material-compare.html`、`draft-{A,B,C}-*.png`（B 云蓝选定）；本轮实际入口截图 `domains-1280-fit-after.png`、`accounts-1280-fit-after.png`、`whois-1280-fit-after.png`、`accounts-1280-card-fit-disabled.png`、`domains-1280-loading-fit-disabled.png`、`whois-1280-empty-fit-disabled.png`、`domains-390-fit-panel.png`、`domains-1280-bulk-dock.png`、`accounts-1280-bulk-dock.png`、`whois-result-1280-bulk-dock.png`、`whois-history-1280-bulk-dock.png`、`domains-390-390-bulk-dock.png`、`domains-1280-bulk-dock-reduced-transparency.png` 等。
+- 未运行项与原因：无 `backdrop-filter` 通过浏览器样式表规则检查验证，未在真实不支持该属性的旧浏览器中实测（当前环境 Chromium 均支持）；Firefox/Safari 与真实触屏/读屏设备未实测。
+- 文档：`DESIGN.md`、`AGENTS.md`、`docs/design/frontend-table-design.md`、`apps/web/src/components/table/README.md`、`docs/design/display-options-tabs.md`、`README.md`、`docs/specs/README.md`、本设计/SPEC-0058 已同步；既有未跟踪 `docs/references/` 与 `prototype/filter-popover-draft.html` 未触碰。

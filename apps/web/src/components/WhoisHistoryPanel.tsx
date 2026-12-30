@@ -624,7 +624,10 @@ export function WhoisHistoryPanel({
       </p>
 
       {selectedCount > 0 ? (
-        <div className="bulk-bar" role="status">
+        <div className="bulk-bar" role="toolbar" aria-label="注册局查询历史批量操作">
+          <span className="sr-only" role="status" aria-live="polite">
+            已选 {selectedCount} 条{bulkSubParts.length > 0 ? ` · ${bulkSubParts.join(" · ")}` : ""}
+          </span>
           <div>
             <span className="bulk-count">已选 {selectedCount} 条</span>
             {bulkSubParts.length > 0 ? (

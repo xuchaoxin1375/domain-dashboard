@@ -11,6 +11,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type Ref,
+  type RefObject,
   useEffect,
   useId,
   useRef,
@@ -137,6 +138,7 @@ function SortHeader({
   filterValueCounts,
   onToggleFilter,
   onFilterButtonRef,
+  onAutoFit,
 }: {
   column: ColumnConfig;
   sort: DomainSort;
@@ -145,6 +147,7 @@ function SortHeader({
   prefs: TablePrefsController;
   drag: ColumnOrderDragController<ColumnKey>;
   isLast: boolean;
+  onAutoFit?: () => void;
 } & HeaderFilterProps) {
   const active = column.sortKey === sort;
   const ariaSort = active ? (order === "asc" ? "ascending" : "descending") : "none";
@@ -189,6 +192,7 @@ function SortHeader({
         max={column.max}
         defaultWidth={column.width}
         onChange={(value) => prefs.setWidth(column.key, value)}
+        onAutoFit={onAutoFit}
         isLast={isLast}
       />
     </th>
@@ -204,11 +208,13 @@ function PlainHeader({
   filterValueCounts,
   onToggleFilter,
   onFilterButtonRef,
+  onAutoFit,
 }: {
   column: ColumnConfig;
   prefs: TablePrefsController;
   drag: ColumnOrderDragController<ColumnKey>;
   isLast: boolean;
+  onAutoFit?: () => void;
 } & HeaderFilterProps) {
   const filterCount = isDomainColumnFilterKey(column.key)
     ? (filterValueCounts?.[column.key] ?? 0)
@@ -242,6 +248,7 @@ function PlainHeader({
         max={column.max}
         defaultWidth={column.width}
         onChange={(value) => prefs.setWidth(column.key, value)}
+        onAutoFit={onAutoFit}
         isLast={isLast}
       />
     </th>
@@ -430,6 +437,8 @@ export function DomainTable({
   onToggleFilter,
   onFilterButtonRef,
   scrollRef,
+  tableRef,
+  onAutoFitColumn,
 }: {
   items: DomainListItem[];
   selected: Set<string>;
@@ -447,6 +456,8 @@ export function DomainTable({
   cardDisplayMode: CardDisplayMode;
   rowActions: (domain: DomainListItem) => RowContextMenuEntry[];
   scrollRef?: Ref<HTMLElement>;
+  tableRef?: RefObject<HTMLTableElement | null>;
+  onAutoFitColumn?: (key: ColumnKey) => void;
 } & HeaderFilterProps) {
   const actionBubbleId = useId();
   const actionBubbleAnchorRef = useRef<HTMLElement | null>(null);
@@ -995,6 +1006,7 @@ export function DomainTable({
           {drag.liveMessage}
         </span>
         <table
+          ref={tableRef}
           className="data-table"
           style={{
             minWidth: tableMinWidth(
@@ -1042,6 +1054,7 @@ export function DomainTable({
                     filterValueCounts={filterValueCounts}
                     onToggleFilter={onToggleFilter}
                     onFilterButtonRef={onFilterButtonRef}
+                    onAutoFit={onAutoFitColumn ? () => onAutoFitColumn(column.key) : undefined}
                   />
                 ) : (
                   <PlainHeader
@@ -1054,6 +1067,7 @@ export function DomainTable({
                     filterValueCounts={filterValueCounts}
                     onToggleFilter={onToggleFilter}
                     onFilterButtonRef={onFilterButtonRef}
+                    onAutoFit={onAutoFitColumn ? () => onAutoFitColumn(column.key) : undefined}
                   />
                 ),
               )}

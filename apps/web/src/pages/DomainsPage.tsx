@@ -92,6 +92,7 @@ import {
   ToolbarMoreSheet,
   type ToolbarMoreSheetItem,
 } from "../components/table/ToolbarMoreSheet.js";
+import { useColumnAutoFit } from "../components/table/useColumnAutoFit.js";
 import { ViewModeToggle } from "../components/table/ViewModeToggle.js";
 import { UnlistedDomainRegistryReference } from "../components/UnlistedDomainRegistryReference.js";
 import { accountDataLabel } from "../lib/accounts.js";
@@ -226,6 +227,12 @@ export function DomainsPage() {
   const accountsQuery = useAccounts();
   const accounts = accountsQuery.data?.items ?? [];
   const prefs = useTablePrefs();
+  const tableRef = useRef<HTMLTableElement>(null);
+  const fit = useColumnAutoFit({
+    tableRef,
+    columns: TABLE_COLUMNS,
+    setWidth: (key, value) => prefs.setWidth(key, value),
+  });
   const { viewMode, setViewMode, isNarrow } = useViewMode(DOMAINS_VIEW_MODE_STORAGE_KEY);
   const { cardDisplayMode, setCardDisplayMode } = useCardDisplayMode(
     DOMAINS_CARD_DISPLAY_MODE_STORAGE_KEY,
@@ -1510,7 +1517,7 @@ export function DomainsPage() {
 
   const bulkBar =
     selected.size > 0 ? (
-      <section className="bulk-bar" aria-label="批量操作">
+      <section className="bulk-bar" role="toolbar" aria-label="批量操作">
         <div>
           <span className="bulk-count">已选 {selected.size} 个域名</span>
           {bulkSubParts.length > 0 ? (
@@ -1596,6 +1603,13 @@ export function DomainsPage() {
   const tableShown = selectedOnly
     ? viewTotal > 0
     : !query.isPending && !query.isError && items.length > 0;
+  const fitUnavailableReason = cardView
+    ? "当前为卡片视图，切换到表格视图后可用"
+    : query.isPending || query.isPlaceholderData
+      ? "正在读取域名，加载完成后可用"
+      : !tableShown
+        ? "当前没有可调整列宽的表格数据"
+        : null;
   const { stickyDockRef, tableScrollRef, setTableScrollElement } = useStickyTableHead(
     !isNarrow && viewMode === "table" && tableShown,
   );
@@ -1634,6 +1648,8 @@ export function DomainsPage() {
           onToggleFilter={toggleColumnFilter}
           onFilterButtonRef={registerFilterAnchor}
           scrollRef={setTableScrollElement}
+          tableRef={tableRef}
+          onAutoFitColumn={(key) => fit.fitColumn(key)}
         />
         {bulkBar}
         <TableFooter
@@ -2324,6 +2340,8 @@ export function DomainsPage() {
               prefs={prefs}
               columns={TABLE_COLUMNS}
               optionalColumns={OPTIONAL_COLUMNS}
+              fit={fit}
+              fitUnavailableReason={fitUnavailableReason}
               anchorRef={actionTriggerRef}
               onClose={() => setDisplayOpen(false)}
             />

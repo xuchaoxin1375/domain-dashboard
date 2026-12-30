@@ -7,6 +7,8 @@ export interface ColumnResizerProps {
   max: number;
   defaultWidth: number;
   onChange: (width: number) => void;
+  /** 双击分隔线按当前页内容自适应该列；省略时双击回退为恢复默认宽度。 */
+  onAutoFit?: () => void;
   /** 最后一个数据列不画常驻分隔线，但保留拖动热区和悬停提示。 */
   isLast?: boolean;
 }
@@ -18,6 +20,7 @@ export function ColumnResizer({
   max,
   defaultWidth,
   onChange,
+  onAutoFit,
   isLast,
 }: ColumnResizerProps) {
   const drag = useRef<{ x: number; width: number } | null>(null);
@@ -108,8 +111,17 @@ export function ColumnResizer({
       aria-valuenow={width}
       tabIndex={0}
       data-active={active || undefined}
-      title="拖动调整列宽；双击恢复默认；方向键 8px，Shift 32px，Home 最小，End 最大，Enter 恢复"
-      onDoubleClick={() => onChange(defaultWidth)}
+      title={
+        onAutoFit
+          ? "拖动调整列宽；双击按当前页内容自适应；方向键 8px，Shift 32px，Home 最小，End 最大，Enter 恢复默认"
+          : "拖动调整列宽；双击恢复默认；方向键 8px，Shift 32px，Home 最小，End 最大，Enter 恢复默认"
+      }
+      onDoubleClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (onAutoFit) onAutoFit();
+        else onChange(defaultWidth);
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

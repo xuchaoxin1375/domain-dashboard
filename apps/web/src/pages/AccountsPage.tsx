@@ -91,6 +91,7 @@ import {
   ToolbarMoreSheet,
   type ToolbarMoreSheetItem,
 } from "../components/table/ToolbarMoreSheet.js";
+import { useColumnAutoFit } from "../components/table/useColumnAutoFit.js";
 import { useColumnOrderDrag } from "../components/table/useColumnOrderDrag.js";
 import { ViewModeToggle } from "../components/table/ViewModeToggle.js";
 import { buildAccountCardSortOptions } from "../lib/account-card-fields.js";
@@ -232,6 +233,12 @@ export function AccountsPage() {
   const queryClient = useQueryClient();
   const { notify } = useToast();
   const prefs = useAccountTablePrefs();
+  const tableRef = useRef<HTMLTableElement>(null);
+  const fit = useColumnAutoFit({
+    tableRef,
+    columns: ACCOUNT_TABLE_COLUMNS,
+    setWidth: (key, value) => prefs.setWidth(key, value),
+  });
   const drag = useColumnOrderDrag<AccountColumnKey>({
     getLabel: (key) => ACCOUNT_TABLE_COLUMNS.find((column) => column.key === key)?.label ?? key,
     onMove: prefs.moveColumnTo,
@@ -1385,7 +1392,7 @@ export function AccountsPage() {
 
   const bulkBar =
     selectedAccounts.length > 0 ? (
-      <section className="bulk-bar" aria-label="账号批量操作">
+      <section className="bulk-bar" role="toolbar" aria-label="账号批量操作">
         <div>
           <span className="bulk-count">已选 {selectedAccounts.length} 个账号</span>
           {bulkSubParts.length > 0 ? (
@@ -1872,6 +1879,14 @@ export function AccountsPage() {
               columns={ACCOUNT_TABLE_COLUMNS}
               optionalColumns={ACCOUNT_OPTIONAL_COLUMNS}
               icon="users"
+              fit={fit}
+              fitUnavailableReason={
+                cardView
+                  ? "当前为卡片视图，切换到表格视图后可用"
+                  : pageAccounts.length === 0
+                    ? "当前没有可调整列宽的表格数据"
+                    : null
+              }
               anchorRef={actionTriggerRef}
               onClose={() => setDisplayOpen(false)}
             />
@@ -1965,6 +1980,7 @@ export function AccountsPage() {
               aria-label="账号列表，可横向滚动"
             >
               <table
+                ref={tableRef}
                 className="data-table account-table"
                 style={{
                   minWidth: tableMinWidth(
@@ -2078,6 +2094,7 @@ export function AccountsPage() {
                             max={column.max}
                             defaultWidth={column.width}
                             onChange={(value) => prefs.setWidth(column.key, value)}
+                            onAutoFit={() => fit.fitColumn(column.key)}
                             isLast={column.key === lastAccountColumnKey}
                           />
                         </th>

@@ -109,3 +109,4 @@
 | [SPEC-0055](0055-domain-bulk-nameserver-change.md) | 域名列表批量变更名称服务器弹窗 | Implemented | 2026-12-28 | [设计说明](../design/domain-bulk-nameserver-change.md) |
 | [SPEC-0056](0056-table-selection-scope.md) | 表格选择作用域与当前筛选结果跨页选择 | Implemented | 2026-12-29 | [设计说明](../design/table-selection-scope.md) |
 | [SPEC-0057](0057-toolbar-more-popover.md) | 更多操作桌面锚定气泡与悬停触发 | Implemented | 2026-12-29 | [设计说明](../design/toolbar-more-popover.md) |
+| [SPEC-0058](0058-table-column-fit-bulk-dock.md) | 表格列宽自适应与批量操作浮条主题材质 | Implemented（待用户验收） | 2026-12-29 | [设计说明](../design/table-column-fit-bulk-dock.md) |

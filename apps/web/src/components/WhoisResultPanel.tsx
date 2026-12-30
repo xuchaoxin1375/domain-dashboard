@@ -45,6 +45,7 @@ import { SelectionScopeMenu, SelectionScopeTrigger } from "./table/SelectionScop
 import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
 import { TableScrollbar } from "./table/TableScrollbar.js";
+import { useColumnAutoFit } from "./table/useColumnAutoFit.js";
 import { type WhoisResultPrefsController, WhoisResultTable } from "./WhoisResultTable.js";
 import { WHOIS_STATUS_LABELS } from "./WhoisStatusBadge.js";
 
@@ -91,6 +92,12 @@ export function WhoisResultPanel({
   const settingsQuery = useSettings();
   const { notify } = useToast();
   const isNarrow = useMediaQuery("(max-width: 800px)");
+  const tableRef = useRef<HTMLTableElement>(null);
+  const fit = useColumnAutoFit({
+    tableRef,
+    columns: WHOIS_RESULT_COLUMNS,
+    setWidth: (key, value) => prefs.setWidth(key, value),
+  });
   const [filters, setFilters] = useState<WhoisResultFilters>({
     ...DEFAULT_WHOIS_RESULT_FILTERS,
   });
@@ -474,7 +481,10 @@ export function WhoisResultPanel({
 
   const bulkBar =
     selectedCount > 0 ? (
-      <div className="bulk-bar" role="status">
+      <div className="bulk-bar" role="toolbar" aria-label="注册局查询结果批量操作">
+        <span className="sr-only" role="status" aria-live="polite">
+          {bulkCountText}
+        </span>
         <span className="bulk-count">{bulkCountText}</span>
         <div className="bulk-actions">
           <button
@@ -685,6 +695,10 @@ export function WhoisResultPanel({
             prefs={prefs}
             columns={WHOIS_RESULT_COLUMNS}
             optionalColumns={WHOIS_OPTIONAL_COLUMNS}
+            fit={fit}
+            fitUnavailableReason={
+              filteredItems.length === 0 ? "当前没有可调整列宽的表格数据" : null
+            }
             anchorRef={displayTriggerRef}
             onClose={() => setDisplayOpen(false)}
           />
@@ -735,6 +749,8 @@ export function WhoisResultPanel({
         }}
         onToggleColumnFilter={toggleColumnFilter}
         onFilterButtonRef={registerFilterAnchor}
+        tableRef={tableRef}
+        onAutoFitColumn={(key) => fit.fitColumn(key)}
         footer={
           filteredItems.length > 0 ? (
             <TableFooter

@@ -4849,6 +4849,80 @@ body.popover-resizing {
   font-size: 10px;
 }
 
+.display-width-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 0 2px 0 6px;
+}
+
+.display-width-toolbar .display-section-label {
+  margin: 0;
+}
+
+.display-fit-note {
+  margin: 0 0 6px;
+  padding: 0 6px;
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.display-fit-all,
+.display-fit-column {
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.display-fit-column {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.display-width-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 4px 0 6px;
+  color: var(--c-text-2);
+  cursor: default;
+}
+
+.display-width-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-text-2);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.display-width-tag {
+  color: var(--c-text-3);
+  font-size: var(--text-xs);
+}
+
+.display-width-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--c-text);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.display-width-range {
+  color: var(--c-text-3);
+  font-size: 11px;
+}
+
 /* ------------------------------------------------------------------ table */
 
 .table-card {
@@ -5774,8 +5848,34 @@ body:has(.table-footer-sticky) .toast-region {
   background-position: right 7px center;
 }
 
-/* batch bar */
+/* batch bar：批量操作浮条（主题化磨砂 Dock，见 docs/design/table-column-fit-bulk-dock.md） */
 .bulk-bar {
+  --dock-tint: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--c-primary-soft) 82%, var(--c-primary)) 64%,
+    var(--c-surface)
+  );
+  --dock-bg: color-mix(in srgb, var(--dock-tint) 76%, transparent);
+  --dock-solid-bg: var(--c-surface);
+  --dock-border: color-mix(in srgb, var(--c-primary) 28%, transparent);
+  --dock-solid-border: color-mix(in srgb, var(--c-border-strong) 78%, transparent);
+  --dock-shadow:
+    0 16px 38px -14px rgba(14, 48, 94, 0.28),
+    0 2px 6px rgba(14, 48, 94, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1px 0 rgba(0, 81, 195, 0.12);
+  --dock-solid-shadow: 0 12px 30px -10px rgba(16, 24, 40, 0.18), 0 1px 2px rgba(16, 24, 40, 0.06);
+  --dock-ink: var(--c-text);
+  --dock-muted: color-mix(in srgb, var(--c-text) 60%, var(--c-text-2));
+  --dock-hover: color-mix(in srgb, var(--c-text) 8%, transparent);
+  --dock-backdrop: blur(18px) saturate(170%);
+  --dock-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.56),
+    rgba(255, 255, 255, 0.14) 44%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  --dock-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.18'/%3E%3C/svg%3E");
   position: fixed;
   left: calc(50% + var(--sidebar-expanded) / 2);
   bottom: calc(18px + var(--sticky-footer-height, 0px));
@@ -5786,10 +5886,18 @@ body:has(.table-footer-sticky) .toast-region {
   gap: 14px;
   min-height: 52px;
   padding: 8px 10px 8px 16px;
-  background: var(--c-text);
-  color: #fff;
+  background-color: var(--dock-bg);
+  background-image: var(--dock-sheen), var(--dock-grain);
+  background-repeat: no-repeat, repeat;
+  background-size:
+    auto,
+    120px 120px;
+  color: var(--dock-ink);
+  border: 1px solid var(--dock-border);
   border-radius: 999px;
-  box-shadow: var(--elev-3);
+  box-shadow: var(--dock-shadow);
+  -webkit-backdrop-filter: var(--dock-backdrop);
+  backdrop-filter: var(--dock-backdrop);
   animation: bulk-bar-in var(--dur-base) var(--ease-out);
   white-space: nowrap;
 }
@@ -5804,7 +5912,7 @@ body.sidebar-collapsed .bulk-bar {
 }
 
 .bulk-sub {
-  color: rgba(255, 255, 255, 0.86);
+  color: var(--dock-muted);
   font-size: var(--text-xs);
   font-weight: 400;
   line-height: 1.45;
@@ -5836,50 +5944,46 @@ body.sidebar-collapsed .bulk-bar {
   border-bottom-left-radius: 0;
 }
 
-.bulk-bar .btn-primary {
-  background: #fff;
-  border-color: #fff;
-  color: var(--c-text);
-}
-
-.bulk-bar .btn-primary:hover {
-  background: #f0f1f3;
-  border-color: #f0f1f3;
-}
-
-.bulk-bar .btn-ghost {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.bulk-bar .btn-ghost:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-}
-
-.bulk-bar .btn-secondary {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.35);
-  color: #fff;
-}
-
-.bulk-bar .btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.55);
-}
-
-.bulk-bar .btn-secondary[disabled],
-.bulk-bar .btn-secondary[aria-disabled="true"] {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.4);
-  color: rgba(255, 255, 255, 0.82);
+.bulk-bar .btn[disabled],
+.bulk-bar .btn[aria-disabled="true"] {
+  background: var(--c-surface-2);
+  border-color: var(--c-border);
+  color: var(--c-text-3);
   cursor: not-allowed;
   opacity: 1;
 }
 
-.bulk-bar .btn-primary[disabled],
-.bulk-bar .btn-primary[aria-disabled="true"] {
-  opacity: 0.78;
-  cursor: not-allowed;
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .bulk-bar {
+    background-color: var(--dock-solid-bg);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--dock-solid-border);
+    box-shadow: var(--dock-solid-shadow);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .bulk-bar {
+    background-color: var(--dock-solid-bg);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--dock-solid-border);
+    box-shadow: var(--dock-solid-shadow);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .bulk-bar {
+    background-color: var(--dock-solid-bg);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--c-text-2);
+    box-shadow: var(--dock-solid-shadow);
+  }
 }
 
 .page-with-bulk {

@@ -4,6 +4,8 @@
 - 日期：2026-12-20
 - 关联：[SPEC-0016：显示选项页签分组](../specs/0016-display-options-tabs.md)、[设计令牌与组件规则](../../DESIGN.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[表格列顺序调整](column-order-drag.md)
 
+> 2026-12-29 后续：SPEC-0058 已为三张主表加入列宽自适应（最适合列宽、双击分隔线自适应、隐藏列/卡片视图/加载中禁用原因），取代本设计“不加入自适应列宽”与“双击恢复默认”的对应限制；原三页签、底栏、说明信息卡与锚定气泡结构保持不变，详见 [表格列宽自适应与批量操作浮条主题材质设计](table-column-fit-bulk-dock.md) 与 [SPEC-0058](../specs/0058-table-column-fit-bulk-dock.md)。
+
 ### 背景与问题
 
 用户 2026-12-20 第二轮反馈：列顺序/列宽页签里的说明文字排版与样式过于平淡，希望适当设计、更易阅读与清晰（如分点呈现）；按钮或功能文案可适当补充并放入 information，重复内容可合并。

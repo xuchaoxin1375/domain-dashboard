@@ -211,6 +211,8 @@ export function WhoisResultTable({
   columnFilterCounts,
   onToggleColumnFilter,
   onFilterButtonRef,
+  tableRef,
+  onAutoFitColumn,
 }: {
   items: WhoisBatchItem[];
   prefs: WhoisResultPrefsController;
@@ -232,6 +234,8 @@ export function WhoisResultTable({
   columnFilterCounts?: Partial<Record<WhoisColumnFilterKey, number>>;
   onToggleColumnFilter?: (key: WhoisColumnFilterKey) => void;
   onFilterButtonRef?: (key: WhoisColumnFilterKey, element: HTMLButtonElement | null) => void;
+  tableRef?: RefObject<HTMLTableElement | null>;
+  onAutoFitColumn?: (key: WhoisResultColumnKey) => void;
 }) {
   const columns = prefs.visibleColumns;
   const widths = prefs.prefs.widths;
@@ -258,6 +262,7 @@ export function WhoisResultTable({
           aria-label={`${label}表，可横向滚动`}
         >
           <table
+            ref={tableRef}
             className="data-table"
             style={{ minWidth: tableMinWidth(columns, widths, leadingWidth) }}
           >
@@ -350,6 +355,7 @@ export function WhoisResultTable({
                         max={column.max}
                         defaultWidth={column.width}
                         onChange={(value) => prefs.setWidth(column.key, value)}
+                        onAutoFit={onAutoFitColumn ? () => onAutoFitColumn(column.key) : undefined}
                         isLast={index === columns.length - 1}
                       />
                     </th>
