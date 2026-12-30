@@ -6,8 +6,10 @@ import { App } from "./App.js";
 import { PageErrorBoundary } from "./components/PageErrorBoundary.js";
 import { ToastProvider } from "./components/ToastProvider.js";
 import { installVitePreloadRecovery } from "./lib/chunk-recovery.js";
+import { initializeTheme } from "./lib/theme.js";
 import "./styles.css";
 
+initializeTheme();
 installVitePreloadRecovery(window);
 
 const queryClient = new QueryClient({

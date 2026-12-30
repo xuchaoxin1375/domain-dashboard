@@ -223,9 +223,9 @@ export function DashboardPage() {
   const bucketParts = [
     ["expired", "var(--c-danger)"],
     ["within7", "var(--c-warning)"],
-    ["within14", "#d19a2a"],
-    ["within30", "#b58a3a"],
-    ["within90", "#7c9a63"],
+    ["within14", "var(--c-chart-expiry-14)"],
+    ["within30", "var(--c-chart-expiry-30)"],
+    ["within90", "var(--c-chart-expiry-90)"],
     ["beyond90", "var(--c-success)"],
     ["unknown", "var(--c-text-3)"],
   ] as const;
@@ -413,9 +413,9 @@ export function DashboardPage() {
                 {[
                   ["已过期", buckets.expired, "var(--c-danger)"],
                   ["7 天内", buckets.within7, "var(--c-warning)"],
-                  ["8–14 天", buckets.within14, "#d19a2a"],
-                  ["15–30 天", buckets.within30, "#b58a3a"],
-                  ["31–90 天", buckets.within90, "#7c9a63"],
+                  ["8–14 天", buckets.within14, "var(--c-chart-expiry-14)"],
+                  ["15–30 天", buckets.within30, "var(--c-chart-expiry-30)"],
+                  ["31–90 天", buckets.within90, "var(--c-chart-expiry-90)"],
                   ["90 天以上", buckets.beyond90, "var(--c-success)"],
                   ["未知", buckets.unknown, "var(--c-text-3)"],
                 ].map(([label, count, color]) => (

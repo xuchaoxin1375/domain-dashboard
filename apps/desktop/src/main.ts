@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { IpcMainInvokeEvent } from "electron";
-import { app, BrowserWindow, dialog, ipcMain, shell, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, utilityProcess } from "electron";
 import { createSelectDirectoryHandler } from "./directory-dialog.js";
 import { appendLogFile, createDesktopLogger } from "./logger.js";
 import { buildServiceEnvironment, resolveProfilePaths } from "./profile.js";
@@ -102,7 +102,7 @@ function ensureWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    backgroundColor: "#f5f6f7",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f1114" : "#f5f6f7",
     icon: path.join(desktopDir, "icon.ico"),
     webPreferences: {
       preload: preloadPath,

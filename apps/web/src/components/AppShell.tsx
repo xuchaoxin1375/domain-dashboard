@@ -26,6 +26,7 @@ import { LoadingScreen } from "./LoadingScreen.js";
 import { PageErrorBoundary } from "./PageErrorBoundary.js";
 import { Sidebar, type SidebarNavGroup } from "./Sidebar.js";
 import { SyncRunProvider, useSyncRunContext } from "./SyncRunProvider.js";
+import { ThemeMenu } from "./ThemeMenu.js";
 
 const NAV: Array<{
   group: string;
@@ -352,6 +353,7 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
               <Icon name="clock" size={14} /> 最后同步{" "}
               {relativeTime(stats.data?.latestSyncedAt ?? null)}
             </span>
+            <ThemeMenu />
             <details className="topbar-user" ref={userMenuRef}>
               <summary
                 ref={userMenuSummaryRef}

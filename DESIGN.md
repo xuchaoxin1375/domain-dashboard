@@ -12,34 +12,40 @@
 
 ## 颜色
 
-浅色单主题。所有组件只用语义令牌，不直接使用原始色值；状态色必须同时有文字或图标。
+双主题：浅色为默认基线（`:root`），深色由 `:root[data-theme="dark"]` 成对覆盖；默认偏好 `system` 随系统 `prefers-color-scheme` 实时切换，显式浅色/深色保存到本机 `localStorage` 键 `domain-dashboard.theme.v1`，`main.tsx` 在渲染前写入 `html[data-theme]` 与 `color-scheme`。所有组件只用语义令牌，不直接使用原始色值；状态色必须同时有文字或图标。完整令牌（告警、状态徽标、行状态、图表、代码块、阴影与玻璃派生）见[主题切换设计](docs/design/theme-switching.md) 与 `apps/web/src/styles.css`。
 
-| 语义 | 值 | 用途 |
-|---|---|---|
-| `--c-bg` | `#f5f6f7` | 页面背景 |
-| `--c-surface` | `#ffffff` | 卡片、表格、顶栏、侧栏 |
-| `--c-surface-2` | `#f6f7f8` | 表头、弱底、hover |
-| `--c-surface-3` | `#eceef0` | 选中、pressed |
-| `--c-text` | `#1d1f23` | 正文、标题 |
-| `--c-text-2` | `#4a4f57` | 次要文本 |
-| `--c-text-3` | `#626872` | 辅助文本、说明；小字不低于 4.5:1 |
-| `--c-border` | `#dde0e4` | 发丝边框 |
-| `--c-border-strong` | `#c3c7cd` | 输入边界、分隔 |
-| `--c-primary` | `#0051c3` | 主按钮、链接 |
-| `--c-primary-hover` | `#003f99` | 主按钮 hover |
-| `--c-primary-soft` | `#e8f0fc` | 选中底、信息底 |
-| `--c-brand` | `#f6821f` | 品牌标记、导航强调 |
-| `--c-success` | `#1a7f37` | 正常 |
-| `--c-success-soft` | `#e6f4ea` | 成功徽标底 |
-| `--c-warning` | `#9a6700` | 即将到期、需要关注 |
-| `--c-warning-bg` | `#fff8e5` | 警告底 |
-| `--c-warning-border` | `#f1d58a` | 警告边框 |
-| `--c-danger` | `#c62828` | 失败、已过期、被停止解析 |
-| `--c-danger-soft` | `#fdeaea` | 失败徽标底 |
-| `--c-info` | `#0051c3` | 转移中、信息 |
-| `--c-focus` | `#0051c3` | 焦点环 |
+| 语义 | 浅色 | 深色 | 用途 |
+|---|---|---|---|
+| `--c-bg` | `#f5f6f7` | `#0f1114` | 页面背景 |
+| `--c-surface` | `#ffffff` | `#17191d` | 卡片、表格、顶栏、侧栏、弹窗实底 |
+| `--c-surface-2` | `#f6f7f8` | `#1d2126` | 表头、弱底、hover |
+| `--c-surface-3` | `#eceef0` | `#252b33` | 选中、pressed |
+| `--c-text` | `#1d1f23` | `#e8eaed` | 正文、标题 |
+| `--c-text-2` | `#4a4f57` | `#b8bec7` | 次要文本 |
+| `--c-text-3` | `#626872` | `#9aa1ab` | 辅助文本、说明；小字不低于 4.5:1 |
+| `--c-border` | `#dde0e4` | `#343a43` | 发丝边框 |
+| `--c-border-strong` | `#c3c7cd` | `#66707d` | 输入边界、分隔；深色对 `surface` 3.50:1 |
+| `--c-primary` | `#0051c3` | `#6ea8ff` | 主按钮、链接 |
+| `--c-primary-hover` | `#003f99` | `#8dbaff` | 主按钮 hover |
+| `--c-primary-soft` | `#e8f0fc` | `#16233a` | 选中底、信息底 |
+| `--c-primary-text` | `#0051c3` | `#8dbaff` | 链接/强调文字 |
+| `--c-on-primary` | `#ffffff` | `#0f1114` | 主色填充上的前景（不再固定白字） |
+| `--c-brand` | `#f6821f` | `#f6821f` | 品牌标记、导航强调 |
+| `--c-success` | `#1a7f37` | `#4cc275` | 正常 |
+| `--c-success-soft` | `#e6f4ea` | `#142a1e` | 成功/告警弱底 |
+| `--c-warning` | `#9a6700` | `#e3b341` | 即将到期、需要关注 |
+| `--c-warning-bg` | `#fff8e5` | `#2c2314` | 警告底 |
+| `--c-warning-border` | `#f1d58a` | `#5c4a24` | 警告边框 |
+| `--c-danger` | `#c62828` | `#ff7b72` | 失败、已过期、被停止解析 |
+| `--c-danger-hover` | `#a51f1f` | `#ff958e` | 危险按钮 hover |
+| `--c-danger-soft` | `#fdeaea` | `#351b1b` | 失败徽标底 |
+| `--c-on-danger` | `#ffffff` | `#1a0b0b` | 危险填充上的前景 |
+| `--c-info-bg` | `#eaf2fd` | `#16263d` | 信息/转移中底色 |
+| `--c-info-border` | `#b9d3f5` | `#2f4f7f` | 信息边框 |
+| `--c-focus` | `#0051c3` | `#7fb0ff` | 焦点环 |
 
-对比要求：正文对背景 ≥4.5:1；按钮文字对按钮底 ≥4.5:1；输入边界、状态点、图标 ≥3:1。警告/危险色不用于大面积背景。禁用态不能只靠降低对比度表达，需配文字原因。
+- 成对补充令牌：告警/徽标文字色（`--c-warning-text/-strong`、`--c-danger-text/-strong`、`--c-info-text/-strong`、`--c-success-text` 及对应边框）、状态徽标 `--c-badge-{success,warning,orange,danger,neutral,info}-{fg,bg}`（中性含 `border`）、表格行 `--c-row-hover`/`--c-row-active-hover`、到期分布 `--c-chart-expiry-14/30/90`、原始响应 `--c-code-bg`/`--c-code-text`、骨架 `--c-shimmer`、吸底阴影 `--elev-up` 与深色 `--elev-1/2/3`/`--glass-shadow` 在深色块内成对覆盖；浅色取值保持原视觉。
+- 对比要求：正文对背景 ≥4.5:1；按钮文字对按钮底 ≥4.5:1；输入边界、状态点、图标 ≥3:1。深色实测正文 14.60:1、辅助文字 6.75:1、主按钮前景 7.84:1（hover 9.54:1）、危险按钮前景 7.59:1、告警/徽标前景对软底 ≥7.8:1；浅色保持既有实测值（正文 16.50:1、主按钮 7.08:1 等）。警告/危险色不用于大面积背景。禁用态不能只靠降低对比度表达，需配文字原因。
 
 ## 字体与字号
 
@@ -80,7 +86,7 @@
 ## 布局
 
 - 顶栏 56px，sticky；侧栏展开 248px，图标轨 56px，固定；内容区 `min-width: 0`。
-- 本地实例与实例地址显示在顶栏右侧状态区，不占用侧栏顶部；窄屏空间不足时收起实例地址。侧栏分组标题统一使用 18px 槽，收起态仅在组间槽内显示 40px 强边框短线（第一组不画线），展开态显示标题；线中心与图标中心对齐。槽本身承担组间间距，不再叠加分组 margin；悬停/聚焦展开只覆盖内容，不改变 main 占位，标题完整可见。
+- 本地实例与实例地址显示在顶栏右侧状态区，不占用侧栏顶部；窄屏空间不足时收起实例地址。实现：`≤768px` 隐藏实例文案只保留状态图标与 `title`，`≤480px` 隐藏顶栏数据/认证模式胶囊（页头 meta 仍显示数据来源），保证主题按钮与用户菜单在 390/320 可见且顶栏不溢出。侧栏分组标题统一使用 18px 槽，收起态仅在组间槽内显示 40px 强边框短线（第一组不画线），展开态显示标题；线中心与图标中心对齐。槽本身承担组间间距，不再叠加分组 margin；悬停/聚焦展开只覆盖内容，不改变 main 占位，标题完整可见。
 - 内容边距：`32px`，<=768 为 `16px`；列表页内容不设固定 max-width，表格跟随可用空间并在容器内横滚。
 - 断点：`1024px`（侧栏转图标轨）、`768px`（侧栏转抽屉）、`800px` 容器（表格转卡片）、`640px`（弹窗转全屏）。
 - 页面滚动为主；表格只在自身容器内横向滚动；抽屉/弹窗内部独立滚动。
@@ -91,6 +97,13 @@
 统一使用 Lucide（实现阶段 `lucide-react`）。图标按钮必须有可访问名；同一动作同一图标；不用 emoji 当图标。图标尺寸 16/18/20；点击区至少 32×32，触屏目标 44×44。
 
 ## 组件规则
+
+### 主题切换
+
+- 顶栏右侧 `.topbar-right`、用户菜单之前提供主题图标按钮 `.icon-btn.theme-trigger`（太阳/月亮随当前生效主题，`aria-label`/`title` 含偏好与当前生效色，`aria-haspopup="menu"`、`aria-expanded`、`aria-controls`），点击通过共享 `AnchoredPopover` portal 展开 `role="menu"`“外观主题”菜单：复用 `.selection-scope-panel`/`.selection-scope-content` 紧凑外壳与 `.row-context-menu-*` 行模板，挂 `.glass-panel`/箭头唯一毛玻璃预设，宽 260px、视口夹取，头部显示“当前：浅色/深色”。
+- 菜单三项 `menuitemradio`：`monitor` 跟随系统（随系统外观自动切换浅色或深色）、`sun` 浅色（始终使用浅色界面）、`moon` 深色（始终使用深色界面）；当前项带尾部 `check` 图标与 `aria-checked="true"`，不只靠颜色。打开聚焦选中项；方向键/Home/End 循环；Esc 与选择后关闭并回焦触发按钮；点外/失焦关闭不抢焦点；选择即时生效并关闭。
+- 未显式选择时 `system` 跟随 `prefers-color-scheme`（默认系统深浅并实时响应）；手动选择写入 `localStorage` 键 `domain-dashboard.theme.v1`（仅 `system/light/dark`，非法/读取异常回退 `system`，写入失败当前会话仍生效），同源标签页通过 `storage` 事件同步。`main.tsx` 在 React 渲染前初始化，覆盖登录/首次设置/加载/错误页；`index.html` `color-scheme` 为 `light dark`。
+- 深色不是反色：中性阶下移、主色提亮一度并使用 `--c-on-primary`/`--c-on-danger` 深色前景；状态徽标、告警、表格行 hover/选中、图表与下拉 chevron 全部改用成对语义令牌；玻璃继续由唯一预设从主题 `surface`/`text` 派生并保留无滤镜/减少透明/高对比回退。`apps/web/src/pages/table-lab.css` 改用语义令牌，供应商固定品牌标记与原始响应深色代码块保持品牌/代码阅读例外。详见[主题切换设计](docs/design/theme-switching.md) 与 [SPEC-0062](docs/specs/0062-theme-switching.md)。
 
 ### 按钮
 
@@ -260,6 +273,7 @@
 - 对比度：正文 4.5:1；控件/状态 3:1；不用颜色作为唯一信息。
 - 触控目标 44×44；图标按钮有名称；表单错误关联字段；中文 `lang="zh-CN"`。
 - 320px 回流无页面级横向滚动；长 URL/域名断行或局部滚动，不断窗。
+- 主题切换（2026-12-30，[SPEC-0062](docs/specs/0062-theme-switching.md)）：顶栏主题菜单跟随系统/浅色/深色三态、默认跟随系统实时响应并持久化 `localStorage`；浅色保持原视觉，深色全站令牌/浮层/表格/弹窗/登录/加载/错误页均生效；深色实测令牌色对与页面可见文本自动对比检查 0 项低于阈值，1280/390/320 页面无横向溢出，390/320 顶栏主题按钮与用户菜单可见；菜单键盘/焦点/点外/失焦/Esc/选择回焦、刷新持久化、跨标签页同步、非法/写入失败回退与实际入口 8765 构建加载通过。
 
 ## 参考与边界
 

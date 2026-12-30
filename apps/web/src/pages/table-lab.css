@@ -708,7 +708,7 @@ button.lab-variant:hover {
 }
 
 .lab-tick {
-  color: #1f7a4d;
+  color: var(--c-success);
   font-weight: 700;
 }
 
@@ -778,15 +778,15 @@ button.lab-variant:hover {
 }
 
 .lab-status.is-active {
-  color: #1f7a4d;
+  color: var(--c-success);
 }
 
 .lab-status.is-expiring {
-  color: #a15c00;
+  color: var(--c-warning);
 }
 
 .lab-status.is-expired {
-  color: #b3261e;
+  color: var(--c-danger);
 }
 
 .lab-expiry {
