@@ -479,6 +479,7 @@ cp -R -p data "$backup_root/domain-dashboard-$(date +%Y%m%d-%H%M%S)"
 | `--lan 不能与回环地址 --host`、`--no-lan 不能与非回环地址 --host` 或 `无效的 --port` | 命令行选项；退出码为 `2` | 修正或去掉冲突/非法选项后重试 |
 | 局域网设备连不上 | 监听地址、实际端口、防火墙、IP 是否变化 | 绑定 `0.0.0.0`；按实际端口添加仅本地子网的防火墙规则；用日志中的当前 IP |
 | 局域网页面提示只能本机设密 | 是否在服务器本机访问；是否从不存在的回环端口访问 | 先在服务器本机打开日志中的实际回环地址（默认 `http://127.0.0.1:8765/`）设密 |
+| 域名打不开或 `robots.txt` 无法访问，CF zone 却仍显示 `active` | 注册商详情 `nameservers_json`/`raw_json` 是否 `type=INTERNAL_TRANSFER` 且 `ns_group` 为默认组；公共 DNS（`1.1.1.1`、`8.8.8.8`）与 RDAP 当前 NS 是否仍为 CF 分配 NS；本机与代理 DNS 缓存 | 内部转移后 NS 会被重置为注册商默认组：在转移后的注册商账号清空 `ns_group` 并重写 CF 分配的 NS，回读并核对公共 NS；不要重建已有 DNS 记录的 zone；本地与代理 DNS 需刷新缓存或等待 TTL；`zone.status=active` 可能是缓存状态，不能单独证明委派正常 |
 | 改了 `.env` 不生效 | 文件是否在仓库根；是否重启；是否传了命令行选项 | 重启 `pnpm dev` / `pnpm start`；进程环境变量与命令行选项（`--lan`/`--host`/`--port`）会覆盖 `.env` |
 | 恢复后账号提示凭据无法解密 | `master.key` 是否与数据库匹配 | 换回同一份备份中的 `master.key`；否则重新录入凭据 |
 | `pnpm` 或 Node 版本错误 | `node -v`、`pnpm -v` | 使用 Node 24.x 与 pnpm 12.x；不要在仓库内混用其他包管理器 |

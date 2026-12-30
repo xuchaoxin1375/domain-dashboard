@@ -147,7 +147,7 @@
 
 ## OpenProvider API（live，读写 NS、关闭 DNSSEC；只读账单）
 
-2026-12-14 完成真实接入：支持用户名/密码自动登录换 token，也支持直接填 API Token；连接测试、账号创建、手动同步、列表/详情/导出使用真实数据。NS 写入通过 `PUT /v1/domains/{id}` 实现，`OPENPROVIDER_CAPABILITIES.updateNameservers=true`；尚未用真实域名执行写入。2026-12-17 增加只读账单查询（余额、交易、支付、发票）。2026-12-21 增加 DNSSEC 状态读取与单域名关闭（`is_dnssec_enabled=false` + `dnssec_keys=[]`，写入前读取、写入后回读）；fixture 测试通过，**真实写入与请求体接受语义未实测**。设计说明见 [OpenProvider 真实接入](design/openprovider-live.md)、[OpenProvider 账单查询](design/openprovider-billing.md) 与 [DNSSEC 控制与 NS 变更防护](design/dnssec-control.md)。
+2026-12-14 完成真实接入：支持用户名/密码自动登录换 token，也支持直接填 API Token；连接测试、账号创建、手动同步、列表/详情/导出使用真实数据。NS 写入通过 `PUT /v1/domains/{id}` 实现，`OPENPROVIDER_CAPABILITIES.updateNameservers=true`；尚未用真实域名执行写入。2026-12-17 增加只读账单查询（余额、交易、支付、发票）。2026-12-21 增加 DNSSEC 状态读取与单域名关闭（`is_dnssec_enabled=false` + `dnssec_keys=[]`，写入前读取、写入后回读）；fixture 测试通过，**真实写入与请求体接受语义未实测**。OpenProvider 内部转移（`type=INTERNAL_TRANSFER`）会把 NS 重置为默认 NS 组（常见 `dns-openprovider`），域名状态仍可能为 `ACT`；`raw_json` 保留 `type`、`order_date`、`active_date`、`last_changed`、`ns_group`、`reseller_id` 等字段，排查域名无法解析时先比较当前 NS 与 CF 分配 NS，不要只看状态。设计说明见 [OpenProvider 真实接入](design/openprovider-live.md)、[OpenProvider 账单查询](design/openprovider-billing.md) 与 [DNSSEC 控制与 NS 变更防护](design/dnssec-control.md)。
 
 ### 基础信息
 
@@ -192,6 +192,7 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
   - `SCH` → `transferring`；`DEL` → `pending_delete`；未知 → `unknown`
 - `autorenew`：`on` → 开启，`off` → 关闭；`default` 暂按关闭保存，`flags.autoRenewRaw` 保留原值。
 - 授权码 `auth_code`、`internal_auth_code`、`trade_auth_code` 在入库前剔除；不在日志、前端或 CSV 中出现。
+- 内部转移与 NS 重置：`INTERNAL_TRANSFER` 会把域名 NS 重置为账号默认 NS 组（常见 `dns-openprovider` → `ns1/2/3.openprovider.*`），原自定义 NS 被覆盖；域名状态仍可能是 `ACT`，Cloudflare zone 也可能继续显示 `active`。同步与排查时应以 `nameservers_json` 与公共 DNS/RDAP 为准，恢复需在转移后的账号清空 `ns_group` 并重写该 zone 分配的 NS 后回读。
 - 只读账单：`/resellers?with_settings=true` 返回 `balance`、`reserved_balance` 与 `settings.currency`；`transactions` 的 `total` 取 `total.reseller`（回退 `product`）；`payments` 的 `amount` 取 `amount.reseller`（回退 `product`）；`invoices` 当前账号为空，响应仅 `{ total: 0 }`（无 `results`），规范化为空列表；发票 `invoice_url`/`attachment_url` 仅保留 `http(s)` 链接；时间文本保留 `YYYY-MM-DD HH:mm:ss` 原文。账单结果不落库、不写日志值，响应 `Cache-Control: no-store`，不调用任何财务写操作。
 - 账号资料刷新：成功连接测试/同步时只发起 1 次只读 `/resellers?with_settings=true`，只把数字/数字字符串 `id`、非空 `email` 与姓名（`full_name` 优先，其次 `first_name + last_name`，最后 `company_name`）合入账号资料并保留 `loginName`；API 响应中的地址、电话、locale、settings 等不写入、不返回、不记录。资料请求失败不使测试/同步失败，不写 `lastError*` 或覆盖旧资料；账单摘要接口保持只返回余额/预留余额/币种/时间，不包含姓名/邮箱。
 - 实测 68 个域名：全部按单次分页列表同步；账单摘要 `USD` 余额/预留余额、15 条支付、73 条交易、0 条发票。
@@ -217,7 +218,8 @@ OpenProvider 不是单一“每分钟 N 次”的配额，而是按调用模式�
 | 403 / `10005 Access denied` | 联系人未开启 API，或当前出口 IP 不在白名单；检查 Contact persons → API 与 IP 列表 |
 | `Calls limit has been reached` | 触发相同参数或登录限流；等待冷却，严重时按官方说明等待封禁解除 |
 | 续费日期与到期日期不一致 | 以 `renewal_date` 为准；`expiration_date` 不是主要续费依据 |
-| NS 更新失败 | 检查 TLD 是否支持直接 `name_servers`；使用 `ns_group` 的域名会先发送 `ns_group: ""`，该路径尚未真实验证 |
+| NS 更新失败 | 检查 TLD 是否支持直接 `name_servers`；使用 `ns_group` 的域名会先发送 `ns_group: ""`，该路径尚未在本应用真实验证 |
+| 域名无法解析或 NS 被重置 | 检查 `raw_json` 的 `type=INTERNAL_TRANSFER`、`ns_group` 与 `nameservers_json`；内部转移后需在转移后的账号清空 `ns_group` 并重写 CF 分配的 NS |
 | 沙箱返回版本错误 | 确认使用 `/v1`；旧文档中的 `/v1beta` 只适用于迁移期 |
 
 ### 接入结果
