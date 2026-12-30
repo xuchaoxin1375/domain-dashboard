@@ -45,6 +45,16 @@
   --elev-2: 0 4px 12px rgba(16, 20, 24, 0.1), 0 1px 3px rgba(16, 20, 24, 0.06);
   --elev-3: 0 12px 32px rgba(16, 20, 24, 0.18), 0 2px 6px rgba(16, 20, 24, 0.08);
 
+  /* 经典毛玻璃：批量浮条与二级菜单/锚定浮层共用 */
+  --glass-bg: color-mix(in srgb, var(--c-surface) 35%, transparent);
+  --glass-panel-bg: color-mix(in srgb, var(--c-surface) 50%, transparent);
+  --glass-solid-bg: var(--c-surface);
+  --glass-border: color-mix(in srgb, var(--c-text) 14%, transparent);
+  --glass-solid-border: var(--glass-border);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --glass-solid-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --glass-backdrop: blur(16px) saturate(150%);
+
   --sidebar-expanded: 248px;
   --sidebar-rail: 56px;
   --topbar-h: 56px;
@@ -1194,10 +1204,12 @@ fieldset.split-btn {
   z-index: 45;
   width: 244px;
   padding: 5px;
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
+  background: var(--glass-panel-bg);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-sm);
-  box-shadow: var(--elev-2);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
 }
 
 .split-btn-menu-bottom {
@@ -1275,11 +1287,13 @@ fieldset.split-btn {
   z-index: 100;
   width: 248px;
   padding: 6px;
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
+  background: var(--glass-panel-bg);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
-  box-shadow: var(--elev-3);
+  box-shadow: var(--glass-shadow);
   outline: none;
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
   animation: row-context-menu-in var(--dur-fast) var(--ease-out);
 }
 
@@ -2501,10 +2515,12 @@ fieldset.split-btn {
   display: flex;
   flex-direction: column;
   overflow: visible;
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
+  background: var(--glass-panel-bg);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
-  box-shadow: var(--elev-2);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
   transform-origin: top center;
   animation: popover-in var(--dur-base) var(--ease-emphasized) both;
 }
@@ -2515,10 +2531,12 @@ fieldset.split-btn {
   left: calc(var(--popover-arrow-x, 28px) - 6px);
   width: 12px;
   height: 12px;
-  border-top: 1px solid var(--c-border);
-  border-left: 1px solid var(--c-border);
+  border-top: 1px solid var(--glass-border);
+  border-left: 1px solid var(--glass-border);
   border-top-left-radius: 2px;
-  background: var(--c-surface);
+  background: var(--glass-panel-bg);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
   transform: rotate(45deg);
   pointer-events: none;
   z-index: 1;
@@ -5586,10 +5604,12 @@ body.col-reordering * {
   z-index: 20;
   width: 190px;
   padding: 5px;
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
+  background: var(--glass-panel-bg);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-sm);
-  box-shadow: var(--elev-2);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
 }
 
 .row-menu-panel button {
@@ -5850,16 +5870,16 @@ body:has(.table-footer-sticky) .toast-region {
 
 /* batch bar：批量操作浮条（直接复用经典毛玻璃四层结构，见 docs/design/table-column-fit-bulk-dock.md） */
 .bulk-bar {
-  --dock-bg: color-mix(in srgb, var(--c-surface) 35%, transparent);
-  --dock-solid-bg: var(--c-surface);
-  --dock-border: color-mix(in srgb, var(--c-text) 14%, transparent);
-  --dock-solid-border: color-mix(in srgb, var(--c-text) 14%, transparent);
-  --dock-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  --dock-solid-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --dock-bg: var(--glass-bg);
+  --dock-solid-bg: var(--glass-solid-bg);
+  --dock-border: var(--glass-border);
+  --dock-solid-border: var(--glass-solid-border);
+  --dock-shadow: var(--glass-shadow);
+  --dock-solid-shadow: var(--glass-solid-shadow);
   --dock-ink: var(--c-text);
   --dock-muted: color-mix(in srgb, var(--c-text) 85%, var(--c-text-2));
   --dock-hover: color-mix(in srgb, var(--c-text) 8%, transparent);
-  --dock-backdrop: blur(16px) saturate(150%);
+  --dock-backdrop: var(--glass-backdrop);
   position: fixed;
   left: calc(50% + var(--sidebar-expanded) / 2);
   bottom: calc(18px + var(--sticky-footer-height, 0px));
@@ -5937,35 +5957,68 @@ body.sidebar-collapsed .bulk-bar {
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .bulk-bar {
-    background-color: var(--dock-solid-bg);
+  .bulk-bar,
+  .popover-panel,
+  .row-context-menu,
+  .split-btn-menu,
+  .row-menu-panel {
+    background-color: var(--glass-solid-bg);
     background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-    border-color: var(--dock-solid-border);
-    box-shadow: var(--dock-solid-shadow);
+    border-color: var(--glass-solid-border);
+    box-shadow: var(--glass-solid-shadow);
+  }
+
+  .popover-arrow {
+    background-color: var(--glass-solid-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--glass-solid-border);
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .bulk-bar {
-    background-color: var(--dock-solid-bg);
+  .bulk-bar,
+  .popover-panel,
+  .row-context-menu,
+  .split-btn-menu,
+  .row-menu-panel {
+    background-color: var(--glass-solid-bg);
     background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-    border-color: var(--dock-solid-border);
-    box-shadow: var(--dock-solid-shadow);
+    border-color: var(--glass-solid-border);
+    box-shadow: var(--glass-solid-shadow);
+  }
+
+  .popover-arrow {
+    background-color: var(--glass-solid-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--glass-solid-border);
   }
 }
 
 @media (prefers-contrast: more) {
-  .bulk-bar {
-    background-color: var(--dock-solid-bg);
+  .bulk-bar,
+  .popover-panel,
+  .row-context-menu,
+  .split-btn-menu,
+  .row-menu-panel {
+    background-color: var(--glass-solid-bg);
     background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     border-color: var(--c-text-2);
-    box-shadow: var(--dock-solid-shadow);
+    box-shadow: var(--glass-solid-shadow);
+  }
+
+  .popover-arrow {
+    background-color: var(--glass-solid-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--c-text-2);
   }
 }
 
