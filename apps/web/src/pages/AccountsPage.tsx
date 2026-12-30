@@ -57,6 +57,7 @@ import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ActionLimitButton } from "../components/table/ActionLimitButton.js";
+import { BulkActionBar, type BulkActionMenuItem } from "../components/table/BulkActionBar.js";
 import { CardListOptions } from "../components/table/CardListOptions.js";
 import {
   type ColumnFilterOption,
@@ -1389,82 +1390,131 @@ export function AccountsPage() {
   ];
   const accountMorePlan = planToolbarOverflow(accountMoreItems, accountMoreHasSections);
 
+  const bulkMobileActions: BulkActionMenuItem[] = [
+    {
+      id: "refresh-selected",
+      label: `刷新所选（${selectedLiveCount}）`,
+      icon: "refresh",
+      description: "按当前跳过规则刷新所选真实账号，不修改名称服务器",
+      disabled: bulkSyncDisabled,
+      disabledReason: bulkSyncDisabled ? bulkSyncDisabledReason || "当前不可刷新所选账号" : null,
+      onSelect: () => void refreshSelected(),
+    },
+    {
+      id: "force-refresh-selected",
+      label: "强制刷新所选…",
+      icon: "alert",
+      description: "忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商",
+      disabled: bulkSyncDisabled,
+      disabledReason: bulkSyncDisabled
+        ? bulkSyncDisabledReason || "当前不可强制刷新所选账号"
+        : null,
+      onSelect: openForceConfirm,
+    },
+    {
+      id: "pause-selected",
+      label: `跳过全量刷新（${selectedLiveCount}）`,
+      description: "将所选真实账号设为跳过全量刷新",
+      disabled: bulkSyncDisabled,
+      disabledReason: bulkSyncDisabled
+        ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
+        : null,
+      onSelect: () => void updateSelectedPaused(true),
+    },
+    {
+      id: "resume-selected",
+      label: `恢复全量刷新（${selectedLiveCount}）`,
+      description: "恢复所选真实账号参与全量刷新",
+      disabled: bulkSyncDisabled,
+      disabledReason: bulkSyncDisabled
+        ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
+        : null,
+      onSelect: () => void updateSelectedPaused(false),
+    },
+    {
+      id: "clear-selection",
+      label: "清除选择",
+      icon: "x",
+      onSelect: clearSelection,
+    },
+  ];
+
   const bulkBar =
     selectedAccounts.length > 0 ? (
-      <section className="bulk-bar" role="toolbar" aria-label="账号批量操作">
-        <div>
-          <span className="bulk-count">已选 {selectedAccounts.length} 个账号</span>
-          {bulkSubParts.length > 0 ? (
-            <span className="bulk-sub"> · {bulkSubParts.join(" · ")}</span>
-          ) : null}
-        </div>
-        <div className="bulk-actions">
-          <div className="split-btn">
+      <BulkActionBar
+        ariaLabel="账号批量操作"
+        countText={`已选 ${selectedAccounts.length} 个账号`}
+        subParts={bulkSubParts}
+        actions={bulkMobileActions}
+        desktopActions={
+          <>
+            <div className="split-btn">
+              <ActionLimitButton
+                className="btn btn-primary btn-sm split-btn-main"
+                type="button"
+                limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
+                title={
+                  bulkSyncDisabled
+                    ? bulkSyncDisabledReason || "当前不可刷新所选账号"
+                    : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
+                }
+                disabled={bulkSyncDisabled}
+                onClick={() => void refreshSelected()}
+              >
+                <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
+              </ActionLimitButton>
+              <ActionLimitButton
+                className="btn btn-secondary btn-sm split-btn-toggle"
+                type="button"
+                aria-label="强制刷新所选…"
+                limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
+                title={
+                  bulkSyncDisabled
+                    ? bulkSyncDisabledReason || "当前不可强制刷新所选账号"
+                    : "强制刷新所选…：忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
+                }
+                disabled={bulkSyncDisabled}
+                onClick={openForceConfirm}
+              >
+                <Icon name="alert" size={15} />
+              </ActionLimitButton>
+            </div>
             <ActionLimitButton
-              className="btn btn-primary btn-sm split-btn-main"
+              className="btn btn-secondary btn-sm"
               type="button"
               limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
+              disabled={bulkSyncDisabled}
               title={
                 bulkSyncDisabled
-                  ? bulkSyncDisabledReason || "当前不可刷新所选账号"
-                  : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
+                  ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
+                  : "将所选真实账号设为跳过全量刷新"
               }
-              disabled={bulkSyncDisabled}
-              onClick={() => void refreshSelected()}
+              aria-busy={pausePending || undefined}
+              onClick={() => void updateSelectedPaused(true)}
             >
-              <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
+              跳过全量刷新（{selectedLiveCount}）
             </ActionLimitButton>
             <ActionLimitButton
-              className="btn btn-secondary btn-sm split-btn-toggle"
+              className="btn btn-secondary btn-sm"
               type="button"
-              aria-label="强制刷新所选…"
               limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
+              disabled={bulkSyncDisabled}
               title={
                 bulkSyncDisabled
-                  ? bulkSyncDisabledReason || "当前不可强制刷新所选账号"
-                  : "强制刷新所选…：忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
+                  ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
+                  : "恢复所选真实账号参与全量刷新"
               }
-              disabled={bulkSyncDisabled}
-              onClick={openForceConfirm}
+              aria-busy={pausePending || undefined}
+              onClick={() => void updateSelectedPaused(false)}
             >
-              <Icon name="alert" size={15} />
+              恢复全量刷新（{selectedLiveCount}）
             </ActionLimitButton>
-          </div>
-          <ActionLimitButton
-            className="btn btn-secondary btn-sm"
-            type="button"
-            limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
-            disabled={bulkSyncDisabled}
-            title={
-              bulkSyncDisabled
-                ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
-                : "将所选真实账号设为跳过全量刷新"
-            }
-            aria-busy={pausePending || undefined}
-            onClick={() => void updateSelectedPaused(true)}
-          >
-            跳过全量刷新（{selectedLiveCount}）
-          </ActionLimitButton>
-          <ActionLimitButton
-            className="btn btn-secondary btn-sm"
-            type="button"
-            limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
-            disabled={bulkSyncDisabled}
-            title={
-              bulkSyncDisabled
-                ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
-                : "恢复所选真实账号参与全量刷新"
-            }
-            aria-busy={pausePending || undefined}
-            onClick={() => void updateSelectedPaused(false)}
-          >
-            恢复全量刷新（{selectedLiveCount}）
-          </ActionLimitButton>
-          <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
-            <Icon name="x" size={12} /> 清除选择
-          </button>
-        </div>
-      </section>
+            <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
+              <Icon name="x" size={12} /> 清除选择
+            </button>
+          </>
+        }
+      />
     ) : null;
   return (
     <div

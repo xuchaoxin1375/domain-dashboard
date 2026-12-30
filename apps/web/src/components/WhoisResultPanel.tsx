@@ -42,6 +42,7 @@ import {
 import { Chip } from "./Chip.js";
 import { DisplayPanel } from "./DisplayPanel.js";
 import { useToast } from "./ToastProvider.js";
+import { BulkActionBar, type BulkActionMenuItem } from "./table/BulkActionBar.js";
 import { type ColumnFilterOption, ColumnFilterPopover } from "./table/ColumnFilterPopover.js";
 import { type FilterGroupTab, FilterGroupTabsPanel } from "./table/FilterGroupTabsPanel.js";
 import { SelectionScopeMenu, SelectionScopeTrigger } from "./table/SelectionScopeMenu.js";
@@ -453,13 +454,13 @@ export function WhoisResultPanel({
   const resultCountText = filtersActive
     ? `共 ${items.length} 条，当前筛选 ${filteredItems.length} 条`
     : `共 ${items.length} 条`;
-  const retrySuffix = onRetrySelected
-    ? `，可重试 ${retryableDomains.length} 条（仅失败/超时）`
-    : "";
-  const bulkCountText =
+  const bulkSubParts = [
     filtersActive || selectedOutside > 0
-      ? `已选 ${selectedCount} 条（当前筛选内 ${selectedInFilter} 条 · 筛选外 ${selectedOutside} 条）${retrySuffix}`
-      : `已选 ${selectedCount} 条${retrySuffix}`;
+      ? `当前筛选内 ${selectedInFilter} 条 · 筛选外 ${selectedOutside} 条`
+      : null,
+    onRetrySelected ? `可重试 ${retryableDomains.length} 条（仅失败/超时）` : null,
+  ].filter((part): part is string => Boolean(part));
+  const bulkSummaryText = [`已选 ${selectedCount} 条`, ...bulkSubParts].join(" · ");
   const retryDisabled = actionPending || running || retryableDomains.length === 0;
   const retryTitle = running
     ? "任务完成后才能重试"
@@ -492,54 +493,88 @@ export function WhoisResultPanel({
     onSelectionChange: (ids: readonly string[]) => setColumnFilterValues(key, ids),
   }));
 
+  const bulkMobileActions: BulkActionMenuItem[] = [
+    {
+      id: "clear-selection",
+      label: "清除选择",
+      icon: "x",
+      disabled: actionPending,
+      disabledReason: actionPending ? "正在处理，请稍候" : null,
+      onSelect: clearSelection,
+    },
+    ...(onRetrySelected
+      ? [
+          {
+            id: "retry-selected",
+            label: retrying ? "正在重试…" : `重试所选（${retryableDomains.length}）`,
+            icon: "refresh" as const,
+            disabled: retryDisabled,
+            disabledReason: retryDisabled ? (retryTitle ?? "当前不可重试") : null,
+            onSelect: () => void handleRetrySelected(),
+          },
+        ]
+      : []),
+    {
+      id: "export-selected",
+      label: exporting ? "正在导出…" : `导出所选 CSV（${selectedDomainsList.length}）`,
+      icon: "fileDown",
+      disabled: exportDisabled,
+      disabledReason: exportDisabled ? (exportTitle ?? "当前不可导出") : null,
+      onSelect: () => void handleExportSelected(),
+    },
+  ];
+
   const bulkBar =
     selectedCount > 0 ? (
-      <div className="bulk-bar" role="toolbar" aria-label="注册局查询结果批量操作">
-        <span className="sr-only" role="status" aria-live="polite">
-          {bulkCountText}
-        </span>
-        <span className="bulk-count">{bulkCountText}</span>
-        <div className="bulk-actions">
-          <button
-            className="btn btn-secondary btn-sm"
-            type="button"
-            disabled={actionPending}
-            onClick={clearSelection}
-          >
-            清除选择
-          </button>
-          {onRetrySelected ? (
+      <BulkActionBar
+        ariaLabel="注册局查询结果批量操作"
+        countText={`已选 ${selectedCount} 条`}
+        subParts={bulkSubParts}
+        srText={bulkSummaryText}
+        actions={bulkMobileActions}
+        desktopActions={
+          <>
             <button
-              className="btn btn-primary btn-sm"
+              className="btn btn-secondary btn-sm"
               type="button"
-              disabled={retryDisabled}
-              title={retryTitle}
-              onClick={() => void handleRetrySelected()}
+              disabled={actionPending}
+              onClick={clearSelection}
+            >
+              清除选择
+            </button>
+            {onRetrySelected ? (
+              <button
+                className="btn btn-primary btn-sm"
+                type="button"
+                disabled={retryDisabled}
+                title={retryTitle}
+                onClick={() => void handleRetrySelected()}
+              >
+                <Icon
+                  name={retrying ? "loader" : "refresh"}
+                  size={13}
+                  className={retrying ? "spin" : undefined}
+                />
+                {retrying ? "正在重试…" : `重试所选（${retryableDomains.length}）`}
+              </button>
+            ) : null}
+            <button
+              className={onRetrySelected ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
+              type="button"
+              disabled={exportDisabled}
+              title={exportTitle}
+              onClick={() => void handleExportSelected()}
             >
               <Icon
-                name={retrying ? "loader" : "refresh"}
+                name={exporting ? "loader" : "fileDown"}
                 size={13}
-                className={retrying ? "spin" : undefined}
+                className={exporting ? "spin" : undefined}
               />
-              {retrying ? "正在重试…" : `重试所选（${retryableDomains.length}）`}
+              {exporting ? "正在导出…" : `导出所选 CSV（${selectedDomainsList.length}）`}
             </button>
-          ) : null}
-          <button
-            className={onRetrySelected ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
-            type="button"
-            disabled={exportDisabled}
-            title={exportTitle}
-            onClick={() => void handleExportSelected()}
-          >
-            <Icon
-              name={exporting ? "loader" : "fileDown"}
-              size={13}
-              className={exporting ? "spin" : undefined}
-            />
-            {exporting ? "正在导出…" : `导出所选 CSV（${selectedDomainsList.length}）`}
-          </button>
-        </div>
-      </div>
+          </>
+        }
+      />
     ) : null;
 
   const emptyState = (

@@ -38,7 +38,7 @@
 - 新增 `TableFooter`（[`TableFooter.tsx`](../../apps/web/src/components/table/TableFooter.tsx)）作为页面级分页表的统一配套组件：`summary` 范围统计 + 可选 `pageSize` 每页条数 + `pagination` 分页器 + 可选 `scrollbar` 槽位组合在 `.table-footer-main`，输出 `.table-footer.table-footer-structured.table-footer-sticky` 与 `.table-footer-actions`。
 - `.table-footer-sticky` 统一提供 `position: sticky; bottom: 0`、不透明背景与阴影，`.table-footer-main` 提供 `padding: 10px 16px max(10px, env(safe-area-inset-bottom))`；`.table-footer` 基础样式同时用于弹窗/内部滚动区的流内表尾（同步范围选择弹层使用共享 `TableFooter` 按 `.modal-body` 内部滚动容器吸底，`.sync-scope-dialog .modal-body` 将上下内边距归零、`.form-stack` 保留顶部/底部 16px 间距；NS 向导候选选择器与 OpenProvider 账单弹窗保留既有流内表尾）。页面级/弹窗内 `TableFooter` 的 `.table-card` 使用 `overflow: clip` 避免破坏 sticky。同步范围弹层的顶部吸顶（摘要/筛选工具栏/表头，`is-table-fit`）与底栏强制开关见 [SPEC-0006](../specs/0006-sync-scope-selection.md) 与 [按注册商与指定账号刷新域名设计](sync-scope-selection.md)。
 - `TableFooter` 在表卡片尚未进入可吸底区域（最近纵向滚动容器或页面视口的底部预留表尾与表头高度）前不追加 `.table-footer-sticky`：表卡片整块位于可视区域下方时，`sticky bottom: 0` 会被约束到卡片顶部而遮挡表头，`IntersectionObserver` 以最近内部滚动容器（如 `.modal-body`）为 root 并在 rootMargin 扣除表尾与表头高度，卡片进入可吸底区域后启用，离开后关闭；弹窗 `open` 属性变化触发重新判定（避免 display:none 挂载时失准）；`useStickyFooterHeight` 同时观察表尾 class/style 变化更新高度，保证批量条停靠不丢失。
-- `footerRef` 传给 `useStickyFooterHeight` 供批量条停靠；域名/账号保留既有 `domains-table-footer` / `accounts-table-footer` class、域名 ≥801px 吸底规则与 toast 偏移；批次历史、批次逐域名明细、WHOIS 查询历史无需批量条高度钩子，直接使用共享表尾的 sticky 定位。其他页面的 Toast 通过 `body:has(.table-footer-sticky) .toast-region` 上移，避免遮住表尾。
+- `footerRef` 传给 `useStickyFooterHeight` 供批量条停靠；域名/账号保留既有 `domains-table-footer` / `accounts-table-footer` class、域名 ≥801px 吸底规则与 toast 偏移；批次历史、批次逐域名明细无需批量条高度钩子；WHOIS 查询历史接入 `useStickyFooterHeight` 测量共享表尾，使页面级 fixed 批量条停靠在吸底表尾上方（390 实测表尾 120px，批量条与表尾间距约 12px）。其他页面的 Toast 通过 `body:has(.table-footer-sticky) .toast-region` 上移，避免遮住表尾。
 
 表尾吸底启用与高度同步机制：
 
@@ -57,7 +57,7 @@ flowchart TB
 - 批量条使用 `position: sticky; bottom: calc(var(--sticky-footer-height) + 12px)`，表尾继续 `position: sticky; bottom: 0`；`useStickyFooterHeight` 用 `ResizeObserver` + `resize` 测量 `position: sticky` 的表尾高度并写入页面根 `--sticky-footer-height`（非 sticky 窄屏表尾计 0）。
 - 卡片/表格容器使用 `overflow: clip` 而非 `hidden`，避免产生额外滚动容器破坏 sticky；批量条自身的流内占位使其在页面底部归位时位于分页表尾上方、不遮挡最后一行；有卡内批量条时页面不再额外预留底部 fixed 留白。
 - 表尾顶部可包含共享 `TableScrollbar` 横向滚动条行（域名/账号表；见 [表格吸底横向滚动条设计](table-sticky-horizontal-scrollbar.md)）；`useStickyFooterHeight` 测量整块表尾高度，滚动条行显隐时自动更新 `--sticky-footer-height`，批量条仍停靠在表尾上方 12px。
-- 窄屏下批量条允许换行、宽度限制在卡片内（`calc(100% - 16px)`），不产生页面横向溢出；账号表、窄屏表格视图与卡片视图（窄屏单列/桌面多列）均保持表尾与批量条不重叠。
+- 窄屏 ≤800px 下批量条由 SPEC-0060 改为紧凑摘要 +“操作”按钮与上方锚定动作菜单，不再默认多行换行；卡内 sticky 批量条宽度限制在卡片内（`calc(100% - 16px)`），fixed 批量条左右留白 12px，不产生页面横向溢出；390/320 实测页面级浮条高 62px，账号表、窄屏表格视图、卡片视图与历史列表均保持表尾与批量条不重叠（历史页通过 `useStickyFooterHeight` 测量表尾并将批量条停在表尾上方）。
 
 ### 到期时间筛选移除
 

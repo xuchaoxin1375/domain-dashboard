@@ -6,7 +6,15 @@ import {
   type WhoisHistoryListQuery,
   type WhoisJobStatus,
 } from "@domain-dashboard/shared";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useSearchParams } from "react-router";
 import { ApiError, getWhoisHistorySelection, resolveWhoisHistorySelection } from "../api/client.js";
 import {
@@ -34,10 +42,12 @@ import {
 } from "../lib/selection-storage.js";
 import { useWhoisResultTablePrefs } from "../lib/table-prefs.js";
 import { usePersistentSelectionIds } from "../lib/use-persistent-selection.js";
+import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 import { Dialog } from "./Dialog.js";
 import { EmptyState } from "./EmptyState.js";
 import { useToast } from "./ToastProvider.js";
 import { ActionLimitButton } from "./table/ActionLimitButton.js";
+import { BulkActionBar, type BulkActionMenuItem } from "./table/BulkActionBar.js";
 import { SelectionScopeMenu, SelectionScopeTrigger } from "./table/SelectionScopeMenu.js";
 import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
@@ -132,6 +142,7 @@ export function WhoisHistoryPanel({
   const scopeTriggerRef = useRef<HTMLButtonElement>(null);
   const searchInputId = useId();
   const scopeMenuId = useId();
+  const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
 
   const updateParams = useCallback(
     (values: Record<string, string | undefined>) => {
@@ -467,9 +478,62 @@ export function WhoisHistoryPanel({
     selectionError,
     selectionBusy ? "正在读取当前筛选结果…" : null,
   ].filter((part): part is string => Boolean(part));
+  const deleteDisabled = deleting || restoreStatus !== "idle" || deleteOverLimit;
+  const deleteDisabledReason = deleteOverLimit
+    ? deleteLimitReason
+    : restorePending
+      ? "正在校验已选记录，请稍候"
+      : restoreFailed
+        ? "恢复已选记录失败，请重试后再删除"
+        : deleting
+          ? "正在处理所选记录，请稍候"
+          : null;
+  const bulkMobileActions: BulkActionMenuItem[] = [
+    ...(summaryError || restoreFailed
+      ? [
+          {
+            id: "retry",
+            label: "重试",
+            icon: "refresh" as const,
+            description: restoreFailed ? "重试校验已选记录" : "重试读取当前筛选范围",
+            onSelect: () => {
+              if (summaryError) retrySummary();
+              if (restoreFailed) retrySelectionRestore();
+            },
+          },
+        ]
+      : []),
+    {
+      id: "clear-selection",
+      label: "清除选择",
+      icon: "x",
+      disabled: deleting || selectionBusy,
+      disabledReason: deleting
+        ? "正在处理所选记录，请稍候"
+        : selectionBusy
+          ? "正在读取当前筛选结果…"
+          : null,
+      onSelect: clearSelection,
+    },
+    {
+      id: "delete-selected",
+      label: `删除所选（${selectedCount}）`,
+      icon: "trash",
+      disabled: deleteDisabled,
+      disabledReason: deleteDisabledReason,
+      onSelect: requestBatchDelete,
+    },
+  ];
 
   return (
-    <div className={selectedCount > 0 ? "page-with-bulk" : undefined}>
+    <div
+      className={selectedCount > 0 ? "page-with-bulk" : undefined}
+      style={
+        stickyFooterHeight > 0
+          ? ({ "--sticky-footer-height": `${stickyFooterHeight}px` } as CSSProperties)
+          : undefined
+      }
+    >
       <div className="toolbar-card">
         <div className="toolbar">
           <label className="search-field">
@@ -679,6 +743,7 @@ export function WhoisHistoryPanel({
           onOpen={openDetail}
           footer={
             <TableFooter
+              footerRef={setStickyFooterElement}
               summary={
                 total === 0
                   ? "共 0 条记录"
@@ -713,56 +778,54 @@ export function WhoisHistoryPanel({
       </p>
 
       {selectedCount > 0 ? (
-        <div className="bulk-bar" role="toolbar" aria-label="注册局查询历史批量操作">
-          <span className="sr-only" role="status" aria-live="polite">
-            已选 {selectedCount} 条{bulkSubParts.length > 0 ? ` · ${bulkSubParts.join(" · ")}` : ""}
-          </span>
-          <div>
-            <span className="bulk-count">已选 {selectedCount} 条</span>
-            {bulkSubParts.length > 0 ? (
-              <span className="bulk-sub"> · {bulkSubParts.join(" · ")}</span>
-            ) : null}
-          </div>
-          <div className="bulk-actions">
-            {summaryError || restoreFailed ? (
+        <BulkActionBar
+          ariaLabel="注册局查询历史批量操作"
+          countText={`已选 ${selectedCount} 条`}
+          subParts={bulkSubParts}
+          srText={`已选 ${selectedCount} 条${bulkSubParts.length > 0 ? ` · ${bulkSubParts.join(" · ")}` : ""}`}
+          actions={bulkMobileActions}
+          desktopActions={
+            <>
+              {summaryError || restoreFailed ? (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  title={restoreFailed ? "重试校验已选记录" : "重试读取当前筛选范围"}
+                  onClick={() => {
+                    if (summaryError) retrySummary();
+                    if (restoreFailed) retrySelectionRestore();
+                  }}
+                >
+                  重试
+                </button>
+              ) : null}
               <button
                 className="btn btn-secondary btn-sm"
                 type="button"
-                title={restoreFailed ? "重试校验已选记录" : "重试读取当前筛选范围"}
-                onClick={() => {
-                  if (summaryError) retrySummary();
-                  if (restoreFailed) retrySelectionRestore();
-                }}
+                disabled={deleting || selectionBusy}
+                onClick={clearSelection}
               >
-                重试
+                清除选择
               </button>
-            ) : null}
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              disabled={deleting || selectionBusy}
-              onClick={clearSelection}
-            >
-              清除选择
-            </button>
-            <ActionLimitButton
-              className="btn btn-primary btn-sm"
-              type="button"
-              limitReason={deleteOverLimit ? deleteLimitReason : undefined}
-              disabled={deleting || restoreStatus !== "idle"}
-              title={
-                restorePending
-                  ? "正在校验已选记录，请稍候"
-                  : restoreFailed
-                    ? "恢复已选记录失败，请重试后再删除"
-                    : undefined
-              }
-              onClick={requestBatchDelete}
-            >
-              <Icon name="trash" size={13} /> 删除所选（{selectedCount}）
-            </ActionLimitButton>
-          </div>
-        </div>
+              <ActionLimitButton
+                className="btn btn-primary btn-sm"
+                type="button"
+                limitReason={deleteOverLimit ? deleteLimitReason : undefined}
+                disabled={deleting || restoreStatus !== "idle"}
+                title={
+                  restorePending
+                    ? "正在校验已选记录，请稍候"
+                    : restoreFailed
+                      ? "恢复已选记录失败，请重试后再删除"
+                      : undefined
+                }
+                onClick={requestBatchDelete}
+              >
+                <Icon name="trash" size={13} /> 删除所选（{selectedCount}）
+              </ActionLimitButton>
+            </>
+          }
+        />
       ) : null}
 
       <Dialog

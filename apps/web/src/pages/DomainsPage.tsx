@@ -69,6 +69,7 @@ import { SplitButton } from "../components/SplitButton.js";
 import { StatusHelpDialog } from "../components/StatusHelpButton.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ActionLimitButton } from "../components/table/ActionLimitButton.js";
+import { BulkActionBar, type BulkActionMenuItem } from "../components/table/BulkActionBar.js";
 import {
   type ColumnFilterOption,
   ColumnFilterPopover,
@@ -1623,104 +1624,175 @@ export function DomainsPage() {
     selectionError,
   ].filter((part): part is string => Boolean(part));
 
+  function toggleSelectedOnlyView() {
+    if (selectionRestoreStatus !== "idle") return;
+    if (selectedOnly) {
+      setSelectedOnly(false);
+    } else {
+      setSelectedOnly(true);
+      updateParams({ page: "1" });
+    }
+  }
+
+  const bulkMobileActions: BulkActionMenuItem[] = [
+    ...(restoreFailed
+      ? [
+          {
+            id: "retry-restore",
+            label: "重试",
+            icon: "refresh" as const,
+            description: "重试校验已选域名",
+            onSelect: retrySelectionRestore,
+          },
+        ]
+      : []),
+    {
+      id: "toggle-selected-only",
+      label: selectedOnly ? "退出已选视图" : "仅看已选",
+      icon: selectedOnly ? "x" : "eye",
+      disabled: selectionRestoreStatus !== "idle",
+      disabledReason: restoreActionReason,
+      onSelect: toggleSelectedOnlyView,
+    },
+    {
+      id: "clear-selection",
+      label: "清除选择",
+      icon: "x",
+      disabled: selectionBusy,
+      disabledReason: selectionBusy ? "正在读取当前筛选结果…" : null,
+      onSelect: clearSelection,
+    },
+    {
+      id: "whois-query",
+      label: `注册局查询（${selected.size}）`,
+      icon: "search",
+      disabled: Boolean(restoreActionReason || whoisQueryOverLimit),
+      disabledReason: restoreActionReason ?? (whoisQueryOverLimit ? whoisQueryLimitReason : null),
+      onSelect: () => openWhoisQuery(),
+    },
+    {
+      id: "change-nameservers",
+      label: "变更名称服务器",
+      icon: "network",
+      description:
+        selectionRestoreStatus === "idle" && selected.size > MAX_NAMESERVER_SELECTION
+          ? `已选超过 ${MAX_NAMESERVER_SELECTION} 个域名，可打开弹窗查看阻断原因`
+          : undefined,
+      disabled: selectionRestoreStatus !== "idle",
+      disabledReason: restoreActionReason,
+      onSelect: () => setNameserverDialogOpen(true),
+    },
+    {
+      id: "export-selected-xlsx",
+      label: exportMutation.isPending ? "正在导出…" : "导出已选 XLSX",
+      icon: "fileDown",
+      description: "Excel 工作簿（默认）",
+      disabled: exportMutation.isPending,
+      disabledReason: exportMutation.isPending ? "正在导出…" : null,
+      onSelect: () => void exportSelectedNow("xlsx"),
+    },
+    {
+      id: "export-selected-csv",
+      label: "导出已选 CSV",
+      icon: "fileDown",
+      description: "UTF-8 BOM，兼容表格工具",
+      disabled: exportMutation.isPending,
+      disabledReason: exportMutation.isPending ? "正在导出…" : null,
+      onSelect: () => void exportSelectedNow("csv"),
+    },
+  ];
+
   const bulkBar =
     selected.size > 0 ? (
-      <section className="bulk-bar" role="toolbar" aria-label="批量操作">
-        <div>
-          <span className="bulk-count">已选 {selected.size} 个域名</span>
-          {bulkSubParts.length > 0 ? (
-            <span className="bulk-sub"> · {bulkSubParts.join(" · ")}</span>
-          ) : null}
-        </div>
-        <div className="bulk-actions">
-          {restoreFailed ? (
+      <BulkActionBar
+        ariaLabel="批量操作"
+        countText={`已选 ${selected.size} 个域名`}
+        subParts={bulkSubParts}
+        actions={bulkMobileActions}
+        desktopActions={
+          <>
+            {restoreFailed ? (
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                onClick={retrySelectionRestore}
+              >
+                重试
+              </button>
+            ) : null}
             <button
               className="btn btn-secondary btn-sm"
               type="button"
-              onClick={retrySelectionRestore}
+              aria-pressed={selectedOnly}
+              disabled={selectionRestoreStatus !== "idle"}
+              title={restoreActionReason ?? undefined}
+              onClick={toggleSelectedOnlyView}
             >
-              重试
+              <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
+              {selectedOnly ? "退出已选视图" : "仅看已选"}
             </button>
-          ) : null}
-          <button
-            className="btn btn-secondary btn-sm"
-            type="button"
-            aria-pressed={selectedOnly}
-            disabled={selectionRestoreStatus !== "idle"}
-            title={restoreActionReason ?? undefined}
-            onClick={() => {
-              if (selectedOnly) {
-                setSelectedOnly(false);
-              } else {
-                setSelectedOnly(true);
-                updateParams({ page: "1" });
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={selectionBusy}
+              onClick={clearSelection}
+            >
+              <Icon name="x" size={12} /> 清除选择
+            </button>
+            <ActionLimitButton
+              className="btn btn-secondary btn-sm"
+              type="button"
+              limitReason={
+                restoreActionReason ?? (whoisQueryOverLimit ? whoisQueryLimitReason : undefined)
               }
-            }}
-          >
-            <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
-            {selectedOnly ? "退出已选视图" : "仅看已选"}
-          </button>
-          <button
-            className="btn btn-secondary btn-sm"
-            type="button"
-            disabled={selectionBusy}
-            onClick={clearSelection}
-          >
-            <Icon name="x" size={12} /> 清除选择
-          </button>
-          <ActionLimitButton
-            className="btn btn-secondary btn-sm"
-            type="button"
-            limitReason={
-              restoreActionReason ?? (whoisQueryOverLimit ? whoisQueryLimitReason : undefined)
-            }
-            title={`为已选 ${selected.size} 个域名打开注册局查询`}
-            onClick={() => openWhoisQuery()}
-          >
-            <Icon name="search" size={13} /> 注册局查询（{selected.size}）
-          </ActionLimitButton>
-          <button
-            className="btn btn-primary btn-sm"
-            type="button"
-            aria-haspopup="dialog"
-            disabled={selectionRestoreStatus !== "idle"}
-            title={
-              restoreActionReason ??
-              (selected.size > MAX_NAMESERVER_SELECTION
-                ? `已选超过 ${MAX_NAMESERVER_SELECTION} 个域名，可打开弹窗查看阻断原因`
-                : `为已选 ${selected.size} 个域名批量变更名称服务器`)
-            }
-            onClick={() => setNameserverDialogOpen(true)}
-          >
-            <Icon name="network" size={13} /> 变更名称服务器
-          </button>
-          <SplitButton
-            buttonClassName="btn-secondary btn-sm"
-            menuPlacement="top"
-            label={exportMutation.isPending ? "正在导出…" : "导出已选 XLSX"}
-            icon="fileDown"
-            menuLabel="选择导出已选格式"
-            primaryTitle="导出全部已勾选域名，不受当前搜索、筛选或仅看已选视图影响"
-            disabled={exportMutation.isPending}
-            onPrimary={() => void exportSelectedNow("xlsx")}
-            items={[
-              {
-                id: "export-selected-xlsx",
-                label: "导出已选 XLSX",
-                description: "Excel 工作簿（默认）",
-                badge: "默认",
-                onSelect: () => void exportSelectedNow("xlsx"),
-              },
-              {
-                id: "export-selected-csv",
-                label: "导出已选 CSV",
-                description: "UTF-8 BOM，兼容表格工具",
-                onSelect: () => void exportSelectedNow("csv"),
-              },
-            ]}
-          />
-        </div>
-      </section>
+              title={`为已选 ${selected.size} 个域名打开注册局查询`}
+              onClick={() => openWhoisQuery()}
+            >
+              <Icon name="search" size={13} /> 注册局查询（{selected.size}）
+            </ActionLimitButton>
+            <button
+              className="btn btn-primary btn-sm"
+              type="button"
+              aria-haspopup="dialog"
+              disabled={selectionRestoreStatus !== "idle"}
+              title={
+                restoreActionReason ??
+                (selected.size > MAX_NAMESERVER_SELECTION
+                  ? `已选超过 ${MAX_NAMESERVER_SELECTION} 个域名，可打开弹窗查看阻断原因`
+                  : `为已选 ${selected.size} 个域名批量变更名称服务器`)
+              }
+              onClick={() => setNameserverDialogOpen(true)}
+            >
+              <Icon name="network" size={13} /> 变更名称服务器
+            </button>
+            <SplitButton
+              buttonClassName="btn-secondary btn-sm"
+              menuPlacement="top"
+              label={exportMutation.isPending ? "正在导出…" : "导出已选 XLSX"}
+              icon="fileDown"
+              menuLabel="选择导出已选格式"
+              primaryTitle="导出全部已勾选域名，不受当前搜索、筛选或仅看已选视图影响"
+              disabled={exportMutation.isPending}
+              onPrimary={() => void exportSelectedNow("xlsx")}
+              items={[
+                {
+                  id: "export-selected-xlsx",
+                  label: "导出已选 XLSX",
+                  description: "Excel 工作簿（默认）",
+                  badge: "默认",
+                  onSelect: () => void exportSelectedNow("xlsx"),
+                },
+                {
+                  id: "export-selected-csv",
+                  label: "导出已选 CSV",
+                  description: "UTF-8 BOM，兼容表格工具",
+                  onSelect: () => void exportSelectedNow("csv"),
+                },
+              ]}
+            />
+          </>
+        }
+      />
     ) : null;
 
   const tableShown = selectedOnly
