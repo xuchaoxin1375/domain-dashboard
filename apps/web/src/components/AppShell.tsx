@@ -361,7 +361,7 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
               >
                 <span className="avatar">LA</span>
               </summary>
-              <div className="row-menu-panel">
+              <div className="row-menu-panel glass-panel">
                 <div className="user-menu-head">
                   <strong>本地管理员</strong>
                   <span>单用户 · {window.location.host}</span>

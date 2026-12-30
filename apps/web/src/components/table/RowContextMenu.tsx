@@ -249,7 +249,7 @@ export function RowContextMenu({
   return createPortal(
     <div
       ref={menuRef}
-      className="row-context-menu"
+      className="row-context-menu glass-panel"
       role="menu"
       aria-label={ariaLabel}
       tabIndex={-1}

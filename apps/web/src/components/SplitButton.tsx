@@ -179,7 +179,7 @@ export function SplitButton({
       </button>
       {open ? (
         <div
-          className={`split-btn-menu split-btn-menu-${menuPlacement}`}
+          className={`split-btn-menu glass-panel split-btn-menu-${menuPlacement}`}
           id={menuId}
           role="menu"
           aria-label={menuLabel}

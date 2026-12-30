@@ -121,10 +121,10 @@ describe("ToolbarMoreSheet", () => {
         }),
       ),
     );
-    expect(html).toContain('class="popover-panel toolbar-more-panel"');
+    expect(html).toContain('class="popover-panel glass-panel toolbar-more-panel"');
     expect(html).toContain('role="dialog"');
     expect(html).toContain('tabindex="-1"');
-    expect(html).toContain('class="popover-arrow"');
+    expect(html).toContain('class="popover-arrow glass-panel-arrow"');
     expect(html).toContain("aria-labelledby=");
     expect(html).toContain("<h2 id=");
     expect(html).toContain("更多操作");

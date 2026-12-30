@@ -112,4 +112,4 @@
 | [SPEC-0058](0058-table-column-fit-bulk-dock.md) | 表格列宽自适应与批量操作浮条主题材质 | Implemented（待用户验收） | 2026-12-29 | [设计说明](../design/table-column-fit-bulk-dock.md) |
 | [SPEC-0059](0059-table-selection-persistence.md) | 表格批量勾选在当前标签页持久化 | Implemented（已验收） | 2026-12-30 | [设计说明](../design/table-selection-persistence.md) |
 | [SPEC-0060](0060-mobile-bulk-action-dock.md) | 手机端批量操作浮条紧凑化与按需动作菜单 | Implemented（已验收） | 2026-12-30 | [设计说明](../design/mobile-bulk-action-dock.md) |
-| [SPEC-0061](0061-secondary-popup-glass.md) | 二级菜单与锚定浮层毛玻璃材质 | Implemented（已验收） | 2026-12-30 | [设计说明](../design/glass-secondary-popups.md) |
+| [SPEC-0061](0061-secondary-popup-glass.md) | 二级菜单与锚定浮层毛玻璃材质 | Implemented（已验收：全部玻璃表面统一由 96% 调低为唯一定义 88%） | 2026-12-30 | [设计说明](../design/glass-secondary-popups.md) |

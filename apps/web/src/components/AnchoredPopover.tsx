@@ -142,7 +142,7 @@ export function AnchoredPopover({
 
   const content = (
     <>
-      <span className="popover-arrow" aria-hidden="true" />
+      <span className="popover-arrow glass-panel-arrow" aria-hidden="true" />
       {children}
       {resize ? (
         <PopoverResizeHandle
@@ -157,7 +157,7 @@ export function AnchoredPopover({
   );
   const sharedProps = {
     id,
-    className: className ? `popover-panel ${className}` : "popover-panel",
+    className: className ? `popover-panel glass-panel ${className}` : "popover-panel glass-panel",
     "aria-label": labelledBy ? undefined : label,
     "aria-labelledby": labelledBy,
     "aria-describedby": ariaDescribedBy,

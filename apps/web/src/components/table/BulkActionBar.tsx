@@ -253,7 +253,7 @@ export function BulkActionBar({
   }, [isNarrow]);
 
   return (
-    <section className="bulk-bar" role="toolbar" aria-label={ariaLabel}>
+    <section className="bulk-bar glass-dock" role="toolbar" aria-label={ariaLabel}>
       {srText ? (
         <span className="sr-only" role="status" aria-live="polite">
           {srText}

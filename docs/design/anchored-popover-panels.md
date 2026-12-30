@@ -34,7 +34,7 @@
 
 ### 可复用规范
 
-- **材质（2026-12-30，SPEC-0061）**：非模态锚定气泡 `.popover-panel` 与 `.popover-arrow` 共用 `:root --glass-*` 经典四层毛玻璃——`surface` 50% 中性半透明底、`blur(16px) saturate(150%)`、1px `text 14%` 中性细边、单层柔影与 `inset 0 1px 0 rgba(255,255,255,0.3)` 顶部高光、`background-image: none`，无渐变/颗粒/染色；箭头与面板同底/同边/同模糊。无 `backdrop-filter`、`prefers-reduced-transparency: reduce`、`prefers-contrast: more` 时面板与箭头回退不透明主题实色并移除模糊/背景图（高对比加强边框）。模态弹窗、抽屉、`FilterBottomSheet`/`.filter-sheet` 底部抽屉与面板内嵌套 `.filter-export-menu`/`.filter-help-pop` 保持实色；不改变本文所有几何、层级、关闭、焦点与动作语义。详见 [二级菜单与锚定浮层毛玻璃材质设计](glass-secondary-popups.md) 与 [SPEC-0061](../specs/0061-secondary-popup-glass.md)。
+- **材质（2026-12-30，SPEC-0061）**：非模态锚定气泡 `.popover-panel` 与 `.popover-arrow` 只挂共享毛玻璃预设 `.glass-panel` / `.glass-panel-arrow`（与批量浮条 `.glass-dock` 共用唯一毛玻璃定义，不按浮条/菜单/位置分档），由 `styles.css` 集中管理 `:root --glass-*` 经典四层毛玻璃配方——`surface` 88% 中性底（与批量浮条一致，按用户要求统一）、`blur(16px) saturate(150%)`、1px `text 14%` 中性细边、单层柔影与 `inset 0 1px 0 rgba(255,255,255,0.3)` 顶部高光、`background-image: none`，无渐变/颗粒/染色；箭头与面板同底/同边/同模糊。组件不自行声明玻璃背景/边框/阴影/模糊，也不新增预设外 `backdrop-filter`。无 `backdrop-filter`、`prefers-reduced-transparency: reduce`、`prefers-contrast: more` 时由预设类统一回退不透明主题实色并移除模糊/背景图（高对比加强边框）。**可读性最终解释权归用户**：agent/skills 仅初步测量对比度与查看真实截图、把背景文字透出等风险提示一次并记录，用户确认的统一预设/档位不反复修改，最终以用户验收为准。模态弹窗、抽屉、`FilterBottomSheet`/`.filter-sheet` 底部抽屉与面板内嵌套 `.filter-export-menu`/`.filter-help-pop` 保持实色；不改变本文所有几何、层级、关闭、焦点与动作语义。详见 [二级菜单与锚定浮层毛玻璃材质设计](glass-secondary-popups.md) 与 [SPEC-0061](../specs/0061-secondary-popup-glass.md)。
 
 #### 1. 通用气泡外壳与几何
 

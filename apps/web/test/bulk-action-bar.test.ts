@@ -22,7 +22,7 @@ describe("BulkActionBar", () => {
         ],
       }),
     );
-    expect(html).toContain('class="bulk-bar"');
+    expect(html).toContain('class="bulk-bar glass-dock"');
     expect(html).toContain('role="toolbar"');
     expect(html).toContain('aria-label="账号批量操作"');
     expect(html).toContain('class="bulk-summary"');
@@ -124,7 +124,9 @@ describe("BulkActionBar", () => {
         ],
       }),
     );
-    expect(html).toContain('class="popover-panel selection-scope-panel bulk-action-menu"');
+    expect(html).toContain(
+      'class="popover-panel glass-panel selection-scope-panel bulk-action-menu"',
+    );
     expect(html).toContain('role="menu"');
     expect(html).toContain('aria-label="批量操作"');
     expect(html).toContain("已选 2 个域名 · 当前筛选内 1 个 · 筛选外 1 个");

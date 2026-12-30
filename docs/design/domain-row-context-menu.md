@@ -36,7 +36,7 @@ sequenceDiagram
 - 键盘：不增加表格行的 Tab 停靠点；监听行内冒泡的 `keydown`，在聚焦行内控件时按 `ContextMenu` 或 `Shift+F10` 打开菜单。菜单内支持 `↑/↓/Home/End` 循环启用项、`Enter/Space` 执行、`Esc` 关闭并回焦原控件、`Tab` 关闭并回焦。
 - 关闭：点击菜单外部、页面或表格滚动、窗口 `resize` 时关闭；点击菜单项先关闭再执行动作。
 - 定位：固定的 portal 菜单按指针坐标定位，右侧/下方空间不足时向指针左侧/上方翻转并夹取在视口内；打开/关闭不改变行高、列宽、滚动位置或勾选。
-- 视觉（2026-12-30 按 SPEC-0061 改为共享经典毛玻璃）：248px 菜单、`surface` 50% 中性半透明底 + `blur(16px) saturate(150%)`、1px 中性细边、8px 圆角、单层柔影与顶部内高光、无背景图/染色；无 `backdrop-filter`/减少透明/高对比回退不透明实色；详见 [二级菜单与锚定浮层毛玻璃材质设计](glass-secondary-popups.md) 与 [SPEC-0061](../specs/0061-secondary-popup-glass.md)。其余：顶部显示当前目标域名（等宽字体），菜单项 36px 高、16px 图标、悬停/聚焦 `--c-surface-2`、按压 `--c-surface-3`；目标行使用 `--c-primary-soft` 背景与 3px 左侧主色内阴影；`prefers-reduced-motion` 下关闭动效。
+- 视觉（2026-12-30 按 SPEC-0061 改为共享经典毛玻璃）：248px 菜单挂共享 `.glass-panel` 预设，与批量浮条共用唯一毛玻璃定义（`styles.css` 集中管理的 `surface` 88% 中性底 + `blur(16px) saturate(150%)`、1px 中性细边、8px 圆角、单层柔影与顶部内高光、无背景图/染色，不按菜单分档）；`.row-context-menu` 自身不声明玻璃背景/边框/阴影/模糊；无 `backdrop-filter`/减少透明/高对比由预设类统一回退不透明实色；可读性最终解释权归用户，agent 仅初步检查并记录风险；详见 [二级菜单与锚定浮层毛玻璃材质设计](glass-secondary-popups.md) 与 [SPEC-0061](../specs/0061-secondary-popup-glass.md)。其余：顶部显示当前目标域名（等宽字体），菜单项 36px 高、16px 图标、悬停/聚焦 `--c-surface-2`、按压 `--c-surface-3`；目标行使用 `--c-primary-soft` 背景与 3px 左侧主色内阴影；`prefers-reduced-motion` 下关闭动效。
 
 ## 动作与既有能力对应
 
