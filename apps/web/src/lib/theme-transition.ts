@@ -17,7 +17,7 @@ interface RevealDocument {
 }
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-const DEFAULT_REVEAL_DURATION_MS = 280;
+const DEFAULT_REVEAL_DURATION_MS = 800;
 const DEFAULT_REVEAL_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 let activeRevealId = 0;
@@ -155,7 +155,7 @@ export function runThemeReveal(origin: RevealOrigin | null, update: () => void):
       const computed =
         typeof win.getComputedStyle === "function" ? win.getComputedStyle(root) : null;
       const duration = parseCssTimeMs(
-        computed?.getPropertyValue("--dur-slow") ?? "",
+        computed?.getPropertyValue("--dur-theme-reveal") ?? "",
         DEFAULT_REVEAL_DURATION_MS,
       );
       const easing =

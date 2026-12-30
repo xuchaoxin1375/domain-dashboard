@@ -105,6 +105,7 @@
   --dur-fast: 120ms;
   --dur-base: 200ms;
   --dur-slow: 280ms;
+  --dur-theme-reveal: 800ms;
   --dur-exit: 160ms;
 
   --font-sans:

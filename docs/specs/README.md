@@ -114,4 +114,4 @@
 | [SPEC-0060](0060-mobile-bulk-action-dock.md) | 手机端批量操作浮条紧凑化与按需动作菜单 | Implemented（已验收） | 2026-12-30 | [设计说明](../design/mobile-bulk-action-dock.md) |
 | [SPEC-0061](0061-secondary-popup-glass.md) | 二级菜单与锚定浮层毛玻璃材质 | Implemented（已验收：全部玻璃表面统一由 96% 调低为唯一定义 88%） | 2026-12-30 | [设计说明](../design/glass-secondary-popups.md) |
 | [SPEC-0062](0062-theme-switching.md) | 面板主题切换（浅色 / 深色 / 跟随系统） | Implemented（已验收） | 2026-12-30 | [设计说明](../design/theme-switching.md) |
-| [SPEC-0063](0063-theme-switch-reveal.md) | 主题切换圆形扩散动画 | Implemented（已验收） | 2026-12-30 | [设计说明](../design/theme-switching.md) |
+| [SPEC-0063](0063-theme-switch-reveal.md) | 主题切换圆形扩散动画 | Implemented（已验收，扩散 800ms） | 2026-12-30 | [设计说明](../design/theme-switching.md) |

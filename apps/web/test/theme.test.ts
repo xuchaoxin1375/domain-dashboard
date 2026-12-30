@@ -206,8 +206,8 @@ describe("theme reveal orchestration", () => {
     };
     const getComputedStyle = vi.fn(() => ({
       getPropertyValue: (name: string) =>
-        name === "--dur-slow"
-          ? "280ms"
+        name === "--dur-theme-reveal"
+          ? "800ms"
           : name === "--ease-emphasized"
             ? "cubic-bezier(0.22, 1, 0.36, 1)"
             : "",
@@ -240,7 +240,7 @@ describe("theme reveal orchestration", () => {
       `circle(${calculateRevealRadius(origin, 1280, 900)}px at 1216px 28px)`,
     ]);
     expect(options).toEqual({
-      duration: 280,
+      duration: 800,
       easing: "cubic-bezier(0.22, 1, 0.36, 1)",
       pseudoElement: "::view-transition-new(root)",
     });
