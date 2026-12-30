@@ -381,16 +381,30 @@ export function listAllDomains(database: AppDatabase, query: DomainListQuery): D
   return rows.map(toSummary);
 }
 
+const DOMAIN_ID_BATCH_SIZE = 500;
+
 export function listDomainsByIds(database: AppDatabase, ids: string[]): DomainSummary[] {
-  if (ids.length === 0) return [];
-  const rows = database.db
-    .select(selectDomain)
-    .from(domains)
-    .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id))
-    .where(inArray(domains.id, ids))
-    .orderBy(asc(domains.name))
-    .all() as DomainRow[];
-  return rows.map(toSummary);
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return [];
+  const rows: DomainRow[] = [];
+  for (let index = 0; index < uniqueIds.length; index += DOMAIN_ID_BATCH_SIZE) {
+    const batch = uniqueIds.slice(index, index + DOMAIN_ID_BATCH_SIZE);
+    rows.push(
+      ...(database.db
+        .select(selectDomain)
+        .from(domains)
+        .innerJoin(providerAccounts, eq(domains.accountId, providerAccounts.id))
+        .where(inArray(domains.id, batch))
+        .all() as DomainRow[]),
+    );
+  }
+  const items = rows.map(toSummary);
+  items.sort((left, right) => {
+    if (left.name < right.name) return -1;
+    if (left.name > right.name) return 1;
+    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+  });
+  return items;
 }
 
 const selectExportAccountProfile = {

@@ -3,7 +3,9 @@ import {
   describeSelectionScopeEffects,
   invertSelectionIds,
   remainingSelectionCount,
+  removeSelectionIds,
   replaceSelectionIds,
+  retainSelectionIds,
   summarizeSelection,
   toggleSelectionIds,
 } from "../src/lib/selection.js";
@@ -60,6 +62,35 @@ describe("replaceSelectionIds", () => {
   it("replaces the selected set with target ids", () => {
     expect([...replaceSelectionIds(["a", "b"])]).toEqual(["a", "b"]);
     expect([...replaceSelectionIds([])]).toEqual([]);
+  });
+});
+
+describe("retainSelectionIds", () => {
+  it("keeps only ids that still exist without mutating the input", () => {
+    const selected = new Set(["a", "b", "missing"]);
+    const next = retainSelectionIds(selected, new Set(["a", "b", "other"]));
+    expect([...next]).toEqual(["a", "b"]);
+    expect([...selected]).toEqual(["a", "b", "missing"]);
+  });
+
+  it("returns an empty set when nothing exists", () => {
+    expect([...retainSelectionIds(new Set(["a"]), new Set())]).toEqual([]);
+  });
+});
+
+describe("removeSelectionIds", () => {
+  it("removes confirmed missing ids and preserves other selections", () => {
+    const selected = new Set(["a", "b", "c"]);
+    const next = removeSelectionIds(selected, new Set(["b", "missing"]));
+    expect([...next]).toEqual(["a", "c"]);
+    expect([...selected]).toEqual(["a", "b", "c"]);
+  });
+
+  it("returns a copy with all ids when nothing is removed", () => {
+    const selected = new Set(["a"]);
+    const next = removeSelectionIds(selected, new Set());
+    expect([...next]).toEqual(["a"]);
+    expect(next).not.toBe(selected);
   });
 });
 

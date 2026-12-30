@@ -187,6 +187,23 @@ export class WhoisHistoryStore implements WhoisJobHistoryRecorder {
     return { ids, total: ids.length };
   }
 
+  listExistingIds(ids: string[]): { ids: string[]; total: number } {
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0) return { ids: [], total: 0 };
+    const existing = new Set<string>();
+    for (let index = 0; index < uniqueIds.length; index += 500) {
+      const batch = uniqueIds.slice(index, index + 500);
+      const rows = this.database.db
+        .select({ id: whoisJobs.id })
+        .from(whoisJobs)
+        .where(inArray(whoisJobs.id, batch))
+        .all() as Array<{ id: string }>;
+      for (const row of rows) existing.add(row.id);
+    }
+    const existingIds = uniqueIds.filter((id) => existing.has(id));
+    return { ids: existingIds, total: existingIds.length };
+  }
+
   get(id: string): WhoisJob | null {
     const row = this.database.db.select().from(whoisJobs).where(eq(whoisJobs.id, id)).get();
     if (!row) return null;

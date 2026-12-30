@@ -12,11 +12,14 @@ import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-
 import {
   invertSelectionIds,
   replaceSelectionIds,
+  retainSelectionIds,
   summarizeSelection,
   toggleSelectionIds,
 } from "../lib/selection.js";
+import { whoisResultSelectionStorageKey } from "../lib/selection-storage.js";
 import { WHOIS_OPTIONAL_COLUMNS, WHOIS_RESULT_COLUMNS } from "../lib/table-prefs.js";
 import { useMediaQuery } from "../lib/use-media.js";
+import { usePersistentSelectionIds } from "../lib/use-persistent-selection.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 import {
   countWhoisResultSources,
@@ -105,7 +108,9 @@ export function WhoisResultPanel({
   const composingRef = useRef(false);
   const [page, setPage] = useState(1);
   const [pageSizeOverride, setPageSizeOverride] = useState<number | null>(null);
-  const [selectedDomains, setSelectedDomains] = useState<Set<string>>(() => new Set());
+  const [selectedDomains, setSelectedDomains] = usePersistentSelectionIds(
+    whoisResultSelectionStorageKey(jobKey),
+  );
   const [displayOpen, setDisplayOpen] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false);
   const scopeMenuId = useId();
@@ -130,12 +135,20 @@ export function WhoisResultPanel({
     composingRef.current = false;
     setPage(1);
     setPageSizeOverride(null);
-    setSelectedDomains(new Set());
     setDisplayOpen(false);
     setScopeOpen(false);
     setColumnFilter(null);
     setFallbackFilterOpen(false);
   }, [jobKey]);
+
+  useEffect(() => {
+    if (running) return;
+    const existingDomains = new Set(items.map((item) => item.domain));
+    setSelectedDomains((current) => {
+      const next = retainSelectionIds(current, existingDomains);
+      return next.size === current.size ? current : next;
+    });
+  }, [items, running, setSelectedDomains]);
 
   useEffect(() => {
     if (!isNarrow) setFallbackFilterOpen(false);

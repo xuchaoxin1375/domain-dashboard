@@ -143,6 +143,17 @@ describe("WhoisHistoryStore", () => {
         total: 1,
       });
       expect(store.listSelection({ q: "missing.com" })).toEqual({ ids: [], total: 0 });
+
+      expect(
+        store.listExistingIds(["missing", "job-mid", "job-old", "job-mid", "job-running"]),
+      ).toEqual({ ids: ["job-mid", "job-old", "job-running"], total: 3 });
+      const largeMissing = [
+        ...Array.from({ length: 600 }, (_, index) => `missing-${index}`),
+        "job-old",
+      ];
+      expect(store.listExistingIds(largeMissing)).toEqual({ ids: ["job-old"], total: 1 });
+      expect(store.get("job-old")).not.toBeNull();
+      expect(store.get("job-running")).not.toBeNull();
     } finally {
       closeDatabase(database);
     }

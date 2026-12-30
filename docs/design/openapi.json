@@ -8163,6 +8163,417 @@
         }
       }
     },
+    "/api/v1/domains/selection/resolve": {
+      "post": {
+        "tags": [
+          "domains"
+        ],
+        "description": "按已存 ID 解析仍存在的域名（当前标签页选择恢复校验；只读本地数据与注册局缓存，不访问注册局）。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "accountId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "accountLabel": {
+                            "type": "string"
+                          },
+                          "accountKind": {
+                            "type": "string",
+                            "enum": [
+                              "mock",
+                              "live"
+                            ]
+                          },
+                          "accountStatus": {
+                            "type": "string",
+                            "enum": [
+                              "connected",
+                              "error",
+                              "unknown"
+                            ]
+                          },
+                          "accountBlocked": {
+                            "type": "boolean"
+                          },
+                          "stopped": {
+                            "type": "boolean"
+                          },
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "spaceship",
+                              "hostinger",
+                              "openprovider",
+                              "namesilo",
+                              "wix",
+                              "ultahost",
+                              "dynadot",
+                              "westcn",
+                              "truehost"
+                            ]
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 253
+                          },
+                          "unicodeName": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 255
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "tld": {
+                            "type": "string",
+                            "minLength": 2,
+                            "maxLength": 63
+                          },
+                          "statusRaw": {
+                            "type": "string"
+                          },
+                          "statusNorm": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "expiring",
+                              "expired",
+                              "grace",
+                              "redemption",
+                              "pending_delete",
+                              "suspended",
+                              "pending_verification",
+                              "transferring",
+                              "unknown"
+                            ]
+                          },
+                          "lifecycle": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "expiresAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "renewalAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "autoRenew": {
+                            "type": "boolean"
+                          },
+                          "autoRenewKnown": {
+                            "type": "boolean"
+                          },
+                          "locked": {
+                            "type": "boolean"
+                          },
+                          "privacy": {
+                            "type": "boolean"
+                          },
+                          "nameservers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "host": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 253
+                                },
+                                "provider": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                }
+                              },
+                              "required": [
+                                "host"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "nameserversKnown": {
+                            "type": "boolean"
+                          },
+                          "lastSyncedAt": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "detailSyncedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "syncError": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "registryDomain": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "registered",
+                                      "not_registered"
+                                    ]
+                                  },
+                                  "source": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "rdap",
+                                          "whois"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "fetchedAt": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "partial": {
+                                    "type": "boolean"
+                                  },
+                                  "registrar": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "registry": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "expiresAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "createdAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "updatedAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "deletionDate": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "transferLock": {
+                                    "type": [
+                                      "boolean",
+                                      "null"
+                                    ]
+                                  },
+                                  "dnssec": {
+                                    "type": [
+                                      "boolean",
+                                      "null"
+                                    ]
+                                  },
+                                  "privacyEnabled": {
+                                    "type": [
+                                      "boolean",
+                                      "null"
+                                    ]
+                                  },
+                                  "nameservers": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "statuses": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "source",
+                                  "fetchedAt",
+                                  "partial",
+                                  "registrar",
+                                  "registry",
+                                  "expiresAt",
+                                  "createdAt",
+                                  "updatedAt",
+                                  "deletionDate",
+                                  "transferLock",
+                                  "dnssec",
+                                  "privacyEnabled",
+                                  "nameservers",
+                                  "statuses"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "accountId",
+                          "accountLabel",
+                          "accountKind",
+                          "accountStatus",
+                          "accountBlocked",
+                          "stopped",
+                          "provider",
+                          "name",
+                          "unicodeName",
+                          "tld",
+                          "statusRaw",
+                          "statusNorm",
+                          "lifecycle",
+                          "expiresAt",
+                          "renewalAt",
+                          "autoRenew",
+                          "autoRenewKnown",
+                          "locked",
+                          "privacy",
+                          "nameservers",
+                          "nameserversKnown",
+                          "lastSyncedAt",
+                          "detailSyncedAt",
+                          "syncError",
+                          "registryDomain"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "total"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/domains/{id}/dnssec/disable": {
       "post": {
         "tags": [
@@ -19538,6 +19949,71 @@
             "required": false
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "ids",
+                    "total"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/whois/history/selection/resolve": {
+      "post": {
+        "tags": [
+          "whois"
+        ],
+        "description": "按已存任务 ID 解析仍存在的历史记录（当前标签页选择恢复校验；只读本地历史，不修改记录）。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Default Response",

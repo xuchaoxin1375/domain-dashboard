@@ -230,6 +230,90 @@ describe("domains and stats", () => {
     expect(unauthenticated.statusCode).toBe(401);
   });
 
+  it("resolves saved domain selection ids against local domains only", async () => {
+    const auth = await loginHeader();
+    const selection = await app.inject({
+      method: "GET",
+      url: "/api/v1/domains/selection?bucket=all",
+      headers: auth,
+    });
+    expect(selection.statusCode).toBe(200);
+    const existing = selection.json() as {
+      items: Array<{ id: string; name: string; registryDomain: unknown }>;
+    };
+    expect(existing.items.length).toBe(1000);
+
+    const resolved = await app.inject({
+      method: "POST",
+      url: "/api/v1/domains/selection/resolve",
+      headers: authHeaders(),
+      payload: {
+        ids: [
+          existing.items[2]?.id,
+          "missing-domain-id",
+          existing.items[0]?.id,
+          existing.items[2]?.id,
+        ],
+      },
+    });
+    expect(resolved.statusCode).toBe(200);
+    expect(resolved.headers["cache-control"]).toBe("no-store");
+    const body = resolved.json() as {
+      items: Array<{ id: string; name: string; registryDomain: unknown }>;
+      total: number;
+    };
+    expect(body.total).toBe(2);
+    expect(body.items.map((item) => item.id)).toEqual([
+      existing.items[0]?.id,
+      existing.items[2]?.id,
+    ]);
+    const names = body.items.map((item) => item.name);
+    expect([...names].sort()).toEqual(names);
+    expect(body.items.every((item) => "registryDomain" in item)).toBe(true);
+
+    const largeIds = [
+      ...existing.items.slice(0, 600).map((item) => item.id),
+      ...Array.from({ length: 500 }, (_, index) => `missing-${index}`),
+    ];
+    const large = await app.inject({
+      method: "POST",
+      url: "/api/v1/domains/selection/resolve",
+      headers: authHeaders(),
+      payload: { ids: largeIds },
+    });
+    expect(large.statusCode).toBe(200);
+    const largeBody = large.json() as { items: Array<{ id: string }>; total: number };
+    expect(largeBody.total).toBe(600);
+    expect(largeBody.items).toHaveLength(600);
+
+    for (const payload of [{ ids: [] }, { ids: [""] }, { ids: ["ok"], extra: true }]) {
+      const invalid = await app.inject({
+        method: "POST",
+        url: "/api/v1/domains/selection/resolve",
+        headers: authHeaders(),
+        payload,
+      });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json().error.code).toBe("VALIDATION_ERROR");
+    }
+
+    const noCsrf = await app.inject({
+      method: "POST",
+      url: "/api/v1/domains/selection/resolve",
+      headers: { cookie },
+      payload: { ids: [existing.items[0]?.id] },
+    });
+    expect(noCsrf.statusCode).toBe(403);
+    expect(noCsrf.json().error.code).toBe("CSRF_INVALID");
+
+    const unauthenticated = await app.inject({
+      method: "POST",
+      url: "/api/v1/domains/selection/resolve",
+      payload: { ids: [existing.items[0]?.id] },
+    });
+    expect(unauthenticated.statusCode).toBe(401);
+  });
+
   it("filters by attention and stats", async () => {
     const response = await app.inject({
       method: "GET",

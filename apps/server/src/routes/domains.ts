@@ -8,6 +8,7 @@ import {
   domainListResponseSchema,
   domainMatchRequestSchema,
   domainMatchResponseSchema,
+  domainSelectionResolveRequestSchema,
   domainSelectionResponseSchema,
   idParamSchema,
   registryDomainResolveRequestSchema,
@@ -23,6 +24,7 @@ import {
   getDomainFacets,
   listAllDomains,
   listDomains,
+  listDomainsByIds,
   matchDomains,
 } from "../domains/query.js";
 import type { RegistryDomainService } from "../domains/registry-domain.js";
@@ -150,6 +152,29 @@ export function registerDomainRoutes(
         ...detail,
         registryDomain: registryDomains.getSnapshot(detail.name),
       };
+    },
+  );
+
+  typed.post(
+    "/selection/resolve",
+    {
+      schema: {
+        tags: ["domains"],
+        description:
+          "按已存 ID 解析仍存在的域名（当前标签页选择恢复校验；只读本地数据与注册局缓存，不访问注册局）。",
+        body: domainSelectionResolveRequestSchema,
+        response: { 200: domainSelectionResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      const items = listDomainsByIds(database, request.body.ids);
+      const snapshots = registryDomains.getSummaries(items.map((item) => item.name));
+      const itemsWithRegistry = items.map((item) => ({
+        ...item,
+        registryDomain: snapshots.get(item.name.trim().toLowerCase()) ?? null,
+      }));
+      return { items: itemsWithRegistry, total: itemsWithRegistry.length };
     },
   );
 

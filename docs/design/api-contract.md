@@ -1,6 +1,6 @@
 # 域名控制台 API 契约
 
-- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义；2026-12-24 补充域名列表注册局名称服务器长期缓存与 `/domains/registry-nameservers` 补齐接口（2026-12-26 由 SPEC-0043 的 `registryDomain` 与 `/domains/registry-snapshots` 取代，旧缓存表保留只读回退）；2026-12-26 补充注册局基本信息长期快照、批量补齐与详情对比契约（SPEC-0043）；2026-12-24 账号导出升级为双筛选入口：重复 `provider`/`status`/`sync`/`accountId` 列头层与 `condition`/`match` 条件层按 AND 叠加，旧单值参数由列头层承接；2026-12-29 新增只读跨页选择快照 `GET /domains/selection` 与 `GET /whois/history/selection`（SPEC-0056）
+- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义；2026-12-24 补充域名列表注册局名称服务器长期缓存与 `/domains/registry-nameservers` 补齐接口（2026-12-26 由 SPEC-0043 的 `registryDomain` 与 `/domains/registry-snapshots` 取代，旧缓存表保留只读回退）；2026-12-26 补充注册局基本信息长期快照、批量补齐与详情对比契约（SPEC-0043）；2026-12-24 账号导出升级为双筛选入口：重复 `provider`/`status`/`sync`/`accountId` 列头层与 `condition`/`match` 条件层按 AND 叠加，旧单值参数由列头层承接；2026-12-29 新增只读跨页选择快照 `GET /domains/selection` 与 `GET /whois/history/selection`（SPEC-0056）；2026-12-30 新增只读选择恢复校验接口 `POST /domains/selection/resolve` 与 `POST /whois/history/selection/resolve`（SPEC-0059）
 - 版本：`v1`
 - 日期：2026-12-21
 - 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约工具链与文档一致性治理（SPEC-0022）](../specs/0022-api-contract-tooling.md)
@@ -1450,6 +1450,16 @@ interface OpenproviderBillingList<T> {
 }
 ```
 
+### `POST /domains/selection/resolve`
+
+按当前标签页已存的选择 ID 解析仍存在的域名，用于刷新后的选择恢复校验与详情补齐（只读本地 SQLite 与本地注册局缓存，不访问注册局、不触发同步、不修改数据）。需要 `X-CSRF-Token`；请求体为严格对象 `{ "ids": string[] }`（`ids` 至少 1 项，ID 复用共享 `id` 规则，不设人工条数上限，受服务端 1 MiB JSON 请求体边界约束；重复 ID 去重）：
+
+```json
+{ "ids": ["d1b2…", "missing-id"] }
+```
+
+响应复用 `DomainSelectionResponse`：`{ "items": DomainListItem[], "total": number }`；仅返回本地存在的域名，按 `name` 升序（同 `GET /domains/selection` 口径并分批 `IN` 查询避免 SQLite 绑定变量上限），每项附带本地 `registryDomain` 摘要（缺失为 `null`），`total === items.length`，全部 ID 不存在时返回 `{ "items": [], "total": 0 }`；响应带 `Cache-Control: no-store`；未知字段、空数组或非法 ID 返回 `400 VALIDATION_ERROR`；未认证返回 `401`，缺少/非法 CSRF 返回 `403 CSRF_INVALID`。
+
 ### `GET /domains/:id`
 
 响应：`DomainDetail`。不存在返回 `404 NOT_FOUND`。附带本地 `registryDomain: RegistryDomainSnapshot | null`（新表快照优先，无快照时回退旧表转换为 `partial: true` 部分快照，两者皆无返回 `null`），供详情抽屉直接展示与对比并判断是否需要自动查询；该端点只读本地快照，不触发注册局访问。
@@ -1995,6 +2005,16 @@ interface NameserverBatchDetail extends NameserverBatchCore {
   "total": 2
 }
 ```
+
+### `POST /whois/history/selection/resolve`
+
+按当前标签页已存的历史任务 ID 解析仍存在的记录，用于刷新后的选择恢复校验（只读本地历史，不修改记录、不删除运行中任务、不访问网络）。需要 `X-CSRF-Token`；请求体为严格对象 `{ "ids": string[] }`（每项 trim 后 1–80 字符、至少 1 项，不设人工条数上限，受服务端 1 MiB JSON 请求体边界约束；重复 ID 去重）：
+
+```json
+{ "ids": ["uuid-1", "missing-id", "uuid-1"] }
+```
+
+响应复用 `WhoisHistorySelectionResponse`：`{ "ids": string[], "total": number }`；仅返回本地存在的任务 ID，保留去重后的请求顺序并跳过缺失项，`total === ids.length`，全部缺失时返回 `{ "ids": [], "total": 0 }`；响应带 `Cache-Control: no-store`；未知字段、空数组或非法 ID 返回 `400 VALIDATION_ERROR`；未认证返回 `401`，缺少/非法 CSRF 返回 `403 CSRF_INVALID`。
 
 ### `GET /whois/history/:id`
 

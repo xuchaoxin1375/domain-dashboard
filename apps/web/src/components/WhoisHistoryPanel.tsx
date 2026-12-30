@@ -8,7 +8,7 @@ import {
 } from "@domain-dashboard/shared";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { ApiError, getWhoisHistorySelection } from "../api/client.js";
+import { ApiError, getWhoisHistorySelection, resolveWhoisHistorySelection } from "../api/client.js";
 import {
   useClearWhoisHistory,
   useDeleteWhoisHistory,
@@ -23,11 +23,17 @@ import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
 import {
   invertSelectionIds,
+  removeSelectionIds,
   replaceSelectionIds,
   summarizeSelection,
   toggleSelectionIds,
 } from "../lib/selection.js";
+import {
+  readStoredSelectionIds,
+  WHOIS_HISTORY_SELECTION_STORAGE_KEY,
+} from "../lib/selection-storage.js";
 import { useWhoisResultTablePrefs } from "../lib/table-prefs.js";
+import { usePersistentSelectionIds } from "../lib/use-persistent-selection.js";
 import { Dialog } from "./Dialog.js";
 import { EmptyState } from "./EmptyState.js";
 import { useToast } from "./ToastProvider.js";
@@ -89,7 +95,21 @@ export function WhoisHistoryPanel({
   const batchDelete = useDeleteWhoisHistoryBatch();
   const clearMutation = useClearWhoisHistory();
   const { notify } = useToast();
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const restoredSelectionIdsRef = useRef<string[] | null>(null);
+  if (restoredSelectionIdsRef.current === null) {
+    restoredSelectionIdsRef.current = readStoredSelectionIds(WHOIS_HISTORY_SELECTION_STORAGE_KEY);
+  }
+  const [selectedIds, setSelectedIds] = usePersistentSelectionIds(
+    WHOIS_HISTORY_SELECTION_STORAGE_KEY,
+  );
+  const [restoreStatus, setRestoreStatus] = useState<"idle" | "loading" | "error">(() =>
+    (restoredSelectionIdsRef.current?.length ?? 0) > 0 ? "loading" : "idle",
+  );
+  const [restoreRetryNonce, setRestoreRetryNonce] = useState(0);
+  const restoreAbortRef = useRef<AbortController | null>(null);
+  const restoreRequestIdRef = useRef(0);
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
   const [searchDraft, setSearchDraft] = useState(historyQ);
   const [confirm, setConfirm] = useState<DeleteConfirmState>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -162,6 +182,40 @@ export function WhoisHistoryPanel({
 
   const hasSelection = selectedIds.size > 0;
   const resolvedSignature = resolvedSelection?.signature;
+
+  useEffect(() => {
+    const requestIds =
+      restoreRetryNonce === 0
+        ? (restoredSelectionIdsRef.current ?? [])
+        : [...selectedIdsRef.current];
+    if (requestIds.length === 0) {
+      setRestoreStatus("idle");
+      return;
+    }
+    const controller = new AbortController();
+    restoreAbortRef.current?.abort();
+    restoreAbortRef.current = controller;
+    const requestId = ++restoreRequestIdRef.current;
+    setRestoreStatus("loading");
+    void resolveWhoisHistorySelection(requestIds, controller.signal)
+      .then((result) => {
+        if (requestId !== restoreRequestIdRef.current || controller.signal.aborted) return;
+        const existing = new Set(result.ids);
+        const missing = new Set(requestIds.filter((id) => !existing.has(id)));
+        setSelectedIds((current) => {
+          if (missing.size === 0) return current;
+          const next = removeSelectionIds(current, missing);
+          return next.size === current.size ? current : next;
+        });
+        setRestoreStatus("idle");
+      })
+      .catch((error) => {
+        if (requestId !== restoreRequestIdRef.current || controller.signal.aborted) return;
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setRestoreStatus("error");
+      });
+    return () => controller.abort();
+  }, [restoreRetryNonce, setSelectedIds]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 筛选签名变化时中止在途选择请求并重置忙态
   useEffect(() => {
@@ -249,8 +303,28 @@ export function WhoisHistoryPanel({
         outside: 0,
         allFilteredSelected: total > 0 && selectedCount >= total,
       };
+  const restorePending = restoreStatus === "loading";
+  const restoreFailed = restoreStatus === "error";
   const deleteOverLimit = selectedCount > MAX_WHOIS_HISTORY_DELETE;
   const deleteLimitReason = `单次最多删除 ${MAX_WHOIS_HISTORY_DELETE} 条，请缩小选择范围`;
+
+  function cancelSelectionRestore() {
+    restoreAbortRef.current?.abort();
+    restoreAbortRef.current = null;
+    restoreRequestIdRef.current += 1;
+    setRestoreStatus("idle");
+  }
+
+  function retrySelectionRestore() {
+    setRestoreStatus("loading");
+    setRestoreRetryNonce((value) => value + 1);
+  }
+
+  function clearSelection() {
+    cancelSelectionRestore();
+    setSelectedIds(new Set());
+    setSelectionError(null);
+  }
 
   function toggleSelection(id: string) {
     if (deleting || selectionBusyRef.current) return;
@@ -336,7 +410,7 @@ export function WhoisHistoryPanel({
   }
 
   function openDetail(id: string) {
-    setSelectedIds(new Set());
+    clearSelection();
     updateParams({ historyJob: id });
   }
 
@@ -379,12 +453,14 @@ export function WhoisHistoryPanel({
       ? "查询历史加载失败，请重试"
       : null;
   const summaryCountsText =
-    !filterActive || resolvedMatches
+    restoreStatus === "idle" && (!filterActive || resolvedMatches)
       ? hasFilters || selectionSummary.outside > 0
         ? `当前筛选内 ${selectionSummary.inFilter} 条 · 筛选外 ${selectionSummary.outside} 条`
         : null
       : null;
   const bulkSubParts = [
+    restorePending ? "正在校验已选记录…" : null,
+    restoreFailed ? "恢复已选记录失败，请重试" : null,
     summaryCountsText,
     summaryPending && !summaryError ? "正在读取当前筛选范围…" : null,
     summaryError,
@@ -495,10 +571,23 @@ export function WhoisHistoryPanel({
           pageCount={pageIds.length}
           selectedOnPage={selectedOnPage}
           filteredLoading={selectionBusy || summaryLoading || (summaryPending && !summaryError)}
-          busy={deleting || Boolean(summaryError) || Boolean(listBusyReason)}
+          busy={
+            deleting || Boolean(summaryError) || Boolean(listBusyReason) || restoreStatus !== "idle"
+          }
           busyReason={
-            summaryError ??
-            (deleting ? "正在处理所选记录" : listBusyReason ? listBusyReason : undefined)
+            restorePending
+              ? "正在校验已选记录，请稍候"
+              : restoreFailed
+                ? "恢复已选记录失败，请重试"
+                : (summaryError ??
+                  (deleting ? "正在处理所选记录" : listBusyReason ? listBusyReason : undefined))
+          }
+          summaryText={
+            restorePending
+              ? "正在校验已选记录…"
+              : restoreFailed
+                ? "恢复已选记录失败，请重试"
+                : undefined
           }
           pageEmptyReason="当前页没有可选择的历史记录"
           filteredEmptyReason="当前筛选没有可选择的记录"
@@ -635,12 +724,15 @@ export function WhoisHistoryPanel({
             ) : null}
           </div>
           <div className="bulk-actions">
-            {summaryError ? (
+            {summaryError || restoreFailed ? (
               <button
                 className="btn btn-secondary btn-sm"
                 type="button"
-                title="重试读取当前筛选范围"
-                onClick={retrySummary}
+                title={restoreFailed ? "重试校验已选记录" : "重试读取当前筛选范围"}
+                onClick={() => {
+                  if (summaryError) retrySummary();
+                  if (restoreFailed) retrySelectionRestore();
+                }}
               >
                 重试
               </button>
@@ -649,7 +741,7 @@ export function WhoisHistoryPanel({
               className="btn btn-secondary btn-sm"
               type="button"
               disabled={deleting || selectionBusy}
-              onClick={() => setSelectedIds(new Set())}
+              onClick={clearSelection}
             >
               清除选择
             </button>
@@ -657,7 +749,14 @@ export function WhoisHistoryPanel({
               className="btn btn-primary btn-sm"
               type="button"
               limitReason={deleteOverLimit ? deleteLimitReason : undefined}
-              disabled={deleting}
+              disabled={deleting || restoreStatus !== "idle"}
+              title={
+                restorePending
+                  ? "正在校验已选记录，请稍候"
+                  : restoreFailed
+                    ? "恢复已选记录失败，请重试后再删除"
+                    : undefined
+              }
               onClick={requestBatchDelete}
             >
               <Icon name="trash" size={13} /> 删除所选（{selectedCount}）

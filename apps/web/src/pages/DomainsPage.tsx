@@ -36,7 +36,12 @@ import {
   useState,
 } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
-import { type DomainExportFormat, getDomain, getDomainSelection } from "../api/client.js";
+import {
+  type DomainExportFormat,
+  getDomain,
+  getDomainSelection,
+  resolveDomainSelection,
+} from "../api/client.js";
 import {
   invalidateAccountConfigQueries,
   useAccounts,
@@ -140,10 +145,17 @@ import {
   pendingRegistrySnapshotDomainIds,
 } from "../lib/registry-domain.js";
 import { deriveRegistryReferenceCandidate } from "../lib/registry-reference.js";
-import { invertSelectionIds, replaceSelectionIds, toggleSelectionIds } from "../lib/selection.js";
+import {
+  invertSelectionIds,
+  removeSelectionIds,
+  replaceSelectionIds,
+  toggleSelectionIds,
+} from "../lib/selection.js";
+import { DOMAINS_SELECTION_STORAGE_KEY, readStoredSelectionIds } from "../lib/selection-storage.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { planToolbarOverflow } from "../lib/toolbar-overflow.js";
 import { useCardDisplayMode } from "../lib/use-card-display-mode.js";
+import { usePersistentSelectionIds } from "../lib/use-persistent-selection.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 import { useStickyTableHead } from "../lib/use-sticky-table-head.js";
 import { useToolbarTier } from "../lib/use-toolbar-tier.js";
@@ -272,8 +284,30 @@ export function DomainsPage() {
   >(null);
   const [statusHelpOpen, setStatusHelpOpen] = useState(false);
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const restoredSelectionIdsRef = useRef<string[] | null>(null);
+  if (restoredSelectionIdsRef.current === null) {
+    restoredSelectionIdsRef.current = readStoredSelectionIds(DOMAINS_SELECTION_STORAGE_KEY);
+  }
+  const [selected, setSelected] = usePersistentSelectionIds(DOMAINS_SELECTION_STORAGE_KEY);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const [selectedDetails, setSelectedDetails] = useState<Map<string, DomainListItem>>(new Map());
+  const [selectionRestoreStatus, setSelectionRestoreStatus] = useState<
+    "idle" | "loading" | "error"
+  >(() => ((restoredSelectionIdsRef.current?.length ?? 0) > 0 ? "loading" : "idle"));
+  const [selectionRestoreRetryNonce, setSelectionRestoreRetryNonce] = useState(0);
+  const [unresolvedRestoreIds, setUnresolvedRestoreIds] = useState<Set<string>>(
+    () => new Set(restoredSelectionIdsRef.current ?? []),
+  );
+  const selectionRestoreAbortRef = useRef<AbortController | null>(null);
+  const selectionRestoreRequestIdRef = useRef(0);
+  const restorePending = selectionRestoreStatus === "loading";
+  const restoreFailed = selectionRestoreStatus === "error";
+  const restoreActionReason = restorePending
+    ? "正在恢复上次选择，请稍候"
+    : restoreFailed
+      ? "恢复已选域名失败，请重试"
+      : null;
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [selectionBusy, setSelectionBusy] = useState(false);
   const [selectionError, setSelectionError] = useState<string | null>(null);
@@ -312,8 +346,8 @@ export function DomainsPage() {
   const [exportFormat, setExportFormat] = useState<DomainExportFormat>("xlsx");
   const selectedIds = useMemo(() => [...selected], [selected]);
   const missingSelectedIds = useMemo(
-    () => selectedIds.filter((id) => !selectedDetails.has(id)),
-    [selectedDetails, selectedIds],
+    () => selectedIds.filter((id) => !selectedDetails.has(id) && !unresolvedRestoreIds.has(id)),
+    [selectedDetails, selectedIds, unresolvedRestoreIds],
   );
   const missingDetailQueries = useQueries({
     queries: missingSelectedIds.map((id) => ({
@@ -323,20 +357,78 @@ export function DomainsPage() {
     })),
   });
   const selectedDetailsLoading =
-    missingSelectedIds.length > 0 &&
-    missingDetailQueries.some((query) => query.isPending || query.isSuccess);
+    restorePending ||
+    (missingSelectedIds.length > 0 &&
+      missingDetailQueries.some((query) => query.isPending || query.isSuccess));
   const selectedDetailsError =
-    missingSelectedIds.length > 0 && missingDetailQueries.some((query) => query.isError);
+    !restorePending &&
+    (restoreFailed ||
+      (missingSelectedIds.length > 0 && missingDetailQueries.some((query) => query.isError)));
+
+  useEffect(() => {
+    const requestIds =
+      selectionRestoreRetryNonce === 0
+        ? (restoredSelectionIdsRef.current ?? [])
+        : [...selectedRef.current];
+    if (requestIds.length === 0) {
+      setSelectionRestoreStatus("idle");
+      setUnresolvedRestoreIds((current) => (current.size > 0 ? new Set() : current));
+      return;
+    }
+    const controller = new AbortController();
+    selectionRestoreAbortRef.current?.abort();
+    selectionRestoreAbortRef.current = controller;
+    const requestId = ++selectionRestoreRequestIdRef.current;
+    setSelectionRestoreStatus("loading");
+    void resolveDomainSelection(requestIds, controller.signal)
+      .then((result) => {
+        if (requestId !== selectionRestoreRequestIdRef.current || controller.signal.aborted) {
+          return;
+        }
+        const existing = new Set(result.items.map((item) => item.id));
+        const missing = new Set(requestIds.filter((id) => !existing.has(id)));
+        setSelected((current) => {
+          if (missing.size === 0) return current;
+          const next = removeSelectionIds(current, missing);
+          return next.size === current.size ? current : next;
+        });
+        setSelectedDetails((current) => {
+          let changed = false;
+          const next = new Map(current);
+          for (const item of result.items) {
+            if (next.get(item.id) === item) continue;
+            next.set(item.id, item);
+            changed = true;
+          }
+          return changed ? next : current;
+        });
+        setUnresolvedRestoreIds(new Set());
+        setSelectionRestoreStatus("idle");
+      })
+      .catch((error) => {
+        if (requestId !== selectionRestoreRequestIdRef.current || controller.signal.aborted) {
+          return;
+        }
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setSelectionRestoreStatus("error");
+      });
+    return () => controller.abort();
+  }, [selectionRestoreRetryNonce, setSelected]);
 
   useEffect(() => {
     const seed = parseNameserverChangeLocationState(location.state);
     if (seed.domainIds.length === 0) return;
+    selectionRestoreAbortRef.current?.abort();
+    selectionRestoreAbortRef.current = null;
+    selectionRestoreRequestIdRef.current += 1;
+    setSelectionRestoreStatus("idle");
+    setUnresolvedRestoreIds(new Set());
     setSelected(new Set(seed.domainIds));
     setSelectedDetails(new Map());
     setSelectedOnly(false);
     if (seed.open) setNameserverDialogOpen(true);
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
-  }, [location.pathname, location.search, location.state, navigate]);
+  }, [location.pathname, location.search, location.state, navigate, setSelected]);
 
   useEffect(() => {
     const loaded = missingDetailQueries.flatMap((query) => (query.data ? [query.data] : []));
@@ -873,7 +965,16 @@ export function DomainsPage() {
     );
   }
 
+  function retrySelectionRestore() {
+    setSelectionRestoreStatus("loading");
+    setSelectionRestoreRetryNonce((value) => value + 1);
+  }
+
   function retrySelectedDetails() {
+    if (restoreFailed) {
+      retrySelectionRestore();
+      return;
+    }
     void Promise.all(missingDetailQueries.map((query) => query.refetch()));
   }
 
@@ -1057,6 +1158,11 @@ export function DomainsPage() {
 
   function clearSelection() {
     if (selectionBusyRef.current) return;
+    selectionRestoreAbortRef.current?.abort();
+    selectionRestoreAbortRef.current = null;
+    selectionRestoreRequestIdRef.current += 1;
+    setSelectionRestoreStatus("idle");
+    setUnresolvedRestoreIds(new Set());
     setSelected(new Set());
     setSelectedDetails(new Map());
     setSelectedOnly(false);
@@ -1508,7 +1614,9 @@ export function DomainsPage() {
   const whoisQueryOverLimit = selected.size > MAX_WHOIS_BATCH;
   const whoisQueryLimitReason = `一次最多查询 ${MAX_WHOIS_BATCH} 个域名，请缩小选择范围`;
   const bulkSubParts = [
-    hasFilters || selectionSummary.outside > 0
+    restorePending ? "正在恢复上次选择…" : null,
+    restoreFailed ? "恢复已选域名失败，请重试" : null,
+    selectionRestoreStatus === "idle" && (hasFilters || selectionSummary.outside > 0)
       ? `当前筛选内 ${selectionSummary.inFilter} 个 · 筛选外 ${selectionSummary.outside} 个`
       : null,
     selectionBusy ? "正在读取当前筛选结果…" : null,
@@ -1525,10 +1633,21 @@ export function DomainsPage() {
           ) : null}
         </div>
         <div className="bulk-actions">
+          {restoreFailed ? (
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              onClick={retrySelectionRestore}
+            >
+              重试
+            </button>
+          ) : null}
           <button
             className="btn btn-secondary btn-sm"
             type="button"
             aria-pressed={selectedOnly}
+            disabled={selectionRestoreStatus !== "idle"}
+            title={restoreActionReason ?? undefined}
             onClick={() => {
               if (selectedOnly) {
                 setSelectedOnly(false);
@@ -1552,7 +1671,9 @@ export function DomainsPage() {
           <ActionLimitButton
             className="btn btn-secondary btn-sm"
             type="button"
-            limitReason={whoisQueryOverLimit ? whoisQueryLimitReason : undefined}
+            limitReason={
+              restoreActionReason ?? (whoisQueryOverLimit ? whoisQueryLimitReason : undefined)
+            }
             title={`为已选 ${selected.size} 个域名打开注册局查询`}
             onClick={() => openWhoisQuery()}
           >
@@ -1562,10 +1683,12 @@ export function DomainsPage() {
             className="btn btn-primary btn-sm"
             type="button"
             aria-haspopup="dialog"
+            disabled={selectionRestoreStatus !== "idle"}
             title={
-              selected.size > MAX_NAMESERVER_SELECTION
+              restoreActionReason ??
+              (selected.size > MAX_NAMESERVER_SELECTION
                 ? `已选超过 ${MAX_NAMESERVER_SELECTION} 个域名，可打开弹窗查看阻断原因`
-                : `为已选 ${selected.size} 个域名批量变更名称服务器`
+                : `为已选 ${selected.size} 个域名批量变更名称服务器`)
             }
             onClick={() => setNameserverDialogOpen(true)}
           >
@@ -2359,8 +2482,28 @@ export function DomainsPage() {
             pageCount={pageItems.length}
             selectedOnPage={selectedOnPage}
             filteredLoading={selectionBusy}
-            busy={query.isPending || query.isFetching || query.isError}
-            busyReason={query.isError ? "域名列表加载失败，请重试" : "正在更新域名列表，请稍候"}
+            busy={
+              query.isPending ||
+              query.isFetching ||
+              query.isError ||
+              selectionRestoreStatus !== "idle"
+            }
+            busyReason={
+              restorePending
+                ? "正在恢复上次选择，请稍候"
+                : restoreFailed
+                  ? "恢复上次选择失败，请重试"
+                  : query.isError
+                    ? "域名列表加载失败，请重试"
+                    : "正在更新域名列表，请稍候"
+            }
+            summaryText={
+              restorePending
+                ? "正在恢复上次选择…"
+                : restoreFailed
+                  ? "恢复上次选择失败，请重试"
+                  : undefined
+            }
             pageEmptyReason="当前页没有可选择的域名"
             filteredEmptyReason="当前筛选没有可选择的域名"
             onToggleFiltered={toggleFilteredSelection}

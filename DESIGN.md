@@ -116,6 +116,8 @@
 - 可筛选项较多（经验值 ≥3）或会随业务增长时，不在工具栏/表头把全部条件平铺成一排下拉框或常驻控件；用单一“筛选/条件筛选”触发（带生效条件数）打开共享锚定条件面板（字段/操作符/值、草稿/应用、AND/OR），已生效条件以可编辑、可移除的 chips 回到工具栏下方，表头只保留排序/帮助/列宽把手。2026-12-25 同步范围弹层按此将三枚固定下拉重构为 `FilterConditionsPanel` + `FilterConditionChips`（见 [按注册商与指定账号刷新域名设计](docs/design/sync-scope-selection.md)）。
 - 作用域动作的验收必须走用户自然路径（只筛选后直接提交），以最终请求体、任务项、导出内容或删除对象与可见摘要/主按钮一致为准；不能只以纯函数单测或“筛选后已选仍为全量”的实现现状作为通过依据。细则见 [AGENTS.md](AGENTS.md) 的筛选、选择与动作范围门禁与 [前端表格设计与开发规范](docs/design/frontend-table-design.md)。
 
+- 表格批量勾选在当前标签页持久化（2026-12-30，[SPEC-0059](docs/specs/0059-table-selection-persistence.md) / [设计说明](docs/design/table-selection-persistence.md)）：四张主表（域名、账号、注册局查询结果、注册局查询历史）与域名/账号卡片视图只把稳定 ID 以版本化键写入当前标签页 `sessionStorage`（域名 `domain-dashboard.domains-selection.v1`、账号 `domain-dashboard.accounts-selection.v1`、历史 `domain-dashboard.whois-history-selection.v1`、查询结果按任务隔离 `domain-dashboard.whois-result-selection.v1:<jobKey>`），刷新/同标签页往返恢复，关闭标签页清空；不写 `localStorage`、URL 或服务端，不持久化“仅看已选”与弹窗内临时选择。恢复时账号列表在请求成功后按完整账号列表裁剪、查询结果在任务非运行中按全部结果裁剪、域名与查询历史通过新增只读接口 `POST /api/v1/domains/selection/resolve`（返回存在域名条目与本地注册局摘要，一次补齐 `selectedDetails`，不逐条 `GET /domains/:id`）与 `POST /api/v1/whois/history/selection/resolve`（返回存在历史 ID）裁剪确认不存在的 ID，全部失效自动清空并移除键；解析失败保留已选与存储并显示可重试状态，不展示误导性筛选内/外计数，依赖详情/删除的动作禁用并给可读原因；选择作用域、筛选内/外计数、动作上限与既有成功清空规则不变。`SelectionScopeMenu` 支持可选 `summaryText` 在恢复中/失败时替代计数摘要。详见 [表格批量勾选在当前标签页持久化设计](docs/design/table-selection-persistence.md)。
+
 ### 链接、面包屑与可点击态
 
 - 可点击元素必须用原生 `<a>` / `<button>`；静态文本与只读状态行不做 hover 高亮或 `cursor: pointer`。

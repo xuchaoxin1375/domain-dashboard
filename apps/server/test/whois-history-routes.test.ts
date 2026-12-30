@@ -288,6 +288,40 @@ describe("WHOIS history routes", () => {
     });
     expect(unauthenticatedSelection.statusCode).toBe(401);
 
+    const resolvedSelection = await app.inject({
+      method: "POST",
+      url: "/api/v1/whois/history/selection/resolve",
+      headers: authHeaders(),
+      payload: { ids: ["missing", jobId, jobId] },
+    });
+    expect(resolvedSelection.statusCode).toBe(200);
+    expect(resolvedSelection.headers["cache-control"]).toBe("no-store");
+    expect(resolvedSelection.json()).toEqual({ ids: [jobId], total: 1 });
+    for (const payload of [{ ids: [] }, { ids: [""] }, { ids: [jobId], extra: true }]) {
+      const invalidResolve = await app.inject({
+        method: "POST",
+        url: "/api/v1/whois/history/selection/resolve",
+        headers: authHeaders(),
+        payload,
+      });
+      expect(invalidResolve.statusCode).toBe(400);
+      expect(invalidResolve.json().error.code).toBe("VALIDATION_ERROR");
+    }
+    const noCsrfResolve = await app.inject({
+      method: "POST",
+      url: "/api/v1/whois/history/selection/resolve",
+      headers: { cookie },
+      payload: { ids: [jobId] },
+    });
+    expect(noCsrfResolve.statusCode).toBe(403);
+    expect(noCsrfResolve.json().error.code).toBe("CSRF_INVALID");
+    const unauthenticatedResolve = await app.inject({
+      method: "POST",
+      url: "/api/v1/whois/history/selection/resolve",
+      payload: { ids: [jobId] },
+    });
+    expect(unauthenticatedResolve.statusCode).toBe(401);
+
     for (const query of ["pageSize=101", "status=bad", "page=0"]) {
       const invalid = await app.inject({
         method: "GET",

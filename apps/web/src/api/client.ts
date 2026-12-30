@@ -407,6 +407,18 @@ export function getDomainSelection(
   });
 }
 
+export function resolveDomainSelection(
+  ids: readonly string[],
+  signal?: AbortSignal,
+): Promise<DomainSelectionResponse> {
+  return apiFetch("/domains/selection/resolve", {
+    method: "POST",
+    body: JSON.stringify({ ids }),
+    cache: "no-store",
+    signal,
+  });
+}
+
 export function getDomain(id: string): Promise<DomainDetail> {
   return apiFetch(`/domains/${encodeURIComponent(id)}`);
 }
@@ -713,6 +725,18 @@ export function getWhoisHistorySelection(
 ): Promise<WhoisHistorySelectionResponse> {
   const search = queryString(query);
   return apiFetch(`/whois/history/selection${search ? `?${search}` : ""}`, {
+    cache: "no-store",
+    signal,
+  });
+}
+
+export function resolveWhoisHistorySelection(
+  ids: readonly string[],
+  signal?: AbortSignal,
+): Promise<WhoisHistorySelectionResponse> {
+  return apiFetch("/whois/history/selection/resolve", {
+    method: "POST",
+    body: JSON.stringify({ ids }),
     cache: "no-store",
     signal,
   });

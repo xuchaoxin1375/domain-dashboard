@@ -15,6 +15,7 @@ export interface SelectionScopeMenuProps {
   filteredLoadingReason?: string;
   busy?: boolean;
   busyReason?: string;
+  summaryText?: string;
   pageEmptyReason?: string;
   filteredEmptyReason?: string;
   onToggleFiltered: () => void;
@@ -108,6 +109,7 @@ function SelectionScopePanel({
   filteredLoadingReason = "正在读取当前筛选结果…",
   busy = false,
   busyReason,
+  summaryText,
   pageEmptyReason = "当前页没有可选择的条目",
   filteredEmptyReason = "当前筛选没有可选择的条目",
   onToggleFiltered,
@@ -266,7 +268,8 @@ function SelectionScopePanel({
         <div className="row-context-menu-header selection-scope-head">
           <Icon name="checkSquare" size={13} />
           <span className="selection-scope-summary">
-            已选 {selectedCount} · 当前筛选内 {selectedInFilter} · 筛选外 {selectedOutside}
+            {summaryText ??
+              `已选 ${selectedCount} · 当前筛选内 ${selectedInFilter} · 筛选外 ${selectedOutside}`}
           </span>
         </div>
         <div className="selection-scope-actions" ref={actionsRef}>

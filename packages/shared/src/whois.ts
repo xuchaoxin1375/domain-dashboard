@@ -232,6 +232,15 @@ export const whoisHistorySelectionResponseSchema = z.object({
 });
 export type WhoisHistorySelectionResponse = z.infer<typeof whoisHistorySelectionResponseSchema>;
 
+export const whoisHistorySelectionResolveRequestSchema = z
+  .object({
+    ids: z.array(z.string().trim().min(1).max(80)).min(1),
+  })
+  .strict();
+export type WhoisHistorySelectionResolveRequest = z.infer<
+  typeof whoisHistorySelectionResolveRequestSchema
+>;
+
 export const whoisHistoryDeleteBatchRequestSchema = z
   .object({
     ids: z.array(z.string().trim().min(1).max(80)).min(1).max(MAX_WHOIS_HISTORY_DELETE),

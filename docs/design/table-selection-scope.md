@@ -4,6 +4,7 @@
 - 日期：2026-12-29
 - 关联：[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[SPEC-0056](../specs/0056-table-selection-scope.md)、[SPEC-0057](../specs/0057-toolbar-more-popover.md)
 > 2026-12-29 后续：共享“更多操作”在桌面 >800px 改为 360px 锚定气泡（悬停约 120ms 展开/移出约 200ms 收起、点击切换），≤800px 仍为底部抽屉（见 [SPEC-0057](../specs/0057-toolbar-more-popover.md)）；选择作用域、菜单项/计数/说明与交接目标语义不变，下文“更多操作弹窗”在桌面语境按锚定气泡理解。
+> 2026-12-30 后续：当前标签页批量勾选持久化与只读解析接口见 [SPEC-0059](../specs/0059-table-selection-persistence.md) 与 [表格批量勾选在当前标签页持久化设计](table-selection-persistence.md)；四张主表的选择仅写入当前标签页 `sessionStorage`（仍不写 URL、`localStorage` 或服务端），恢复时自动裁剪确认不存在的对象，选择作用域、菜单动作与请求体语义不变。
 
 ### 背景与问题
 

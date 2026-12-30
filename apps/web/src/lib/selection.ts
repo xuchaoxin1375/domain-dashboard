@@ -32,6 +32,28 @@ export function replaceSelectionIds<T>(ids: readonly T[]): Set<T> {
   return new Set(ids);
 }
 
+/** 仅保留仍存在于 existingIds 中的已选项，用于加载数据后的失效项裁剪。 */
+export function retainSelectionIds<T>(
+  selected: ReadonlySet<T>,
+  existingIds: ReadonlySet<T>,
+): Set<T> {
+  const next = new Set<T>();
+  for (const id of selected) {
+    if (existingIds.has(id)) next.add(id);
+  }
+  return next;
+}
+
+/** 从当前已选移除指定 ID，保留其余选择（含恢复期间新增的选择）。 */
+export function removeSelectionIds<T>(
+  selected: ReadonlySet<T>,
+  idsToRemove: ReadonlySet<T>,
+): Set<T> {
+  const next = new Set(selected);
+  for (const id of idsToRemove) next.delete(id);
+  return next;
+}
+
 export interface SelectionSummary {
   total: number;
   inFilter: number;

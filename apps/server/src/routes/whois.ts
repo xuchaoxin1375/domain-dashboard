@@ -8,6 +8,7 @@ import {
   whoisHistoryListQuerySchema,
   whoisHistoryListResponseSchema,
   whoisHistorySelectionQuerySchema,
+  whoisHistorySelectionResolveRequestSchema,
   whoisHistorySelectionResponseSchema,
   whoisJobCreateRequestSchema,
   whoisJobResponseSchema,
@@ -182,6 +183,23 @@ export function registerWhoisRoutes(
     async (request, reply) => {
       reply.header("cache-control", "no-store");
       return whoisHistory.listSelection(request.query);
+    },
+  );
+
+  typed.post(
+    "/whois/history/selection/resolve",
+    {
+      schema: {
+        tags: ["whois"],
+        description:
+          "按已存任务 ID 解析仍存在的历史记录（当前标签页选择恢复校验；只读本地历史，不修改记录）。",
+        body: whoisHistorySelectionResolveRequestSchema,
+        response: { 200: whoisHistorySelectionResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      return whoisHistory.listExistingIds(request.body.ids);
     },
   );
 

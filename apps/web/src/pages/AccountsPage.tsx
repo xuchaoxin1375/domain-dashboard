@@ -147,9 +147,11 @@ import type { PopoverWidthConfig } from "../lib/popover-width.js";
 import {
   invertSelectionIds,
   replaceSelectionIds,
+  retainSelectionIds,
   summarizeSelection,
   toggleSelectionIds,
 } from "../lib/selection.js";
+import { ACCOUNTS_SELECTION_STORAGE_KEY } from "../lib/selection-storage.js";
 import { accountSkipPreview, buildSyncScopeRequest } from "../lib/sync-scope.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import {
@@ -160,6 +162,7 @@ import {
 } from "../lib/table-prefs.js";
 import { planToolbarOverflow } from "../lib/toolbar-overflow.js";
 import { useCardDisplayMode } from "../lib/use-card-display-mode.js";
+import { usePersistentSelectionIds } from "../lib/use-persistent-selection.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 import { useStickyTableHead } from "../lib/use-sticky-table-head.js";
 import { useToolbarTier } from "../lib/use-toolbar-tier.js";
@@ -283,7 +286,7 @@ export function AccountsPage() {
   const [filterFocusConditionId, setFilterFocusConditionId] = useState<number | null>(null);
   const [filterPanelVersion, setFilterPanelVersion] = useState(0);
   const pendingChipFocusRef = useRef<number | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selectedIds, setSelectedIds] = usePersistentSelectionIds(ACCOUNTS_SELECTION_STORAGE_KEY);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [forceConfirmOpen, setForceConfirmOpen] = useState(false);
   const [forceTargets, setForceTargets] = useState<
@@ -544,17 +547,13 @@ export function AccountsPage() {
       : bulkBusyReason;
 
   useEffect(() => {
+    if (!accountsQuery.isSuccess) return;
     const validIds = new Set(accounts.map((account) => account.id));
     setSelectedIds((current) => {
-      let changed = false;
-      const next = new Set<string>();
-      for (const id of current) {
-        if (validIds.has(id)) next.add(id);
-        else changed = true;
-      }
-      return changed ? next : current;
+      const next = retainSelectionIds(current, validIds);
+      return next.size === current.size ? current : next;
     });
-  }, [accounts]);
+  }, [accounts, accountsQuery.isSuccess, setSelectedIds]);
 
   useEffect(() => {
     if (accountsQuery.isSuccess && filters.page > totalPages) {

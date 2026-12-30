@@ -328,6 +328,13 @@ export const domainSelectionResponseSchema = z.object({
 });
 export type DomainSelectionResponse = z.infer<typeof domainSelectionResponseSchema>;
 
+export const domainSelectionResolveRequestSchema = z
+  .object({
+    ids: z.array(id).min(1),
+  })
+  .strict();
+export type DomainSelectionResolveRequest = z.infer<typeof domainSelectionResolveRequestSchema>;
+
 export const domainMatchRequestSchema = z.object({
   names: z.array(z.string().trim().min(1).max(300)).min(1).max(MAX_DOMAIN_MATCH),
   normalize: z.boolean().default(true),
