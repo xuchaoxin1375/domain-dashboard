@@ -104,6 +104,7 @@
 - 菜单三项 `menuitemradio`：`monitor` 跟随系统（随系统外观自动切换浅色或深色）、`sun` 浅色（始终使用浅色界面）、`moon` 深色（始终使用深色界面）；当前项带尾部 `check` 图标与 `aria-checked="true"`，不只靠颜色。打开聚焦选中项；方向键/Home/End 循环；Esc 与选择后关闭并回焦触发按钮；点外/失焦关闭不抢焦点；选择即时生效并关闭。
 - 未显式选择时 `system` 跟随 `prefers-color-scheme`（默认系统深浅并实时响应）；手动选择写入 `localStorage` 键 `domain-dashboard.theme.v1`（仅 `system/light/dark`，非法/读取异常回退 `system`，写入失败当前会话仍生效），同源标签页通过 `storage` 事件同步。`main.tsx` 在 React 渲染前初始化，覆盖登录/首次设置/加载/错误页；`index.html` `color-scheme` 为 `light dark`。
 - 深色不是反色：中性阶下移、主色提亮一度并使用 `--c-on-primary`/`--c-on-danger` 深色前景；状态徽标、告警、表格行 hover/选中、图表与下拉 chevron 全部改用成对语义令牌；玻璃继续由唯一预设从主题 `surface`/`text` 派生并保留无滤镜/减少透明/高对比回退。`apps/web/src/pages/table-lab.css` 改用语义令牌，供应商固定品牌标记与原始响应深色代码块保持品牌/代码阅读例外。详见[主题切换设计](docs/design/theme-switching.md) 与 [SPEC-0062](docs/specs/0062-theme-switching.md)。
+- 主题切换扩散动画（2026-12-30，[SPEC-0063](docs/specs/0063-theme-switch-reveal.md)）：仅当用户在顶栏主题菜单选择会改变生效主题的选项时，以 `.theme-trigger` 中心为圆心做 View Transitions `clip-path: circle()` 圆形扩散（`::view-transition-new(root)` 在上、旧快照无动画/混合，圆心夹取视口，半径覆盖最远角）；时长/缓动读取既有 `--dur-slow`（280ms）与 `--ease-emphasized`，不新增动效令牌。选择时先同步关闭菜单并回焦触发按钮，根元素临时加 `theme-reveal-active` 抑制普通元素颜色过渡，更新回调内同步提交主题/状态，完成/跳过/失败后清理；同偏好或生效色不变、初始加载、系统 `prefers-color-scheme` 实时变化与跨标签页 `storage` 同步不播放动画。`prefers-reduced-motion: reduce`、缺少 View Transitions/WAAPI 或抛错时瞬时切换并保留终态；运行中切为减少动效时跳过过渡并取消动画、清理监听。不新增动效设置/存储键，不改变主题偏好语义、布局、毛玻璃回退与既有菜单/焦点交互。
 
 ### 按钮
 

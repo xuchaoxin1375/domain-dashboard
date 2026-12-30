@@ -1,8 +1,8 @@
 ## 面板主题切换设计（浅色 / 深色 / 跟随系统）
 
-- 状态：Implemented（2026-12-30 用户确认：顶栏主题菜单提供“跟随系统 / 浅色 / 深色”三项；未选择时跟随系统并实时响应系统深浅，手动选择保存到本机浏览器 `localStorage`；不新增服务端设置；实现与自验完成，2026-12-30 用户验收通过）
+- 状态：Implemented（2026-12-30 用户确认：顶栏主题菜单提供“跟随系统 / 浅色 / 深色”三项；未选择时跟随系统并实时响应系统深浅，手动选择保存到本机浏览器 `localStorage`；不新增服务端设置；实现与自验完成，2026-12-30 用户验收通过；同日补充主题切换圆形扩散动画，见 [SPEC-0063](../specs/0063-theme-switch-reveal.md)，实现与自验完成，2026-12-30 用户验收通过）
 - 日期：2026-12-30
-- 关联：[SPEC-0062](../specs/0062-theme-switching.md)、[设计令牌与组件规则](../../DESIGN.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[二级菜单与锚定浮层毛玻璃材质设计](glass-secondary-popups.md)、[设置页面设计](settings-page.md)
+- 关联：[SPEC-0062](../specs/0062-theme-switching.md)、[SPEC-0063](../specs/0063-theme-switch-reveal.md)、[设计令牌与组件规则](../../DESIGN.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[二级菜单与锚定浮层毛玻璃材质设计](glass-secondary-popups.md)、[设置页面设计](settings-page.md)
 
 ## 背景与问题
 
@@ -95,6 +95,34 @@
 - `pages/table-lab.css` 中的对勾/警告/错误色改用 `--c-success`/`--c-warning`/`--c-danger`，避免设计实验页在深色下出现写死色值；Kumo 独立设计实验页本身不在主面板主题验收范围。
 - 供应商品牌标记的固定品牌底色与白色字母保持品牌资产原值，不随主题变化；原始响应代码块在浅色下也保持深色底，作为代码阅读区例外。
 
+### 主题切换扩散动画（2026-12-30 补充）
+
+- 触发范围：仅当用户通过顶栏主题菜单选择会**改变生效主题**的选项时播放（浅色↔深色，或切到跟随系统后生效色变化）；同偏好/同生效色（如系统浅色下从“跟随系统”改选“浅色”）仍更新偏好、关闭菜单并回焦，但不启动动画。初始加载、系统 `prefers-color-scheme` 实时变化、其他标签页 `storage` 同步不走动画（自动变化不应打断用户）。
+- 技术选型：**View Transitions API + WAAPI 伪元素 `clip-path` 圆形扩散**（`document.startViewTransition` + `document.documentElement.animate(..., { pseudoElement: "::view-transition-new(root)" })`）。旧快照 `::view-transition-old(root)` 与新快照 `::view-transition-new(root)` 统一 `animation: none; mix-blend-mode: normal`，新快照 `z-index` 高于旧快照；圆形从触发按钮中心 0 半径扩散到覆盖视口最远角，旧主题保持静态、新主题在其上揭示。未选用整页遮罩 DOM 或纯 CSS 交叉淡出：前者要自管层级/滚动/裁切，后者无法表达从触发点扩散的空间来源且更容易露旧色。
+- 圆心与半径：圆心取 `.theme-trigger` 的 `getBoundingClientRect()` 中心（视口坐标，夹取到 `0..innerWidth/0..innerHeight`）；半径 `Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))`，保证覆盖离按钮最远的视口角落。圆心/视口无效时直接瞬时切换。
+- 时长与缓动：动画读取根元素计算样式的既有令牌 `--dur-slow`（280ms）与 `--ease-emphasized`（`cubic-bezier(0.22, 1, 0.36, 1)`），缺失时才用同值回退；不新增动效时长预算。280ms 在工具界面常规过渡上限 320ms 内，且足够覆盖视口大半径扩散。
+- 生命周期与一致性：
+  - 选择项时先 `flushSync` 同步关闭菜单并回焦触发按钮，再以当前按钮中心启动过渡，避免旧快照带入已关闭菜单的残影；View Transition 更新回调内 `flushSync` 提交 `setThemePreference` 对应的根属性、存储写入与 React 状态，使新快照包含新主题与更新后的触发图标/`aria-*`。
+  - 根元素在过渡期间加临时类 `theme-reveal-active`，以 `transition: none !important` 抑制后代普通元素的颜色/背景过渡，保证新快照捕获最终新主题色而非旧色中间态；过渡 `finished`（完成/跳过/拒绝）、动画失败或同步抛错时移除类。并发切换使用递增令牌，旧过渡的清理不误删新过渡的临时类。
+  - 动画运行时记录 `prefers-reduced-motion` 的 `change` 监听：运行中切为减少动效时调用 `transition.skipTransition()` 并随 `finished` 移除监听，最终仍落新主题。
+- 降级与回退：`prefers-reduced-motion: reduce`、缺少 `startViewTransition`、缺少 `Element.animate`、无效圆心/视口、同步抛错或 `ready` 拒绝均直接或收尾落到新主题终态；主题更新已提交则不阻塞菜单关闭/焦点/存储，不弹错误提示、不抛未处理异常。无伪元素 WAAPI 支持时即使新快照未扩散也由浏览器移除伪树后显示真实 DOM 终态。
+- 既有约束不变：不新增 localStorage 键、服务端字段或设置项；`domain-dashboard.theme.v1` 的写入、非法回退、存储失败当前会话生效、跨标签页同步、系统监听、菜单键盘/点外/Esc 与窄屏规则均保持 SPEC-0062；不改变深色令牌、毛玻璃回退或页面布局。全站其余既有动效仍遵循 `prefers-reduced-motion` 的全局 CSS 规则。
+
+```mermaid
+flowchart TD
+  A["用户在顶栏主题菜单选择一项"] --> B["flushSync 关闭菜单并回焦 .theme-trigger"]
+  B --> C{"生效主题会变化？"}
+  C -->|"否"| D["直接更新偏好/根主题并通知 React"]
+  C -->|"是"| E{"支持 startViewTransition、WAAPI 且未要求减少动效？"}
+  E -->|"否"| D
+  E -->|"是"| F["根元素加 theme-reveal-active<br/>记录按钮中心与最远角半径"]
+  F --> G["startViewTransition 更新回调内 flushSync 应用主题"]
+  G --> H["ready：对 ::view-transition-new(root) 执行 clip-path 圆形扩散"]
+  H --> I["finished / 跳过 / 失败：移除临时类与 reduce 监听"]
+  I --> J["终态：新主题、偏好存储、菜单关闭与焦点一致"]
+  F --> K["matchMedia 运行中变为 reduce"] --> L["skipTransition()"] --> I
+```
+
 ## 机制图
 
 ```mermaid
@@ -168,3 +196,15 @@ flowchart TD
   - 窄屏：390/320 下 overview/domains（默认卡片）/accounts/settings/whois 全部横向溢出 0，顶栏主题按钮与用户菜单可见且在视口内（`topbar-right` 宽 115px，390 时 x=263..378、320 时 x=193..308）；登录/错误/加载屏通过 auth 路由拦截在系统深色下渲染（`.login-card`、`.alert-danger`、`.loader-screen` 均存在，背景 `rgb(15,17,20)`、文字 `rgb(232,234,237)`），控制台错误 0。
 - 实际入口（`http://127.0.0.1:8765/`）：使用隐藏窗口脱离启动的 `node scripts/ops.mjs restart`（无选项，保持原模式；日志 `data/server-live-20261230-theme.out.log/err.log`）重启 PID 29024（`MainWindowHandle=0`，父启动器 PID 37692 亦隐藏）；`node scripts/ops.mjs status --json` 为 `running=true`、`status=ok`、`database=ok`、`mode=lan`、`bindHost=0.0.0.0`、`port=8765`、`authMode=password`、`buildChanged=false`，健康接口 `webBuildId=mya5bhg5-8rsuhx3v`；入口 HTML 引用最新 `assets/index-8bcVTlic.js` 与 `assets/index-DHnMI6j_.css`，`/api/v1/auth/status` 返回 password/lan 且未认证，服务日志无 error。
 - 未执行项：实际 `8765` 为局域网密码模式且本轮未持有登录密码，登录后的 `8765` 页面交互走查未执行（由同构建的隔离免密实例 8790 完整覆盖并于验证后停止、删除复制数据）；`8765` 仅验证健康接口、认证状态、路由入口 HTML 与新构建资源加载。桌面离线错误页 `apps/desktop/static/error.html` 与 Electron 安装器实机未走查（按非目标保持原静态浅色页，主窗口底色仅类型检查/构建验证）。
+
+### 主题切换扩散动画验证结果（2026-12-30 补充）
+
+- 自动化门禁：`pnpm check` 通过（typecheck 全包通过；Biome 0 error、仅存量警告；shared 83、server 527 通过/2 跳过、desktop 21、web 271/51 文件含 `theme.test.ts` 新增扩散工具与降级/清理 8 项用例、ops 30、windows 5、electron 6）；`pnpm build` 通过且 `check-budget` ok（`assets/index-BZW2DpU1.js` 390.36 kB minified / 120.48 kB gzip，`assets/index-BLVxeQNr.css` 176.88 kB）。`pnpm --filter @domain-dashboard/web test` 单独复跑 271 项通过。
+- Playwright（Chromium 153 headless，同构建隔离免密实例 `127.0.0.1:8790`，临时数据在线备份自 `data/` 并于验证后停止、删除；脚本、结果与截图在仓库外 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-theme-reveal-verify/`，结果 `results.json` 共 94 项检查 0 失败、截图 `shots/`）：
+  - 1280×900 浅→深：暂停 WAAPI 在 60ms，`::view-transition-new(root)` 关键帧 `circle(0px at 1202px 27.5px)` → `circle(1485.28px at 1202px 27.5px)`，圆心与 `.theme-trigger` 中心一致，半径等于视口最远角；duration 280ms、easing `cubic-bezier(0.22, 1, 0.36, 1)`；60ms progress 0.7027（半径 1043.68px），截图像素抽样内圈 30,179 点与深色终态 100% 匹配、外圈 11,527 点与浅色旧态 100% 匹配；深→浅方向同参数与 100% 匹配。0ms 截图像素与切换前 100% 匹配、菜单区域（x=1008,y=55.5,260×203.3）100% 匹配，旧快照无菜单残影。
+- 状态与清理：点击选择后菜单同步关闭（`menuOpen=false`、`aria-expanded=false`）、焦点回到 `.theme-trigger`，`html[data-theme]`、`localStorage` 与按钮 `aria-label` 在回调内一致更新；过渡期间 `.stat-cell` 的 `transition-property` 从 `background`（0.12s）变为 `none`（0s），结束后恢复；完成后 `theme-reveal-active` 移除、无 `::view-transition-new(root)` 残留、View Transition 记录 `finished=true`，控制台/页面错误 0。
+- 跳过与同步：同生效色的“跟随系统→浅色”（系统浅色）与“浅色→跟随系统”只更新存储并关菜单，View Transition 次数不增加；`emulate_media(color_scheme)` 浅→深→浅无新增 VT/临时类；同源第二标签页选深色仅该页播放（VT=1），第一页 `storage` 同步为深色且 VT 次数保持 2、无临时类/残留动画。
+- 减弱/降级与并发：`reduced_motion=reduce` 上下文选深色 `vtCount=0`、主题/存储/焦点/菜单正确、无 reveal 类或伪元素动画；运行中由 no-preference 切为 reduce，过渡记录 `skipCalled=true`/`finished=true`，动画被取消且无 `::view-transition-new(root)` 残留；屏蔽 `document.startViewTransition` 时 `vtCount=0` 即时切换；模拟 `startViewTransition` 同步抛错与伪元素 `animate` 抛错均落正确终态、类清理、焦点回触发、控制台错误 0。快速连续切深色→浅色（首个过渡在 65ms 处被第二个接替）最终为浅色、焦点与存储正确、两个过渡记录均结束且无类/动画残留。
+- 窄屏：390×844 与 320×700 下浅/深方向流程正常，暂停中间帧圆心/半径分别为 `(320, 27.5)`/`876.968px`、`(250, 27.5)`/`717.465px`，均与 `.theme-trigger` 中心及最远角吻合；浅/深终态主题、存储、`aria-label`、焦点回触发一致，页面与 body 横向溢出均 0，主题按钮与用户菜单在视口内。关键截图已实际查看：`shots/A-1280-cross-dark-0ms.png`、`A-1280-cross-dark-60ms.png`、`A-1280-cross-light-60ms.png`、`A-1280-dark-final.png`、`A-390-cross-light-60ms.png`、`A-320-cross-light-60ms.png`、`A-390-light-final.png`、`A-390-dark-final.png`、`B-reduced-final-dark.png`、`G-rapid-second-60ms.png`。
+- 实际入口（`http://127.0.0.1:8765/`）：用隐藏窗口脱离启动的 `node scripts/ops.mjs restart`（无选项，保持原模式；日志 `data/server-live-20261230-theme-reveal.out.log/err.log`）重启 PID 28048（父启动器 PID 29824 亦隐藏，均 `MainWindowHandle=0`）；`ops status --json` 为 `running=true`、`status=ok`、`database=ok`、`mode=lan`、`bindHost=0.0.0.0`、`authMode=password`、`port=8765`、`buildChanged=false`，健康接口 `webBuildId=mya64fjm-ifibvgaz`；入口 HTML 引用最新 `assets/index-BZW2DpU1.js` 与 `assets/index-BLVxeQNr.css`，`/api/v1/auth/status` 为 password/lan 且未认证，err 日志仅两行 ops 重启提示、无错误。
+- 未执行项：实际 `8765` 登录后的交互走查因未持有登录密码未执行（由同构建隔离免密实例覆盖，临时数据已删除）；Firefox/Safari 真机未执行（代码为特性检测 + 瞬时回退，单测覆盖无 API/抛错/减弱分支）；Electron 窗口实机未走查；未做 DevTools 10% 慢放或真实设备帧率采样，中间帧通过暂停 WAAPI 60ms 截图与像素核对，正常速度由 Playwright 流程与暂停后恢复播放验证。

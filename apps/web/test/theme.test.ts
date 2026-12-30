@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThemeMenu, ThemeMenuPanel } from "../src/components/ThemeMenu.js";
 import {
   applyEffectiveTheme,
@@ -11,6 +11,29 @@ import {
   type ThemeStorage,
   writeThemePreference,
 } from "../src/lib/theme.js";
+import {
+  calculateRevealRadius,
+  clampRevealOrigin,
+  parseCssTimeMs,
+  revealOriginFromElement,
+  runThemeReveal,
+  THEME_REVEAL_CLASS,
+} from "../src/lib/theme-transition.js";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 function memoryStorage(initial: Record<string, string> = {}): ThemeStorage & {
   values: Map<string, string>;
@@ -83,6 +106,222 @@ describe("theme preference storage", () => {
     applyEffectiveTheme("light", root);
     expect(root.dataset.theme).toBe("light");
     expect(root.style.colorScheme).toBe("light");
+  });
+});
+
+describe("theme reveal geometry and motion tokens", () => {
+  it("centers the reveal on the trigger button and ignores invalid rectangles", () => {
+    const trigger = {
+      getBoundingClientRect: () => ({ left: 1200, top: 12, width: 32, height: 32 }),
+    } as unknown as Element;
+    expect(revealOriginFromElement(trigger)).toEqual({ x: 1216, y: 28 });
+    expect(revealOriginFromElement(null)).toBeNull();
+    expect(
+      revealOriginFromElement({
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 32 }),
+      } as unknown as Element),
+    ).toBeNull();
+    expect(
+      revealOriginFromElement({
+        getBoundingClientRect: () => ({
+          left: Number.NaN,
+          top: 0,
+          width: 32,
+          height: 32,
+        }),
+      } as unknown as Element),
+    ).toBeNull();
+  });
+
+  it("clamps the origin to the viewport and covers the farthest corner", () => {
+    expect(clampRevealOrigin({ x: -10, y: 950 }, 1280, 900)).toEqual({ x: 0, y: 900 });
+    expect(clampRevealOrigin({ x: 1216, y: 28 }, 1280, 900)).toEqual({ x: 1216, y: 28 });
+    expect(clampRevealOrigin({ x: Number.NaN, y: 10 }, 1280, 900)).toBeNull();
+    expect(clampRevealOrigin({ x: 10, y: 10 }, 0, 900)).toBeNull();
+    expect(calculateRevealRadius({ x: 500, y: 400 }, 1000, 800)).toBeCloseTo(Math.hypot(500, 400));
+    expect(calculateRevealRadius({ x: 1216, y: 28 }, 1280, 900)).toBeCloseTo(Math.hypot(1216, 872));
+  });
+
+  it("parses existing CSS duration tokens and falls back for invalid values", () => {
+    expect(parseCssTimeMs("280ms", 200)).toBe(280);
+    expect(parseCssTimeMs("0.28s", 200)).toBe(280);
+    expect(parseCssTimeMs(" 0.4S ", 200)).toBe(400);
+    expect(parseCssTimeMs("0ms", 200)).toBe(200);
+    expect(parseCssTimeMs("", 200)).toBe(200);
+    expect(parseCssTimeMs("fast", 200)).toBe(200);
+  });
+});
+
+describe("theme reveal orchestration", () => {
+  const origin = { x: 1216, y: 28 };
+
+  it("updates immediately when View Transitions are unavailable", () => {
+    const update = vi.fn();
+    const classList = { add: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("document", { documentElement: { classList } });
+    vi.stubGlobal("window", { innerWidth: 1280, innerHeight: 900 });
+    runThemeReveal(origin, update);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(classList.add).not.toHaveBeenCalled();
+  });
+
+  it("skips the reveal when reduced motion is requested", () => {
+    const update = vi.fn();
+    const startViewTransition = vi.fn();
+    const classList = { add: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("document", {
+      documentElement: { classList, animate: vi.fn() },
+      startViewTransition,
+    });
+    vi.stubGlobal("window", {
+      innerWidth: 1280,
+      innerHeight: 900,
+      matchMedia: () => ({ matches: true }),
+    });
+    runThemeReveal(origin, update);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(startViewTransition).not.toHaveBeenCalled();
+    expect(classList.add).not.toHaveBeenCalled();
+  });
+
+  it("reveals the new root around the trigger center using the existing motion tokens", async () => {
+    const update = vi.fn();
+    const classList = { add: vi.fn(), remove: vi.fn() };
+    const animate = vi.fn();
+    const ready = deferred();
+    const finished = deferred();
+    const transition = {
+      ready: ready.promise,
+      finished: finished.promise,
+      skipTransition: vi.fn(),
+    };
+    const startViewTransition = vi.fn((callback: () => void) => {
+      callback();
+      return transition;
+    });
+    const reducedMotion = {
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+    const getComputedStyle = vi.fn(() => ({
+      getPropertyValue: (name: string) =>
+        name === "--dur-slow"
+          ? "280ms"
+          : name === "--ease-emphasized"
+            ? "cubic-bezier(0.22, 1, 0.36, 1)"
+            : "",
+    }));
+    vi.stubGlobal("document", {
+      documentElement: { classList, animate },
+      startViewTransition,
+    });
+    vi.stubGlobal("window", {
+      innerWidth: 1280,
+      innerHeight: 900,
+      matchMedia: () => reducedMotion,
+      getComputedStyle,
+    });
+
+    runThemeReveal(origin, update);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(classList.add).toHaveBeenCalledWith(THEME_REVEAL_CLASS);
+    expect(reducedMotion.addEventListener).toHaveBeenCalledWith("change", expect.any(Function));
+
+    ready.resolve();
+    await Promise.resolve();
+    expect(animate).toHaveBeenCalledTimes(1);
+    const [keyframes, options] = animate.mock.calls[0] as [
+      { clipPath: string[] },
+      Record<string, unknown>,
+    ];
+    expect(keyframes.clipPath).toEqual([
+      "circle(0px at 1216px 28px)",
+      `circle(${calculateRevealRadius(origin, 1280, 900)}px at 1216px 28px)`,
+    ]);
+    expect(options).toEqual({
+      duration: 280,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      pseudoElement: "::view-transition-new(root)",
+    });
+
+    finished.resolve();
+    await Promise.resolve();
+    expect(classList.remove).toHaveBeenCalledWith(THEME_REVEAL_CLASS);
+    expect(reducedMotion.removeEventListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips an in-flight transition when reduced motion turns on", async () => {
+    const update = vi.fn();
+    const classList = { add: vi.fn(), remove: vi.fn() };
+    const cancelAnimation = vi.fn();
+    const ready = deferred();
+    const finished = deferred();
+    const transition = {
+      ready: ready.promise,
+      finished: finished.promise,
+      skipTransition: vi.fn(),
+    };
+    const changeListener: { current: ((event: MediaQueryListEvent) => void) | null } = {
+      current: null,
+    };
+    const reducedMotion = {
+      matches: false,
+      addEventListener: vi.fn((_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        changeListener.current = listener;
+      }),
+      removeEventListener: vi.fn(),
+    };
+    vi.stubGlobal("document", {
+      documentElement: {
+        classList,
+        animate: vi.fn(() => ({ cancel: cancelAnimation })),
+      },
+      startViewTransition: (callback: () => void) => {
+        callback();
+        return transition;
+      },
+    });
+    vi.stubGlobal("window", {
+      innerWidth: 1280,
+      innerHeight: 900,
+      matchMedia: () => reducedMotion,
+      getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    });
+
+    runThemeReveal(origin, update);
+    expect(update).toHaveBeenCalledTimes(1);
+    ready.resolve();
+    await Promise.resolve();
+    expect(changeListener.current).not.toBeNull();
+    changeListener.current?.({ matches: true } as MediaQueryListEvent);
+    expect(cancelAnimation).toHaveBeenCalled();
+    expect(transition.skipTransition).toHaveBeenCalledTimes(1);
+    finished.resolve();
+    await Promise.resolve();
+    expect(classList.remove).toHaveBeenCalledWith(THEME_REVEAL_CLASS);
+    expect(reducedMotion.removeEventListener).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the theme once and clears the reveal class when starting throws", () => {
+    const update = vi.fn();
+    const classList = { add: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("document", {
+      documentElement: { classList },
+      startViewTransition: () => {
+        throw new Error("transition busy");
+      },
+    });
+    vi.stubGlobal("window", {
+      innerWidth: 1280,
+      innerHeight: 900,
+      matchMedia: () => ({ matches: false }),
+    });
+    runThemeReveal(origin, update);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(classList.add).toHaveBeenCalledWith(THEME_REVEAL_CLASS);
+    expect(classList.remove).toHaveBeenCalledWith(THEME_REVEAL_CLASS);
   });
 });
 

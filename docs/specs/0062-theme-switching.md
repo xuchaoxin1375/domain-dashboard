@@ -2,7 +2,7 @@
 
 - 状态：Implemented（2026-12-30 用户确认：顶栏主题菜单、跟随系统默认 + 本机 `localStorage` 持久化、提供“跟随系统 / 浅色 / 深色”三项；实现与自验完成，AC-01..AC-05 VERIFIED，2026-12-30 用户验收通过）
 - 日期：2026-12-30
-- 关联：[主题切换设计说明](../design/theme-switching.md)、[设计令牌与组件规则](../../DESIGN.md)、[SPEC-0017](0017-anchored-popover-panels.md)、[SPEC-0061](0061-secondary-popup-glass.md)
+- 关联：[主题切换设计说明](../design/theme-switching.md)、[设计令牌与组件规则](../../DESIGN.md)、[SPEC-0017](0017-anchored-popover-panels.md)、[SPEC-0061](0061-secondary-popup-glass.md)、[SPEC-0063](0063-theme-switch-reveal.md)（后续主题切换扩散动画）
 
 ### 目标与用户结果
 
@@ -20,7 +20,7 @@
   - 同步更新 `DESIGN.md`、`README.md`、`docs/specs/README.md`、设计说明与规格验证记录，并新增 `apps/web/test/theme.test.ts`。
 - 不包含：
   - 不新增后端接口、设置表字段、数据库迁移、跨设备同步、登录/权限/CSRF 变化或桌面离线错误页主题。
-  - 不做自定义主题色、逐组件覆盖、主题切换动画、对比度/透明度分档；不改变表格、筛选、选择作用域、导出、同步、弹窗动作与持久化协议。
+  - 不做自定义主题色、逐组件覆盖、主题切换动画（主题切换圆形扩散动画由后续 [SPEC-0063](0063-theme-switch-reveal.md) 扩展）、对比度/透明度分档；不改变表格、筛选、选择作用域、导出、同步、弹窗动作与持久化协议。
   - 桌面离线错误页 `apps/desktop/static/error.html` 保持现有浅色静态页；供应商品牌标记与原始响应代码块保持固定配色。
 - 后续阶段：无。
 - 支持范围：本地 Web 控制台与 Electron 主窗口的 Web 内容（Chromium/Electron 及项目既有现代浏览器）；验证主视口 1280 与窄屏 390/320，含浅色/深色/跟随系统与系统浅/深设置。
@@ -101,3 +101,4 @@
 - 2026-12-30：初始规格，合并设计方向确认（顶栏主题菜单；默认跟随系统实时响应；本机 localStorage；三选项跟随系统/浅色/深色）；实现后按实际验证证据回写状态。
 - 2026-12-30：实现与自验完成；补充窄屏顶栏收起规则（≤768px 实例文案、≤480px 胶囊）与深色输入边界 `--c-border-strong` 覆盖；按 `pnpm check`/`pnpm build`、隔离实例走查与实际 8765 重启证据将 AC-01..AC-05 标为 VERIFIED，整体状态 Implemented（待用户验收）。实际 8765 登录后的交互走查因无登录密码未执行，已记录未执行项。
 - 2026-12-30：用户验收通过；状态收口为 Implemented（已验收），按仓库规范提交并同步。
+- 2026-12-30：后续扩展 [SPEC-0063](0063-theme-switch-reveal.md) 为主题菜单切换补充圆形扩散动画；本规格的主题模型、存储键、令牌、菜单/焦点语义与既有验收结论不变。

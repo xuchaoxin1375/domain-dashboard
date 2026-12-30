@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import { type RevealOrigin, runThemeReveal } from "./theme-transition.js";
 
 export const THEME_STORAGE_KEY = "domain-dashboard.theme.v1";
 export const THEME_PREFERENCES = ["system", "light", "dark"] as const;
@@ -131,11 +133,26 @@ export function initializeTheme(): void {
   window.addEventListener("storage", handleStorageChange);
 }
 
-export function setThemePreference(next: ThemePreference): void {
+export interface SetThemePreferenceOptions {
+  /** When provided and the effective theme changes, reveal it around this viewport point. */
+  revealOrigin?: RevealOrigin | null;
+}
+
+export function setThemePreference(
+  next: ThemePreference,
+  options: SetThemePreferenceOptions = {},
+): void {
   const preference = normalizeThemePreference(next);
   writeThemePreference(preference);
   systemPrefersDark = mediaQuery?.matches ?? systemPrefersDark;
   const effectiveTheme = resolveEffectiveTheme(preference, systemPrefersDark);
+  const origin = options.revealOrigin;
+  if (origin && snapshot.effectiveTheme !== effectiveTheme) {
+    runThemeReveal(origin, () => {
+      flushSync(() => updateTheme(preference, effectiveTheme));
+    });
+    return;
+  }
   updateTheme(preference, effectiveTheme);
 }
 

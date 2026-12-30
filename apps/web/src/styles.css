@@ -1704,6 +1704,29 @@ fieldset.split-btn {
   color: var(--c-primary-text);
 }
 
+/* 主题切换：新主题快照以触发按钮中心为圆心做圆形扩散，旧快照静态垫底。 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* 过渡期间抑制普通元素的颜色过渡，确保新快照捕获最终主题色。 */
+:root.theme-reveal-active,
+:root.theme-reveal-active *,
+:root.theme-reveal-active *::before,
+:root.theme-reveal-active *::after {
+  transition: none !important;
+}
+
 .popover-panel.action-limit-popover {
   z-index: 65;
   padding: 8px 10px;
@@ -9577,6 +9600,12 @@ body.sidebar-collapsed .table-card .bulk-bar {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 

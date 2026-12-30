@@ -5,8 +5,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { Icon, type IconName } from "../lib/icons.js";
 import { setThemePreference, type ThemePreference, useTheme } from "../lib/theme.js";
+import { revealOriginFromElement } from "../lib/theme-transition.js";
 import { AnchoredPopover, type PopoverDismissReason } from "./AnchoredPopover.js";
 
 const THEME_OPTIONS: Array<{
@@ -174,9 +176,12 @@ export function ThemeMenu() {
 
   function choose(nextPreference: ThemePreference) {
     const anchor = triggerRef.current;
-    setThemePreference(nextPreference);
-    setOpen(false);
+    const revealOrigin = revealOriginFromElement(anchor);
+    // Commit the closed menu before the old snapshot is taken so the menu does not ghost
+    // through the outgoing theme.
+    flushSync(() => setOpen(false));
     if (anchor?.isConnected) anchor.focus({ preventScroll: true });
+    setThemePreference(nextPreference, { revealOrigin });
   }
 
   return (
