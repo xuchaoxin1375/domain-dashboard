@@ -1,6 +1,6 @@
 # 域名控制台 API 契约
 
-- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义；2026-12-24 补充域名列表注册局名称服务器长期缓存与 `/domains/registry-nameservers` 补齐接口（2026-12-26 由 SPEC-0043 的 `registryDomain` 与 `/domains/registry-snapshots` 取代，旧缓存表保留只读回退）；2026-12-26 补充注册局基本信息长期快照、批量补齐与详情对比契约（SPEC-0043）；2026-12-24 账号导出升级为双筛选入口：重复 `provider`/`status`/`sync`/`accountId` 列头层与 `condition`/`match` 条件层按 AND 叠加，旧单值参数由列头层承接；2026-12-29 新增只读跨页选择快照 `GET /domains/selection` 与 `GET /whois/history/selection`（SPEC-0056）；2026-12-30 新增只读选择恢复校验接口 `POST /domains/selection/resolve` 与 `POST /whois/history/selection/resolve`（SPEC-0059）
+- 状态：Accepted，已用于 Phase 0 与 Spaceship/Hostinger 真实接入；2026-12-21 接入 OpenAPI 生成、路由级 Zod 契约与错误码门禁；2026-12-23 补充域名列表多值筛选与 `/domains/facets`；2026-12-24 补充域名双筛选入口：重复 `condition` / 可选 `match` 条件层（与列头 Excel 值筛层按 AND 叠加）及 `/domains`、`/domains/facets`、`/stats/summary`、`/export/domains.*` 共享语义；2026-12-24 补充域名列表注册局名称服务器长期缓存与 `/domains/registry-nameservers` 补齐接口（2026-12-26 由 SPEC-0043 的 `registryDomain` 与 `/domains/registry-snapshots` 取代，旧缓存表保留只读回退）；2026-12-26 补充注册局基本信息长期快照、批量补齐与详情对比契约（SPEC-0043）；2026-12-24 账号导出升级为双筛选入口：重复 `provider`/`status`/`sync`/`accountId` 列头层与 `condition`/`match` 条件层按 AND 叠加，旧单值参数由列头层承接；2026-12-29 新增只读跨页选择快照 `GET /domains/selection` 与 `GET /whois/history/selection`（SPEC-0056）；2026-12-30 新增只读选择恢复校验接口 `POST /domains/selection/resolve` 与 `POST /whois/history/selection/resolve`（SPEC-0059）；2026-12-31 新增账号批量粘贴校验/应用接口 `POST /import/accounts/paste/validate`、`POST /import/accounts/paste/apply`，账号身份统一为“注册商 + 规范化 `account`”（`label` 仅显示名），详见 [SPEC-0064](../specs/0064-account-batch-paste-import.md) 与[账号批量粘贴导入与筛选勾选作用域设计](account-batch-paste-import.md)
 - 版本：`v1`
 - 日期：2026-12-21
 - 关联：[重设计规格](console-redesign.md)、[名称服务器批量执行与服务端批次历史](nameserver-batch-execution.md)、[NameSilo 账单查询](namesilo-billing.md)、[OpenProvider 账单查询](openprovider-billing.md)、[域名注册局 WHOIS/RDAP 查询设计](whois-lookup.md)、[注册局查询并发状态与查询历史设计](whois-history-concurrency.md)、[域名注册商 API 接入状态与限制](../provider-api-notes.md)、[API 契约工具链与文档一致性治理（SPEC-0022）](../specs/0022-api-contract-tooling.md)
@@ -1068,13 +1068,13 @@ interface OpenproviderBillingList<T> {
 
 ## 账号目录导入
 
-账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost、Dynadot；列映射见[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)与[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名；编辑/新增配置行（`POST/PATCH /import/accounts/rows`）保存时原子写回 CSV 并立即导入该行，失败回滚 CSV；其余逐行/批量应用与客户端导入覆盖只写 CSV 或等待用户确认应用，客户端覆盖仅刷新预览。客户端可上传 CSV、文件夹或 ZIP 包校验并覆盖配置目录对应 CSV，覆盖前按日期自动备份，详见[账号配置更名与客户端导入覆盖设计](account-config-upload.md)与下文 `POST /import/accounts/upload/validate`、`POST /import/accounts/upload/apply`。
+账号凭据目录是唯一配置真源：默认读取 `~/Desktop/deploy_configs/domain_accounts` 下的 `*.csv`，可用 `DD_ACCOUNTS_DIR` 覆盖；不再提供单文件 Spaceship 配置导入端点或导入行测试端点。按文件名或 `provider` 列识别 Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost、Dynadot；账号唯一身份为“注册商 + 规范化 `account`”（去首尾空白、忽略大小写），`label` 仅作显示名；列映射见[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)与[账号批量粘贴导入与筛选勾选作用域设计](account-batch-paste-import.md)。导入仅在本地保存或更新账号、清单与凭据，不调用注册商 API、不测试连接、不同步域名；编辑/新增配置行（`POST/PATCH /import/accounts/rows`）保存时原子写回 CSV 并立即导入该行，失败回滚 CSV；文件配置行仅保留逐行“导入”与“应用所选（Y）”，待移除页签仅保留逐行“移除”与“移除所选（Y）”，批量动作只作用于当前文件/当前搜索内已勾选对象。客户端可上传 CSV、文件夹或 ZIP 包校验并覆盖配置目录对应 CSV，覆盖前按日期自动备份，详见[账号配置更名与客户端导入覆盖设计](account-config-upload.md)与下文 `POST /import/accounts/upload/validate`、`POST /import/accounts/upload/apply`。账号配置弹窗内“批量粘贴…”可在同一弹窗粘贴含表头表格、校验预览并仅应用勾选行，确认后合并写回 CSV（覆盖前备份）并更新本地 live 账号，Mock 完全忽略，详见下文粘贴接口。
 
 ### `GET /import/accounts`
 
 响应包含文件名、注册商、解析动作、原始 CSV 预览、冲突信息、配置指纹、全新导入预览、本地账号统计，以及配置中已消失的待移除账号；原始预览保留 CSV 列结构与单元格值，但 `api_key`、`api_secret`、`password`、`token` 等凭据列统一替换为 `••••••`，不返回密码或 Token 明文。
 
-解析动作 `action` 取值：`create`（新建）、`update`（更新凭据、标签改名或仅账号资料变化）、`unchanged`（凭据、标签与既有 live 账号的 CSV 资料列均一致）、`conflict`（同注册商同名 Mock 或同注册商重复标签）、`missing`（缺少凭据或 endpoint 非法）；CSV 中的 `mode` 列被忽略，所有账号统一按可写处理。账号资料白名单列映射：`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配列，`email` 只取显式 `email` 列，`name` 取 `name`，`externalId` 取 `account_id`；只比较/写入本行存在的列，空值写 `null`，列缺失保留本地值，`email_password`/`password`/`address`/`phone` 等不进入资料。公开预览响应不新增内部 `profile`/`profileOnly` 字段；仅资料变化仍返回 `action=update`，`message` 提示“仅账号资料变化”并保留连接状态、同步时间与错误记录。不同注册商允许同名标签（账号身份按注册商 + 标签区分）；缺少 `label` 列时导入以 `account`/`username`/`email` 隐式生成标签。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 在标签改名识别成功时为原标签，否则为 `null`；同一注册商、凭据一致且唯一配对时把新标签行识别为未匹配 live 账号的更新（不再区分历史 `origin`），其余情况按新增 + 待移除处理。
+解析动作 `action` 取值：`create`（新建）、`update`（更新凭据、显示名或仅账号资料变化）、`unchanged`（凭据、显示名与既有 live 账号的 CSV 资料列均一致）、`conflict`（同注册商同身份 Mock、同注册商重复 `account`、缺少 `account` 或本地存在多个同身份 live 账号）、`missing`（缺少凭据或 endpoint 非法）；CSV 中的 `mode` 列被忽略，所有账号统一按可写处理。账号身份键为 `provider + normalizeAccount(account)`，`account` 取 `account`/`username`/`user`/`login`/`email` 首个匹配列并必填（1–320 字符）；本地 live 通过 `profile.loginName` 匹配，历史缺少 `loginName` 时以 `label` 兜底；`label` 仅作显示名（可选，≤80 字符），省略时已有账号保留原显示名、新账号默认使用 `account`。账号资料白名单列映射：`loginName` 取 `account`/`username`/`user`/`login`/`email` 首个匹配列，`email` 只取显式 `email` 列，`name` 取 `name`，`externalId` 取 `account_id`；只比较/写入本行存在的列，空值写 `null`，列缺失保留本地值，`email_password`/`password`/`address`/`phone` 等不进入资料。公开预览响应不新增内部 `profile`/`profileOnly` 字段；仅资料或显示名变化仍返回 `action=update`，`message` 提示“仅账号资料变化”或“仅账号显示名变化”并保留连接状态、同步时间与错误记录。不同注册商相同 `account` 不冲突；同一批配置目录导入中同注册商同 `account` 重复时先出现行匹配/保留，后续行返回 `conflict`。仅 `create`/`update` 可导入；`unchanged` 行不可导入且不会重置账号状态。`renamedFrom` 兼容保留但始终为 `null`；不再通过同凭据配对识别改名，`account` 变化按新账号 + 旧账号待移除处理。
 
 `removedAccounts` 包含本地所有 `kind=live` 且在所有已解析 CSV 中都没有“同注册商且匹配该账号”的行的账号（无论历史 `origin` 列值）；Mock 账号不参与匹配也不出现在待移除列表。不再返回 `unmanagedAccounts` 字段。每个文件项返回 `fileHash`（原 `contentHash`）。任一 CSV 解析出错或目录中没有 CSV 文件时，本轮不推断待移除账号，返回空数组并在 `removalBlockedReason` 说明原因。只有表头、没有数据行的可识别 CSV 视为该文件没有账号，不报错。`fingerprint` 由配置目录解析结果生成，文件增删或内容变化都会变化；`resetPreview` 返回按当前配置全部重建时的可导入/跳过行数与阻断原因；`localSummary` 返回本地账号总数、`configAccounts`（全部 live 账号数）、`mockAccounts` 与本地域名缓存总数。每次读取都对应磁盘最新内容并使用 `Cache-Control: no-store`。
 
@@ -1150,7 +1150,7 @@ interface OpenproviderBillingList<T> {
 
 ### `POST /import/accounts/rows` 与 `PATCH /import/accounts/rows`
 
-编辑或新增配置目录 CSV 行并在保存后立即导入本地账号：`POST /import/accounts/rows` 追加新行，`PATCH /import/accounts/rows` 替换指定数据行；成功返回 `AccountImportRowSaveResult`（200）：`{ list: AccountImportList, saved: { file, row, action: "created" | "updated" | "unchanged", accountId: string | null } }`。两接口不调用注册商 API、不测试连接、不同步域名；`created` 创建新 live 账号，`updated` 更新凭据/标签并保留账号 ID、域名缓存与上次同步时间，`unchanged` 保留 CSV 且不写数据库。
+编辑或新增配置目录 CSV 行并在保存后立即导入本地账号：`POST /import/accounts/rows` 追加新行，`PATCH /import/accounts/rows` 替换指定数据行；成功返回 `AccountImportRowSaveResult`（200）：`{ list: AccountImportList, saved: { file, row, action: "created" | "updated" | "unchanged", accountId: string | null } }`。两接口不调用注册商 API、不测试连接、不同步域名；`created` 创建新 live 账号，`updated` 更新凭据/显示名或资料并保留账号 ID、域名缓存与上次同步时间（仅资料/显示名变化时保留连接状态），`unchanged` 保留 CSV 且不写数据库。
 
 请求：
 
@@ -1164,7 +1164,7 @@ interface OpenproviderBillingList<T> {
 
 - `file` 仅允许目录内 basename；文件不存在返回 `404 IMPORT_FILE_NOT_FOUND`，目录不可用返回 `404 CONFIG_NOT_FOUND`。
 - `fileHash` 与当前磁盘文件不一致返回 `409 CONFIG_CHANGED`，不写文件；配置目录不存在或文件不可读同理不写文件。
-- `values` 长度必须等于表头列数；全空行、无法识别注册商、缺少/非法凭据、非法 endpoint 或非法 Wix 清单返回 `422 VALIDATION_ERROR`；编辑时 `row` 不存在返回 `404 IMPORT_ROW_NOT_FOUND`。校验失败不改文件。
+- `values` 长度必须等于表头列数；全空行、缺少 `account`（或超过 320 字符）、显示名 `label` 超过 80 字符、无法识别注册商、缺少/非法凭据、非法 endpoint 或非法 Wix 清单返回 `422 VALIDATION_ERROR`；编辑时 `row` 不存在返回 `404 IMPORT_ROW_NOT_FOUND`。校验失败不改文件。
 - 编辑时敏感列（`api_key`、`api_secret`、`password`、`token`、`credential` 等掩码列）传入空字符串表示保留原字段值；非敏感列空字符串清空该字段。新增行直接使用传入值。
 - 写回保留 BOM、表头、未涉及行、原有换行风格与引号；写入使用临时文件 + 原文复核后的原子替换，失败返回 `500 CONFIG_WRITE_FAILED`，原文件不变。
 - 保存后重新解析目录定位该行：解析为 `conflict`、`missing` 或缺少凭据时回滚 CSV 并返回 `422 IMPORT_ROW_NOT_IMPORTABLE`；数据库写入失败时尝试回滚 CSV，回滚前校验当前文件仍等于写入后文本，回滚失败仅记录文件、行号与错误日志；以上失败均保持本地账号不变。
@@ -1186,7 +1186,7 @@ interface OpenproviderBillingList<T> {
 ```
 
 - 限制：单批最多 50 个 CSV，单个 CSV 解码后 ≤1 MiB，整批 CSV 解码后合计 ≤4 MiB，ZIP 包文件 ≤4 MiB；ZIP 包内忽略目录、非 CSV、`__MACOSX/` 与 `._*` 资源文件，拒绝加密、分卷、ZIP64、损坏、超限与超过 200 个条目。同一批 CSV（含 ZIP 解包结果）的 basename 忽略大小写不得重复。
-- 校验：严格 UTF-8 解码（允许 BOM，拒绝非法 UTF-8 与 NUL 字节）；按文件名或 `provider`/`registrar` 列识别唯一受支持注册商（混合、冲突或无法识别拒绝）；表头非空、列名非空、归一列名不重复、对应注册商必需字段存在（允许既有附加/忽略列）；逐行校验列数与表头一致、凭据有效、OpenProvider endpoint 仅官方主机、Wix `account_id` 必填、`domains` 可选且存在时每项有效且 ≤1000、标签非空 ≤80 且同文件不重复；仅表头零数据行合法。错误只含行号与原因，不返回单元格凭据值；每文件最多返回前 20 条行级错误并在文案中注明其余数量。
+- 校验：严格 UTF-8 解码（允许 BOM，拒绝非法 UTF-8 与 NUL 字节）；按文件名或 `provider`/`registrar` 列识别唯一受支持注册商（混合、冲突或无法识别拒绝）；表头非空、列名非空、归一列名不重复、对应注册商必需字段存在（允许既有附加/忽略列），所有注册商均要求存在 `account` 列（`account`/`username`/`user`/`login`/`email` 别名），不再允许仅以 `label` 代替；逐行校验列数与表头一致、凭据有效、OpenProvider endpoint 仅官方主机、Wix `account_id` 必填、`domains` 可选且存在时每项有效且 ≤1000、`account` 非空 ≤320 且同文件按规范化 `account` 不重复、显示名 `label` 存在时 ≤80；仅表头零数据行合法。错误只含行号与原因，不返回单元格凭据值；每文件最多返回前 20 条行级错误并在文案中注明其余数量。
 - 目标解析：该注册商已有唯一可解析且 `provider` 匹配的 CSV 时覆盖并保留原文件名（如 `hostiginer.csv`）；无对应文件时新建规范 `<provider>.csv`；存在多个候选、包含该注册商行的混合/损坏文件、属于该注册商但无法解析的文件、规范名被占用或同批重复目标时整批拒绝。
 
 响应（200，`Cache-Control: no-store`）：
@@ -1248,6 +1248,50 @@ interface OpenproviderBillingList<T> {
 }
 ```
 
+### `POST /import/accounts/paste/validate`
+
+只读校验粘贴表并返回逐行结果、目标文件与预测备份；不写文件、不生成备份、不修改本地账号。该路由 `bodyLimit` 为 8 MiB，响应 `Cache-Control: no-store`；请求与响应不返回或记录任何单元格凭据值。
+
+请求（`table.columns` 1–100 列，`table.rows` 最多 10000 行，单格最多 65535 字符）：
+
+```json
+{
+  "table": {
+    "columns": ["provider", "account", "label", "password", "api_key", "api_secret", "api_token"],
+    "rows": [
+      ["spaceship", "alice", "Alice", "", "key-1", "secret-1", ""],
+      ["namesilo", "bob", "Bob", "pass", "key-2", "", ""]
+    ]
+  }
+}
+```
+
+- 表头去首尾空白后非空、归一后不重复；必须包含 `provider`（接受 `provider`/`registrar` 别名与注册商别名归一）与 `account`（账号标识）列；`label` 可选（显示名 ≤80）；列数须与表头一致，全空行忽略。
+- 逐行校验注册商、`account`（1–320 字符）、显示名、各注册商凭据（OpenProvider endpoint 仅官方主机、Wix `account_id` 必填、`domains` 可选且有效 ≤1000）。无效行标 `invalid` 且不参与去重/覆盖。
+- 有效行按“注册商 + 规范化 `account`”分组，仅最后出现的有效行保留；更早的有效重复行标 `deduped`（消息“与第 N 行重复，已由较新的第 N 行替代”），不可勾选。后出现的无效行不替代前面的有效行。
+- 只读取本地 `kind=live` 账号；Mock 完全忽略，不出现在结果、计数、冲突或错误中，也不会被修改。与唯一同身份 live 账号凭据/资料（本行存在的列）/显示名完全一致标 `unchanged`（不可选）；有差异标 `update`（保留账号 ID、域名缓存与上次同步时间，仅资料/显示名变化保留状态）；本地存在多个同身份 live 账号标 `invalid`；无同身份 live 账号标 `create`。
+- 目标文件解析复用上传目标规则（唯一已有 CSV 保留原名；否则新建规范 `<provider>.csv`；多候选/混合/损坏/规范名被占用时对应注册商行标 `invalid` 并计入批次错误，不猜测写入）。目标 CSV 已有文件表头保留，粘贴表中缺失的列按粘贴顺序追加到表头末尾；粘贴表内未出现的已有列在替换行中写空；`label` 省略时目标有 `label` 列则写回保留的显示名，否则不新增该列。
+- 响应：`{ directory, valid, columns, rows: AccountPasteRowResult[], targets: AccountPasteTarget[], summary: { create, update, unchanged, deduped, invalid }, errors: string[] }`。`AccountPasteRowResult` 含 `row`（1-based 数据行号）、`provider`（无法识别时为 `null`）、`account`、`label`、`action`（`create|update|unchanged|deduped|invalid`）、`existingAccountId`、`targetFile`、`backupFile`（预测备份名）、`message`；`AccountPasteTarget` 含 `provider/file/exists/fileHash/backupFile/pendingRows`。`valid` 表示无批次级错误（表头/超限/目标解析冲突等），逐行 `invalid` 仍可进入预览且不影响其他行选择。
+- 目录不存在返回 `404 CONFIG_NOT_FOUND`；请求体 schema 错误返回 `400 VALIDATION_ERROR`。
+
+### `POST /import/accounts/paste/apply`
+
+按选中行一次性合并写回目标 CSV 并在数据库事务中更新本地 live 账号；`bodyLimit` 8 MiB、`Cache-Control: no-store`。请求在 `table` 基础上增加 `selectedRows`（1-based 数据行号，至少 1 项且不重复）与 `expectedTargets`（必须与选中行推导出的目标文件集合及当前存在性/哈希完全一致）：
+
+```json
+{
+  "table": { "columns": ["provider", "account", "api_key", "api_secret"], "rows": [["spaceship", "alice", "key-1", "secret-1"]] },
+  "selectedRows": [1],
+  "expectedTargets": [{ "file": "spaceship.csv", "fileHash": "a1b2c3d4e5f60718" }]
+}
+```
+
+- 服务端重新校验全部行并确认所有 `selectedRows` 仍为 `create`/`update`（含 `deduped`/`unchanged`/`invalid`/不存在行返回 `422 IMPORT_ROW_NOT_IMPORTABLE`），且 `expectedTargets` 与选中行目标集合、当前文件哈希/存在性一致；不一致返回 `409 CONFIG_CHANGED`，不备份、不写文件、不改数据库。
+- 仅写入选中行对应的目标文件：已有目标保留原文件名，合并规则为同身份旧行（含重复行）删除并在首次出现位置写一条完整替换行、新身份追加到末尾、未触及行保留原始文本、保留 BOM/换行风格、粘贴新增列追加表头；新建目标使用粘贴表头。覆盖已有目标前在同目录生成 `<原文件名>.<YYYY-MM-DD>.bak`（同日 `-2`、`-3` 递增）；新建目标不备份；备份失败不覆盖。
+- 写文件与数据库更新全有或全无：任一文件写入失败时用本批备份恢复已覆盖文件并删除新建文件、不更新数据库；数据库事务失败时回滚事务并用本批备份恢复文件/删除新建文件；回滚失败写服务端错误日志（仅目标/备份名与错误，不含凭据）。
+- 数据库更新复用单行导入语义：新建 `kind=live`、状态 `unknown`、未同步；更新保留账号 ID、本地域名与域名缓存、`lastListSyncAt`，凭据变化时置 `unknown` 并清空上次检查/错误；仅资料/显示名变化时只更新资料/显示名与 `updatedAt` 并保留连接状态/错误/同步时间。
+- 成功返回 200：`{ applied: { files: [{ provider, targetFile, backupFile, rows, created, updated }], created, updated }, list: AccountImportList }`；`files` 按目标文件名排序，`created`/`updated` 为对应选中行数量（文件级与顶层同义汇总）；响应与日志只含行/注册商/账号/显示名/文件名/备份名/数量，不含凭据值。
+
 ### `POST /import/accounts/apply`
 
 请求：
@@ -1256,7 +1300,7 @@ interface OpenproviderBillingList<T> {
 { "file": "openprovider.csv", "fileHash": "a1b2c3d4e5f60718", "row": 1 }
 ```
 
-服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同名 live 账号更新密文、域名清单与资料列（标签改名行同时把标签更新为新标签）；标签改名行同时保留原账号 ID、已有域名与 `lastListSyncAt`，将状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，返回 `action=updated`；仅账号资料列变化时仍返回 `action=updated`，但只更新本行存在的资料列与 `updatedAt`，保留标签、凭据密文、域名清单、`status`、`lastCheckedAt`、`lastErrorCode`/`lastErrorMessage`/`lastErrorAt` 与 `lastListSyncAt`；没有同名账号时创建 live 账号并写入本行资料列，状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。`unchanged` 行不可导入，提交返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
+服务端重新读取文件并校验哈希后，仅在本地保存或更新 live 账号与凭据，不调用注册商 API、不测试连接、不同步域名。同注册商同规范化 `account` 的 live 账号更新密文、域名清单与资料列，`label` 变化时更新显示名并保留原账号 ID、已有域名与 `lastListSyncAt`；凭据变化时状态标记为 `unknown`、清空 `lastCheckedAt` 与上次错误，返回 `action=updated`；仅账号资料列或显示名变化时仍返回 `action=updated`，但只更新本行存在的资料列/显示名与 `updatedAt`，保留凭据密文、域名清单、`status`、`lastCheckedAt`、`lastErrorCode`/`lastErrorMessage`/`lastErrorAt` 与 `lastListSyncAt`；没有同身份账号时创建 live 账号并写入本行资料列，状态为 `unknown`，`lastCheckedAt`/`lastListSyncAt` 为 `null`，返回 `action=created`。`unchanged` 行不可导入，提交返回 `422 IMPORT_ROW_NOT_IMPORTABLE`。
 
 ```json
 {
@@ -1273,7 +1317,7 @@ interface OpenproviderBillingList<T> {
 }
 ```
 
-文件已变化返回 `409 CONFIG_CHANGED`；同注册商同名 Mock 账号、同注册商重复标签、未变化的行或冲突/缺少凭据返回 `422 IMPORT_ROW_NOT_IMPORTABLE`，不覆盖现有账号；不同注册商同名标签允许导入。测试连接与域名同步由用户在账号页手动触发（`POST /accounts/:id/test`、`POST /accounts/:id/sync` 或 `POST /sync-runs`）。
+文件已变化返回 `409 CONFIG_CHANGED`；同注册商同身份 Mock 账号、同注册商重复 `account`、未变化的行或冲突/缺少凭据返回 `422 IMPORT_ROW_NOT_IMPORTABLE`，不覆盖现有账号；不同注册商相同 `account` 允许导入。测试连接与域名同步由用户在账号页手动触发（`POST /accounts/:id/test`、`POST /accounts/:id/sync` 或 `POST /sync-runs`）。
 
 ### `POST /import/accounts/reset`
 

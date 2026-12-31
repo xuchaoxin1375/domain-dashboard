@@ -202,8 +202,9 @@ afterAll(async () => {
 });
 
 describe("account CSV row saving and direct import", () => {
-  it("edits credentials and renames a row while preserving the local account", async () => {
-    const original = "\uFEFFaccount,password,api_key\r\nAlpha,p@ss,key-a\r\nBeta,p2,key-b\r\n";
+  it("edits credentials and display label while preserving the local account", async () => {
+    const original =
+      "\uFEFFlabel,account,password,api_key\r\nAlpha,Alpha,p@ss,key-a\r\nBeta,Beta,p2,key-b\r\n";
     writeCsv("namesilo.csv", original);
     const alpha = await applyConfiguredRow("Alpha");
     const alphaId = alpha.account.id;
@@ -227,7 +228,7 @@ describe("account CSV row saving and direct import", () => {
         file: "namesilo.csv",
         fileHash: file.fileHash,
         row: 1,
-        values: ["Alpha", "", "key-new,quoted"],
+        values: ["Alpha", "Alpha", "", "key-new,quoted"],
       },
     });
     expect(response.statusCode).toBe(200);
@@ -242,11 +243,11 @@ describe("account CSV row saving and direct import", () => {
       accountId: alphaId,
     });
     const updatedCsv =
-      '\uFEFFaccount,password,api_key\r\nAlpha,p@ss,"key-new,quoted"\r\nBeta,p2,key-b\r\n';
+      '\uFEFFlabel,account,password,api_key\r\nAlpha,Alpha,p@ss,"key-new,quoted"\r\nBeta,Beta,p2,key-b\r\n';
     expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(updatedCsv);
 
     const updatedFile = body.list.files.find((item) => item.name === "namesilo.csv");
-    expect(updatedFile?.preview.rows[0]).toEqual(["Alpha", "••••••", "••••••"]);
+    expect(updatedFile?.preview.rows[0]).toEqual(["Alpha", "Alpha", "••••••", "••••••"]);
     expect(updatedFile?.rows.find((row) => row.row === 1)).toMatchObject({
       label: "Alpha",
       action: "unchanged",
@@ -296,7 +297,7 @@ describe("account CSV row saving and direct import", () => {
         file: "namesilo.csv",
         fileHash: updatedFile.fileHash,
         row: 1,
-        values: ["Alpha2", "", ""],
+        values: ["Alpha2", "Alpha", "", ""],
       },
     });
     expect(renamed.statusCode).toBe(200);
@@ -311,7 +312,7 @@ describe("account CSV row saving and direct import", () => {
       accountId: alphaId,
     });
     const renamedCsv =
-      '\uFEFFaccount,password,api_key\r\nAlpha2,p@ss,"key-new,quoted"\r\nBeta,p2,key-b\r\n';
+      '\uFEFFlabel,account,password,api_key\r\nAlpha2,Alpha,p@ss,"key-new,quoted"\r\nBeta,Beta,p2,key-b\r\n';
     expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(renamedCsv);
     expect(renamedBody.list.removedAccounts).toEqual([]);
     expect(
@@ -354,7 +355,7 @@ describe("account CSV row saving and direct import", () => {
         file: "namesilo.csv",
         fileHash: file.fileHash,
         row: 1,
-        values: ["Stale", "", "key-stale"],
+        values: ["Stale", "Alpha", "", "key-stale"],
       },
     });
     expect(stale.statusCode).toBe(409);
@@ -512,7 +513,7 @@ describe("account CSV row saving and direct import", () => {
           file: "namesilo.csv",
           fileHash: file.fileHash,
           row: 1,
-          values: ["AlphaFailed", "", "key-fail"],
+          values: ["Alpha", "", "key-fail"],
         },
       });
     } finally {
@@ -575,7 +576,7 @@ describe("account CSV row saving and direct import", () => {
 
     writeCsv(
       "namesilo.csv",
-      "label,account,password,api_key\nRenamed,renamed,,manual-secret-key\n",
+      "label,account,password,api_key\nRenamed,Manual NameSilo,,manual-secret-key\n",
     );
     const renamedList = await getImportList();
     const file = renamedList.files.find((item) => item.name === "namesilo.csv");
@@ -585,7 +586,7 @@ describe("account CSV row saving and direct import", () => {
       label: "Renamed",
       action: "update",
       existingAccountId: manualId,
-      renamedFrom: "Manual NameSilo",
+      renamedFrom: null,
     });
     expect(renamedList.removedAccounts).toEqual([]);
 

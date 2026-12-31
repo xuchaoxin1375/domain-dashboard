@@ -147,6 +147,7 @@ import { supportsOpenproviderBilling } from "../lib/openprovider-billing.js";
 import type { PopoverWidthConfig } from "../lib/popover-width.js";
 import {
   invertSelectionIds,
+  removeSelectionIds,
   replaceSelectionIds,
   retainSelectionIds,
   summarizeSelection,
@@ -498,11 +499,19 @@ export function AccountsPage() {
     () => accounts.filter((account) => selectedIds.has(account.id)),
     [accounts, selectedIds],
   );
-  const selectedLiveAccounts = useMemo(
-    () => selectedAccounts.filter((account) => account.kind === "live"),
-    [selectedAccounts],
+  const selectedInFilterAccounts = useMemo(
+    () => filteredAccounts.filter((account) => selectedIds.has(account.id)),
+    [filteredAccounts, selectedIds],
   );
-  const selectedLiveCount = selectedLiveAccounts.length;
+  const selectedInFilterLive = useMemo(
+    () => selectedInFilterAccounts.filter((account) => account.kind === "live"),
+    [selectedInFilterAccounts],
+  );
+  const selectedLiveCount = selectedInFilterLive.length;
+  const selectedOutsideCount = Math.max(
+    0,
+    selectedAccounts.length - selectedInFilterAccounts.length,
+  );
   const filteredIds = useMemo(
     () => filteredAccounts.map((account) => account.id),
     [filteredAccounts],
@@ -512,6 +521,14 @@ export function AccountsPage() {
     [selectedIds, filteredIds],
   );
   const allFilteredSelected = selectionSummary.allFilteredSelected;
+  const selectedInFilterLiveKey = selectedInFilterLive
+    .map((account) => account.id)
+    .sort()
+    .join("|");
+  const forceTargetsKey = forceTargets
+    .map((target) => target.id)
+    .sort()
+    .join("|");
   const pageIds = pageAccounts.map((account) => account.id);
   const selectedOnPage = pageIds.filter((id) => selectedIds.has(id)).length;
   const tableShown = accounts.length > 0 && pageAccounts.length > 0;
@@ -531,11 +548,12 @@ export function AccountsPage() {
         ? "正在更新全量刷新设置，请稍候"
         : "";
   const accountBatchOverLimit = selectedLiveCount > ACCOUNT_BATCH_ACTION_LIMIT;
-  const accountBatchLimitReason = `所选可操作账号超过单次上限 ${ACCOUNT_BATCH_ACTION_LIMIT} 个，请缩小选择范围`;
+  const accountBatchLimitReason = `当前筛选内已勾选可操作账号超过单次上限 ${ACCOUNT_BATCH_ACTION_LIMIT} 个，请缩小选择范围`;
   const bulkSubParts = [
     hasFilters || selectionSummary.outside > 0
-      ? `当前筛选内 ${selectionSummary.inFilter} 个 · 筛选外 ${selectionSummary.outside} 个`
+      ? `当前筛选内已选 ${selectedInFilterAccounts.length} 个（本次参与 ${selectedLiveCount} 个 live）`
       : null,
+    selectionSummary.outside > 0 ? `筛选外已选 ${selectionSummary.outside} 个（不参与）` : null,
     bulkBusyReason || null,
   ].filter((part): part is string => Boolean(part));
   const bulkSyncDisabled =
@@ -543,7 +561,9 @@ export function AccountsPage() {
   const bulkSyncDisabledReason = accountBatchOverLimit
     ? accountBatchLimitReason
     : selectedLiveCount === 0
-      ? "所选账号不参与同步操作"
+      ? selectedOutsideCount > 0
+        ? "当前筛选内没有已勾选的真实账号；筛选外已勾选不参与本次操作"
+        : "当前筛选内没有已勾选的真实账号"
       : bulkBusyReason;
 
   useEffect(() => {
@@ -554,6 +574,14 @@ export function AccountsPage() {
       return next.size === current.size ? current : next;
     });
   }, [accounts, accountsQuery.isSuccess, setSelectedIds]);
+
+  useEffect(() => {
+    if (!forceConfirmOpen || starting) return;
+    if (forceTargetsKey === selectedInFilterLiveKey) return;
+    setForceConfirmOpen(false);
+    setForceTargets([]);
+    setForceError(null);
+  }, [forceConfirmOpen, starting, forceTargetsKey, selectedInFilterLiveKey]);
 
   useEffect(() => {
     if (accountsQuery.isSuccess && filters.page > totalPages) {
@@ -1083,17 +1111,14 @@ export function AccountsPage() {
   async function refreshSelected() {
     if (bulkSyncDisabled) return;
     setBulkError(null);
-    const request = buildSyncScopeRequest(
-      accounts,
-      new Set(selectedLiveAccounts.map((account) => account.id)),
-      false,
-    );
+    const targetIds = selectedInFilterLive.map((account) => account.id);
+    const request = buildSyncScopeRequest(accounts, new Set(targetIds), false);
     if (!request) return;
     const started = await startSync(request, {
       onError: (message) => setBulkError(message),
     });
     if (started) {
-      setSelectedIds(new Set());
+      setSelectedIds((current) => removeSelectionIds(current, new Set(targetIds)));
       setBulkError(null);
     }
   }
@@ -1101,7 +1126,7 @@ export function AccountsPage() {
   function openForceConfirm() {
     if (bulkSyncDisabled) return;
     setForceTargets(
-      selectedLiveAccounts.map((account) => ({
+      selectedInFilterLive.map((account) => ({
         id: account.id,
         label: account.label,
         reason: accountSkipPreview(account, skipFreshMinutes),
@@ -1121,8 +1146,9 @@ export function AccountsPage() {
   async function confirmForceRefresh() {
     if (forceTargets.length === 0 || starting) return;
     setForceError(null);
+    const targetIds = forceTargets.map((target) => target.id);
     const request: SyncRunCreateRequest = {
-      accountIds: forceTargets.map((target) => target.id),
+      accountIds: targetIds,
       force: true,
     };
     const started = await startSync(request, {
@@ -1131,18 +1157,19 @@ export function AccountsPage() {
     if (started) {
       setForceConfirmOpen(false);
       setForceTargets([]);
-      setSelectedIds(new Set());
+      setSelectedIds((current) => removeSelectionIds(current, new Set(targetIds)));
       setBulkError(null);
     }
   }
 
   async function updateSelectedPaused(paused: boolean) {
     if (bulkSyncDisabled) return;
-    const accountIds = selectedLiveAccounts.map((account) => account.id);
+    const accountIds = selectedInFilterLive.map((account) => account.id);
     if (accountIds.length === 0) return;
     setBulkError(null);
     try {
       const result = await setSyncPaused.mutateAsync({ accountIds, paused });
+      setSelectedIds((current) => removeSelectionIds(current, new Set(accountIds)));
       notify(
         "ok",
         paused ? "已跳过全量刷新" : "已恢复全量刷新",
@@ -1394,7 +1421,7 @@ export function AccountsPage() {
       id: "refresh-selected",
       label: `刷新所选（${selectedLiveCount}）`,
       icon: "refresh",
-      description: "按当前跳过规则刷新所选真实账号，不修改名称服务器",
+      description: "按当前跳过规则刷新当前筛选内已勾选的真实账号，不修改名称服务器",
       disabled: bulkSyncDisabled,
       disabledReason: bulkSyncDisabled ? bulkSyncDisabledReason || "当前不可刷新所选账号" : null,
       onSelect: () => void refreshSelected(),
@@ -1413,7 +1440,7 @@ export function AccountsPage() {
     {
       id: "pause-selected",
       label: `跳过全量刷新（${selectedLiveCount}）`,
-      description: "将所选真实账号设为跳过全量刷新",
+      description: "将当前筛选内已勾选的真实账号设为跳过全量刷新",
       disabled: bulkSyncDisabled,
       disabledReason: bulkSyncDisabled
         ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
@@ -1423,7 +1450,7 @@ export function AccountsPage() {
     {
       id: "resume-selected",
       label: `恢复全量刷新（${selectedLiveCount}）`,
-      description: "恢复所选真实账号参与全量刷新",
+      description: "恢复当前筛选内已勾选的真实账号参与全量刷新",
       disabled: bulkSyncDisabled,
       disabledReason: bulkSyncDisabled
         ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
@@ -1455,7 +1482,7 @@ export function AccountsPage() {
                 title={
                   bulkSyncDisabled
                     ? bulkSyncDisabledReason || "当前不可刷新所选账号"
-                    : "按当前跳过规则刷新所选真实账号，不修改名称服务器"
+                    : "按当前跳过规则刷新当前筛选内已勾选的真实账号，不修改名称服务器"
                 }
                 disabled={bulkSyncDisabled}
                 onClick={() => void refreshSelected()}
@@ -1486,7 +1513,7 @@ export function AccountsPage() {
               title={
                 bulkSyncDisabled
                   ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
-                  : "将所选真实账号设为跳过全量刷新"
+                  : "将当前筛选内已勾选的真实账号设为跳过全量刷新"
               }
               aria-busy={pausePending || undefined}
               onClick={() => void updateSelectedPaused(true)}
@@ -1501,7 +1528,7 @@ export function AccountsPage() {
               title={
                 bulkSyncDisabled
                   ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
-                  : "恢复所选真实账号参与全量刷新"
+                  : "恢复当前筛选内已勾选的真实账号参与全量刷新"
               }
               aria-busy={pausePending || undefined}
               onClick={() => void updateSelectedPaused(false)}
@@ -1951,6 +1978,7 @@ export function AccountsPage() {
             allFilteredSelected={allFilteredSelected}
             pageCount={pageIds.length}
             selectedOnPage={selectedOnPage}
+            summaryText={`已选 ${selectionSummary.total} · 当前筛选内 ${selectionSummary.inFilter}（本次参与 ${selectedLiveCount} 个 live） · 筛选外 ${selectionSummary.outside}（不参与）`}
             pageEmptyReason="当前页没有可选择的账号"
             filteredEmptyReason="当前筛选没有可选择的账号"
             onToggleFiltered={toggleFilteredSelection}

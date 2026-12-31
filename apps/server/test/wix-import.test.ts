@@ -145,6 +145,8 @@ describe("Wix CSV import", () => {
     const renamed = readImportDirectory(directory, [existing()])[0]?.rows[0];
     expect(renamed?.action).toBe("update");
     expect(renamed?.existingAccountId).toBe("w1");
-    expect(renamed?.renamedFrom).toBe("demo");
+    expect(renamed?.renamedFrom).toBeNull();
+    expect(renamed?.label).toBe("Demo Wix");
+    expect(renamed?.message).toContain("显示名");
   });
 });

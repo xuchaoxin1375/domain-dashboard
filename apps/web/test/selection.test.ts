@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   describeSelectionScopeEffects,
   invertSelectionIds,
+  partitionSelection,
   remainingSelectionCount,
   removeSelectionIds,
   replaceSelectionIds,
@@ -122,6 +123,23 @@ describe("summarizeSelection", () => {
       outside: 1,
       allFilteredSelected: false,
     });
+  });
+});
+
+describe("partitionSelection", () => {
+  it("splits selected ids into current-scope participants and outside selections", () => {
+    expect(partitionSelection(new Set(["a", "c", "outside"]), ["a", "b", "c"])).toEqual({
+      inScope: ["a", "c"],
+      outside: ["outside"],
+    });
+  });
+
+  it("returns empty in-scope list while preserving outside selections", () => {
+    expect(partitionSelection(new Set(["outside"]), ["a", "b"])).toEqual({
+      inScope: [],
+      outside: ["outside"],
+    });
+    expect(partitionSelection(new Set<string>(), ["a"])).toEqual({ inScope: [], outside: [] });
   });
 });
 

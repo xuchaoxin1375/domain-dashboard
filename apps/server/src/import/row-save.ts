@@ -36,13 +36,18 @@ export function applyParsedImportRow(
 
   if (row.action === "update" && row.existingAccountId) {
     const account = row.profileOnly
-      ? updateImportedLiveAccountProfile(database, row.existingAccountId, row.profile)
+      ? updateImportedLiveAccountProfile(
+          database,
+          row.existingAccountId,
+          row.profile,
+          row.labelChanged ? row.label : undefined,
+        )
       : updateImportedLiveAccountCredentials(
           database,
           config,
           row.existingAccountId,
           credentials,
-          row.renamedFrom ? row.label : undefined,
+          row.label,
           row.domainInventory,
           row.profile,
         );

@@ -49,6 +49,7 @@ function existing(overrides: Partial<ExistingImportAccount> = {}): ExistingImpor
     providerId: "openprovider",
     kind: "live",
     label: "OpenProvider",
+    profile: { loginName: "user@example.com", email: null, name: null, externalId: null },
     ...overrides,
   };
 }
@@ -98,6 +99,7 @@ describe("account directory import", () => {
         id: "hostinger-1",
         providerId: "hostinger",
         label: "Chenzhan1111",
+        profile: { loginName: "user@example.com", email: null, name: null, externalId: null },
       }),
     ]);
     const file = fileAt(files);
@@ -133,8 +135,18 @@ describe("account directory import", () => {
       "account,api_key,api_secret,email,email_password,password\nA,key-a,secret-a,a@example.com,mail-pass,login-pass\nB,key-b,secret-b,b@example.com,mail-pass,login-pass\n",
     );
     const files = readImportDirectory(directory, [
-      existing({ id: "s1", providerId: "spaceship", label: "A" }),
-      existing({ id: "s2", providerId: "spaceship", label: "B" }),
+      existing({
+        id: "s1",
+        providerId: "spaceship",
+        label: "A",
+        profile: { loginName: "A", email: null, name: null, externalId: null },
+      }),
+      existing({
+        id: "s2",
+        providerId: "spaceship",
+        label: "B",
+        profile: { loginName: "B", email: null, name: null, externalId: null },
+      }),
     ]);
     const file = fileAt(files);
     const rows = file.rows;
@@ -190,11 +202,15 @@ describe("account directory import", () => {
     expect(mockConflict.action).toBe("conflict");
     expect(mockConflict.message).toContain("Mock");
 
-    write("openprovider.csv", "label,account,password\nDup,user1,pass1\nDup,user2,pass2\n");
+    write("openprovider.csv", "label,account,password\nDup,user1,pass1\nDup2,user1,pass2\n");
     const duplicateFile = fileAt(readImportDirectory(directory, []));
     expect(rowAt(duplicateFile, 0).action).toBe("create");
     expect(rowAt(duplicateFile, 1).action).toBe("conflict");
-    expect(rowAt(duplicateFile, 1).message).toContain("标签重复");
+    expect(rowAt(duplicateFile, 1).message).toContain("账号重复");
+
+    write("openprovider.csv", "label,account,password\nDup,user1,pass1\nOther,user2,pass2\n");
+    const sameLabel = fileAt(readImportDirectory(directory, []));
+    expect(sameLabel.rows.map((row) => row.action)).toEqual(["create", "create"]);
   });
 
   it("marks missing credentials and invalid endpoints", () => {
@@ -261,7 +277,7 @@ describe("account directory import", () => {
     expect(credentialChanged.action).toBe("update");
   });
 
-  it("recognizes a unique label rename when provider and credentials match", () => {
+  it("updates the display label when provider and account identity match", () => {
     write("spaceship.csv", "label,account,api_key,api_secret\nAlpine,a,key-a,secret-a\n");
     const file = fileAt(
       readImportDirectory(directory, [
@@ -270,51 +286,53 @@ describe("account directory import", () => {
           providerId: "spaceship",
           label: "Alpha",
           credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+          profile: { loginName: "a", email: null, name: null, externalId: null },
         }),
       ]),
     );
     const row = rowAt(file);
     expect(row.action).toBe("update");
     expect(row.existingAccountId).toBe("s1");
-    expect(row.renamedFrom).toBe("Alpha");
+    expect(row.renamedFrom).toBeNull();
     expect(row.label).toBe("Alpine");
-    expect(row.message).toContain("标签");
-    expect(publicImportFile(file).rows[0]?.renamedFrom).toBe("Alpha");
+    expect(row.message).toContain("显示名");
+    expect(publicImportFile(file).rows[0]?.renamedFrom).toBeNull();
   });
 
-  it("does not infer a rename when credentials differ or ambiguity exists", () => {
-    write("spaceship.csv", "label,account,api_key,api_secret\nAlpine,a,key-a,secret-a\n");
+  it("matches by normalized account, treats account changes as new and flags duplicate live accounts", () => {
     const alpha = existing({
       id: "s1",
       providerId: "spaceship",
       label: "Alpha",
       credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+      profile: { loginName: "a", email: null, name: null, externalId: null },
     });
-    write("spaceship.csv", "label,account,api_key,api_secret\nAlpine,a,key-z,secret-z\n");
+    write("spaceship.csv", "label,account,api_key,api_secret\nAlpine, A ,key-z,secret-z\n");
     const changed = rowAt(fileAt(readImportDirectory(directory, [alpha])));
-    expect(changed.action).toBe("create");
+    expect(changed.action).toBe("update");
+    expect(changed.existingAccountId).toBe("s1");
     expect(changed.renamedFrom).toBeNull();
 
+    write("spaceship.csv", "label,account,api_key,api_secret\nAlpha,b,key-a,secret-a\n");
+    const accountChanged = rowAt(fileAt(readImportDirectory(directory, [alpha])));
+    expect(accountChanged.action).toBe("create");
+    expect(accountChanged.existingAccountId).toBeNull();
+    expect(accountChanged.renamedFrom).toBeNull();
+
+    write("spaceship.csv", "label,account,api_key,api_secret\nAlpha,a,key-a,secret-a\n");
     const duplicateAccounts = [
       alpha,
       existing({
         id: "s2",
         providerId: "spaceship",
         label: "Beta",
-        credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+        credentials: { apiKey: "key-b", apiSecret: "secret-b" },
+        profile: { loginName: "a", email: null, name: null, externalId: null },
       }),
     ];
     const ambiguousAccounts = rowAt(fileAt(readImportDirectory(directory, duplicateAccounts)));
-    expect(ambiguousAccounts.action).toBe("create");
-    expect(ambiguousAccounts.renamedFrom).toBeNull();
-
-    write(
-      "spaceship.csv",
-      "label,account,api_key,api_secret\nAlpine,a,key-a,secret-a\nAlpine B,b,key-a,secret-a\n",
-    );
-    const ambiguousRows = fileAt(readImportDirectory(directory, [alpha])).rows;
-    expect(ambiguousRows.map((row) => row.action)).toEqual(["create", "create"]);
-    expect(ambiguousRows.map((row) => row.renamedFrom)).toEqual([null, null]);
+    expect(ambiguousAccounts.action).toBe("conflict");
+    expect(ambiguousAccounts.message).toContain("多个同注册商同账号");
   });
 
   it("computes fresh import preview and a stable directory fingerprint", () => {
@@ -368,6 +386,7 @@ describe("account directory import", () => {
         providerId: "spaceship",
         label: "Alpha",
         credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+        profile: { loginName: "login-user", email: null, name: null, externalId: null },
       }),
     ]);
     const file = fileAt(files);
@@ -638,9 +657,24 @@ describe("account directory import", () => {
       '\uFEFFaccount,api_key,api_secret\r\nA,key-a,secret-a\r\n"B,quoted",key-b,secret-b\r\nC,key-c,secret-c\r\n';
     write("spaceship.csv", original);
     const existingAccounts = [
-      existing({ id: "s-a", providerId: "spaceship", label: "A" }),
-      existing({ id: "s-b", providerId: "spaceship", label: "B,quoted" }),
-      existing({ id: "s-c", providerId: "spaceship", label: "C" }),
+      existing({
+        id: "s-a",
+        providerId: "spaceship",
+        label: "A",
+        profile: { loginName: "A", email: null, name: null, externalId: null },
+      }),
+      existing({
+        id: "s-b",
+        providerId: "spaceship",
+        label: "B,quoted",
+        profile: { loginName: "B,quoted", email: null, name: null, externalId: null },
+      }),
+      existing({
+        id: "s-c",
+        providerId: "spaceship",
+        label: "C",
+        profile: { loginName: "C", email: null, name: null, externalId: null },
+      }),
     ];
     const result = removeAccountConfigRow(directory, existingAccounts, "s-b", "spaceship");
     expect(result).toEqual({ removed: true, file: "spaceship.csv", row: 2 });
@@ -659,6 +693,7 @@ describe("account directory import", () => {
         id: "hostinger-1",
         providerId: "hostinger",
         label: "Chenzhan1111",
+        profile: { loginName: "user@example.com", email: null, name: null, externalId: null },
       }),
     ];
     const result = removeAccountConfigRow(directory, existingAccounts, "hostinger-1", "hostinger");

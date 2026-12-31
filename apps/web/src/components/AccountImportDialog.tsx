@@ -5,11 +5,16 @@ import type {
   AccountImportRowRequest,
   AccountImportUpload,
   AccountImportUploadValidation,
+  AccountPasteRowResult,
+  AccountPasteTable,
+  AccountPasteValidation,
   AccountRemovalCandidate,
 } from "@domain-dashboard/shared";
 import {
   DOMAIN_ACCOUNT_STATUS_LABELS,
+  PROVIDER_AVAILABILITY,
   PROVIDER_LABELS,
+  PROVIDERS,
   resolveDomainAccountDisplayStatus,
 } from "@domain-dashboard/shared";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -17,6 +22,7 @@ import {
   ApiError,
   applyAccountImportRow,
   applyAccountImportUpload,
+  applyAccountPaste,
   createAccountImportRow,
   getAccountImportList,
   removeAccount,
@@ -24,8 +30,27 @@ import {
   updateAccountImportDirectory,
   updateAccountImportRow,
   validateAccountImportUpload,
+  validateAccountPaste,
 } from "../api/client.js";
 import { useAccounts } from "../api/queries.js";
+import {
+  ACCOUNT_PASTE_TEMPLATE_COLUMNS,
+  type AccountPasteGridChangeMeta,
+  buildPastedAccountTable,
+  createEmptyPasteGridRows,
+  pasteTableRowCount,
+} from "../lib/account-paste.js";
+import {
+  type AccountPasteEditContent,
+  type AccountPasteEditHistory,
+  accountPasteHistoryCanRedo,
+  accountPasteHistoryCanUndo,
+  commitAccountPasteEdit,
+  createAccountPasteEditContent,
+  createAccountPasteEditHistory,
+  redoAccountPasteEdit,
+  undoAccountPasteEdit,
+} from "../lib/account-paste-history.js";
 import {
   planCsvFiles,
   planFolderFiles,
@@ -36,7 +61,7 @@ import { csvColumns } from "../lib/csv-columns.js";
 import { hasDesktopDirectoryPicker, pickDesktopDirectory } from "../lib/desktop-directory.js";
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
-import { accountImportActionLabel } from "../lib/import-labels.js";
+import { accountImportActionLabel, accountPasteActionLabel } from "../lib/import-labels.js";
 import { buildInitialSyncRequest, selectAccountsPendingInitialSync } from "../lib/initial-sync.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import { REMOVED_ACCOUNT_COLUMNS } from "../lib/table-prefs.js";
@@ -45,6 +70,7 @@ import {
   useAccountDirectoryValidation,
 } from "../lib/use-account-directory-validation.js";
 import { useColumnWidths } from "../lib/use-column-widths.js";
+import { AccountPasteGridLoader, AccountPastePreviewTable } from "./AccountPasteView.js";
 import {
   AccountRemoveSummary,
   type AccountRemoveTarget,
@@ -61,6 +87,9 @@ import { ColumnResizer } from "./table/ColumnResizer.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 
 const REMOVED_TAB = "__removed__";
+const PASTE_PROVIDER_OPTIONS = PROVIDERS.filter(
+  (provider) => PROVIDER_AVAILABILITY[provider].available,
+);
 
 type RowPhase = "importing" | "imported" | "error";
 
@@ -87,10 +116,10 @@ type ImportMode = "sync" | "clean";
 
 type UploadPhase = "choose" | "validating" | "result" | "invalid" | "applying";
 type UploadSelectionKind = "csv" | "folder" | "zip";
+type PastePhase = "edit" | "validating" | "preview" | "confirm" | "applying";
 
 interface ApplyPlan {
   rows: AccountImportRow[];
-  removed: AccountRemovalCandidate[];
 }
 
 interface CleanPlan {
@@ -126,6 +155,10 @@ function rowKey(row: AccountImportRow): string {
 
 function isImportable(row: AccountImportRow): boolean {
   return row.hasCredentials && (row.action === "create" || row.action === "update");
+}
+
+function isPasteApplicable(row: AccountPasteRowResult): boolean {
+  return row.action === "create" || row.action === "update";
 }
 
 function errorMessage(error: unknown): string {
@@ -610,6 +643,22 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     title: string;
     message: string;
   } | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pastePhase, setPastePhase] = useState<PastePhase>("edit");
+  const [pasteEdit, setPasteEdit] = useState<AccountPasteEditContent>(() =>
+    createAccountPasteEditContent(),
+  );
+  const [pasteCanUndo, setPasteCanUndo] = useState(false);
+  const [pasteCanRedo, setPasteCanRedo] = useState(false);
+  const [pasteResetKey, setPasteResetKey] = useState(0);
+  const [pasteParseError, setPasteParseError] = useState<string | null>(null);
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+  const [pasteValidatedTable, setPasteValidatedTable] = useState<AccountPasteTable | null>(null);
+  const [pasteValidation, setPasteValidation] = useState<AccountPasteValidation | null>(null);
+  const [pasteQuery, setPasteQuery] = useState("");
+  const [pasteSelectedRows, setPasteSelectedRows] = useState<Set<number>>(new Set());
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [pasteConflict, setPasteConflict] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{
     kind: "row" | "account";
     key: string;
@@ -624,6 +673,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const zipInputRef = useRef<HTMLInputElement>(null);
   const runRef = useRef(0);
   const uploadRunRef = useRef(0);
+  const pasteRunRef = useRef(0);
+  const pasteHistoryRef = useRef<AccountPasteEditHistory>(createAccountPasteEditHistory());
   const nativePickerAvailable = hasDesktopDirectoryPicker();
 
   const loadLatest = useCallback(
@@ -670,6 +721,22 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         setUploadError(null);
         setUploadConflict(false);
         setUploadNotice(null);
+        pasteRunRef.current += 1;
+        setPasteOpen(false);
+        setPastePhase("edit");
+        pasteHistoryRef.current = createAccountPasteEditHistory();
+        setPasteEdit(pasteHistoryRef.current.present);
+        setPasteCanUndo(false);
+        setPasteCanRedo(false);
+        setPasteResetKey((value) => value + 1);
+        setPasteParseError(null);
+        setPasteNotice(null);
+        setPasteValidatedTable(null);
+        setPasteValidation(null);
+        setPasteQuery("");
+        setPasteSelectedRows(new Set());
+        setPasteError(null);
+        setPasteConflict(false);
         setPostImportSyncNotice(false);
         setQuickSyncError(null);
         setFocusRequest(null);
@@ -714,6 +781,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     return () => {
       runRef.current += 1;
       uploadRunRef.current += 1;
+      pasteRunRef.current += 1;
     };
   }, [open, loadLatest]);
 
@@ -723,6 +791,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const confirmingAny = confirmingRemoval || confirmingApply || confirmingClean;
   const editingRow = rowEditor !== null;
   const uploadBusy = uploadPhase === "validating" || uploadPhase === "applying";
+  const pasteBusy = pastePhase === "validating" || pastePhase === "applying";
   const busy =
     loading ||
     reloading ||
@@ -734,7 +803,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     applyBusy ||
     cleanBusy ||
     rowSaving ||
-    uploadBusy;
+    uploadBusy ||
+    pasteBusy;
   const pendingSyncAccounts = useMemo(
     () => selectAccountsPendingInitialSync(accountsQuery.data?.items ?? []),
     [accountsQuery.data],
@@ -752,7 +822,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     if (!open) return;
     const refreshOnFocus = () => {
       if (document.visibilityState !== "visible") return;
-      if (busy || confirmingAny || editingRow || uploadOpen) return;
+      if (busy || confirmingAny || editingRow || uploadOpen || pasteOpen) return;
       void loadLatest(true);
     };
     window.addEventListener("focus", refreshOnFocus);
@@ -761,7 +831,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [open, busy, confirmingAny, editingRow, uploadOpen, loadLatest]);
+  }, [open, busy, confirmingAny, editingRow, uploadOpen, pasteOpen, loadLatest]);
 
   useEffect(() => {
     if (!data) return;
@@ -779,11 +849,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     () => allRows.filter((row) => isImportable(row) && states[rowKey(row)]?.phase !== "imported"),
     [allRows, states],
   );
-  const selectedImportable = useMemo(
-    () => importableRows.filter((row) => selected.has(rowKey(row))),
-    [importableRows, selected],
-  );
-
   const counts = useMemo(() => {
     const next = { updates: 0, creates: 0, unchanged: 0, conflicts: 0, missing: 0 };
     for (const row of allRows) {
@@ -797,7 +862,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   }, [allRows]);
 
   const removedAccounts = data?.removedAccounts ?? [];
-  const renamedRows = useMemo(() => allRows.filter((row) => row.renamedFrom !== null), [allRows]);
   const canApplyChanges = importableRows.length > 0 || removedAccounts.length > 0;
   const isRemovedTab = activeFile === REMOVED_TAB && removedAccounts.length > 0;
   const activeFileData = isRemovedTab
@@ -850,6 +914,18 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const allVisibleSelected =
     visibleSelectable.length > 0 && visibleSelectable.every((row) => selected.has(rowKey(row)));
   const someVisibleSelected = visibleSelectable.some((row) => selected.has(rowKey(row)));
+  const selectedImportableAll = useMemo(
+    () => importableRows.filter((row) => selected.has(rowKey(row))),
+    [importableRows, selected],
+  );
+  const selectedImportable = useMemo(
+    () => visibleSelectable.filter((row) => selected.has(rowKey(row))),
+    [visibleSelectable, selected],
+  );
+  const selectedImportableOutside = Math.max(
+    0,
+    selectedImportableAll.length - selectedImportable.length,
+  );
   const filteredRemoved = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return removedAccounts;
@@ -866,9 +942,17 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         .includes(needle),
     );
   }, [removedAccounts, query]);
-  const selectedRemovedCandidates = useMemo(
+  const selectedRemovedAll = useMemo(
     () => removedAccounts.filter((candidate) => selectedRemoved.has(candidate.accountId)),
     [removedAccounts, selectedRemoved],
+  );
+  const selectedRemovedCandidates = useMemo(
+    () => filteredRemoved.filter((candidate) => selectedRemoved.has(candidate.accountId)),
+    [filteredRemoved, selectedRemoved],
+  );
+  const selectedRemovedOutside = Math.max(
+    0,
+    selectedRemovedAll.length - selectedRemovedCandidates.length,
   );
   const allVisibleRemovedSelected =
     filteredRemoved.length > 0 &&
@@ -877,6 +961,60 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     selectedRemoved.has(candidate.accountId),
   );
   const hasFilter = query.trim() !== "";
+
+  const pasteNonEmptyRowCount = useMemo(() => pasteTableRowCount(pasteEdit.rows), [pasteEdit.rows]);
+  const pasteRowsInValidation = useMemo(() => pasteValidation?.rows ?? [], [pasteValidation]);
+  const filteredPasteRows = useMemo(() => {
+    const needle = pasteQuery.trim().toLowerCase();
+    if (!needle) return pasteRowsInValidation;
+    return pasteRowsInValidation.filter((row) =>
+      [
+        String(row.row),
+        row.provider ?? "",
+        row.provider ? PROVIDER_LABELS[row.provider] : "",
+        row.account,
+        row.label,
+        accountPasteActionLabel(row.action),
+        row.targetFile ?? "",
+        row.message ?? "",
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [pasteQuery, pasteRowsInValidation]);
+  const pasteVisibleSelectable = useMemo(
+    () => filteredPasteRows.filter(isPasteApplicable),
+    [filteredPasteRows],
+  );
+  const pasteSelectableRows = useMemo(
+    () => pasteRowsInValidation.filter(isPasteApplicable),
+    [pasteRowsInValidation],
+  );
+  const pasteSelectedInScope = useMemo(
+    () => pasteVisibleSelectable.filter((row) => pasteSelectedRows.has(row.row)),
+    [pasteSelectedRows, pasteVisibleSelectable],
+  );
+  const pasteSelectedAll = useMemo(
+    () => pasteSelectableRows.filter((row) => pasteSelectedRows.has(row.row)),
+    [pasteSelectableRows, pasteSelectedRows],
+  );
+  const pasteSelectedOutside = Math.max(0, pasteSelectedAll.length - pasteSelectedInScope.length);
+  const allVisiblePasteSelected =
+    pasteVisibleSelectable.length > 0 &&
+    pasteVisibleSelectable.every((row) => pasteSelectedRows.has(row.row));
+  const someVisiblePasteSelected = pasteVisibleSelectable.some((row) =>
+    pasteSelectedRows.has(row.row),
+  );
+  const pasteConfirmTargets = useMemo(() => {
+    if (!pasteValidation) return [];
+    const files = new Set(
+      pasteSelectedInScope
+        .map((row) => row.targetFile)
+        .filter((file): file is string => Boolean(file)),
+    );
+    return pasteValidation.targets.filter((target) => files.has(target.file));
+  }, [pasteSelectedInScope, pasteValidation]);
 
   useEffect(() => {
     if (!open) {
@@ -1085,13 +1223,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
 
   function openApplyDialog() {
     if (applyBusy || cleanBusy || removeBusy) return;
-    if (importableRows.length === 0 && removedAccounts.length > 0) {
-      openRemoveDialog(removedAccounts);
-      return;
-    }
-    if (importableRows.length === 0 && removedAccounts.length === 0) return;
+    if (selectedImportable.length === 0) return;
     setApplyError(null);
-    setApplyPlan({ rows: importableRows, removed: removedAccounts });
+    setApplyPlan({ rows: selectedImportable });
   }
 
   function openCleanConfirm() {
@@ -1385,91 +1519,28 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     try {
       const outcome = await importRowBatch(plan.rows);
       if (runRef.current !== runId) return;
-      const importStopped = outcome.configChanged || outcome.failed > 0;
-      let removedCount = 0;
-      let removedDomains = 0;
-      let configStopMessage: string | null = null;
-      const successRemovedIds = new Set<string>();
-      const removalFailures: Array<{ label: string; message: string }> = [];
-
-      if (!importStopped) {
-        for (const target of plan.removed) {
-          if (runRef.current !== runId) return;
-          try {
-            const result = await removeAccount(target.accountId, {
-              removeConfigRow: false,
-              verifyConfigAbsent: true,
-            });
-            successRemovedIds.add(target.accountId);
-            removedCount += 1;
-            removedDomains += result.domainCount;
-            setRemovalErrors((current) => {
-              const next = { ...current };
-              delete next[target.accountId];
-              return next;
-            });
-          } catch (caught) {
-            const message = errorMessage(caught);
-            removalFailures.push({ label: target.label, message });
-            setRemovalErrors((current) => ({ ...current, [target.accountId]: message }));
-            if (
-              caught instanceof ApiError &&
-              (caught.code === "CONFIG_CHANGED" ||
-                caught.code === "CONFIG_UNVERIFIED" ||
-                caught.code === "CONFIG_NOT_FOUND")
-            ) {
-              configStopMessage = message;
-              break;
-            }
-          }
-        }
-      }
-
       setApplyBusy(false);
-      if (runRef.current !== runId) return;
       setApplyPlan(null);
       clearImportedSelection(outcome.importedKeys);
-      if (outcome.imported > 0 || removedCount > 0) onImported();
-      if (successRemovedIds.size > 0) {
-        setData((current) =>
-          current
-            ? {
-                ...current,
-                removedAccounts: current.removedAccounts.filter(
-                  (item) => !successRemovedIds.has(item.accountId),
-                ),
-              }
-            : current,
-        );
-        setSelectedRemoved(
-          (current) => new Set([...current].filter((id) => !successRemovedIds.has(id))),
-        );
-      }
+      if (outcome.imported > 0) onImported();
       await loadLatest(true);
       if (outcome.created > 0) {
         setPostImportSyncNotice(true);
         setQuickSyncError(null);
       }
-
       const importedSummary =
         outcome.imported > 0
           ? `已导入 ${outcome.imported} 个账号（新建 ${outcome.created}、更新 ${outcome.updated}）`
-          : "";
-      const removedSummary =
-        removedCount > 0
-          ? `移除 ${removedCount} 个账号及 ${removedDomains.toLocaleString("zh-CN")} 个域名缓存`
           : "";
       if (outcome.configChanged) {
         const detail = [
           outcome.imported > 0 ? importedSummary : null,
           outcome.failed > 0 ? `${outcome.failed} 个导入失败` : null,
-          plan.removed.length > 0
-            ? "待移除账号未删除，已重新读取最新配置。"
-            : "已重新读取最新配置。",
+          "已重新读取最新配置，请确认剩余行后重新应用。",
         ]
           .filter(Boolean)
           .join("；");
-        notify("info", "配置文件已更新，已中止后续移除", detail);
+        notify("info", "配置文件已更新", detail);
         return;
       }
       if (outcome.failed > 0) {
@@ -1478,33 +1549,17 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
           outcome.imported > 0
             ? `已导入 ${outcome.imported} 个账号，${outcome.failed} 个导入失败`
             : `导入失败：${outcome.failed} 个账号`,
-          plan.removed.length > 0
-            ? "导入阶段未全部成功，已跳过待移除账号清理；失败行可在列表中重试。"
-            : "失败项已保留，可点击行内“重试”。",
+          "失败项已保留，可点击行内“重试”。",
         );
         return;
       }
-      if (configStopMessage) {
-        const detail = [importedSummary, removedSummary, configStopMessage]
-          .filter(Boolean)
-          .join("；");
-        notify("bad", "配置或本地状态已变化，已中止剩余移除", detail);
-        return;
-      }
-      if (removalFailures.length > 0) {
+      if (outcome.imported > 0) {
         notify(
-          "bad",
-          `已导入 ${outcome.imported} 个账号${removedCount > 0 ? `，移除 ${removedCount} 个成功` : ""}，${removalFailures.length} 个移除失败`,
-          removalFailures[0]?.message ?? "失败项已保留，可在待移除列表中重试。",
+          "ok",
+          "已应用所选配置行",
+          `${importedSummary}。${outcome.created > 0 ? "导入账号尚未测试或同步。" : ""}`,
         );
-        return;
       }
-      const detail = [importedSummary, removedSummary].filter(Boolean).join("；");
-      notify(
-        "ok",
-        "已应用配置变更",
-        `${detail || "配置与本地账号已对齐"}。${outcome.imported > 0 ? "导入账号尚未测试或同步。" : ""}`,
-      );
     } catch (caught) {
       if (runRef.current !== runId) return;
       setApplyBusy(false);
@@ -1707,7 +1762,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       const targetSummary = result.applied.map((item) => item.targetFile).join("、");
       const backupSummary = backupFiles.length > 0 ? `；备份：${backupFiles.join("、")}` : "";
       const title = `已导入账号配置：${countParts.join("、") || `写入 ${result.applied.length} 个文件`}`;
-      const detail = `目标：${targetSummary}${backupSummary}。尚未应用到本地账号，请继续点击“应用配置变更”或“全新导入”。`;
+      const detail = `目标：${targetSummary}${backupSummary}。尚未应用到本地账号，请继续在文件配置行勾选并点击“应用所选”，或切换到“全新导入”。`;
       setUploadNotice({ title, message: detail });
       notify("ok", title, detail);
       onImported();
@@ -1907,7 +1962,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                   CSV（覆盖前在同目录自动生成按日期命名的 .bak 备份）
                   {createCount > 0 ? `，并新建 ${createCount} 个 CSV` : ""}
                   。只写配置目录
-                  CSV，不会修改或清空本地账号；确认后仍需手动点击“应用配置变更”或切换到“全新导入”才会更新本地账号。
+                  CSV，不会修改或清空本地账号；确认后仍需在文件配置行勾选并点击“应用所选”，或切换到“全新导入”才会更新本地账号。
                 </div>
               </div>
               <div className="import-summary">
@@ -2078,8 +2133,756 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     );
   }
 
+  function clearPastePreviewState() {
+    setPasteValidation(null);
+    setPasteValidatedTable(null);
+    setPasteSelectedRows(new Set());
+    setPasteQuery("");
+    setPasteError(null);
+    setPasteConflict(false);
+  }
+
+  function resetPasteState() {
+    pasteRunRef.current += 1;
+    pasteHistoryRef.current = createAccountPasteEditHistory();
+    setPasteOpen(false);
+    setPastePhase("edit");
+    setPasteEdit(pasteHistoryRef.current.present);
+    setPasteCanUndo(false);
+    setPasteCanRedo(false);
+    setPasteResetKey((value) => value + 1);
+    setPasteParseError(null);
+    setPasteNotice(null);
+    setPasteValidatedTable(null);
+    setPasteValidation(null);
+    setPasteQuery("");
+    setPasteSelectedRows(new Set());
+    setPasteError(null);
+    setPasteConflict(false);
+  }
+
+  function openPasteView() {
+    if (busy || pasteOpen || uploadOpen) return;
+    resetPasteState();
+    setPasteOpen(true);
+  }
+
+  function closePasteView() {
+    if (pasteBusy) return;
+    resetPasteState();
+  }
+
+  function commitPasteContent(
+    next: AccountPasteEditContent,
+    options: { coalesceKey?: string | null; notice?: string | null } = {},
+  ) {
+    const previous = pasteHistoryRef.current;
+    const committed = commitAccountPasteEdit(previous, next, {
+      coalesceKey: options.coalesceKey ?? null,
+    });
+    if (committed === previous) return;
+    pasteHistoryRef.current = committed;
+    setPasteEdit(committed.present);
+    setPasteCanUndo(accountPasteHistoryCanUndo(committed));
+    setPasteCanRedo(accountPasteHistoryCanRedo(committed));
+    setPasteParseError(null);
+    setPasteNotice(options.notice ?? null);
+    if (pasteValidation || pasteValidatedTable) clearPastePreviewState();
+  }
+
+  const stepPasteHistory = useCallback(
+    (direction: "undo" | "redo") => {
+      if (pasteBusy || pastePhase !== "edit") return;
+      const previous = pasteHistoryRef.current;
+      const next =
+        direction === "undo" ? undoAccountPasteEdit(previous) : redoAccountPasteEdit(previous);
+      if (next === previous) return;
+      pasteHistoryRef.current = next;
+      setPasteEdit(next.present);
+      setPasteCanUndo(accountPasteHistoryCanUndo(next));
+      setPasteCanRedo(accountPasteHistoryCanRedo(next));
+      setPasteResetKey((value) => value + 1);
+      setPasteParseError(null);
+      setPasteNotice(null);
+      setPasteValidatedTable(null);
+      setPasteValidation(null);
+      setPasteSelectedRows(new Set());
+      setPasteQuery("");
+      setPasteError(null);
+      setPasteConflict(false);
+    },
+    [pasteBusy, pastePhase],
+  );
+
+  useEffect(() => {
+    if (!open || !pasteOpen || pastePhase !== "edit" || pasteBusy) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey) return;
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        stepPasteHistory("undo");
+      } else if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
+        event.preventDefault();
+        stepPasteHistory("redo");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [open, pasteOpen, pastePhase, pasteBusy, stepPasteHistory]);
+
+  function handlePasteProviderDefaultChange(value: string) {
+    if (pasteBusy) return;
+    const present = pasteHistoryRef.current.present;
+    commitPasteContent({ ...present, providerDefault: value });
+  }
+
+  function handlePasteRowsChange(rows: string[][], meta: AccountPasteGridChangeMeta) {
+    if (pasteBusy) return;
+    const present = pasteHistoryRef.current.present;
+    if (meta.source === "paste") {
+      commitPasteContent({ ...present, rows }, { coalesceKey: null, notice: meta.notice ?? null });
+      return;
+    }
+    let diffCount = 0;
+    let diffKey: string | null = null;
+    if (present.rows.length === rows.length) {
+      outer: for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+        const beforeRow = present.rows[rowIndex] ?? [];
+        const afterRow = rows[rowIndex] ?? [];
+        if (beforeRow.length !== afterRow.length) {
+          diffCount = 2;
+          break;
+        }
+        for (let columnIndex = 0; columnIndex < afterRow.length; columnIndex += 1) {
+          if ((beforeRow[columnIndex] ?? "") !== (afterRow[columnIndex] ?? "")) {
+            diffCount += 1;
+            if (diffCount > 1) break outer;
+            diffKey = `grid:${rowIndex}:${columnIndex}`;
+          }
+        }
+      }
+    }
+    commitPasteContent({ ...present, rows }, { coalesceKey: diffCount === 1 ? diffKey : null });
+  }
+
+  function handlePastePasteError(message: string) {
+    if (pasteBusy) return;
+    setPasteParseError(message);
+    setPasteNotice(null);
+  }
+
+  function handlePasteClearGrid() {
+    if (pasteBusy) return;
+    const present = pasteHistoryRef.current.present;
+    commitPasteContent(
+      { ...present, rows: createEmptyPasteGridRows() },
+      { coalesceKey: null, notice: null },
+    );
+    setPasteResetKey((value) => value + 1);
+    setPasteParseError(null);
+    setPasteNotice(null);
+    clearPastePreviewState();
+    setPastePhase("edit");
+  }
+
+  function handlePasteBackToEdit() {
+    if (pasteBusy) return;
+    setPastePhase("edit");
+    setPasteError(null);
+    setPasteConflict(false);
+  }
+
+  async function handleValidatePaste() {
+    if (pasteBusy || pasteNonEmptyRowCount === 0) return;
+    const built = buildPastedAccountTable({
+      providerDefault: pasteEdit.providerDefault,
+      rows: pasteEdit.rows,
+    });
+    if (!built.ok) {
+      setPasteParseError(built.error);
+      setPasteNotice(null);
+      setPastePhase("edit");
+      return;
+    }
+    const wasPreview = pastePhase === "preview" && pasteValidation !== null;
+    const runId = ++pasteRunRef.current;
+    setPastePhase("validating");
+    setPasteError(null);
+    setPasteConflict(false);
+    try {
+      const result = await validateAccountPaste({ table: built.table });
+      if (pasteRunRef.current !== runId) return;
+      setPasteValidatedTable(built.table);
+      setPasteValidation(result);
+      setPasteSelectedRows(new Set());
+      setPasteQuery("");
+      setPastePhase("preview");
+    } catch (caught) {
+      if (pasteRunRef.current !== runId) return;
+      setPasteError(errorMessage(caught));
+      setPastePhase(wasPreview ? "preview" : "edit");
+    }
+  }
+
+  function togglePasteRow(row: AccountPasteRowResult) {
+    if (!isPasteApplicable(row) || pasteBusy) return;
+    setPasteSelectedRows((current) => {
+      const next = new Set(current);
+      if (next.has(row.row)) next.delete(row.row);
+      else next.add(row.row);
+      return next;
+    });
+  }
+
+  function toggleVisiblePasteRows() {
+    if (pasteBusy) return;
+    setPasteSelectedRows((current) => {
+      const next = new Set(current);
+      if (allVisiblePasteSelected) {
+        for (const row of pasteVisibleSelectable) next.delete(row.row);
+      } else {
+        for (const row of pasteVisibleSelectable) next.add(row.row);
+      }
+      return next;
+    });
+  }
+
+  function clearPasteSelection() {
+    if (pasteBusy) return;
+    setPasteSelectedRows(new Set());
+  }
+
+  function openPasteConfirm() {
+    if (pasteBusy || pasteSelectedInScope.length === 0) return;
+    setPasteError(null);
+    setPasteConflict(false);
+    setPastePhase("confirm");
+  }
+
+  async function confirmPasteApply() {
+    if (pastePhase !== "confirm" || !pasteValidation || pasteSelectedInScope.length === 0) return;
+    const table = pasteValidatedTable;
+    if (!table) {
+      setPasteError("校验表格已失效，请返回编辑并重新校验后再应用。");
+      setPastePhase("preview");
+      return;
+    }
+    const selected = pasteSelectedInScope;
+    const selectedRows = selected.map((row) => row.row);
+    const files = new Set(
+      selected.map((row) => row.targetFile).filter((file): file is string => Boolean(file)),
+    );
+    const expectedTargets = pasteValidation.targets
+      .filter((target) => files.has(target.file))
+      .map((target) => ({ file: target.file, fileHash: target.fileHash }));
+    if (expectedTargets.length !== files.size || expectedTargets.length === 0) {
+      setPasteError("目标文件信息不完整，请重新校验后再应用。");
+      setPastePhase("preview");
+      return;
+    }
+    const runId = ++pasteRunRef.current;
+    setPastePhase("applying");
+    setPasteError(null);
+    setPasteConflict(false);
+    try {
+      const result = await applyAccountPaste({
+        table,
+        selectedRows,
+        expectedTargets,
+      });
+      if (pasteRunRef.current !== runId) return;
+      const firstTarget = result.applied.files[0]?.targetFile ?? "";
+      setData(result.list);
+      setActiveFile(firstTarget);
+      setQuery("");
+      setSelected(new Set());
+      setStates({});
+      setSelectedRemoved(new Set());
+      setRemovalErrors({});
+      setRemoveDialogTargets([]);
+      setApplyPlan(null);
+      setApplyError(null);
+      setCleanPlan(null);
+      setCleanError(null);
+      setRowEditor(null);
+      setRowError(null);
+      setError(null);
+      setPostImportSyncNotice(result.applied.created > 0);
+      setQuickSyncError(null);
+      resetPasteState();
+      const fileSummary = result.applied.files
+        .map(
+          (file) =>
+            `${file.targetFile}${file.backupFile ? `（备份 ${file.backupFile}）` : "（新建）"}`,
+        )
+        .join("、");
+      const title = `已应用粘贴导入：新建 ${result.applied.created} 个、更新 ${result.applied.updated} 个`;
+      const detail = `目标：${fileSummary}。已合并写回配置 CSV 并更新本地 live 账号；导入后的账号尚未测试或同步域名。`;
+      setUploadNotice({ title, message: detail });
+      notify("ok", title, detail);
+      onImported();
+    } catch (caught) {
+      if (pasteRunRef.current !== runId) return;
+      const message = errorMessage(caught);
+      if (caught instanceof ApiError && caught.code === "CONFIG_CHANGED") {
+        setPasteConflict(true);
+        setPasteError(message);
+        setPastePhase("preview");
+        return;
+      }
+      setPasteError(message);
+      setPastePhase("preview");
+    }
+  }
+
+  function renderPasteView() {
+    if (pastePhase === "confirm" || pastePhase === "applying") {
+      const createCount = pasteSelectedInScope.filter((row) => row.action === "create").length;
+      const updateCount = pasteSelectedInScope.filter((row) => row.action === "update").length;
+      return (
+        <div className="remove-confirm-view">
+          <div className="remove-body">
+            <div className="alert alert-info">
+              <Icon name="info" size={16} />
+              <div>
+                <strong>将应用粘贴导入所选（{pasteSelectedInScope.length} 行）</strong>
+                ：新建 {createCount} 个、更新 {updateCount}{" "}
+                个。仅当前搜索内已勾选行会被写入；覆盖已有 CSV 前自动生成同目录按日期命名的 .bak
+                备份；新建目标文件不备份。
+              </div>
+            </div>
+            <section className="import-apply-section" aria-label="将写入的目标文件">
+              <h3 className="import-apply-title">
+                将写入的目标文件（{pasteConfirmTargets.length}）
+              </h3>
+              <ul className="remove-account-list">
+                {pasteConfirmTargets.map((target) => {
+                  const selectedCount = pasteSelectedInScope.filter(
+                    (row) => row.targetFile === target.file,
+                  ).length;
+                  return (
+                    <li key={target.file} className="remove-account-item">
+                      <div className="remove-account-main">
+                        <strong title={target.file}>{target.file}</strong>
+                        <span className="remove-account-meta">
+                          <ProviderBadge provider={target.provider} />
+                          <span>
+                            {target.exists
+                              ? `覆盖已有文件 · 备份 ${target.backupFile ?? "未确定"}`
+                              : "新建文件 · 无需备份"}
+                          </span>
+                        </span>
+                      </div>
+                      <span className="remove-account-count">{selectedCount} 行</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+            <section className="import-apply-section" aria-label="将应用的行">
+              <h3 className="import-apply-title">将应用的行（{pasteSelectedInScope.length}）</h3>
+              <ul className="remove-account-list">
+                {pasteSelectedInScope.map((row) => (
+                  <li key={row.row} className="remove-account-item">
+                    <div className="remove-account-main">
+                      <strong title={row.label}>{row.label || row.account || "未命名"}</strong>
+                      <span className="remove-account-meta">
+                        {row.provider ? <ProviderBadge provider={row.provider} /> : null}
+                        <span>{accountPasteActionLabel(row.action)}</span>
+                        <span>
+                          第 {row.row} 行 · {row.targetFile}
+                        </span>
+                      </span>
+                    </div>
+                    <span className="remove-account-count">
+                      {row.action === "create" ? "新建" : "更新"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <p className="field-help">
+              确认后一次性合并写回配置 CSV 并在单个数据库事务中更新本地 live
+              账号；替换旧配置会保留账号
+              ID、域名缓存与上次同步时间，凭据变化时状态重置为未检查；仅资料/显示名变化保留连接状态。配置变化返回
+              409 且不写入；写文件或数据库失败整体回滚。不展示凭据值；不测试连接、不同步域名。
+            </p>
+            {pasteError ? (
+              <div className="inline-error" role="alert">
+                <Icon name="alert" size={15} />
+                <span>{pasteError}</span>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
+    if (pastePhase === "validating") {
+      return (
+        <div className="import-body account-paste-view">
+          <div className="import-loading">
+            <Icon name="loader" size={15} className="spin" /> 正在校验粘贴表，请稍候…
+          </div>
+        </div>
+      );
+    }
+    if (pastePhase === "preview" && pasteValidation) {
+      const validation = pasteValidation;
+      return (
+        <div className="import-body account-paste-view">
+          <div className="import-summary">
+            <span>总行数 {validation.rows.length}</span>
+            <span>{validation.summary.create} 个新建</span>
+            <span>{validation.summary.update} 个更新</span>
+            {validation.summary.unchanged > 0 ? (
+              <span>{validation.summary.unchanged} 个未变化</span>
+            ) : null}
+            {validation.summary.deduped > 0 ? (
+              <span>{validation.summary.deduped} 个已去重</span>
+            ) : null}
+            {validation.summary.invalid > 0 ? (
+              <span>{validation.summary.invalid} 个需修正</span>
+            ) : null}
+            {validation.targets.length > 0 ? (
+              <span>{validation.targets.length} 个目标文件</span>
+            ) : null}
+          </div>
+          {validation.targets.length > 0 ? (
+            <section className="account-paste-targets" aria-label="目标文件与备份">
+              {validation.targets.map((target) => {
+                const label = `${target.file}：${
+                  target.exists
+                    ? `覆盖（备份 ${target.backupFile ?? "未确定"}）`
+                    : "新建（无需备份）"
+                } · 待应用 ${target.pendingRows} 行`;
+                return (
+                  <span key={target.file} className="import-cell-text" title={label}>
+                    {label}
+                  </span>
+                );
+              })}
+            </section>
+          ) : null}
+          {validation.errors.length > 0 ? (
+            <div className="alert alert-warning" role="alert">
+              <Icon name="alert" size={16} />
+              <div>
+                <strong>批次提示</strong>：{validation.errors.join("；")}
+              </div>
+            </div>
+          ) : null}
+          {pasteConflict ? (
+            <div className="alert alert-warning" role="alert">
+              <Icon name="alert" size={16} />
+              <div>
+                <strong>配置已变化，未写入任何文件</strong>：
+                {pasteError ?? "目标文件或配置已变化，请点击“重新校验”后再应用。"}
+              </div>
+            </div>
+          ) : pasteError ? (
+            <div className="inline-error" role="alert">
+              <Icon name="alert" size={15} />
+              <span>{pasteError}</span>
+            </div>
+          ) : null}
+          <div className="import-toolbar">
+            <label className="search-field import-search">
+              <span className="sr-only">搜索粘贴校验结果</span>
+              <Icon name="search" size={15} />
+              <input
+                type="search"
+                placeholder="搜索账号、显示名、注册商、结果或说明"
+                value={pasteQuery}
+                disabled={pasteBusy}
+                onChange={(event) => setPasteQuery(event.target.value)}
+              />
+              {pasteQuery ? (
+                <button
+                  className="search-clear"
+                  type="button"
+                  aria-label="清除搜索"
+                  onClick={() => setPasteQuery("")}
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              ) : null}
+            </label>
+            {pasteQuery.trim() !== "" ? (
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                onClick={() => setPasteQuery("")}
+              >
+                <Icon name="x" size={12} /> 清除筛选
+              </button>
+            ) : null}
+          </div>
+          {filteredPasteRows.length === 0 ? (
+            <div className="import-empty">
+              <p>
+                {validation.rows.length === 0 ? "没有可预览的校验结果。" : "没有匹配的校验结果。"}
+              </p>
+              {pasteQuery.trim() !== "" ? (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  onClick={() => setPasteQuery("")}
+                >
+                  清除筛选
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <AccountPastePreviewTable
+              rows={filteredPasteRows}
+              selected={pasteSelectedRows}
+              busy={pasteBusy}
+              allVisibleSelected={allVisiblePasteSelected}
+              someVisibleSelected={someVisiblePasteSelected}
+              onToggleVisible={toggleVisiblePasteRows}
+              onToggleRow={togglePasteRow}
+            />
+          )}
+          <p className="field-help">
+            仅“新建/更新”行可勾选；未变化、已去重与需修正行不可应用。只应用当前搜索内已勾选的行；筛选外已勾选保留但不参与本次。
+          </p>
+        </div>
+      );
+    }
+    return (
+      <div className="import-body account-paste-view account-paste-edit-view">
+        <div className="alert alert-info">
+          <Icon name="info" size={16} />
+          <div>
+            <strong>批量粘贴账号</strong>：打开即标准字段表格，选中单元格后按 <code>Ctrl+V</code>{" "}
+            粘贴单列、多行多列或含表头表格（首行是字段名/别名时自动按表头映射），也可逐格编辑；空列在预览/应用时自动忽略。
+            <code>label</code> 仅作显示名。校验预览后只应用勾选行；确认后合并写回配置目录 CSV
+            并更新本地 live 账号，覆盖前自动备份，不测试连接、不同步域名。Mock 不参与。
+          </div>
+        </div>
+        <div className="account-paste-controls">
+          <div className="account-paste-provider-field">
+            <label htmlFor="account-paste-provider-default">默认注册商（provider）</label>
+            <select
+              id="account-paste-provider-default"
+              className="select"
+              value={pasteEdit.providerDefault}
+              disabled={pasteBusy}
+              onChange={(event) => handlePasteProviderDefaultChange(event.target.value)}
+            >
+              <option value="">不设置默认（仅使用表格 provider 列）</option>
+              {PASTE_PROVIDER_OPTIONS.map((provider) => (
+                <option key={provider} value={provider}>
+                  {PROVIDER_LABELS[provider]}
+                </option>
+              ))}
+            </select>
+            <span className="field-help">
+              整批账号默认使用该注册商；表格 provider 列非空值逐行覆盖默认值，空单元格回退默认值。
+            </span>
+          </div>
+          <div className="account-paste-history-toolbar" role="toolbar" aria-label="粘贴编辑历史">
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={!pasteCanUndo || pasteBusy}
+              title={pasteCanUndo ? "撤销上一步编辑（Ctrl+Z）" : "暂无可撤销的编辑操作"}
+              onClick={() => stepPasteHistory("undo")}
+            >
+              <Icon name="undo" size={13} /> 撤销
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={!pasteCanRedo || pasteBusy}
+              title={
+                pasteCanRedo ? "重做下一步编辑（Ctrl+Shift+Z / Ctrl+Y）" : "暂无可重做的编辑操作"
+              }
+              onClick={() => stepPasteHistory("redo")}
+            >
+              <Icon name="redo" size={13} /> 重做
+            </button>
+            <span className="field-help">
+              {!pasteCanUndo && !pasteCanRedo ? "暂无可撤销或重做的编辑操作；" : ""}
+              Ctrl+Z 撤销 · Ctrl+Shift+Z / Ctrl+Y 重做 · 最多 50 步
+            </span>
+          </div>
+        </div>
+        <AccountPasteGridLoader
+          columns={ACCOUNT_PASTE_TEMPLATE_COLUMNS}
+          initialRows={pasteEdit.rows}
+          resetKey={pasteResetKey}
+          onRowsChange={handlePasteRowsChange}
+          onPasteError={handlePastePasteError}
+          onClear={handlePasteClearGrid}
+        />
+        {pasteParseError ? (
+          <div className="inline-error" role="alert">
+            <Icon name="alert" size={15} />
+            <span>{pasteParseError}</span>
+          </div>
+        ) : pasteNotice ? (
+          <div className="account-paste-feedback" role="status">
+            <Icon name="info" size={14} />
+            <span>{pasteNotice}</span>
+          </div>
+        ) : null}
+        {pasteError ? (
+          <div className="inline-error" role="alert">
+            <Icon name="alert" size={15} />
+            <span>{pasteError}</span>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  function renderPasteFooter() {
+    if (pastePhase === "validating") {
+      return (
+        <div className="import-footer">
+          <span className="field-help" style={{ marginRight: "auto" }}>
+            正在校验粘贴表，请稍候…
+          </span>
+          <button className="btn btn-ghost" type="button" disabled>
+            返回
+          </button>
+          <button className="btn btn-primary" type="button" disabled>
+            校验中…
+          </button>
+        </div>
+      );
+    }
+    if (pastePhase === "applying") {
+      return (
+        <div className="import-footer">
+          <span className="field-help" style={{ marginRight: "auto" }}>
+            正在写入 CSV 并更新本地账号，请稍候…
+          </span>
+          <button className="btn btn-ghost" type="button" disabled>
+            返回
+          </button>
+          <button className="btn btn-primary" type="button" disabled>
+            正在应用…
+          </button>
+        </div>
+      );
+    }
+    if (pastePhase === "confirm") {
+      return (
+        <div className="import-footer">
+          <span className="field-help" style={{ marginRight: "auto" }}>
+            确认后仅应用所选 {pasteSelectedInScope.length} 行；覆盖前自动备份，失败整体回滚。
+          </span>
+          <button
+            className="btn btn-ghost"
+            type="button"
+            disabled={pasteBusy}
+            onClick={() => {
+              setPastePhase("preview");
+              setPasteError(null);
+              setPasteConflict(false);
+            }}
+          >
+            返回
+          </button>
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={pasteBusy || pasteSelectedInScope.length === 0}
+            onClick={() => void confirmPasteApply()}
+          >
+            应用所选（{pasteSelectedInScope.length}）
+          </button>
+        </div>
+      );
+    }
+    if (pastePhase === "preview" && pasteValidation) {
+      const selectionSummary = `已选 ${pasteSelectedAll.length} · 当前筛选内 ${pasteSelectedInScope.length} 参与本次${
+        pasteSelectedOutside > 0 ? ` · 筛选外 ${pasteSelectedOutside} 不参与` : ""
+      }`;
+      return (
+        <div className="import-footer">
+          <span className="import-selection">{selectionSummary}</span>
+          {pasteSelectedAll.length > 0 ? (
+            <button
+              className="btn btn-ghost btn-sm"
+              type="button"
+              disabled={pasteBusy}
+              onClick={clearPasteSelection}
+            >
+              <Icon name="x" size={12} /> 清除选择
+            </button>
+          ) : null}
+          <span className="import-footer-spacer" />
+          <button
+            className="btn btn-ghost"
+            type="button"
+            disabled={pasteBusy}
+            onClick={handlePasteBackToEdit}
+          >
+            返回编辑
+          </button>
+          <button
+            className="btn btn-secondary"
+            type="button"
+            disabled={pasteBusy || pasteNonEmptyRowCount === 0}
+            onClick={() => void handleValidatePaste()}
+          >
+            重新校验
+          </button>
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={pasteBusy || pasteSelectedInScope.length === 0}
+            title={
+              pasteSelectedInScope.length === 0
+                ? "请先勾选当前搜索内可应用行（新建或更新）"
+                : "预览并确认应用当前搜索内已勾选行"
+            }
+            onClick={openPasteConfirm}
+          >
+            应用所选（{pasteSelectedInScope.length}）
+          </button>
+        </div>
+      );
+    }
+    const canValidate = pasteNonEmptyRowCount > 0 && !pasteBusy;
+    return (
+      <div className="import-footer">
+        <span className="field-help" style={{ marginRight: "auto" }}>
+          {pasteNonEmptyRowCount === 0
+            ? "请先在表格中粘贴或输入至少一行账号数据。"
+            : "校验并预览后只应用勾选行；只写配置 CSV 与本地 live 账号，不测试连接、不同步域名。"}
+        </span>
+        <button
+          className="btn btn-ghost"
+          type="button"
+          disabled={pasteBusy}
+          onClick={closePasteView}
+        >
+          取消
+        </button>
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={!canValidate}
+          title={
+            pasteNonEmptyRowCount === 0
+              ? "至少需要一行非空数据后才能校验"
+              : "校验表格并预览逐行结果"
+          }
+          onClick={() => void handleValidatePaste()}
+        >
+          校验并预览（{pasteNonEmptyRowCount} 行）
+        </button>
+      </div>
+    );
+  }
+
   const directoryLabel = data?.directory ?? (error ? "目录读取失败" : "正在读取账号凭据目录…");
-  const selectedCount = selected.size;
   const removalFailures = removedAccounts
     .map((candidate) =>
       removalErrors[candidate.accountId]
@@ -2104,47 +2907,45 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const applyUpdateCount = applyPlan
     ? applyPlan.rows.filter((row) => row.action === "update").length
     : 0;
-  const applyRenamedCount = applyPlan
-    ? applyPlan.rows.filter((row) => row.renamedFrom !== null).length
-    : 0;
-  const applyRemovedDomainCount = applyPlan
-    ? applyPlan.removed.reduce((sum, candidate) => sum + candidate.domainCount, 0)
-    : 0;
 
-  const dialogTitle = uploadOpen
-    ? "导入账号配置（覆盖旧配置）"
-    : confirmingClean
-      ? "确认全新导入"
-      : confirmingApply
-        ? "确认应用配置变更"
-        : confirmingRemoval
-          ? removeTargets.length === 1
-            ? "确认移除账号"
-            : `确认移除 ${removeTargets.length} 个账号`
-          : rowEditor
-            ? rowEditor.mode === "edit"
-              ? "编辑配置行"
-              : "新增配置行"
-            : "账号配置";
-  const dialogSubtitle = uploadOpen
-    ? "从客户端选择 CSV 文件、文件夹或 ZIP 包，校验注册商字段后覆盖配置目录对应文件并自动备份旧文件；只写 CSV，不会自动更新本地账号。"
-    : confirmingClean
-      ? "仅清空并重建本地账号与域名缓存，不影响注册商后台的域名，也不会执行 NS 变更。"
-      : confirmingApply
-        ? "先导入新增/更新账号，再移除待移除账号的本地数据；不影响注册商后台，也不会执行 NS 变更。"
-        : confirmingRemoval
-          ? "仅删除本地数据，不影响注册商后台的域名，也不会执行 NS 变更。"
-          : rowEditor
-            ? `${rowEditor.file.name}${rowEditor.rowNumber ? ` 第 ${rowEditor.rowNumber} 行` : "（新增行）"} · 按原始 CSV 列编辑；凭据列留空保持原值；保存并导入会写回 CSV 并立即更新本地账号，不测试连接、不同步域名。`
-            : "以配置目录 CSV 为账号真源：可编辑或新增配置行、从客户端导入 CSV 覆盖旧配置，预览新增、更新、标签改名与待移除账号；编辑/新增保存并导入会同时写回 CSV 并更新本地账号，其余导入与上传覆盖仍按应用配置变更更新本地账号；不测试连接、不同步域名。";
+  const dialogTitle = pasteOpen
+    ? pastePhase === "confirm" || pastePhase === "applying"
+      ? "确认应用粘贴导入"
+      : "批量粘贴导入"
+    : uploadOpen
+      ? "导入账号配置（覆盖旧配置）"
+      : confirmingClean
+        ? "确认全新导入"
+        : confirmingApply
+          ? "确认应用所选配置行"
+          : confirmingRemoval
+            ? removeTargets.length === 1
+              ? "确认移除账号"
+              : `确认移除 ${removeTargets.length} 个账号`
+            : rowEditor
+              ? rowEditor.mode === "edit"
+                ? "编辑配置行"
+                : "新增配置行"
+              : "账号配置";
+  const dialogSubtitle = pasteOpen
+    ? pastePhase === "confirm" || pastePhase === "applying"
+      ? "仅应用当前搜索内已勾选的新建/更新行；合并写回配置 CSV 并更新本地 live 账号，覆盖前自动备份，失败整体回滚。"
+      : "在标准字段表格中粘贴或编辑 → 校验预览 → 只应用勾选行 → 合并写回 CSV 并更新本地账号；覆盖前自动备份，不测试连接、不同步域名。"
+    : uploadOpen
+      ? "从客户端选择 CSV 文件、文件夹或 ZIP 包，校验注册商字段后覆盖配置目录对应文件并自动备份旧文件；只写 CSV，不会自动更新本地账号。"
+      : confirmingClean
+        ? "仅清空并重建本地账号与域名缓存，不影响注册商后台的域名，也不会执行 NS 变更。"
+        : confirmingApply
+          ? "仅导入当前文件与搜索内已勾选的配置行到本地账号；不修改 CSV、不测试连接、不同步域名。"
+          : confirmingRemoval
+            ? "仅删除本地数据，不影响注册商后台的域名，也不会执行 NS 变更。"
+            : rowEditor
+              ? `${rowEditor.file.name}${rowEditor.rowNumber ? ` 第 ${rowEditor.rowNumber} 行` : "（新增行）"} · 按原始 CSV 列编辑；凭据列留空保持原值；保存并导入会写回 CSV 并立即更新本地账号，不测试连接、不同步域名。`
+              : "以配置目录 CSV 为账号真源：可编辑或新增配置行、从客户端导入 CSV 覆盖旧配置、批量粘贴导入，预览新增、更新、未变化、冲突、缺少凭据与待移除账号；编辑/新增保存并导入、粘贴导入确认会同时写回 CSV 并更新本地账号；上传覆盖只写 CSV；不测试连接、不同步域名。";
 
   const applyConfirmLabel = applyBusy
-    ? "正在应用配置变更…"
-    : applyPlan && applyPlan.removed.length > 0
-      ? applyPlan.rows.length > 0
-        ? `应用变更并移除 ${applyPlan.removed.length} 个账号`
-        : `移除 ${applyPlan.removed.length} 个账号`
-      : `确认导入 ${applyPlan?.rows.length ?? 0} 个账号`;
+    ? "正在导入所选配置行…"
+    : `确认导入所选 ${applyPlan?.rows.length ?? 0} 行`;
 
   async function startPendingImportSync() {
     if (quickSyncBlockedReason) return;
@@ -2161,7 +2962,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   }
 
   function handleDialogClose() {
-    if (removeBusy || applyBusy || cleanBusy || rowSaving || uploadBusy) return;
+    if (removeBusy || applyBusy || cleanBusy || rowSaving || uploadBusy || pasteBusy) return;
+    if (pasteOpen) {
+      closePasteView();
+      return;
+    }
     if (uploadOpen) {
       closeUploadView();
       return;
@@ -2195,9 +3000,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       subtitle={dialogSubtitle}
       width={1180}
       className="modal-import"
-      closeDisabled={uploadBusy}
+      closeDisabled={uploadBusy || pasteBusy}
       footer={
-        uploadOpen ? (
+        pasteOpen ? (
+          renderPasteFooter()
+        ) : uploadOpen ? (
           renderUploadFooter()
         ) : confirmingClean && cleanPlan ? (
           <div className="import-footer">
@@ -2234,8 +3041,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               {applyBusy
                 ? importing
                   ? `正在导入 ${importProgress.done}/${importProgress.total}…`
-                  : "正在移除待移除账号…"
-                : "确认后按顺序执行；移除前会重新核对配置。"}
+                  : "正在导入所选配置行…"
+                : "确认后仅导入当前文件与搜索内已勾选的行；不修改 CSV。"}
             </span>
             <button
               className="btn btn-ghost"
@@ -2249,7 +3056,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               返回
             </button>
             <button
-              className={applyPlan.removed.length > 0 ? "btn btn-danger" : "btn btn-primary"}
+              className="btn btn-primary"
               type="button"
               disabled={applyBusy}
               onClick={() => void confirmApply()}
@@ -2338,9 +3145,12 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         ) : isRemovedTab ? (
           <div className="import-footer">
             <span className="import-selection">
-              已选 {selectedRemovedCandidates.length} / 待移除 {removedAccounts.length}
+              已选 {selectedRemovedAll.length} · 当前搜索内 {selectedRemovedCandidates.length}{" "}
+              参与本次
+              {selectedRemovedOutside > 0 ? ` · 筛选外 ${selectedRemovedOutside} 不参与` : ""} /
+              待移除 {removedAccounts.length}
             </span>
-            {selectedRemovedCandidates.length > 0 ? (
+            {selectedRemovedAll.length > 0 ? (
               <button
                 className="btn btn-ghost btn-sm"
                 type="button"
@@ -2355,30 +3165,33 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               关闭
             </button>
             <button
-              className="btn btn-secondary"
+              className="btn btn-danger"
               type="button"
               disabled={busy || selectedRemovedCandidates.length === 0}
+              title={
+                selectedRemovedCandidates.length === 0
+                  ? "请先勾选当前搜索内的待移除账号"
+                  : "仅移除当前搜索内已勾选的待移除账号"
+              }
               onClick={() => openRemoveDialog(selectedRemovedCandidates)}
             >
               移除所选（{selectedRemovedCandidates.length}）
-            </button>
-            <button
-              className="btn btn-danger"
-              type="button"
-              disabled={busy || removedAccounts.length === 0}
-              onClick={() => openRemoveDialog(removedAccounts)}
-            >
-              移除全部（{removedAccounts.length}）
             </button>
           </div>
         ) : (
           <div className="import-footer">
             <span className="import-selection">
-              {canApplyChanges
-                ? `待应用：新建 ${counts.creates} · 更新 ${counts.updates}${renamedRows.length > 0 ? `（含改名 ${renamedRows.length}）` : ""}${removedAccounts.length > 0 ? ` · 待移除 ${removedAccounts.length}` : ""}${selectedCount > 0 ? ` · 已选 ${selectedCount}` : ""}`
-                : "当前配置与本地账号已对齐"}
+              {selectedImportableAll.length > 0
+                ? `已选 ${selectedImportableAll.length} · 当前筛选内 ${selectedImportable.length} 参与本次${
+                    selectedImportableOutside > 0
+                      ? ` · 筛选外 ${selectedImportableOutside} 不参与`
+                      : ""
+                  }`
+                : canApplyChanges
+                  ? `待应用：新建 ${counts.creates} · 更新 ${counts.updates}${removedAccounts.length > 0 ? ` · 待移除 ${removedAccounts.length}` : ""}`
+                  : "当前配置与本地账号已对齐"}
             </span>
-            {selectedCount > 0 ? (
+            {selectedImportableAll.length > 0 ? (
               <button
                 className="btn btn-ghost btn-sm"
                 type="button"
@@ -2393,37 +3206,25 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               取消
             </button>
             <button
-              className="btn btn-secondary"
-              type="button"
-              disabled={busy || importableRows.length === 0}
-              onClick={() => void importRows(importableRows)}
-            >
-              导入全部（{importableRows.length}）
-            </button>
-            <button
-              className="btn btn-secondary"
-              type="button"
-              disabled={busy || selectedImportable.length === 0}
-              onClick={() => void importRows(selectedImportable)}
-            >
-              {importing
-                ? `导入中 ${importProgress.done}/${importProgress.total}`
-                : `导入所选（${selectedImportable.length}）`}
-            </button>
-            <button
               className="btn btn-primary"
               type="button"
-              disabled={busy || !canApplyChanges}
-              title={canApplyChanges ? "预览并确认全部配置变更" : "当前配置与本地账号已对齐"}
+              disabled={busy || selectedImportable.length === 0}
+              title={
+                selectedImportable.length === 0
+                  ? "请先勾选当前文件与搜索内可导入行"
+                  : "预览并确认导入当前文件与搜索内已勾选行"
+              }
               onClick={openApplyDialog}
             >
-              应用配置变更（{importableRows.length + removedAccounts.length}）
+              应用所选（{selectedImportable.length}）
             </button>
           </div>
         )
       }
     >
-      {uploadOpen ? (
+      {pasteOpen ? (
+        renderPasteView()
+      ) : uploadOpen ? (
         renderUploadView()
       ) : confirmingClean && cleanPlan ? (
         <div className="remove-confirm-view">
@@ -2489,75 +3290,35 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       ) : confirmingApply && applyPlan ? (
         <div className="remove-confirm-view">
           <div className="remove-body">
-            <div
-              className={`alert ${applyPlan.removed.length > 0 ? "alert-warning" : "alert-info"}`}
-            >
-              <Icon name={applyPlan.removed.length > 0 ? "alert" : "info"} size={16} />
+            <div className="alert alert-info">
+              <Icon name="info" size={16} />
               <div>
-                <strong>
-                  {applyPlan.removed.length > 0 ? "将应用配置变更并删除本地数据" : "将应用配置变更"}
-                </strong>
-                ：
-                {applyPlan.rows.length > 0
-                  ? `导入 ${applyPlan.rows.length} 行（新建 ${applyCreateCount}、更新 ${applyUpdateCount}${applyRenamedCount > 0 ? `，含标签改名 ${applyRenamedCount}` : ""}）`
-                  : ""}
-                {applyPlan.rows.length > 0 && applyPlan.removed.length > 0 ? "；" : ""}
-                {applyPlan.removed.length > 0
-                  ? `移除 ${applyPlan.removed.length} 个待移除账号及 ${applyRemovedDomainCount.toLocaleString("zh-CN")} 个本地域名缓存`
-                  : ""}
-                。
+                <strong>将导入所选配置行</strong>：导入 {applyPlan.rows.length} 行（新建{" "}
+                {applyCreateCount}、更新 {applyUpdateCount}
+                ）。仅当前文件与搜索内已勾选行会被导入；不修改 CSV，不测试连接、不同步域名。
               </div>
             </div>
-            {applyPlan.rows.length > 0 ? (
-              <section className="import-apply-section" aria-label="将导入的配置行">
-                <h3 className="import-apply-title">将导入的配置行（{applyPlan.rows.length}）</h3>
-                <ul className="remove-account-list">
-                  {applyPlan.rows.map((row) => (
-                    <li key={rowKey(row)} className="remove-account-item">
-                      <div className="remove-account-main">
-                        <strong title={row.label}>{row.label}</strong>
-                        <span className="remove-account-meta">
-                          <ProviderBadge provider={row.provider} />
-                          <span>
-                            {row.renamedFrom
-                              ? `标签改名自“${row.renamedFrom}”`
-                              : accountImportActionLabel(row.action)}
-                          </span>
-                          <span>
-                            {row.file} 第 {row.row} 行
-                          </span>
+            <section className="import-apply-section" aria-label="将导入的配置行">
+              <h3 className="import-apply-title">将导入的配置行（{applyPlan.rows.length}）</h3>
+              <ul className="remove-account-list">
+                {applyPlan.rows.map((row) => (
+                  <li key={rowKey(row)} className="remove-account-item">
+                    <div className="remove-account-main">
+                      <strong title={row.label}>{row.label}</strong>
+                      <span className="remove-account-meta">
+                        <ProviderBadge provider={row.provider} />
+                        <span>{accountImportActionLabel(row.action)}</span>
+                        <span>
+                          {row.file} 第 {row.row} 行
                         </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            {applyPlan.removed.length > 0 ? (
-              <section className="import-apply-section" aria-label="将移除的待移除账号">
-                <h3 className="import-apply-title">
-                  将移除的待移除账号（{applyPlan.removed.length}）
-                </h3>
-                <ul className="remove-account-list">
-                  {applyPlan.removed.map((candidate) => (
-                    <li key={candidate.accountId} className="remove-account-item">
-                      <div className="remove-account-main">
-                        <strong title={candidate.label}>{candidate.label}</strong>
-                        <span className="remove-account-meta">
-                          <ProviderBadge provider={candidate.provider} />
-                          <span>{accountStatusLabel(candidate)}</span>
-                        </span>
-                      </div>
-                      <span className="remove-account-count">
-                        {candidate.domainCount.toLocaleString("zh-CN")} 个域名缓存
                       </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
             <p className="field-help">
-              确认后先导入上列配置行；只有全部导入成功才移除待移除账号。导入失败或配置文件变化时会中止移除并重新读取最新配置。移除仅删除本地账号、凭据与域名缓存，不影响注册商后台；已有名称服务器操作审计保留。
+              确认后逐行导入上列配置行到本地账号；导入失败或配置文件变化时会中止并重新读取最新配置。导入后的账号尚未测试或同步。
             </p>
             {applyError ? (
               <div className="inline-error" role="alert">
@@ -2733,6 +3494,15 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                   >
                     <Icon name="importFile" size={13} /> 导入账号配置…
                   </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    disabled={busy}
+                    title="粘贴含表头的账号表格，校验并只应用勾选行；合并写回配置目录 CSV 并更新本地账号"
+                    onClick={openPasteView}
+                  >
+                    <Icon name="table" size={13} /> 批量粘贴…
+                  </button>
                 </div>
               </>
             )}
@@ -2835,7 +3605,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                 </fieldset>
                 <span className="field-help">
                   {importMode === "sync"
-                    ? "保留本地现有数据，只应用预览中的新增、更新、改名与待移除变更。"
+                    ? "保留本地现有数据，只应用所选中的新增、更新与待移除变更。"
                     : "清空全部本地账号与域名缓存，再按当前配置重新创建账号。"}
                 </span>
               </div>
@@ -2902,10 +3672,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                   <div className="import-summary">
                     <span>{data.files.length} 个文件</span>
                     <span>{allRows.length} 行</span>
-                    <span>
-                      {counts.updates} 个更新
-                      {renamedRows.length > 0 ? `（含 ${renamedRows.length} 个改名）` : ""}
-                    </span>
+                    <span>{counts.updates} 个更新</span>
                     <span>{counts.creates} 个新建</span>
                     {counts.unchanged > 0 ? <span>{counts.unchanged} 个未变化</span> : null}
                     {counts.conflicts > 0 ? <span>{counts.conflicts} 个冲突</span> : null}
@@ -2920,19 +3687,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                     <div className="alert alert-warning">
                       <Icon name="alert" size={15} />
                       <div>{data.removalBlockedReason}</div>
-                    </div>
-                  ) : null}
-
-                  {renamedRows.length > 0 ? (
-                    <div className="alert alert-info">
-                      <Icon name="info" size={15} />
-                      <div>
-                        <strong>检测到账号标签改名</strong>：
-                        {renamedRows
-                          .map((row) => `“${row.renamedFrom}” → “${row.label}”`)
-                          .join("；")}
-                        （凭据一致，导入时更新原账号并保留账号 ID、本地域名缓存与上次同步时间）。
-                      </div>
                     </div>
                   ) : null}
 
@@ -3117,7 +3871,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                       <p className="field-help">
                         表格直接渲染 CSV
                         原始列，凭据列显示为掩码；“编辑/新增配置行”点击保存并导入后会把该行写回 CSV
-                        并立即更新本地账号与凭据（凭据列留空保持原值），不测试连接、不同步域名；其余行点击“导入/应用配置变更”后更新本地账号，导入后的账号尚未测试或同步。每次打开、切回窗口或点击“重新读取”都会读取磁盘上的最新
+                        并立即更新本地账号与凭据（凭据列留空保持原值），不测试连接、不同步域名；勾选当前文件与搜索范围内的行后点击“应用所选”，仅导入当前筛选内已勾选行，筛选外/其他文件已选不参与；逐行“导入”仍可用。导入后的账号尚未测试或同步。每次打开、切回窗口或点击“重新读取”都会读取磁盘上的最新
                         CSV。
                       </p>
                     </>

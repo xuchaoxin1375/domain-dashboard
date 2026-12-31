@@ -1,8 +1,8 @@
 # 账号配置移除未纳入 CSV 与行保存直接导入设计
 
-- 状态：Accepted（2026-12-21 用户确认）
-- 日期：2026-12-21
-- 关联：[SPEC-0027：账号配置移除未纳入 CSV 与行保存直接导入](../specs/0027-account-config-direct-import.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)、[账号配置更名与客户端导入覆盖设计](account-config-upload.md)、[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md)、[API 契约](api-contract.md)、[前端表格设计与开发规范](frontend-table-design.md)、[设计令牌与组件规则](../../DESIGN.md)
+- 状态：Accepted（2026-12-21 用户确认）；2026-12-31 按 [SPEC-0064](../specs/0064-account-batch-paste-import.md) 更新：账号身份为“注册商 + 规范化 `account`”，`label` 仅显示名；文件配置行仅保留逐行“导入”与“应用所选（Y）”，待移除页签仅保留逐行“移除”与“移除所选（Y）”，筛选外已选保留不参与；新增批量粘贴导入视图（详见[账号批量粘贴导入与筛选勾选作用域设计](account-batch-paste-import.md)）
+- 日期：2026-12-21（2026-12-31 更新）
+- 关联：[SPEC-0027：账号配置移除未纳入 CSV 与行保存直接导入](../specs/0027-account-config-direct-import.md)、[SPEC-0064](../specs/0064-account-batch-paste-import.md)、[账号 CSV 配置编辑与移除读写模式设计](account-csv-config-editing.md)、[账号配置更名与客户端导入覆盖设计](account-config-upload.md)、[账号目录导入与批量同步](account-directory-import.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号批量粘贴导入与筛选勾选作用域设计](account-batch-paste-import.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md)、[API 契约](api-contract.md)、[前端表格设计与开发规范](frontend-table-design.md)、[设计令牌与组件规则](../../DESIGN.md)
 
 ## 背景与问题
 
@@ -15,13 +15,13 @@
 - 移除“未纳入 CSV”标签页、特殊状态、确认视图与 `adopt` 接口；本地 live 账号统一按 CSV 作为唯一配置源管理：CSV 中未匹配的本地 live 账号统一进入“待移除账号”，不再区分手动/配置来源。
 - 从共享契约、API 与前端移除 `origin`、`unmanagedAccounts`、`localSummary.manualAccounts` 与手动来源相关分支；数据库 `provider_accounts.origin` 保留为遗留列，不再读写决策。
 - 保留当前本地库已由其他操作写入 CSV 的目标账号及其 50 个域名缓存与 CSV 行（2026-12-21 用户确认，不执行数据删除）；旧库中其他未匹配 CSV 的遗留 live 账号仍按统一规则进入“待移除账号”。
-- 在“账号配置”弹窗保存编辑/新增配置行时，服务端原子写回 CSV 并立即将保存后的行导入本地账号：新建行创建账号，已有行更新凭据/标签并保留账号 ID、域名缓存与同步时间；不再需要随后点击“应用配置变更”完成该行导入。
+- 在“账号配置”弹窗保存编辑/新增配置行时，服务端原子写回 CSV 并立即将保存后的行导入本地账号：新建行创建账号，已有行按“注册商 + 规范化 `account`”更新凭据/资料/显示名并保留账号 ID、域名缓存与同步时间（仅资料/显示名变化时保留连接状态）；不再需要随后点击批量应用完成该行导入。
 - 保存失败（校验冲突、缺少凭据、文件变化或数据库写入失败）时回滚 CSV，保持文件与数据库不变，编辑视图保留输入并显示可行动错误。
 
 ## 非目标
 
-- 不改变“导入账号配置…”客户端上传/覆盖 CSV 的流程与提示，上传成功仍只刷新预览，本地账号由用户后续点击“应用配置变更”或“全新导入”更新。
-- 不改变 CSV 预览表的逐行导入、批量“导入所选/导入全部”、统一“应用配置变更”、待移除确认与“全新导入”语义。
+- 不改变“导入账号配置…”客户端上传/覆盖 CSV 的流程与提示，上传成功仍只刷新预览，本地账号由用户后续在当前文件/搜索内勾选并点击“应用所选”或切换到“全新导入”更新。
+- 不改变 CSV 预览表的逐行导入、批量“应用所选（Y）”（仅当前文件标签 + 当前搜索内已勾选可导入未导入行）、待移除“移除所选（Y）”（仅当前搜索内已勾选）与“全新导入”语义；粘贴导入入口见[账号批量粘贴导入与筛选勾选作用域设计](account-batch-paste-import.md)。
 - 不自动测试连接、不自动同步域名、不自动触发快速同步任务；仅当保存直接导入新建账号后沿用弹窗内“同步新增账号域名”提示条。
 - 不删除 SQLite `provider_accounts.origin` 列、不改 CSV 格式、不调整上传接口、不改注册商适配器、导出格式与其他表格；不新增数据库迁移。
 - 不提供遗留手动 live 账号的批量转换或自动写入 CSV；旧库中若仍存在此类账号，按未匹配 live 账号出现在“待移除账号”。
@@ -36,7 +36,7 @@
   - `accountImportListSchema` 移除 `unmanagedAccounts`；`accountImportLocalSummarySchema` 移除 `manualAccounts`，`configAccounts` 统计全部 `kind=live` 账号，`mockAccounts` 统计 `kind=mock`。
   - 删除 `accountImportAdoptRequestSchema` 与 `AccountImportAdoptRequest`。
 - 服务端：
-  - `GET /api/v1/import/accounts` 不再计算或返回 `unmanagedAccounts`；`findRemovedAccounts` 与 `applyRenameCandidates` 对所有 `kind=live` 账号生效（去掉 `origin === "config"` 条件）；任何本地 live 账号未匹配 CSV 行时归入 `removedAccounts`。
+  - `GET /api/v1/import/accounts` 不再计算或返回 `unmanagedAccounts`；`findRemovedAccounts` 对所有 `kind=live` 账号生效（去掉 `origin === "config"` 条件），匹配身份统一为“注册商 + 规范化 `account`”；任何本地 live 账号未匹配 CSV 行时归入 `removedAccounts`。
   - `buildImportList` 从数据库行读取标签/状态/域名数生成待移除候选，不再传递 `origin`；`configAccounts = rows.filter(kind === "live")`。
   - `POST /api/v1/import/accounts/adopt` 移除；删除 `adoptAccountToConfig`、`ADOPT_COLUMN_KEYS` 与 `accountCredentials`/`accountDomainInventory` 在该流程的引用。
   - 账号摘要与移除结果不再返回 `origin`；`removeAccount` 中 `configManaged = row.kind === "live"`，`removeConfigRow`/`verifyConfigAbsent` 对所有 live 账号可用（Mock 仍拒绝）。

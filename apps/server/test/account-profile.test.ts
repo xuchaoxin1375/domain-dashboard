@@ -375,7 +375,10 @@ describe("account profile CSV import", () => {
     expect(unchangedList.files[0]?.rows[0]?.action).toBe("unchanged");
     expect(unchangedList.files[0]?.rows[0]?.message).toContain("无需导入");
 
-    writeCsv("spaceship.csv", "label,account,api_key,api_secret\nAlpha,new-login,key-a,secret-a\n");
+    writeCsv(
+      "spaceship.csv",
+      "label,account,email,api_key,api_secret\nAlpha,old-login,absent@example.com,key-a,secret-a\n",
+    );
     const absentList = await getImportList();
     const absentRow = absentList.files[0]?.rows[0];
     if (!absentRow) throw new Error("Absent column row missing");
@@ -385,8 +388,8 @@ describe("account profile CSV import", () => {
     expect(appliedAbsent.statusCode).toBe(200);
     const absentAccount = (appliedAbsent.json() as { account: AccountView }).account;
     expect(absentAccount.profile).toEqual({
-      loginName: "new-login",
-      email: "new@example.com",
+      loginName: "old-login",
+      email: "absent@example.com",
       name: "New Name",
       externalId: "ext-2",
     });
@@ -399,7 +402,7 @@ describe("account profile CSV import", () => {
 
     writeCsv(
       "spaceship.csv",
-      "label,account,email,api_key,api_secret\nAlpha,new-login,,key-a,secret-a\n",
+      "label,account,email,api_key,api_secret\nAlpha,old-login,,key-a,secret-a\n",
     );
     const blankList = await getImportList();
     const blankRow = blankList.files[0]?.rows[0];
@@ -410,7 +413,7 @@ describe("account profile CSV import", () => {
     expect(appliedBlank.statusCode).toBe(200);
     const blankAccount = (appliedBlank.json() as { account: AccountView }).account;
     expect(blankAccount.profile).toEqual({
-      loginName: "new-login",
+      loginName: "old-login",
       email: null,
       name: "New Name",
       externalId: "ext-2",

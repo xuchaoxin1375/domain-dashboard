@@ -165,7 +165,7 @@ describe("clean import (reset accounts from config)", () => {
       "Beta,b,key-b,secret-b",
       "Gamma,c,key-c,secret-c",
       "Broken,d,,",
-      "Alpha,dup,key-d,secret-d",
+      "Alpha,a,key-d,secret-d",
     ]);
     const listed = await getImportList();
     expect(listed.resetPreview).toEqual({
@@ -288,7 +288,7 @@ describe("clean import (reset accounts from config)", () => {
       "Beta,b,key-b,secret-b",
       "Gamma,c,key-c,secret-c",
       "Broken,d,,",
-      "Alpha,dup,key-d,secret-d",
+      "Alpha,a,key-d,secret-d",
     ]);
     const restored = await getImportList();
     expect(restored.resetPreview).toEqual({

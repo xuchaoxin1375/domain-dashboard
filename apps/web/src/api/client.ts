@@ -12,6 +12,10 @@ import type {
   AccountImportUploadApplyResult,
   AccountImportUploadValidateRequest,
   AccountImportUploadValidation,
+  AccountPasteApplyRequest,
+  AccountPasteApplyResult,
+  AccountPasteValidateRequest,
+  AccountPasteValidation,
   AccountRemoveRequest,
   AccountRemoveResult,
   AccountSummary,
@@ -377,6 +381,26 @@ export function applyAccountImportUpload(
   input: AccountImportUploadApplyRequest,
 ): Promise<AccountImportUploadApplyResult> {
   return apiFetch("/import/accounts/upload/apply", {
+    method: "POST",
+    body: JSON.stringify(input),
+    cache: "no-store",
+  });
+}
+
+export function validateAccountPaste(
+  input: AccountPasteValidateRequest,
+): Promise<AccountPasteValidation> {
+  return apiFetch("/import/accounts/paste/validate", {
+    method: "POST",
+    body: JSON.stringify(input),
+    cache: "no-store",
+  });
+}
+
+export function applyAccountPaste(
+  input: AccountPasteApplyRequest,
+): Promise<AccountPasteApplyResult> {
+  return apiFetch("/import/accounts/paste/apply", {
     method: "POST",
     body: JSON.stringify(input),
     cache: "no-store",

@@ -994,6 +994,127 @@ export const accountImportUploadApplyResultSchema = z.object({
 });
 export type AccountImportUploadApplyResult = z.infer<typeof accountImportUploadApplyResultSchema>;
 
+export const ACCOUNT_PASTE_LIMITS = {
+  maxRows: 10_000,
+  maxColumns: 100,
+  maxCellLength: 65_535,
+  bodyLimitBytes: 8 * 1024 * 1024,
+} as const;
+
+export const ACCOUNT_PASTE_ACTIONS = [
+  "create",
+  "update",
+  "unchanged",
+  "deduped",
+  "invalid",
+] as const;
+export type AccountPasteAction = (typeof ACCOUNT_PASTE_ACTIONS)[number];
+
+export const accountPasteTableSchema = z.object({
+  columns: z.array(z.string().max(500)).min(1).max(ACCOUNT_PASTE_LIMITS.maxColumns),
+  rows: z
+    .array(
+      z
+        .array(z.string().max(ACCOUNT_PASTE_LIMITS.maxCellLength))
+        .max(ACCOUNT_PASTE_LIMITS.maxColumns),
+    )
+    .max(ACCOUNT_PASTE_LIMITS.maxRows),
+});
+export type AccountPasteTable = z.infer<typeof accountPasteTableSchema>;
+
+export const accountPasteValidateRequestSchema = z.object({
+  table: accountPasteTableSchema,
+});
+export type AccountPasteValidateRequest = z.infer<typeof accountPasteValidateRequestSchema>;
+
+export const accountPasteRowResultSchema = z.object({
+  row: z.number().int().positive(),
+  provider: z.enum(PROVIDERS).nullable(),
+  account: z.string(),
+  label: z.string(),
+  action: z.enum(ACCOUNT_PASTE_ACTIONS),
+  existingAccountId: z.string().nullable(),
+  targetFile: z.string().nullable(),
+  backupFile: z.string().nullable(),
+  message: z.string().nullable(),
+});
+export type AccountPasteRowResult = z.infer<typeof accountPasteRowResultSchema>;
+
+export const accountPasteSummarySchema = z.object({
+  create: z.number().int().nonnegative(),
+  update: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+  deduped: z.number().int().nonnegative(),
+  invalid: z.number().int().nonnegative(),
+});
+export type AccountPasteSummary = z.infer<typeof accountPasteSummarySchema>;
+
+export const accountPasteTargetSchema = z.object({
+  provider: z.enum(PROVIDERS),
+  file: z.string(),
+  exists: z.boolean(),
+  fileHash: z.string().nullable(),
+  backupFile: z.string().nullable(),
+  pendingRows: z.number().int().nonnegative(),
+});
+export type AccountPasteTarget = z.infer<typeof accountPasteTargetSchema>;
+
+export const accountPasteValidationSchema = z.object({
+  directory: z.string(),
+  valid: z.boolean(),
+  columns: z.array(z.string()),
+  rows: z.array(accountPasteRowResultSchema),
+  targets: z.array(accountPasteTargetSchema),
+  summary: accountPasteSummarySchema,
+  errors: z.array(z.string()),
+});
+export type AccountPasteValidation = z.infer<typeof accountPasteValidationSchema>;
+
+export const accountPasteExpectedTargetSchema = z.object({
+  file: z.string().min(1).max(255),
+  fileHash: z.string().min(1).max(128).nullable(),
+});
+export type AccountPasteExpectedTarget = z.infer<typeof accountPasteExpectedTargetSchema>;
+
+export const accountPasteApplyRequestSchema = z.object({
+  table: accountPasteTableSchema,
+  selectedRows: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(ACCOUNT_PASTE_LIMITS.maxRows)
+    .refine((items) => new Set(items).size === items.length, {
+      message: "selectedRows 不能重复。",
+    }),
+  expectedTargets: z
+    .array(accountPasteExpectedTargetSchema)
+    .min(1)
+    .max(ACCOUNT_PASTE_LIMITS.maxColumns)
+    .refine((items) => new Set(items.map((item) => item.file)).size === items.length, {
+      message: "expectedTargets 文件不能重复。",
+    }),
+});
+export type AccountPasteApplyRequest = z.infer<typeof accountPasteApplyRequestSchema>;
+
+export const accountPasteAppliedFileSchema = z.object({
+  provider: z.enum(PROVIDERS),
+  targetFile: z.string(),
+  backupFile: z.string().nullable(),
+  rows: z.number().int().nonnegative(),
+  created: z.number().int().nonnegative(),
+  updated: z.number().int().nonnegative(),
+});
+export type AccountPasteAppliedFile = z.infer<typeof accountPasteAppliedFileSchema>;
+
+export const accountPasteApplyResultSchema = z.object({
+  applied: z.object({
+    files: z.array(accountPasteAppliedFileSchema),
+    created: z.number().int().nonnegative(),
+    updated: z.number().int().nonnegative(),
+  }),
+  list: accountImportListSchema,
+});
+export type AccountPasteApplyResult = z.infer<typeof accountPasteApplyResultSchema>;
+
 const moneyText = z
   .string()
   .min(1)

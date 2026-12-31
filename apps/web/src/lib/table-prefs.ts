@@ -136,6 +136,40 @@ export const REMOVED_ACCOUNT_COLUMNS: RemovedAccountColumnConfig[] = [
   { key: "lastSync", label: "上次同步", width: 196, min: 112, max: 260 },
 ];
 
+export type AccountPasteColumnKey =
+  "select" | "row" | "provider" | "account" | "label" | "action" | "targetFile" | "message";
+
+export type AccountPasteDataColumnKey = Exclude<AccountPasteColumnKey, "select">;
+
+export interface AccountPasteColumnConfig extends BaseColumnConfig<AccountPasteColumnKey> {}
+
+export interface AccountPasteDataColumnConfig extends BaseColumnConfig<AccountPasteDataColumnKey> {}
+
+const ACCOUNT_PASTE_SELECT_COLUMN: AccountPasteColumnConfig = {
+  key: "select",
+  label: "选择",
+  width: 44,
+  min: 44,
+  max: 44,
+  required: true,
+};
+
+/** 粘贴校验结果预览表数据列：选择列由 44px 粘左 `.col-check` 承担，其余列复用共享表格协议。 */
+export const ACCOUNT_PASTE_TABLE_COLUMNS: AccountPasteDataColumnConfig[] = [
+  { key: "row", label: "行号", width: 68, min: 68, max: 100, required: true },
+  { key: "provider", label: "注册商", width: 140, min: 140, max: 220, required: true },
+  { key: "account", label: "账号", width: 200, min: 180, max: 340, required: true },
+  { key: "label", label: "显示名", width: 160, min: 150, max: 300, required: true },
+  { key: "action", label: "结果", width: 100, min: 96, max: 150, required: true },
+  { key: "targetFile", label: "目标文件", width: 160, min: 150, max: 300, required: true },
+  { key: "message", label: "说明", width: 240, min: 200, max: 500, required: true },
+];
+
+export const ACCOUNT_PASTE_COLUMNS: AccountPasteColumnConfig[] = [
+  ACCOUNT_PASTE_SELECT_COLUMN,
+  ...ACCOUNT_PASTE_TABLE_COLUMNS,
+];
+
 export type SyncScopeColumnKey =
   "account" | "provider" | "status" | "domainCount" | "lastSync" | "skipPreview";
 

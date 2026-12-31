@@ -11,6 +11,7 @@ import {
   type AccountRemovalCandidate,
   type AccountStatus,
   type ApiErrorCode,
+  accountIdentityKey,
   normalizeDomainInventory,
   PROVIDER_LABELS,
   type ProviderId,
@@ -80,8 +81,10 @@ export interface ParsedImportRow extends AccountImportRow {
   domainInventory: string[];
   /** 仅包含本行 CSV 表头存在的资料键；值为归一后的文本或 null。 */
   profile: Partial<AccountProfile>;
-  /** 仅资料变化：应用时只更新资料列，保留连接状态、同步时间与错误记录。 */
+  /** 仅资料或显示名变化：应用时只更新资料/显示名，保留连接状态、同步时间与错误记录。 */
   profileOnly: boolean;
+  /** 仅显示名变化（label 为显示名，不参与账号身份）。 */
+  labelChanged: boolean;
 }
 
 export interface ParsedImportFile {
@@ -165,6 +168,17 @@ export function column(columns: Columns, ...names: string[]): number {
 
 export function cell(values: string[], index: number): string {
   return index >= 0 ? (values[index] ?? "").trim() : "";
+}
+
+export function accountFrom(values: string[], columns: Columns): string {
+  return cell(values, column(columns, "account", "username", "user", "login", "email"));
+}
+
+/** 现有 live 账号的身份来源：优先 profile.loginName，历史缺失时用 label 兜底。 */
+export function existingAccountKey(account: ExistingImportAccount): string | null {
+  const raw = account.profile?.loginName?.trim() || account.label.trim();
+  if (!raw) return null;
+  return accountIdentityKey(account.providerId, raw);
 }
 
 export function parseProfileFields(values: string[], columns: Columns): Partial<AccountProfile> {
@@ -341,9 +355,7 @@ export function credentialsFor(
     };
   }
 
-  const username =
-    cell(values, column(columns, "account", "username", "user", "email", "login")) ||
-    cell(values, column(columns, "label", "account_label"));
+  const username = cell(values, column(columns, "account", "username", "user", "email", "login"));
   const password = cell(values, column(columns, "password", "pass"));
   const token = cell(values, column(columns, "api_token", "apitoken", "token", "access_token"));
   const endpoint = openProviderBase(cell(values, column(columns, "endpoint", "login_url", "url")));
@@ -400,54 +412,66 @@ export function resolveLabel(
   provider: ProviderId,
   values: string[],
   columns: Columns,
-  rowsForProvider: number,
-  liveForProvider: ExistingImportAccount[],
+  liveAccount: ExistingImportAccount | null,
   fallbackIndex: number,
 ): string {
   const explicit = cell(values, column(columns, "label", "account_label"));
   if (explicit) return explicit;
-  const singleLive = liveForProvider[0];
-  if (rowsForProvider === 1 && liveForProvider.length === 1 && singleLive) {
-    return singleLive.label;
-  }
-  const account = cell(values, column(columns, "account", "username", "email", "login"));
+  if (liveAccount) return liveAccount.label;
+  const account = accountFrom(values, columns);
   return account || `${PROVIDER_LABELS[provider]} 账号 ${fallbackIndex}`;
 }
 
 function resolveTarget(
   provider: ProviderId,
-  label: string,
+  account: string,
   existingAccounts: ExistingImportAccount[],
-  seenLabels: Set<string>,
+  seenAccounts: Set<string>,
 ): { action: AccountImportAction; existingAccountId: string | null; message: string | null } {
-  if (!label.trim())
-    return { action: "conflict", existingAccountId: null, message: "账号标签为空。" };
-  if (label.length > 80) {
-    return { action: "conflict", existingAccountId: null, message: "账号标签超过 80 字符。" };
+  if (!account.trim()) {
+    return { action: "conflict", existingAccountId: null, message: "账号（account）为空。" };
   }
-  const seenKey = `${provider}:${label}`;
-  if (seenLabels.has(seenKey)) {
+  if (account.length > 320) {
     return {
       action: "conflict",
       existingAccountId: null,
-      message: "同一批导入中同注册商标签重复，请保留第一行或增加 label 列。",
+      message: "账号（account）超过 320 字符。",
     };
   }
-  seenLabels.add(seenKey);
+  const seenKey = accountIdentityKey(provider, account);
+  if (seenAccounts.has(seenKey)) {
+    return {
+      action: "conflict",
+      existingAccountId: null,
+      message: "同一批导入中同注册商账号重复，请保留一行或调整 account。",
+    };
+  }
+  seenAccounts.add(seenKey);
 
-  // 账号身份按“注册商 + 标签”区分：同一登录邮箱可在多个注册商平台注册，
-  // 配置文件/注册商不同即视为不同账号，跨注册商同名不构成冲突。
-  const sameProvider = existingAccounts.filter((account) => account.providerId === provider);
-  const live = sameProvider.find((account) => account.kind === "live" && account.label === label);
-  const mock = sameProvider.find((account) => account.kind === "mock" && account.label === label);
+  // 账号身份按“注册商 + 规范化 account”区分，label 只作显示名；跨注册商同 account 不冲突。
+  const sameProvider = existingAccounts.filter((item) => item.providerId === provider);
+  const liveMatches = sameProvider.filter(
+    (item) => item.kind === "live" && existingAccountKey(item) === seenKey,
+  );
+  if (liveMatches.length > 1) {
+    return {
+      action: "conflict",
+      existingAccountId: null,
+      message: "本地存在多个同注册商同账号的 live 账号，请先处理重复账号。",
+    };
+  }
+  const live = liveMatches[0];
   if (live) {
     return { action: "update", existingAccountId: live.id, message: null };
   }
+  const mock = sameProvider.find(
+    (item) => item.kind === "mock" && existingAccountKey(item) === seenKey,
+  );
   if (mock) {
     return {
       action: "conflict",
       existingAccountId: mock.id,
-      message: "同名 Mock 账号存在，请先删除或改用其他标签。",
+      message: "同账号 Mock 账号存在，请先删除或调整 account。",
     };
   }
   return { action: "create", existingAccountId: null, message: null };
@@ -483,7 +507,7 @@ function parseFile(
   directory: string,
   name: string,
   existingAccounts: ExistingImportAccount[],
-  seenLabels: Set<string>,
+  seenAccounts: Set<string>,
 ): ParsedImportFile {
   const filePath = path.join(directory, name);
   let text: string;
@@ -535,6 +559,7 @@ function parseFile(
     values: string[];
     rowNumber: number;
     provider: ProviderId;
+    account: string;
     credentials: CredentialResult;
     profile: Partial<AccountProfile>;
   }> = [];
@@ -556,6 +581,7 @@ function parseFile(
       values,
       rowNumber: index + 1,
       provider,
+      account: accountFrom(values, columns),
       credentials: credentialsFor(provider, values, columns),
       profile: parseProfileFields(values, columns),
     });
@@ -571,26 +597,30 @@ function parseFile(
   const publicRows: ParsedImportRow[] = [];
   for (const [index, item] of prepared.entries()) {
     const liveForProvider = existingForProvider(existingAccounts, item.provider);
+    const identity = item.account ? accountIdentityKey(item.provider, item.account) : null;
+    const liveMatches = identity
+      ? liveForProvider.filter((account) => existingAccountKey(account) === identity)
+      : [];
     const label = resolveLabel(
       item.provider,
       item.values,
       columns,
-      providerCounts.get(item.provider) ?? 1,
-      liveForProvider,
+      liveMatches.length === 1 ? (liveMatches[0] ?? null) : null,
       index + 1,
     );
-    const target = resolveTarget(item.provider, label, existingAccounts, seenLabels);
+    const target = resolveTarget(item.provider, item.account, existingAccounts, seenAccounts);
     const live = target.existingAccountId
       ? existingAccounts.find((account) => account.id === target.existingAccountId)
       : null;
     const missing = item.credentials.credentials === null;
+    const labelChanged =
+      target.action === "update" && live != null && live.kind === "live" && live.label !== label;
     const credentialsUnchanged =
       !missing &&
       target.action === "update" &&
       live != null &&
       live.kind === "live" &&
       live.providerId === item.provider &&
-      live.label === label &&
       live.credentials != null &&
       item.credentials.credentials != null &&
       credentialsEqual(
@@ -605,8 +635,8 @@ function parseFile(
       credentialsUnchanged &&
       live != null &&
       profileDiffers(live.profile ?? profileFromColumns({}), item.profile, profileKeys);
-    const unchanged = credentialsUnchanged && !profileChanged;
-    const profileOnly = profileChanged && !missing;
+    const unchanged = credentialsUnchanged && !profileChanged && !labelChanged;
+    const profileOnly = credentialsUnchanged && !missing && (profileChanged || labelChanged);
     const action = missing
       ? "missing"
       : unchanged
@@ -614,11 +644,16 @@ function parseFile(
         : profileOnly
           ? "update"
           : target.action;
+    const profileOnlyMessage = profileOnly
+      ? profileChanged
+        ? "仅账号资料变化：保存后只更新资料并保留连接状态、同步时间与错误记录。"
+        : "仅账号显示名变化：保存后只更新显示名并保留连接状态、同步时间与错误记录。"
+      : null;
     const messages = [
       target.message,
       missing ? item.credentials.message : null,
       unchanged ? "配置与本地账号一致，无需导入。" : null,
-      profileOnly ? "仅账号资料变化：保存后只更新资料并保留连接状态、同步时间与错误记录。" : null,
+      profileOnlyMessage,
     ].filter((message): message is string => Boolean(message));
 
     publicRows.push({
@@ -637,6 +672,7 @@ function parseFile(
       domainInventory: item.credentials.domainInventory,
       profile: item.profile,
       profileOnly,
+      labelChanged,
     });
   }
 
@@ -661,7 +697,7 @@ function credentialKey(
   ]);
 }
 
-function credentialsEqual(
+export function credentialsEqual(
   provider: ProviderId,
   left: Credentials,
   right: Credentials,
@@ -671,58 +707,6 @@ function credentialsEqual(
   return (
     credentialKey(provider, left, leftInventory) === credentialKey(provider, right, rightInventory)
   );
-}
-
-/**
- * 同注册商、凭据一致且唯一配对时，把新增行识别为原配置来源账号的标签改名，
- * 避免改名被误判为“删除旧账号 + 新建账号”而丢失本地域名缓存与同步信息。
- */
-function applyRenameCandidates(
-  files: ParsedImportFile[],
-  existingAccounts: ExistingImportAccount[],
-): void {
-  const matched = new Set<string>();
-  for (const file of files) {
-    for (const row of file.rows) {
-      if (row.existingAccountId) matched.add(`${row.provider}:${row.existingAccountId}`);
-    }
-  }
-
-  const createRows = new Map<string, ParsedImportRow[]>();
-  for (const file of files) {
-    for (const row of file.rows) {
-      if (row.action !== "create" || !row.credentials) continue;
-      const key = `${row.provider}:${credentialKey(row.provider, row.credentials, row.domainInventory)}`;
-      const list = createRows.get(key) ?? [];
-      list.push(row);
-      createRows.set(key, list);
-    }
-  }
-  if (createRows.size === 0) return;
-
-  const unmatchedAccounts = new Map<string, ExistingImportAccount[]>();
-  for (const account of existingAccounts) {
-    if (account.kind !== "live" || !account.credentials) continue;
-    const provider = account.providerId as ProviderId;
-    if (!SUPPORTED_PROVIDERS.has(provider)) continue;
-    if (matched.has(`${provider}:${account.id}`)) continue;
-    const key = `${provider}:${credentialKey(provider, account.credentials, account.domainInventory ?? [])}`;
-    const list = unmatchedAccounts.get(key) ?? [];
-    list.push(account);
-    unmatchedAccounts.set(key, list);
-  }
-
-  for (const [key, rows] of createRows) {
-    const accounts = unmatchedAccounts.get(key);
-    if (rows.length !== 1 || !accounts || accounts.length !== 1) continue;
-    const row = rows[0];
-    const account = accounts[0];
-    if (!row || !account) continue;
-    row.action = "update";
-    row.existingAccountId = account.id;
-    row.renamedFrom = account.label;
-    row.message = `账号标签由“${account.label}”改为“${row.label}”，凭据一致：将更新原账号并保留本地域名缓存与上次同步时间。`;
-  }
 }
 
 export function readImportDirectory(
@@ -740,14 +724,12 @@ export function readImportDirectory(
     throw new AccountImportError("CONFIG_NOT_FOUND", `账号配置目录不存在：${directory}`);
   }
 
-  const seenLabels = new Set<string>();
-  const files = entries
+  const seenAccounts = new Set<string>();
+  return entries
     .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".csv"))
     .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right))
-    .map((name) => parseFile(directory, name, existingAccounts, seenLabels));
-  applyRenameCandidates(files, existingAccounts);
-  return files;
+    .map((name) => parseFile(directory, name, existingAccounts, seenAccounts));
 }
 
 export function directoryFingerprint(files: ParsedImportFile[]): string {
@@ -833,6 +815,7 @@ export function publicImportFile(file: ParsedImportFile): AccountImportFile {
         domainInventory: _domainInventory,
         profile: _profile,
         profileOnly: _profileOnly,
+        labelChanged: _labelChanged,
         ...publicRow
       } = row;
       return publicRow;
@@ -1043,6 +1026,17 @@ export function saveImportRow(directory: string, input: SaveImportRowInput): Sav
       "VALIDATION_ERROR",
       "无法识别注册商；请在 provider 列填写支持的注册商或使用对应文件名。",
     );
+  }
+  const account = accountFrom(values, columns);
+  if (!account) {
+    throw new AccountImportError("VALIDATION_ERROR", "缺少账号（account）。");
+  }
+  if (account.length > 320) {
+    throw new AccountImportError("VALIDATION_ERROR", "账号（account）超过 320 字符。");
+  }
+  const explicitLabel = cell(values, column(columns, "label", "account_label"));
+  if (explicitLabel.length > 80) {
+    throw new AccountImportError("VALIDATION_ERROR", "显示名（label）超过 80 字符。");
   }
   const credentialResult = credentialsFor(provider, values, columns);
   if (!credentialResult.credentials) {

@@ -156,9 +156,9 @@ describe("account config reconcile, rename and removal guard", () => {
     expect(renamed).toMatchObject({
       action: "update",
       existingAccountId: alphaId,
-      renamedFrom: "Alpha",
+      renamedFrom: null,
     });
-    expect(renamed?.message).toContain("标签");
+    expect(renamed?.message).toContain("显示名");
     expect(listed.removedAccounts).toEqual([]);
 
     if (!renamed) throw new Error("missing renamed row");

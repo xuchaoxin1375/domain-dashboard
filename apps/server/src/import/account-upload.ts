@@ -9,12 +9,14 @@ import {
   type AccountImportUploadError,
   type AccountImportUploadFileResult,
   type AccountImportUploadValidation,
+  normalizeAccountIdentifier,
   PROVIDER_LABELS,
   type ProviderId,
 } from "@domain-dashboard/shared";
 import { unzipSync } from "fflate";
 import {
   AccountImportError,
+  accountFrom,
   buildColumns,
   cell,
   column,
@@ -79,7 +81,7 @@ interface ZipCsvEntry {
   uncompressedSize: number;
 }
 
-interface TargetResolution {
+export interface TargetResolution {
   targetFile: string | null;
   targetExists: boolean;
   targetFileHash: string | null;
@@ -453,7 +455,6 @@ function finalizeErrors(
 function missingRequiredColumns(provider: ProviderId, columns: Record<string, number>): string[] {
   const missing: string[] = [];
   const hasAccount = column(columns, "account", "username", "user", "email", "login") >= 0;
-  const hasLabel = column(columns, "label", "account_label") >= 0;
 
   if (provider === "spaceship") {
     if (!hasAccount) missing.push("account");
@@ -463,7 +464,7 @@ function missingRequiredColumns(provider: ProviderId, columns: Record<string, nu
   }
 
   if (provider === "hostinger") {
-    if (!(hasAccount || hasLabel)) missing.push("account 或 label");
+    if (!hasAccount) missing.push("account");
     if (
       column(
         columns,
@@ -493,7 +494,7 @@ function missingRequiredColumns(provider: ProviderId, columns: Record<string, nu
   }
 
   if (provider === "namesilo") {
-    if (!(hasAccount || hasLabel)) missing.push("account 或 label");
+    if (!hasAccount) missing.push("account");
     if (column(columns, "api_key", "apikey", "key", "api", "api_token", "apitoken", "token") < 0) {
       missing.push("api_key");
     }
@@ -501,7 +502,7 @@ function missingRequiredColumns(provider: ProviderId, columns: Record<string, nu
   }
 
   if (provider === "ultahost") {
-    if (!(hasAccount || hasLabel)) missing.push("account 或 label");
+    if (!hasAccount) missing.push("account");
     if (
       column(
         columns,
@@ -521,13 +522,13 @@ function missingRequiredColumns(provider: ProviderId, columns: Record<string, nu
   }
 
   if (provider === "dynadot") {
-    if (!(hasAccount || hasLabel)) missing.push("account 或 label");
+    if (!hasAccount) missing.push("account");
     if (column(columns, "api_key", "apikey", "key") < 0) missing.push("api_key");
     if (column(columns, "api_secret", "apisecret", "secret") < 0) missing.push("api_secret");
     return missing;
   }
 
-  if (!(hasAccount || hasLabel)) missing.push("account 或 label");
+  if (!hasAccount) missing.push("account");
   if (column(columns, "api_key", "apikey", "key", "api", "api_token", "apitoken", "token") < 0) {
     missing.push("api_key");
   }
@@ -657,7 +658,7 @@ function validateCsvContent(upload: NormalizedCsvUpload): ValidatedUpload {
       });
     }
 
-    const seenLabels = new Set<string>();
+    const seenAccounts = new Set<string>();
     for (const [index, values] of dataRows.entries()) {
       const rowNumber = index + 1;
       if (values.length !== header.length) {
@@ -679,15 +680,22 @@ function validateCsvContent(upload: NormalizedCsvUpload): ValidatedUpload {
       if (!credentialResult.credentials) {
         rowErrors.add(rowNumber, credentialResult.message ?? "凭据不完整或格式不正确。");
       }
-      const label = resolveLabel(provider, values, columnsMap, dataRows.length, [], rowNumber);
-      if (!label.trim()) {
-        rowErrors.add(rowNumber, "账号标签为空。");
-      } else if (label.length > 80) {
-        rowErrors.add(rowNumber, "账号标签超过 80 字符。");
-      } else if (seenLabels.has(label)) {
-        rowErrors.add(rowNumber, `同一文件中账号标签重复（${label}）。`);
+      const account = accountFrom(values, columnsMap);
+      if (!account) {
+        rowErrors.add(rowNumber, "账号（account）为空。");
+      } else if (account.length > 320) {
+        rowErrors.add(rowNumber, "账号（account）超过 320 字符。");
       } else {
-        seenLabels.add(label);
+        const accountKey = normalizeAccountIdentifier(account);
+        if (seenAccounts.has(accountKey)) {
+          rowErrors.add(rowNumber, `同一文件中账号重复（${account}）。`);
+        } else {
+          seenAccounts.add(accountKey);
+        }
+      }
+      const label = resolveLabel(provider, values, columnsMap, null, rowNumber);
+      if (label.length > 80) {
+        rowErrors.add(rowNumber, "账号显示名（label）超过 80 字符。");
       }
     }
   }
@@ -698,7 +706,7 @@ function validateCsvContent(upload: NormalizedCsvUpload): ValidatedUpload {
   return base;
 }
 
-function resolveTarget(
+export function resolveAccountTarget(
   directory: string,
   directoryFiles: ReturnType<typeof readImportDirectory>,
   provider: ProviderId,
@@ -804,7 +812,7 @@ function analyzeUploads(
       file.valid = false;
       continue;
     }
-    const target = resolveTarget(directory, directoryFiles, file.provider, now);
+    const target = resolveAccountTarget(directory, directoryFiles, file.provider, now);
     if (target.error) {
       file.errors = [...file.errors, { row: null, message: target.error }];
       file.valid = false;
@@ -921,7 +929,7 @@ function verifyTargetState(directory: string, files: ValidatedUpload[]): void {
   }
 }
 
-function createBackupFile(
+export function createBackupFile(
   directory: string,
   targetFile: string,
   originalBytes: Buffer,
@@ -969,7 +977,7 @@ function createBackupFile(
   );
 }
 
-function writeTargetBytesAtomic(
+export function writeTargetBytesAtomic(
   targetPath: string,
   bytes: Buffer,
   mode: number | undefined,

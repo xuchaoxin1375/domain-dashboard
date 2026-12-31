@@ -7,6 +7,15 @@ import {
 } from "./status.js";
 import type { SyncRunSkipReason } from "./sync-runs.js";
 
+/** 账号身份键的规范化规则：去首尾空白并忽略大小写；label 只作显示名，不参与身份。 */
+export function normalizeAccountIdentifier(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function accountIdentityKey(provider: string, account: string): string {
+  return `${provider}:${normalizeAccountIdentifier(account)}`;
+}
+
 export function accountDisplayStatus(account: AccountSummary): DomainAccountDisplayStatus {
   return resolveDomainAccountDisplayStatus(
     account.status,

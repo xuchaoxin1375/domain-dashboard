@@ -156,6 +156,11 @@ describe("account config upload validation service", () => {
       /缺少必需字段.*password 或 api_token/,
     );
     expectInvalidFile("namesilo.csv", "label,password\nLabel,pass\n", /缺少必需字段.*api_key/);
+    expectInvalidFile(
+      "spaceship.csv",
+      "label,api_key,api_secret\nLabel,key,secret\n",
+      /缺少必需字段.*account/,
+    );
     expectInvalidFile("ultahost.csv", "account,password\nuser,pass\n", /缺少必需字段.*api_key/);
     expectInvalidFile(
       "dynadot.csv",
@@ -217,14 +222,21 @@ describe("account config upload validation service", () => {
   it("validates rows, row error limits and never leaks cell secrets in validation output", () => {
     expectInvalidFile(
       "spaceship.csv",
-      "label,account,api_key,api_secret\nDup,a,key-a,secret-a\nDup,b,key-b,secret-b\n",
-      /账号标签重复.*第? ?2|同一文件中账号标签重复/,
+      "label,account,api_key,api_secret\nDup,a,key-a,secret-a\nDup2, A ,key-b,secret-b\n",
+      /同一文件中账号重复/,
     );
     expectInvalidFile(
       "spaceship.csv",
       `label,account,api_key,api_secret\n${"x".repeat(81)},a,key,secret\n`,
-      /账号标签超过 80 字符/,
+      /账号显示名（label）超过 80 字符/,
     );
+    const sameLabelDifferentAccount = validateAccountConfigUpload(directory, [
+      upload(
+        "spaceship.csv",
+        "label,account,api_key,api_secret\nDup,a,key-a,secret-a\nDup,b,key-b,secret-b\n",
+      ),
+    ]);
+    expect(sameLabelDifferentAccount.valid).toBe(true);
     expectInvalidFile(
       "namesilo.csv",
       "account,api_key\nA,key,extra\n",

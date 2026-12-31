@@ -154,6 +154,7 @@ describe("account profile config prefill", () => {
       provider: "spaceship",
       label: "Alpha",
       credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+      profile: { loginName: "dezhe" },
     });
     const beta = createImportedLiveAccount(database, config, {
       provider: "spaceship",
@@ -164,6 +165,7 @@ describe("account profile config prefill", () => {
       provider: "namesilo",
       label: "ns1",
       credentials: { apiKey: "ns-key", apiSecret: "" },
+      profile: { loginName: "ns1@example.com" },
     });
     database.sqlite
       .prepare(
@@ -280,7 +282,7 @@ describe("account profile config prefill", () => {
     writeCsv(
       "spaceship.csv",
       "label,account,email,name,api_key,api_secret\n" +
-        "Alpha,csv-login,csv@example.com,CSV Name,key-a,secret-a\n",
+        "Alpha,legacy-login,csv@example.com,CSV Name,key-a,secret-a\n",
     );
 
     const after = await accountById(account.id);
@@ -301,7 +303,7 @@ describe("account profile config prefill", () => {
   it("stops reading config when disabled, keeps persisted values, and prefills again when enabled", async () => {
     const account = createImportedLiveAccount(database, config, {
       provider: "spaceship",
-      label: "Alpha",
+      label: "dezhe",
       credentials: { apiKey: "key-a", apiSecret: "secret-a" },
     });
     insertDomain(account.id);
@@ -367,6 +369,7 @@ describe("account profile config prefill", () => {
       provider: "spaceship",
       label: "Alpha",
       credentials: { apiKey: "key-a", apiSecret: "secret-a" },
+      profile: { loginName: "dezhe" },
     });
     insertDomain(account.id);
     writeCsv(
@@ -402,6 +405,7 @@ describe("account profile config prefill", () => {
       provider: "namesilo",
       label: "ns2",
       credentials: { apiKey: "ns-key-2", apiSecret: "" },
+      profile: { loginName: "ns2@example.com" },
     });
     writeCsv("namesilo.csv", "account,password,api_key\nns2@example.com,pass,ns-key-2\n");
     const accountCsv = await app.inject({
@@ -419,7 +423,7 @@ describe("account profile config prefill", () => {
   it("degrades safely on missing or invalid config and never prefills mock accounts", async () => {
     const live = createImportedLiveAccount(database, config, {
       provider: "spaceship",
-      label: "Alpha",
+      label: "dezhe",
       credentials: { apiKey: "key-a", apiSecret: "secret-a" },
     });
     const mock = createMockAccount(database, {

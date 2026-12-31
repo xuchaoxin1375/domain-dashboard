@@ -96,11 +96,12 @@ export function updateImportedLiveAccountCredentials(
   return accountSummary(database, accountId);
 }
 
-/** 仅更新资料列（配置行仅资料变化时），保留状态、错误记录、同步时间、标签与凭据。 */
+/** 仅更新资料列或显示名（配置行仅资料/显示名变化时），保留状态、错误记录、同步时间与凭据。 */
 export function updateImportedLiveAccountProfile(
   database: AppDatabase,
   accountId: string,
   profile: Partial<AccountProfile>,
+  label?: string,
 ): AccountSummary {
   const row = getAccountRow(database, accountId);
   if (!row) throw new HttpError(404, "NOT_FOUND", "Account not found.");
@@ -108,10 +109,14 @@ export function updateImportedLiveAccountProfile(
     throw new HttpError(400, "INVALID_ACCOUNT", "Only live accounts can update profile.");
   }
   const values = profileWriteColumns(profile, PROFILE_KEYS, "config");
-  if (Object.keys(values).length > 0) {
+  if (Object.keys(values).length > 0 || (label && label !== row.label)) {
     database.db
       .update(providerAccounts)
-      .set({ ...values, updatedAt: new Date() })
+      .set({
+        ...values,
+        ...(label && label !== row.label ? { label } : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(providerAccounts.id, accountId))
       .run();
   }

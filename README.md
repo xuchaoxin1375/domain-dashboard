@@ -264,6 +264,8 @@ pnpm start
 - [面板主题切换设计（浅色 / 深色 / 跟随系统）](docs/design/theme-switching.md)
 - [面板主题切换（SPEC-0062）](docs/specs/0062-theme-switching.md)
 - [主题切换圆形扩散动画（SPEC-0063）](docs/specs/0063-theme-switch-reveal.md)
+- [账号批量粘贴导入与筛选勾选作用域设计](docs/design/account-batch-paste-import.md)
+- [账号批量粘贴导入、去重覆盖与筛选勾选作用域（SPEC-0064）](docs/specs/0064-account-batch-paste-import.md)
 - [表格列宽自适应与批量操作浮条主题材质设计](docs/design/table-column-fit-bulk-dock.md)
 - [表格列宽自适应与批量操作浮条主题材质（SPEC-0058）](docs/specs/0058-table-column-fit-bulk-dock.md)
 - [表格分页与底部批量条停靠设计](docs/design/table-pagination-bottom-dock.md)

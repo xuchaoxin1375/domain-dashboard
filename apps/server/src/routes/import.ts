@@ -1,5 +1,6 @@
 import {
   ACCOUNT_IMPORT_UPLOAD_LIMITS,
+  ACCOUNT_PASTE_LIMITS,
   accountImportApplyResultSchema,
   accountImportDirectoryUpdateSchema,
   accountImportListSchema,
@@ -13,6 +14,10 @@ import {
   accountImportUploadApplyResultSchema,
   accountImportUploadValidateRequestSchema,
   accountImportUploadValidationSchema,
+  accountPasteApplyRequestSchema,
+  accountPasteApplyResultSchema,
+  accountPasteValidateRequestSchema,
+  accountPasteValidationSchema,
 } from "@domain-dashboard/shared";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import type { FastifyInstance } from "fastify";
@@ -27,6 +32,7 @@ import {
   readImportRow,
 } from "../import/account-directory.js";
 import { buildImportList } from "../import/account-list.js";
+import { applyAccountPaste, validateAccountPaste } from "../import/account-paste.js";
 import { applyAccountConfigUpload, validateAccountConfigUpload } from "../import/account-upload.js";
 import { resetAccountsFromConfig } from "../import/reset.js";
 import { applyParsedImportRow, saveRowAndImport } from "../import/row-save.js";
@@ -159,6 +165,79 @@ export function registerImportRoutes(
           "Account config uploaded and applied",
         );
         return { applied, list };
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
+
+  typed.post(
+    "/accounts/paste/validate",
+    {
+      bodyLimit: ACCOUNT_PASTE_LIMITS.bodyLimitBytes,
+      schema: {
+        tags: ["accounts"],
+        body: accountPasteValidateRequestSchema,
+        response: { 200: accountPasteValidationSchema },
+      },
+    },
+    async (request) => {
+      try {
+        const directory = readAccountsDirectory(database, config.accountsDirectory);
+        const existingAccounts = existingImportAccountsFromRows(
+          listAccountRows(database),
+          config.masterKey,
+        );
+        const result = validateAccountPaste(directory, request.body.table, existingAccounts);
+        request.log.info(
+          {
+            rowCount: result.rows.length,
+            targetCount: result.targets.length,
+            summary: result.summary,
+            valid: result.valid,
+          },
+          "Account paste validated",
+        );
+        return result;
+      } catch (error) {
+        importHttpError(error);
+      }
+    },
+  );
+
+  typed.post(
+    "/accounts/paste/apply",
+    {
+      bodyLimit: ACCOUNT_PASTE_LIMITS.bodyLimitBytes,
+      schema: {
+        tags: ["accounts"],
+        body: accountPasteApplyRequestSchema,
+        response: { 200: accountPasteApplyResultSchema },
+      },
+    },
+    async (request) => {
+      try {
+        const directory = readAccountsDirectory(database, config.accountsDirectory);
+        const result = applyAccountPaste(database, config, directory, request.body, {
+          error: (details, message) => request.log.error(details, message),
+        });
+        request.log.info(
+          {
+            selectedRows: request.body.selectedRows.length,
+            files: result.applied.files.map((item) => ({
+              provider: item.provider,
+              targetFile: item.targetFile,
+              backupFile: item.backupFile,
+              rows: item.rows,
+              created: item.created,
+              updated: item.updated,
+            })),
+            created: result.applied.created,
+            updated: result.applied.updated,
+          },
+          "Account paste applied",
+        );
+        return result;
       } catch (error) {
         importHttpError(error);
       }

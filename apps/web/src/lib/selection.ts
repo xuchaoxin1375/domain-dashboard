@@ -54,6 +54,21 @@ export function removeSelectionIds<T>(
   return next;
 }
 
+/**
+ * 按当前作用域拆分已选集合：inScope 保持 scopeIds 顺序，outside 为作用域外仍保留的已选。
+ * 用于“当前筛选内已选参与本次、筛选外已选不参与”的批量动作与摘要。
+ */
+export function partitionSelection<T>(
+  selected: ReadonlySet<T>,
+  scopeIds: readonly T[],
+): { inScope: T[]; outside: T[] } {
+  const scopeSet = new Set(scopeIds);
+  return {
+    inScope: scopeIds.filter((id) => selected.has(id)),
+    outside: [...selected].filter((id) => !scopeSet.has(id)),
+  };
+}
+
 export interface SelectionSummary {
   total: number;
   inFilter: number;
