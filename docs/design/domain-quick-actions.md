@@ -73,7 +73,7 @@ flowchart LR
 ### 右侧气泡定位与布局
 
 - 气泡宽度 248px；`useAnchoredPopover` 的 `sidePlacement="right"` 分支先尝试触发元素右侧（`left = anchor.right + 12`），右侧空间不足时翻到左侧（`left = anchor.left - 12 - 248`，箭头在右缘指向触发元素）；两侧均不足时回退到垂直下方/上方并用 `--popover-arrow-x` 夹取在视口内。垂直方向居中对齐触发元素并夹取在顶栏下方至视口底部之间，限制 `maxHeight`，内容溢出时仅气泡内容区滚动。
-- 箭头随 `data-placement="right"|"left"|"below"|"above"` 切换方向并指向触发元素中心；气泡只挂共享毛玻璃预设 `.glass-panel` 与箭头 `.glass-panel-arrow`（`styles.css` 集中管理的唯一毛玻璃定义：与批量浮条一致的 `surface` 88% 中性底、`blur(16px) saturate(150%)`、1px 中性细边、单层柔影与顶部高光、无背景图，箭头与面板同材质，不按菜单分档）、8px 圆角，组件不自行写玻璃/模糊；无 `backdrop-filter`/减少透明/高对比由预设类统一回退实色；可读性最终解释权归用户，agent 仅初步检查并记录风险；详见 [二级菜单与锚定浮层毛玻璃材质设计](glass-secondary-popups.md) 与 [SPEC-0061](../specs/0061-secondary-popup-glass.md)。表格页气泡通过 portal 挂载到 `body` 并采用视口 `fixed` 坐标，不被 `.table-scroll` 裁剪；悬浮或滚动重定位走共享 `ANCHORED_POPOVER_REFRESH_EVENT`、滚动/resize/尺寸观察。
+- 箭头随 `data-placement="right"|"left"|"below"|"above"` 切换方向并指向触发元素中心；气泡只挂共享毛玻璃预设 `.glass-panel` 与箭头 `.glass-panel-arrow`（`styles.css` 集中管理的唯一毛玻璃定义：与批量浮条统一的 Glassmorphism 配方（透明底 + 58%→36%→24% 主题表面渐变 + 顶部径向/底部高光 + `blur(16px) saturate(160%)` + 1px 白色亮边 + 双层柔影），箭头与面板同材质，不按菜单分档）、8px 圆角，组件不自行写玻璃/模糊；无 `backdrop-filter`/减少透明/高对比由预设类统一回退实色；可读性最终解释权归用户，agent 仅初步检查并记录风险；详见 [二级菜单与锚定浮层毛玻璃材质设计](glass-secondary-popups.md) 与 [SPEC-0061](../specs/0061-secondary-popup-glass.md)。表格页气泡通过 portal 挂载到 `body` 并采用视口 `fixed` 坐标，不被 `.table-scroll` 裁剪；悬浮或滚动重定位走共享 `ANCHORED_POPOVER_REFRESH_EVENT`、滚动/resize/尺寸观察。
 - 390/320 窄屏下，域名右侧/左侧通常放不下 248px 气泡时自动回退到域名下方（或上方）弹出，五项操作仍为纵向列表且完整位于视口内；卡片头部三图标与页面无横向溢出。
 - 表格操作列：`ACTIONS_COLUMN_WIDTH = 76`；`ResizableColgroup` 尾宽、`tableMinWidth`、`<th>`/`<td>` 内联宽度保持一致；粘性操作列背景不透明并跟随 hover/selected/context-target 状态。卡片头部三图标占用既有宽度，不改变卡片模板列数。
 

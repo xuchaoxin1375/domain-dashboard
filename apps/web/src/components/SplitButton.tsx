@@ -3,10 +3,14 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { Icon, type IconName } from "../lib/icons.js";
+
+type SplitMenuPosition = { top: number; left: number; placement: "top" | "bottom" };
 
 export type SplitButtonMenuItem = {
   id: string;
@@ -45,16 +49,72 @@ export function SplitButton({
   disabled = false,
 }: SplitButtonProps) {
   const [open, setOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<SplitMenuPosition | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const pendingFocusRef = useRef<number | null>(null);
   const menuId = useId();
 
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuPosition(null);
+      return;
+    }
+    function updateMenuPosition() {
+      const toggle = toggleRef.current;
+      const menu = menuRef.current;
+      if (!toggle || !menu) return;
+      const rect = toggle.getBoundingClientRect();
+      const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      const menuWidth = menu.offsetWidth || 244;
+      const menuHeight = menu.offsetHeight || 0;
+      const margin = 8;
+      const left = Math.min(
+        Math.max(rect.right - menuWidth, margin),
+        Math.max(margin, viewportWidth - menuWidth - margin),
+      );
+      let placement = menuPlacement;
+      let top = placement === "top" ? rect.top - 8 - menuHeight : rect.bottom + 6;
+      if (placement === "top" && top < margin) {
+        placement = "bottom";
+        top = rect.bottom + 6;
+      } else if (
+        placement === "bottom" &&
+        top + menuHeight > viewportHeight - margin &&
+        rect.top - 8 - menuHeight >= margin
+      ) {
+        placement = "top";
+        top = rect.top - 8 - menuHeight;
+      }
+      top = Math.min(Math.max(top, margin), Math.max(margin, viewportHeight - menuHeight - margin));
+      setMenuPosition((previous) =>
+        previous &&
+        previous.top === top &&
+        previous.left === left &&
+        previous.placement === placement
+          ? previous
+          : { top, left, placement },
+      );
+    }
+    updateMenuPosition();
+    window.addEventListener("resize", updateMenuPosition);
+    window.addEventListener("scroll", updateMenuPosition, true);
+    return () => {
+      window.removeEventListener("resize", updateMenuPosition);
+      window.removeEventListener("scroll", updateMenuPosition, true);
+    };
+  }, [open, menuPlacement]);
+
   useEffect(() => {
     if (!open) return;
     function handlePointerDown(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!containerRef.current?.contains(target) && !menuRef.current?.contains(target)) {
+        setOpen(false);
+      }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
@@ -63,7 +123,10 @@ export function SplitButton({
       toggleRef.current?.focus();
     }
     function handleFocusIn(event: FocusEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!containerRef.current?.contains(target) && !menuRef.current?.contains(target)) {
+        setOpen(false);
+      }
     }
     document.addEventListener("pointerdown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
@@ -177,39 +240,55 @@ export function SplitButton({
       >
         <Icon name="chevronDown" size={14} />
       </button>
-      {open ? (
-        <div
-          className={`split-btn-menu glass-panel split-btn-menu-${menuPlacement}`}
-          id={menuId}
-          role="menu"
-          aria-label={menuLabel}
-          onKeyDown={handleMenuKeyDown}
-        >
-          {items.map((item, index) => (
-            <button
-              key={item.id}
-              ref={(node) => {
-                itemRefs.current[index] = node;
-              }}
-              className="split-btn-menu-item"
-              type="button"
-              role="menuitem"
-              onClick={() => choose(item)}
+      {open && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              ref={menuRef}
+              className={`split-btn-menu glass-panel split-btn-menu-${menuPosition?.placement ?? menuPlacement}`}
+              id={menuId}
+              role="menu"
+              aria-label={menuLabel}
+              style={
+                menuPosition
+                  ? {
+                      top: menuPosition.top,
+                      left: menuPosition.left,
+                      right: "auto",
+                      bottom: "auto",
+                    }
+                  : { top: 0, left: 0, right: "auto", bottom: "auto", visibility: "hidden" }
+              }
+              onKeyDown={handleMenuKeyDown}
             >
-              {item.icon ? <Icon name={item.icon} size={15} /> : null}
-              <span className="split-btn-menu-copy">
-                <span className="split-btn-menu-label">
-                  {item.label}
-                  {item.badge ? <span className="split-btn-menu-badge">{item.badge}</span> : null}
-                </span>
-                {item.description ? (
-                  <span className="split-btn-menu-desc">{item.description}</span>
-                ) : null}
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+              {items.map((item, index) => (
+                <button
+                  key={item.id}
+                  ref={(node) => {
+                    itemRefs.current[index] = node;
+                  }}
+                  className="split-btn-menu-item"
+                  type="button"
+                  role="menuitem"
+                  onClick={() => choose(item)}
+                >
+                  {item.icon ? <Icon name={item.icon} size={15} /> : null}
+                  <span className="split-btn-menu-copy">
+                    <span className="split-btn-menu-label">
+                      {item.label}
+                      {item.badge ? (
+                        <span className="split-btn-menu-badge">{item.badge}</span>
+                      ) : null}
+                    </span>
+                    {item.description ? (
+                      <span className="split-btn-menu-desc">{item.description}</span>
+                    ) : null}
+                  </span>
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

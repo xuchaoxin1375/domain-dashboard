@@ -112,7 +112,7 @@
 | [SPEC-0058](0058-table-column-fit-bulk-dock.md) | 表格列宽自适应与批量操作浮条主题材质 | Implemented（待用户验收） | 2026-12-29 | [设计说明](../design/table-column-fit-bulk-dock.md) |
 | [SPEC-0059](0059-table-selection-persistence.md) | 表格批量勾选在当前标签页持久化 | Implemented（已验收） | 2026-12-30 | [设计说明](../design/table-selection-persistence.md) |
 | [SPEC-0060](0060-mobile-bulk-action-dock.md) | 手机端批量操作浮条紧凑化与按需动作菜单 | Implemented（已验收） | 2026-12-30 | [设计说明](../design/mobile-bulk-action-dock.md) |
-| [SPEC-0061](0061-secondary-popup-glass.md) | 二级菜单与锚定浮层毛玻璃材质 | Implemented（已验收：全部玻璃表面统一由 96% 调低为唯一定义 88%） | 2026-12-30 | [设计说明](../design/glass-secondary-popups.md) |
+| [SPEC-0061](0061-secondary-popup-glass.md) | 二级菜单与锚定浮层毛玻璃材质 | Implemented（已验收：2027-01-01 按用户选择改为 Glassmorphism 共享预设、修复嵌套菜单模糊并通过验收） | 2026-12-30 | [设计说明](../design/glass-secondary-popups.md) |
 | [SPEC-0062](0062-theme-switching.md) | 面板主题切换（浅色 / 深色 / 跟随系统） | Implemented（已验收） | 2026-12-30 | [设计说明](../design/theme-switching.md) |
 | [SPEC-0063](0063-theme-switch-reveal.md) | 主题切换圆形扩散动画 | Implemented（已验收，扩散 800ms） | 2026-12-30 | [设计说明](../design/theme-switching.md) |
 | [SPEC-0064](0064-account-batch-paste-import.md) | 账号批量粘贴导入（直接 Excel 网格、撤销/重做）、去重覆盖与筛选勾选作用域 | Implemented（已验收） | 2026-12-31 | [设计说明](../design/account-batch-paste-import.md) |

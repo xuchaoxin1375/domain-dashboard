@@ -1,8 +1,91 @@
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../../lib/icons.js";
 
-export function FilterHelpPopover({ onClose }: { onClose: () => void }) {
-  return (
-    <div className="filter-help-pop" role="dialog" aria-label="操作说明">
+type HelpPopoverPosition = { top: number; left: number; width: number };
+
+export function FilterHelpPopover({
+  onClose,
+  portal = false,
+  anchorRef,
+}: {
+  onClose: () => void;
+  portal?: boolean;
+  anchorRef?: RefObject<HTMLElement | null>;
+}) {
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<HelpPopoverPosition | null>(null);
+
+  useLayoutEffect(() => {
+    if (!portal) return;
+    function updatePosition() {
+      const anchor = anchorRef?.current;
+      const popover = popoverRef.current;
+      if (!anchor || !popover) return;
+      const rect = anchor.getBoundingClientRect();
+      const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      const width = Math.min(260, viewportWidth - 16);
+      const popoverHeight = popover.offsetHeight || 0;
+      const margin = 8;
+      const left = Math.min(
+        Math.max(rect.right - width, margin),
+        Math.max(margin, viewportWidth - width - margin),
+      );
+      let top = rect.bottom + 4;
+      if (top + popoverHeight > viewportHeight - margin && rect.top - 6 - popoverHeight >= margin) {
+        top = rect.top - 6 - popoverHeight;
+      }
+      top = Math.min(
+        Math.max(top, margin),
+        Math.max(margin, viewportHeight - popoverHeight - margin),
+      );
+      setPosition((previous) =>
+        previous && previous.top === top && previous.left === left && previous.width === width
+          ? previous
+          : { top, left, width },
+      );
+    }
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [portal, anchorRef]);
+
+  const popover = (
+    <div
+      ref={popoverRef}
+      className="filter-help-pop glass-panel"
+      role="dialog"
+      aria-label="操作说明"
+      style={
+        portal
+          ? position
+            ? {
+                position: "fixed",
+                top: position.top,
+                left: position.left,
+                right: "auto",
+                bottom: "auto",
+                width: position.width,
+                maxWidth: "none",
+                zIndex: 100,
+              }
+            : {
+                position: "fixed",
+                top: 0,
+                left: 0,
+                right: "auto",
+                bottom: "auto",
+                visibility: "hidden",
+                zIndex: 100,
+              }
+          : undefined
+      }
+    >
       <div className="filter-help-head">
         <strong>操作说明</strong>
         <button
@@ -26,4 +109,5 @@ export function FilterHelpPopover({ onClose }: { onClose: () => void }) {
       <p>「原序」保留字段默认顺序；名称与计数排序再次点击可反转方向。</p>
     </div>
   );
+  return portal && typeof document !== "undefined" ? createPortal(popover, document.body) : popover;
 }

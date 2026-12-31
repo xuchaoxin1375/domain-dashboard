@@ -227,6 +227,7 @@ export function FilterGroupTabsPanel({
         exportButtonRef={exportButtonRef}
         exportMenu={
           <FilterExportMenu
+            portal={false}
             resultCount={resultCount}
             entityNoun={entityNoun}
             countsDisabled={countsDisabled}

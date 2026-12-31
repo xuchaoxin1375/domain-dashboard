@@ -331,7 +331,13 @@ export function FilterOptionList({
         countsAvailable={countsAvailable}
         helpOpen={helpOpen}
         helpButtonRef={helpButtonRef}
-        helpContent={<FilterHelpPopover onClose={() => onCloseHelp?.()} />}
+        helpContent={
+          <FilterHelpPopover
+            portal={!narrow}
+            anchorRef={helpButtonRef}
+            onClose={() => onCloseHelp?.()}
+          />
+        }
         onSelectAll={handleSelectAll}
         onInvert={handleInvert}
         onDuplicates={() => handleCountSelection("duplicates")}

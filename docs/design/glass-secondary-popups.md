@@ -1,95 +1,101 @@
 # 二级菜单与锚定浮层毛玻璃材质设计
 
-- 状态：Implemented（2026-12-30 用户验收通过；全部玻璃表面统一由 96% 调低为唯一 88% 毛玻璃定义）
-- 日期：2026-12-30
+- 状态：Implemented（2026-12-30 经典毛玻璃验收通过；2027-01-01 按用户选择改为唯一 Glassmorphism 玻璃拟态共享预设并修复嵌套菜单模糊，2027-01-01 用户验收通过）
+- 日期：2026-12-30（2026-12-31 尝试 50% 中性档；2027-01-01 Glassmorphism 调整）
 - 关联：[SPEC-0061](../specs/0061-secondary-popup-glass.md)、[表格列宽自适应与批量操作浮条主题材质设计](table-column-fit-bulk-dock.md)、[锚定气泡面板与可复用三段式设计](anchored-popover-panels.md)、[前端表格设计与开发规范](frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)
 
 ## 背景与问题
 
-- 批量操作浮条已在 SPEC-0058 中复用参考稿经典四层毛玻璃（当时为 `surface` 35% 中性半透明底 + `blur(16px) saturate(150%)` + 1px 中性细边 + 单层柔影与顶部内高光），同页二级菜单与锚定浮层仍使用不透明 `--c-surface` 与 `--elev-2`/`--elev-3` 阴影，视觉语言割裂。
-- 这些浮层包括批量操作菜单、选择范围菜单、行右键菜单、行快捷操作气泡、拆分按钮菜单、工具栏“更多操作”气泡、显示选项/条件筛选/列头筛选气泡及顶栏管理员菜单；它们与浮条同属浮在页面内容之上的短时功能层。
-- 首轮扩展把二级菜单/锚定浮层设为 `surface` 50% 中性表面并已验收（提交 `8a3b86a`）；用户使用“导出已选 XLSX”菜单后反馈透明度太高影响可读性，并要求毛玻璃规范统一管理、使用预设基础样式，不允许不同二级菜单各自设计模糊样式。
-- 随后用户依次反馈：85% 时不同面板观感不一致、“导出已选 XLSX”菜单仍太透明，要求简化为**一个毛玻璃定义**；中间版本曾统一为 96% 面板但保留 35% 浮条独立档位，用户指出“和批量操作的浮条背景采用一致的样式如何?”、“依然没有统一”，并明确：**可读性最终解释权归用户，skills 和 agent 只是初步判断，否则反复调整保守值浪费时间**。
-- 最终按用户要求取消所有分档：批量浮条、全部非模态二级菜单/锚定浮层及其箭头共用**唯一一个**毛玻璃定义。唯一表面统一为 **96% 中性 `surface`**（SPEC-0058 的 35% 浮条档位随之被统一替换，不再是独立档位）并已验收通过；随后用户提出“可以再透明一些，然后再修补到 skills 中”，选定统一调低为 **88% 中性 `surface`**，仍保持唯一预设、不重新分档；agent/skills 只做初步测量与风险记录，最终以用户验收为准。
+- 批量操作浮条已在 SPEC-0058 中复用参考稿经典四层毛玻璃；随后二级菜单与锚定浮层扩展为共享预设，并经多轮反馈收口为全站唯一毛玻璃定义（35% → 50% → 85% → 96% → 88% 统一档），禁止不同二级菜单各自设计模糊样式。
+- 2026-12-31 用户反馈 88% 版本“接近实色”，按 `frontend-design/references/glass-materials.md` 的统一预设整体调整规则先调到 50% 中性 `surface` + `blur(24px) saturate(180%)`。
+- 随后用户以域名列表页为例反馈部分二级菜单透明度与批量浮条明显不一致，希望参考 skill 原型的毛玻璃方案，并明确当前方案仍接近实色。实测定位到：
+  - **确定性缺陷**：批量条内“导出已选 XLSX”拆分菜单嵌在 `.bulk-bar`（自身带 `backdrop-filter`）内部，形成玻璃套玻璃；Chromium 下嵌套 `backdrop-filter` 无法对页面内容取样，菜单模糊失效，背后日期与 `OpenProvider` 文字清晰透出。
+  - **既有实色边界**：列头筛选内的导出子菜单与操作说明气泡未挂玻璃预设，与浮条外观割裂。
+  - **中性白底物理限制**：白/浅灰页面上的中性白玻璃即使降低 alpha 仍显得接近实色。
+- 用户要求移除 skill 中“第一个原型”`glass-material-menu-compare`（88% 白色经典毛玻璃，不符合），并在 skill 保留的 `blur-material-showcase` 中选定 **Glassmorphism 玻璃拟态**默认方案作为统一材质；skill 仓库已同步移除旧原型并推送（`70e409a`）。
 
 ## 目标与用户结果
 
-- **唯一毛玻璃定义（全部玻璃表面一致）**：批量浮条、全部非模态二级菜单/锚定浮层及其箭头共用同一个毛玻璃定义——`--glass-bg` 88% 中性表面 + `blur(16px) saturate(150%)` + 1px 中性细边 + 单层柔影与 `inset 0 1px 0 rgba(255,255,255,0.3)` 顶部高光，`background-image: none`，不掺主题色或灰色 tint、不加颗粒/渐变/伪元素；`--glass-panel-bg` 面板专用令牌与 35% 浮条档位均已移除，不按浮条/菜单/入口或区域分档。
-- **共享预设统一管理**：在 `apps/web/src/styles.css` 集中定义毛玻璃预设基础样式与 `:root --glass-*` 令牌，组件只挂预设类，不再在菜单/浮条类中自行声明玻璃背景/边框/阴影/`backdrop-filter`：
-  - `.glass-panel` / `.glass-panel-arrow` / `.glass-dock`：在同一条材质规则中共用 `background: var(--glass-bg)` 与 `backdrop-filter: var(--glass-backdrop)`；`.glass-panel, .glass-dock` 追加四边 1px `var(--glass-border)` 与 `box-shadow: var(--glass-shadow)`，`.glass-panel-arrow` 仅声明上/左边 1px `var(--glass-border)` 形成箭头描边，不定义另一套底色或模糊。
-- **可读性最终以用户验收为准**：当前 88% 高不透明中性表面下背景表格行/徽标有轻微透出；agent/skills 只做初步对比度测量、真实承载面截图与风险提示并记录，不反复用保守值覆盖用户选择；如用户后续要求调整档位，按用户决定执行并记录。
-- 全仓不再出现预设外的 `backdrop-filter` 模糊声明：移除 `.dev-panel` 调试面板的游离 `blur(8px)`（保持其 97% 实底外观，不影响任何业务页面）；后续新增玻璃表面必须先复用现有唯一定义，确需调整预设时在共享层统一登记令牌、预设类、文档与三组回退。
-- 无 `backdrop-filter`、`prefers-reduced-transparency: reduce` 或 `prefers-contrast: more` 时，由预设类统一回退不透明主题实色并移除模糊/背景图；高对比下加强边框。
-- 不改变任何浮层的定位、翻转、夹取、层级、关闭与焦点行为，也不改变动作集合、禁用原因或选择语义；模态弹窗、抽屉、底部抽屉、嵌套菜单与 Toast 保持实色。
+- **唯一玻璃拟态定义（全部玻璃表面一致）**：批量浮条、全部非模态二级菜单/锚定浮层及箭头共用同一共享预设，参照 `frontend-design` 的 `blur-material-showcase` 原型 Glassmorphism 默认参数：
+  - 透明底色 + 58%→36%→24% 主题 `surface` 渐变填充（`--glass-bg-gradient`）；
+  - 顶部径向高光 `radial-gradient(70% 50% at 12% 0%, rgba(255,255,255,0.55) 0%, transparent 70%)` 与底部白色高光 `linear-gradient(180deg, transparent 62%, rgba(255,255,255,0.224) 100%)`（`--glass-highlight`）；
+  - `-webkit-backdrop-filter` / `backdrop-filter: blur(16px) saturate(160%)`；
+  - 1px 白色亮边 `rgba(255,255,255,0.533)`（箭头仅上/左边框）；
+  - 双层柔影 `0 26px 52px -24px rgba(5,10,20,0.55), 0 3px 10px rgba(5,10,20,0.18)`；
+  - 无颗粒、无主题色 tint；深色主题使用同一预设从深色 `--c-surface` 派生渐变，并降低白色高光/亮边、提高黑色阴影；文字继续使用主题 `--c-text`/`--c-text-2`/`--c-text-3` 令牌。
+- **共享预设统一管理**：`apps/web/src/styles.css` 集中定义 `:root --glass-*` 令牌与 `.glass-panel, .glass-panel-arrow, .glass-dock` 预设；组件只挂预设类，不在业务菜单/浮条类中声明玻璃背景、边框、阴影或 `backdrop-filter`。
+- **嵌套玻璃模糊失效修复**：`SplitButton` 菜单改为 portal 到 `document.body` 并以视口 `fixed` 坐标锚定/夹取/上下翻转（保留键盘、Esc 回焦、点外与失焦关闭）；`FilterExportMenu` 与 `FilterHelpPopover` 桌面端同样 portal 到 `document.body` 挂 `.glass-panel` 并按触发按钮固定定位（窄屏仍在 `FilterBottomSheet` 内保持原位），所有非箭头玻璃表面不再位于带 `backdrop-filter` 的祖先内。
+- **统一回退**：无 `backdrop-filter`、`prefers-reduced-transparency: reduce` 或 `prefers-contrast: more` 时，由共享预设类统一回退不透明 `--glass-solid-bg`、`background-image: none`、移除模糊，边框切回中性 `--glass-solid-border`（高对比使用 `--c-text-2`），保留实色阴影。
+- **可读性最终以用户验收为准**：Glassmorphism 属带渐变/高光的玻璃拟态，skill 提示不适用于密集数据；本面板文字密集区由用户明确选择该方案。agent 仅做初步对比度（按渐变最低 24% 白色填充叠载体估算：摘要/副文案最差 7.43:1、主标签 14.87:1）与真实截图检查并提示风险一次，不反复用保守值覆盖用户决定。
+- 不改变任何浮层的定位、翻转、夹取、层级、关闭与焦点语义，也不改变动作集合、禁用原因或选择语义；模态弹窗、抽屉、底部抽屉与 Toast 保持实色。
 
 ## 参考实现与复用清单
 
 | 项 | 内容 |
 | --- | --- |
-| 参考实现 | [`styles.css`](../../apps/web/src/styles.css) 中已验证的 `.bulk-bar` 经典四层毛玻璃（SPEC-0058/0059/0060）；[`AnchoredPopover.tsx`](../../apps/web/src/components/AnchoredPopover.tsx) 与 [`useAnchoredPopover.ts`](../../apps/web/src/components/useAnchoredPopover.ts) 共享外壳 |
-| 复用原语 | `:root` 的 `--glass-bg`/`--glass-solid-bg`/`--glass-border`/`--glass-solid-border`/`--glass-shadow`/`--glass-solid-shadow`/`--glass-backdrop`；`.popover-panel`/`.popover-arrow`、`.row-context-menu`、`.split-btn-menu`、`.row-menu-panel`、`.bulk-bar` 的定位/尺寸/圆角/动画/文字与交互令牌；语义令牌 `--c-surface`、`--c-text`、`--c-text-2`、`--c-text-3`；既有浮层定位、动画、焦点与关闭逻辑不变 |
-| 新增共享层 | `styles.css` 的共享预设基础样式 `.glass-panel`/`.glass-panel-arrow`/`.glass-dock` 统一引用同一 `--glass-bg` 与模糊规则；三组回退只针对预设类；去除 `--dock-bg`/`--dock-border`/`--dock-shadow`/`--dock-solid-*`/`--dock-backdrop` 与 `--glass-panel-bg` 等分档令牌（保留 `--dock-ink`/`--dock-muted`/`--dock-hover` 文字与交互令牌）；组件 JSX 仅增加预设类名，不新增组件、不新增私有菜单/表格样式 |
-| 与参考实现的差异 | 全部玻璃表面（含原 35% 浮条）统一为同一 `surface` 88% 中性毛玻璃定义，不再使用 35%/50%/85%/96% 等分档；`.popover-panel`/`.popover-arrow`/`.row-context-menu`/`.split-btn-menu`/`.row-menu-panel`/`.bulk-bar` 只负责布局等非材质样式；模态弹窗、抽屉、底部抽屉、面板内嵌套菜单与 Toast 保持原实色与令牌 |
+| 参考实现 | skill `frontend-design` 的 `blur-material-showcase` 原型 Glassmorphism 默认参数（blur 16px / saturate 160% / fill 58% / edge 80 / tint #ffffff）；[`styles.css`](../../apps/web/src/styles.css) 共享预设；[`AnchoredPopover.tsx`](../../apps/web/src/components/AnchoredPopover.tsx)、[`SplitButton.tsx`](../../apps/web/src/components/SplitButton.tsx)、[`FilterExportMenu.tsx`](../../apps/web/src/components/table/FilterExportMenu.tsx)、[`FilterHelpPopover.tsx`](../../apps/web/src/components/table/FilterHelpPopover.tsx) |
+| 复用原语 | `:root` 的 `--glass-bg`、`--glass-bg-gradient`、`--glass-highlight`、`--glass-solid-bg`、`--glass-border`/`--glass-solid-border`、`--glass-shadow`/`--glass-solid-shadow`、`--glass-backdrop`；共享预设 `.glass-panel`/`.glass-panel-arrow`/`.glass-dock`；语义令牌 `--c-surface`、`--c-text`、`--c-text-2`、`--c-text-3`；既有浮层定位、动画、焦点与关闭逻辑不变 |
+| 新增共享层 | `styles.css` 的共享预设基础样式完全接管玻璃材质；`SplitButton` 改为 portal 到 `body` 并使用固定定位/滚动重算，`FilterExportMenu`/`FilterHelpPopover` 增加可选 `portal`/`anchorRef` props；不新增业务组件 |
+| 与参考实现的差异 | 配色由 `--c-surface`/主题令牌派生（浅色白渐变、深色深灰渐变 + 低白色高光/亮边），不掺主题色或灰色 tint；保留 1px 白色亮边 + 双层柔影，无颗粒；组件布局类只负责定位/尺寸/圆角/动画/文字与交互样式 |
 
 ## 材质、令牌与预设
 
-- `:root` 共享令牌（所有玻璃表面共用，集中管理）：
-  - `--glass-bg: color-mix(in srgb, var(--c-surface) 88%, transparent)`（唯一毛玻璃表面，批量浮条与二级菜单/浮层/箭头共用）
-  - `--glass-solid-bg: var(--c-surface)`；`--glass-border`/`--glass-solid-border: color-mix(in srgb, var(--c-text) 14%, transparent)`
-  - `--glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.3)`；`--glass-solid-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.3)`
-  - `--glass-backdrop: blur(16px) saturate(150%)`
-- 预设基础样式（唯一定义玻璃表面的位置）：
-  - `.glass-panel, .glass-panel-arrow, .glass-dock`（同一定义）：共用 `background: var(--glass-bg)` 与 `backdrop-filter: var(--glass-backdrop)`（含 `-webkit-` 前缀）。
-  - `.glass-panel, .glass-dock`：追加四边 1px `var(--glass-border)` 与 `box-shadow: var(--glass-shadow)`。
-  - `.glass-panel-arrow`：仅声明上/左边 1px `var(--glass-border)` 形成箭头描边，底色与模糊来自同一定义。
+- `:root` 共享令牌（浅色；深色在 `:root[data-theme="dark"]` 成对覆盖 `--glass-highlight`/`--glass-border`/`--glass-shadow`）：
+  - `--glass-bg: color-mix(in srgb, var(--c-surface) 58%, transparent)`
+  - `--glass-bg-gradient: linear-gradient(150deg, color-mix(in srgb, var(--c-surface) 58%, transparent) 0%, color-mix(in srgb, var(--c-surface) 36%, transparent) 52%, color-mix(in srgb, var(--c-surface) 24%, transparent) 100%)`
+  - `--glass-highlight: radial-gradient(70% 50% at 12% 0%, rgba(255, 255, 255, 0.55) 0%, transparent 70%), linear-gradient(180deg, transparent 62%, rgba(255, 255, 255, 0.224) 100%)`（深色 0.2 / 0.09）
+  - `--glass-border: rgba(255, 255, 255, 0.533)`（深色 `rgba(255, 255, 255, 0.18)`）；`--glass-solid-border: color-mix(in srgb, var(--c-text) 14%, transparent)`
+  - `--glass-shadow: 0 26px 52px -24px rgba(5, 10, 20, 0.55), 0 3px 10px rgba(5, 10, 20, 0.18)`（深色改为黑 0.7 / 0.35）；`--glass-solid-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.3)`
+  - `--glass-backdrop: blur(16px) saturate(160%)`
+- 预设基础样式（唯一材质声明位置）：
+  - `.glass-panel, .glass-panel-arrow, .glass-dock`：`background-color: transparent; background-image: var(--glass-highlight), var(--glass-bg-gradient);` 与共享 `-webkit-backdrop-filter`/`backdrop-filter`。
+  - `.glass-panel, .glass-dock`：追加 `border: 1px solid var(--glass-border)` 与 `box-shadow: var(--glass-shadow)`。
+  - `.glass-panel-arrow`：仅声明上/左边框方向，底色、模糊与描边颜色来自同一定义。
 - 组件挂载（只组合预设，不自写材质）：
-  - `AnchoredPopover` 面板固定挂 `popover-panel glass-panel`，箭头挂 `popover-arrow glass-panel-arrow`；覆盖批量操作菜单、选择范围菜单、行快捷操作气泡、`ActionLimitButton` 原因气泡、工具栏“更多操作”气泡、显示选项、条件筛选、列头筛选与异常/空态提示气泡等。
-  - `RowContextMenu` 挂 `row-context-menu glass-panel`（行右键菜单）；`SplitButton` 挂 `split-btn-menu glass-panel`（拆分导出/操作菜单）；`AppShell` 顶栏管理员菜单挂 `row-menu-panel glass-panel`。
+  - `AnchoredPopover` 面板 `popover-panel glass-panel`、箭头 `popover-arrow glass-panel-arrow`；覆盖批量操作菜单、选择范围菜单、行快捷操作气泡、`ActionLimitButton` 原因气泡、工具栏“更多操作”气泡、显示选项、条件筛选、列头筛选等。
+  - `RowContextMenu` 挂 `row-context-menu glass-panel`（`createPortal` 到 `body`）；`SplitButton` 挂 `split-btn-menu glass-panel` 并经 `createPortal` 到 `body`、固定定位；`AppShell` 顶栏管理员菜单挂 `row-menu-panel glass-panel`。
   - `BulkActionBar` 的 `.bulk-bar` 挂 `bulk-bar glass-dock`。
-  - `.popover-panel`、`.popover-arrow`、`.row-context-menu`、`.split-btn-menu`、`.row-menu-panel`、`.bulk-bar` 布局类只保留定位、宽高、内边距、圆角、动画、文字与交互样式，不再出现背景/边框/阴影/`backdrop-filter` 的玻璃声明。
+  - `FilterExportMenu` / `FilterHelpPopover` 挂 `filter-export-menu glass-panel` / `filter-help-pop glass-panel`；桌面端 `portal` 到 `body` 避免继承 `.popover-panel.glass-panel` 的嵌套背景根，窄屏（`FilterBottomSheet` 内）保留原位。
+  - `.popover-panel`、`.popover-arrow`、`.row-context-menu`、`.split-btn-menu`、`.row-menu-panel`、`.bulk-bar` 布局类只保留定位/宽高/内边距/圆角/动画/文字与交互样式，不再出现玻璃背景/边框/阴影/`backdrop-filter` 声明。
 - 可读性与用户验收规则：
-  - 毛玻璃是表现层手段，不是目标；所有玻璃表面统一共用同一 88% 中性表面，不按浮条/菜单/入口或区域分档；用户验收后提出再透明一些/更实一些时，在唯一共享预设上整体调整全部表面同一 alpha，不恢复分档。
-  - **可读性最终解释权归用户**：agent/skills 仅做初步对比度测量与真实截图检查，并将背景文字/徽标透出等风险提示一次、记录在验证证据中；用户确认的统一预设或档位不因 agent 保守判断反复修改，最终以用户验收为准。
-  - 中性底不掺 `--c-primary`/`--c-primary-soft`/`--c-accent` 或灰色 tint；边框/阴影全部中性；不添加渐变、颗粒、伪元素、多层阴影或彩色内阴影；文字颜色、悬停/聚焦/禁用态与选择态令牌不变。
-- 统一回退：
-  - `@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))`、`@media (prefers-reduced-transparency: reduce)` 与 `@media (prefers-contrast: more)` 统一切换 `.glass-panel`/`.glass-dock` 为不透明 `--glass-solid-bg`、移除背景图与模糊、使用实色边框与阴影；`.glass-panel-arrow` 同步回退实色底与边框；高对比下边框改为 `--c-text-2`。
-  - 回退规则只列预设类，不再逐一枚举业务菜单类；新增预设必须同步三组回退。
+  - 可读性的最终解释权与验收决定归用户；agent/skills 仅做初步对比度测量、真实截图检查与风险提示并记录一次。
+  - 文字颜色、悬停/聚焦/禁用态与选择态令牌不变；不靠整体 `opacity` 压低禁用项。
+  - Glassmorphism 高光为背景层（位于内容下方），不遮挡文字；不使用颗粒。
+- 统一回退：三组规则仅针对预设类，切换 `.glass-panel`/`.glass-dock` 为不透明 `--glass-solid-bg`、`background-image: none`、移除模糊、实色边框与 `--glass-solid-shadow`；`.glass-panel-arrow` 同步移除背景图并回退实色底/边框；高对比下边框改为 `--c-text-2`。
 
 ## 回退与边界
 
-- 预设外 `backdrop-filter` 清零：`styles.css` 中仅 `.glass-panel, .glass-panel-arrow, .glass-dock` 与三组回退（`none`）出现 `backdrop-filter`；`.dev-panel` 删除无主题依据的 `blur(8px)`，保持 97% 实底与虚线边框。Tailwind 生成的 `.backdrop-filter` 工具类未在 DOM 使用，验收脚本审计预设外应用声明并核对 DOM 使用数为 0。
-- 不纳入本次扩展：模态 `Dialog`（含状态判断标准、批量变更名称服务器、账号配置等）、`DomainDrawer`、`CardDetailPanel` 等抽屉、`FilterBottomSheet`/`.filter-sheet` 底部抽屉、`FilterExportMenu`/`FilterHelpPopover` 等面板内嵌套菜单、Toast。嵌套菜单保持不透明表面，避免玻璃套玻璃造成可读性下降与额外背景采样成本。
-- 行为不变量：浮层定位/翻转/水平夹取、portal、层次（抽屉避让）、`role`/可访问名称、点外/Esc/失焦/回焦、禁用项可聚焦与原因、跨断点关闭、390 紧凑菜单在浮条上方展开、清除选择/弹窗交接等均保持不变；本轮仅改共享样式、预设类接线与对应测试类名断言，不修改组件逻辑。
+- 预设外 `backdrop-filter` 清零：`styles.css` 中仅共享预设类与三组回退（`none`）出现 `backdrop-filter`；`.dev-panel` 无模糊；DOM 不使用 Tailwind backdrop 工具类。
+- 不改变模态 `Dialog`（状态判断标准、批量变更名称服务器、账号配置等）、`DomainDrawer`、`CardDetailPanel` 抽屉、`FilterBottomSheet`/`.filter-sheet` 底部抽屉与 Toast 的实色表面与令牌；这些区域不属于非模态玻璃功能层。
+- 行为不变量：浮层定位/翻转/水平夹取/视口夹取、portal、层次、`role`/可访问名称、点外/Esc/失焦/回焦、禁用项可聚焦与原因、跨断点关闭、390 紧凑菜单在浮条上方展开、清除选择/弹窗交接等保持不变；`SplitButton` 与筛选内层菜单改为 portal 后仍保留原有键盘、焦点与关闭行为。
 
 ## 机制图
 
 ```mermaid
 flowchart TD
   A["打开批量浮条/二级菜单/锚定浮层"] --> B["组件只挂共享预设类：glass-panel / glass-panel-arrow / glass-dock"]
-  B --> C["读取 :root 唯一 --glass-bg（88% 中性表面）与共享配方令牌"]
+  B --> C["读取 :root 共享 --glass-*（Glassmorphism 透明底 + 58%/36%/24% 主题表面渐变 + 高光/亮边/双层柔影）"]
   C --> D{"支持 backdrop-filter 且未启用减少透明或增强对比？"}
-  D -->|"是"| E["预设统一输出同一毛玻璃：中性 88% 表面 + blur(16px) saturate(150%) + 1px 中性边 + 柔影与顶部高光"]
-  D -->|"否"| F["预设统一回退不透明 surface：无模糊与背景图，保留边框/阴影，高对比加强边框"]
-  E --> G["验证预设外无模糊声明、浮层几何与回退，并记录初步对比度/截图"]
+  D -->|"是"| E["预设统一输出同一玻璃拟态：渐变 + 顶部/底部高光 + blur(16px) saturate(160%) + 1px 亮边 + 双层柔影"]
+  D -->|"否"| F["预设统一回退不透明 surface：无背景图与模糊，保留实色边框/阴影，高对比加强边框"]
+  E --> G["验证无嵌套 backdrop-filter 祖先、几何与回退，并记录初步对比度/截图"]
   F --> G
-  G --> H{"用户验收判断可读性与统一样式"}
-  H -->|"需调整"| I["按用户指定档位/定义调整（含统一整体微调）并记录，不反复以保守值覆盖"]
+  G --> H{"用户验收判断可读性与视觉效果"}
+  H -->|"需调整"| I["按用户指定方向在唯一共享预设整体调整并记录"]
   H -->|"通过"| J["完成"]
   I --> J
 ```
 
 ## 验证计划与结果
 
-- 自动化：`pnpm check`（typecheck、Biome、shared/server/desktop/web/ops/windows/electron 测试）与 `pnpm build`（含首屏预算检查）最终均退出码 0；Biome 466 文件 0 error、283 既有 warning、2 infos。最终 Web 构建 `assets/index-DDtqnEya.css` 与 `assets/index-Ckru4OGg.js`（373.95 kB minified / 114.98 kB gzip，预算通过）。
-- 实际入口 `http://127.0.0.1:8765/`：完整 `pnpm build` 后因 `buildChanged=true`，按原模式 `mode=lan`/`bindHost=0.0.0.0`/`port=8765`/`authMode=password` 停止并用隐藏窗口启动器重启（PID 17792，`MainWindowHandle=0`），独立调用复核 `running=true`/`status=ok`/`database=ok`/`buildChanged=false`，加载最终构建 `my9newev-u2zvqarr`（CSS `assets/index-DDtqnEya.css`、JS `assets/index-Ckru4OGg.js`），健康接口 200。
-- 预设与统一样式实测：1280/390 实际入口覆盖二级菜单、锚定浮层与箭头、浮条、账户页、模态/底部抽屉/嵌套菜单边界；所有玻璃表面（批量浮条、二级菜单/浮层及箭头）统一为 `color(srgb 1 1 1 / 0.88)`、通道差 0、`blur(16px) saturate(150%)`、1px 中性边、柔影与顶部高光、无背景图；预设层仅一条材质规则 `.glass-panel, .glass-panel-arrow, .glass-dock`，无任何分档；`.dev-panel` 无模糊；DOM 无 Tailwind backdrop 工具类；预设外无非 none `backdrop-filter` 声明；三组回退仅覆盖预设类且模拟减少透明/高对比实测回退实色。
-- 初步可读性测量与用户验收：`contrast-single88.out`/`contrast.json` 记录面板与浮条同为 `color(srgb 1 1 1 / 0.88)`，选择范围摘要/副文案对 `primary-soft` 复合承载面最差 8.11:1、标签 16.24:1；已实际查看最终 `export-selected-split-menu-1280.png`、`toolbar-more-panel-1280.png` 与 `bulk-bar-1280.png`，更多操作、导出菜单与批量浮条观感一致、菜单文字清晰且背景文字仅轻微透出、不重叠干扰；风险已提示一次，2026-12-30 用户验收通过。
-- 验证证据与截图（仓库外 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-popup-glass-evidence-88/`）：`verify_popup_glass.py` 162 项检查 0 失败（`verify-popup-single88.log`、`results.json`）、`verify_extra.py` 3 项 0 失败（`extra_results.json`）、`contrast-single88.out`/`contrast.json`、`pnpm-check-preset8.log`、`pnpm-build-preset5.log` 与全部截图；浏览器控制台错误 0、页面异常 0、≥400 响应 0；服务端 `data/server-live-20261230-popup-glass.out.log` 中重启后 PID 17792 日志无 error/4xx/5xx 与 API 错误，err 日志仅 ops 启动提示。上一轮 96% 证据保留在 `dd-popup-glass-evidence/`。
+- 自动化：`pnpm check`（typecheck、Biome、shared/server/desktop/web/ops/windows/electron 测试）与 `pnpm build`（含首屏预算检查）均退出码 0；最终 Biome 487 文件 0 error、300 既有 warning、2 infos。最终 Web 构建 CSS `assets/index-C6ZB48Ng.css`、JS `assets/index-BjNf-_hJ.js`（395.37 kB minified / 121.88 kB gzip，预算通过）。
+- 实际入口 `http://127.0.0.1:8765/`：完整 `pnpm build` 后因 `buildChanged=true`，按原模式 `mode=lan`/`bindHost=0.0.0.0`/`port=8765`/`authMode=password` 停止旧实例，通过 CIM `Win32_ProcessStartup.ShowWindow=0` + `hidden-spawn.mjs`（`windowsHide: true`）隐藏启动（服务 PID 47628、`MainWindowHandle=0`、父进程为隐藏包装器 node、无 cmd/wscript）；独立调用复核 `running=true`/`status=ok`/`database=ok`/`buildChanged=false`、构建 `mybr2ioc-r1ivn5gv`、健康接口 200，日志无 error/4xx/5xx。
+- 2027-01-01 实测与截图（仓库外 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-glassmorphism-evidence/`）：`verify_popup_glass.py` 199 项检查 0 失败（`verify-glassmorphism.log`、`results.json`）、`verify_extra.py` 3 项 0 失败（`verify-extra.log`、`extra_results.json`）；所有玻璃表面（顶栏管理员菜单、顶部/批量条拆分导出菜单、选择范围菜单/箭头、显示选项/箭头、条件筛选、工具栏更多/箭头、列头筛选/箭头、列头筛选内导出菜单与操作说明气泡、行快捷气泡/箭头、右键菜单、批量浮条与 390 批量操作菜单/箭头、账号页选择范围/显示选项）计算为透明底色 + 三层 Glassmorphism 渐变/高光、`blur(16px) saturate(1.6)`、1px 白色亮边、双层柔影；全部非箭头玻璃表面 `bfAncestor=null`（无嵌套 backdrop-filter 祖先）；`SplitButton`、`.filter-export-menu`、`.filter-help-pop` 桌面父节点为 `BODY`；模拟减少透明/高对比回退实色并移除背景图/模糊，模态弹窗、移动底部抽屉保持实色；深色主题渐变使用深色表面（0.09/0.098/0.113）且亮边降为 0.18；console/page/badResponses 均为 0。
+- 初步可读性与风险提示：`contrast.out`/`contrast.json` 以渐变最低 24% 白色叠最常见载体（含 `primary-soft`）估算，选择范围摘要/副文案与显示面板标签/右键菜单目标最差 7.43:1、主标签 14.87:1（均 ≥4.5:1）；已实际查看 `selection-scope-1280.png`、`bulk-split-1280.png`、`toolbar-more-1280.png`、`bulk-bar-1280.png`、`column-filter-export-1280.png`、`column-filter-help-1280.png`、`row-context-1280.png` 与 `dark-toolbar-more-1280.png`，各二级菜单与批量浮条统一为同一玻璃拟态渐变/高光/阴影，背景文字在菜单后方模糊且不重叠；Glassmorphism 用于密集文字面板的透出风险已提示一次，可读性最终以用户验收为准。
+- 上一轮验证证据（88% 已验收档）保留在仓库外 `dd-popup-glass-evidence-88/`；2026-12-31 50% 尝试证据保留在 `dd-popup-glass-evidence-50/`。
 
 ## 规格变更记录
 
-- 2026-12-30：首轮按用户要求将经典毛玻璃从批量浮条扩展到非模态二级菜单/锚定浮层，`surface` 50% 中性表面；验收通过并提交 `8a3b86a`。
-- 2026-12-30：用户反馈“导出已选 XLSX”二级菜单透明度太高影响可读性，明确“毛玻璃的使用前提是可读性”，且要求毛玻璃规范统一管理、使用预设基础样式，不允许不同二级菜单各自设计模糊样式。二级菜单/锚定浮层先改为 `.glass-panel` 85% 中性表面；玻璃表面收口为 `.glass-panel`/`.glass-panel-arrow`/`.glass-dock` 预设，组件只挂预设类，三组回退只覆盖预设，移除 `.dev-panel` 游离模糊；同步文档、测试断言与 skills 真源（提交 `dcaa7d3`）。
-- 2026-12-30：用户认为不同面板观感不一致、菜单仍太透明，要求简化为一个毛玻璃定义；中间版本将面板统一为 96% 中性表面。
-- 2026-12-30（统一后仍反馈不一致）：用户要求与批量操作浮条背景采用统一样式，并明确“可读性最终解释权归用户，skills 和 agent 只是初步判断”；先统一为 35% 浮条档位后用户仍反馈“依然没有统一”，最终将全部玻璃表面（含批量浮条）统一为唯一 96% 中性表面定义，彻底取消 35% 浮条档与所有独立面板档位；重新构建、保模式重启与复验通过；同步文档与 skills 真源，2026-12-30 用户验收通过，状态更新为 Implemented（已验收）。
-- 2026-12-30（验收后统一微调透明度与 skills 修补）：用户验收 96% 后提出“可以再透明一些 然后再修补到skills中”，选定 88%；在唯一 `--glass-bg` 上整体调低全部玻璃表面同一 alpha 至 88%，不恢复分档；重新构建、保模式隐藏重启与复验通过；同步文档与 skills 规范（88% 统一示例、验收后统一整体调整规则）；重新构建、保模式隐藏重启与复验通过；2026-12-30 用户验收通过，状态更新为 Implemented（已验收）。
+- 2026-12-30：经典毛玻璃从批量浮条扩展到非模态二级菜单/锚定浮层并收口为共享唯一预设；经 50% → 85% → 96% → 88% 多轮反馈后，2026-12-30 88% 统一档验收通过。
+- 2026-12-31（尝试 50% 中性档）：用户反馈 88% 接近实色，整体调整 `--glass-bg` 50% + `blur(24px) saturate(180%)`；实测发现批量条导出下拉嵌在 `.bulk-bar` 内嵌套 `backdrop-filter` 失效、列头筛选内导出/说明菜单仍为实色。
+- 2027-01-01（Glassmorphism 定稿方向）：用户指出部分二级菜单与浮条不一致且当前仍接近实色，要求参考 skill 原型；先移除 skill 中不符合的第一个原型 `glass-material-menu-compare`（skills 提交 `70e409a` 已推送），随后选定保留原型 `blur-material-showcase` 的 Glassmorphism 方案；项目改为唯一 Glassmorphism 共享预设（58%→36%→24% 主题表面渐变 + 顶部/底部高光 + `blur(16px) saturate(160%)` + 1px 白色亮边 + 双层柔影，无颗粒），`SplitButton`/`FilterExportMenu`/`FilterHelpPopover` 桌面 portal 修复嵌套模糊，深色主题成对适配；已完成 `pnpm check`/`pnpm build`、保模式隐藏重启、199+3 项实际入口复验与初步对比度测量，2027-01-01 用户验收通过，状态更新为 Implemented（已验收）。

@@ -81,15 +81,26 @@
   --elev-3: 0 12px 32px rgba(16, 20, 24, 0.18), 0 2px 6px rgba(16, 20, 24, 0.08);
   --elev-up: 0 -10px 24px -18px rgba(16, 20, 24, 0.35);
 
-  /* 经典毛玻璃唯一单一定义：所有玻璃表面（批量浮条、二级菜单/锚定浮层及箭头）共用同一
-     88% 高不透明中性表面、模糊、细边、柔影与回退；组件只挂预设类，不按区域或菜单分档。 */
-  --glass-bg: color-mix(in srgb, var(--c-surface) 88%, transparent);
+  /* Glassmorphism 玻璃拟态唯一共享定义：所有玻璃表面（批量浮条、非模态二级菜单/锚定浮层及箭头）
+     共用同一参数（参照 frontend-design blur-material-showcase 原型 Glassmorphism 默认值）：
+     58%→36%→24% 主题表面渐变填充 + blur(16px) saturate(160%) + 顶部径向/底部高光 +
+     1px 亮边 + 双层柔影；组件只挂预设类，不按区域或菜单分档。 */
+  --glass-bg: color-mix(in srgb, var(--c-surface) 58%, transparent);
+  --glass-bg-gradient: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--c-surface) 58%, transparent) 0%,
+    color-mix(in srgb, var(--c-surface) 36%, transparent) 52%,
+    color-mix(in srgb, var(--c-surface) 24%, transparent) 100%
+  );
+  --glass-highlight:
+    radial-gradient(70% 50% at 12% 0%, rgba(255, 255, 255, 0.55) 0%, transparent 70%),
+    linear-gradient(180deg, transparent 62%, rgba(255, 255, 255, 0.224) 100%);
   --glass-solid-bg: var(--c-surface);
-  --glass-border: color-mix(in srgb, var(--c-text) 14%, transparent);
-  --glass-solid-border: var(--glass-border);
-  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --glass-border: rgba(255, 255, 255, 0.533);
+  --glass-solid-border: color-mix(in srgb, var(--c-text) 14%, transparent);
+  --glass-shadow: 0 26px 52px -24px rgba(5, 10, 20, 0.55), 0 3px 10px rgba(5, 10, 20, 0.18);
   --glass-solid-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  --glass-backdrop: blur(16px) saturate(150%);
+  --glass-backdrop: blur(16px) saturate(160%);
 
   --sidebar-expanded: 248px;
   --sidebar-rail: 56px;
@@ -203,7 +214,11 @@
   --elev-3: 0 12px 32px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
   --elev-up: 0 -10px 24px -18px rgba(0, 0, 0, 0.65);
 
-  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --glass-highlight:
+    radial-gradient(70% 50% at 12% 0%, rgba(255, 255, 255, 0.2) 0%, transparent 70%),
+    linear-gradient(180deg, transparent 62%, rgba(255, 255, 255, 0.09) 100%);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-shadow: 0 26px 52px -24px rgba(0, 0, 0, 0.7), 0 3px 10px rgba(0, 0, 0, 0.35);
   --glass-solid-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
@@ -220,13 +235,14 @@
   border-color: var(--c-border-strong);
 }
 
-/* 毛玻璃唯一定义：批量操作浮条、非模态二级菜单/锚定浮层及其箭头共用同一中性表面、
-   模糊、细边与柔影；组件只挂预设类，不在菜单/浮条类中另写背景、边框、阴影或模糊，也不按区域分档。
-   箭头只声明上/左边框方向，底色、模糊与描边颜色来自同一定义。 */
+/* 玻璃拟态唯一定义：批量操作浮条、非模态二级菜单/锚定浮层及其箭头共用同一渐变玻璃表面、
+   模糊、亮边、高光与柔影；组件只挂预设类，不在菜单/浮条类中另写背景、边框、阴影或模糊，也不按区域分档。
+   箭头只声明上/左边框方向，背景、模糊与描边颜色来自同一定义。 */
 .glass-panel,
 .glass-panel-arrow,
 .glass-dock {
-  background: var(--glass-bg);
+  background-color: transparent;
+  background-image: var(--glass-highlight), var(--glass-bg-gradient);
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);
 }
@@ -1414,20 +1430,11 @@ fieldset.split-btn {
 }
 
 .split-btn-menu {
-  position: absolute;
-  right: 0;
+  position: fixed;
   z-index: 45;
   width: 244px;
   padding: 5px;
   border-radius: var(--radius-sm);
-}
-
-.split-btn-menu-bottom {
-  top: calc(100% + 6px);
-}
-
-.split-btn-menu-top {
-  bottom: calc(100% + 8px);
 }
 
 .split-btn-menu-item {
@@ -3223,10 +3230,7 @@ fieldset.split-btn {
   width: min(260px, 100%);
   max-width: 100%;
   padding: 10px 10px 10px 12px;
-  border: 1px solid var(--c-border);
   border-radius: var(--radius-md);
-  background: var(--c-surface);
-  box-shadow: var(--elev-2);
   color: var(--c-text-2);
   font-size: var(--text-xs);
   line-height: 1.55;
@@ -3660,10 +3664,7 @@ fieldset.split-btn {
   width: min(268px, 100%);
   max-width: 100%;
   padding: 6px;
-  border: 1px solid var(--c-border);
   border-radius: var(--radius-md);
-  background: var(--c-surface);
-  box-shadow: var(--elev-2);
   color: var(--c-text);
   white-space: normal;
 }
@@ -6425,6 +6426,7 @@ body.sidebar-collapsed .bulk-bar {
 
   .glass-panel-arrow {
     background-color: var(--glass-solid-bg);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     border-color: var(--glass-solid-border);
@@ -6444,6 +6446,7 @@ body.sidebar-collapsed .bulk-bar {
 
   .glass-panel-arrow {
     background-color: var(--glass-solid-bg);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     border-color: var(--glass-solid-border);
@@ -6463,6 +6466,7 @@ body.sidebar-collapsed .bulk-bar {
 
   .glass-panel-arrow {
     background-color: var(--glass-solid-bg);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     border-color: var(--c-text-2);

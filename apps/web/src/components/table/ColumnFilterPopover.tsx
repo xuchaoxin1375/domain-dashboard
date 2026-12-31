@@ -168,6 +168,8 @@ export function ColumnFilterPopover({
         exportButtonRef={exportButtonRef}
         exportMenu={
           <FilterExportMenu
+            portal={!narrow}
+            anchorRef={exportButtonRef}
             resultCount={resultCount}
             entityNoun={entityNoun}
             countsDisabled={countsDisabled}

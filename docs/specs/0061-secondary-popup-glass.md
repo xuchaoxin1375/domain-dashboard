@@ -4,6 +4,8 @@
 - 日期：2026-12-30
 - 关联：[设计说明](../design/glass-secondary-popups.md)、[表格列宽自适应与批量操作浮条主题材质设计](../design/table-column-fit-bulk-dock.md)、[锚定气泡面板与可复用三段式设计](../design/anchored-popover-panels.md)、[前端表格设计与开发规范](../design/frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[SPEC-0058](0058-table-column-fit-bulk-dock.md)、[SPEC-0060](0060-mobile-bulk-action-dock.md)
 
+> 2027-01-01 后续说明：用户反馈 88%/50% 中性白档“接近实色”，且域名列表页部分二级菜单与批量浮条观感不一致（批量条导出下拉嵌在 `.bulk-bar` 内嵌套 `backdrop-filter` 失效，列头筛选内导出/说明菜单保持实色）；随后从 skill 移除旧的 `glass-material-menu-compare` 原型并选择 `blur-material-showcase` 的 **Glassmorphism 玻璃拟态**默认配方——共享唯一预设 `.glass-panel, .glass-panel-arrow, .glass-dock` 改为透明底 + 58%→36%→24% 主题表面渐变 + 顶部径向/底部高光 + `blur(16px) saturate(160%)` + 1px 白色亮边 + 双层柔影（无颗粒）；`SplitButton`、`.filter-export-menu`、`.filter-help-pop` 桌面 portal 到 `body` 挂 `.glass-panel`（窄屏留在底部抽屉内），消除嵌套模糊失效。本规格以下 88% 数值、验收记录与截图仅代表 2026-12-30 当轮版本；2027-01-01 用户已验收当前 Glassmorphism 方案（实现、初步测量与验证证据见 [二级菜单与锚定浮层毛玻璃材质设计](../design/glass-secondary-popups.md)）。
+
 ### 目标与用户结果
 
 - 目标：把批量浮条已验证的经典四层毛玻璃材质扩展到非模态二级菜单与锚定浮层，并把毛玻璃规范收口为共享预设基础样式统一管理；按用户要求面板与批量浮条采用一致的背景样式，最终统一为**唯一的毛玻璃定义**，不允许不同二级菜单各自设计模糊或按区域分档；96% 验收后按用户进一步要求“可以再透明一些”将唯一表面整体调低为 88%。
