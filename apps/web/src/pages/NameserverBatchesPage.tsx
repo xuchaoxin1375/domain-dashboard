@@ -3,7 +3,7 @@ import {
   NAMESERVER_BATCH_STATUSES,
   type NameserverBatchStatusValue,
 } from "@domain-dashboard/shared";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useNameserverBatches, useResumeNameserverBatch, useSettings } from "../api/queries.js";
 import { BatchStatusBadge } from "../components/BatchStatusBadge.js";
@@ -12,6 +12,7 @@ import { LoadingScreen } from "../components/LoadingScreen.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
 import { TableFooter } from "../components/table/TableFooter.js";
+import { TableOverlayScrollbars } from "../components/table/TableOverlayScrollbars.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import { formatClockTime, formatDateTime, relativeTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
@@ -43,6 +44,7 @@ export function NameserverBatchesPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { notify } = useToast();
+  const tableScrollRef = useRef<HTMLElement>(null);
   const settingsQuery = useSettings();
   const status = readStatus(params.get("status"));
   const requestedPage = readPage(params.get("page"));
@@ -254,141 +256,156 @@ export function NameserverBatchesPage() {
           }
         />
       ) : (
-        <div className="table-card">
-          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
-          <section className="table-scroll" tabIndex={0} aria-label="批次历史列表，可横向滚动">
-            <table className="data-table batch-table" style={{ minWidth: 1000 }}>
-              <colgroup>
-                <col style={{ width: 160 }} />
-                <col style={{ width: 120 }} />
-                <col style={{ width: 250 }} />
-                <col style={{ width: 110 }} />
-                <col style={{ width: 150 }} />
-                <col style={{ width: 150 }} />
-                <col style={{ width: 170 }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th scope="col">创建时间</th>
-                  <th scope="col">状态</th>
-                  <th scope="col">目标 NS</th>
-                  <th scope="col">域名数</th>
-                  <th scope="col">进度</th>
-                  <th scope="col">成功 / 失败 / 未知</th>
-                  <th scope="col" className="col-actions">
-                    <span className="sr-only">操作</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((batch) => {
-                  const live = batchLiveProgress(batch);
-                  const percent = batchProgressPercent({
-                    processedDomains: live.processed,
-                    totalDomains: batch.totalDomains,
-                  });
-                  const waiting = isBatchWaitingForAdvance(batch);
-                  const continuing =
-                    resumeMutation.isPending && resumeMutation.variables === batch.id;
-                  return (
-                    <tr key={batch.id}>
-                      <td>
-                        <div className="batch-cell-stack">
-                          <span>{formatDateTime(batch.createdAt)}</span>
-                          <span className="subtle">{relativeTime(batch.createdAt)}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="batch-cell-stack">
-                          {waiting ? (
-                            <span className={`status ${BATCH_STATUS_CLASS.stopped}`}>
-                              <span className="status-dot" />
-                              待继续
-                            </span>
-                          ) : (
-                            <BatchStatusBadge status={batch.status} />
-                          )}
-                          {waiting ? (
-                            <span className="subtle">当前批已完成，等待打开详情页继续</span>
-                          ) : batch.pauseCode ? (
-                            <span className="subtle" title={batch.pauseMessage ?? undefined}>
-                              {BATCH_PAUSE_LABELS[batch.pauseCode]}
-                            </span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="batch-target-ns" title={batch.targetNameservers.join(", ")}>
-                          {batch.targetNameservers.join(", ")}
-                        </div>
-                        <span className="subtle">
-                          {batch.totalBatches} 批 · 每批 {batch.batchSize} 个
-                        </span>
-                      </td>
-                      <td className="mono">{batch.totalDomains.toLocaleString("zh-CN")}</td>
-                      <td>
-                        <div className="batch-progress">
-                          <span className="batch-progress-label">
-                            {live.processed} / {batch.totalDomains}
-                          </span>
-                          <div
-                            className="progress"
-                            role="progressbar"
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={percent}
-                            aria-valuetext={`已处理 ${live.processed} / ${batch.totalDomains} 个域名`}
-                          >
-                            <span style={{ width: `${percent}%` }} />
+        <div className="table-card table-viewport-card">
+          <div className="table-scroll-frame">
+            <section
+              ref={tableScrollRef}
+              className="table-scroll"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
+              tabIndex={0}
+              aria-label="批次历史列表，可横向滚动"
+            >
+              <table className="data-table batch-table" style={{ minWidth: 1000 }}>
+                <colgroup>
+                  <col style={{ width: 160 }} />
+                  <col style={{ width: 120 }} />
+                  <col style={{ width: 250 }} />
+                  <col style={{ width: 110 }} />
+                  <col style={{ width: 150 }} />
+                  <col style={{ width: 150 }} />
+                  <col style={{ width: 170 }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">创建时间</th>
+                    <th scope="col">状态</th>
+                    <th scope="col">目标 NS</th>
+                    <th scope="col">域名数</th>
+                    <th scope="col">进度</th>
+                    <th scope="col">成功 / 失败 / 未知</th>
+                    <th scope="col" className="col-actions">
+                      <span className="sr-only">操作</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((batch) => {
+                    const live = batchLiveProgress(batch);
+                    const percent = batchProgressPercent({
+                      processedDomains: live.processed,
+                      totalDomains: batch.totalDomains,
+                    });
+                    const waiting = isBatchWaitingForAdvance(batch);
+                    const continuing =
+                      resumeMutation.isPending && resumeMutation.variables === batch.id;
+                    return (
+                      <tr key={batch.id}>
+                        <td>
+                          <div className="batch-cell-stack">
+                            <span>{formatDateTime(batch.createdAt)}</span>
+                            <span className="subtle">{relativeTime(batch.createdAt)}</span>
                           </div>
-                          {live.summary.skipped > 0 ? (
-                            <span className="subtle">未执行 {live.summary.skipped}</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="batch-counts">
-                          <span className="ok">{live.summary.succeeded}</span>
-                          <span className="bad">{live.summary.failed}</span>
-                          <span className="unknown">{live.summary.unknown}</span>
-                        </span>
-                      </td>
-                      <td className="col-actions">
-                        <span className="account-actions">
-                          <Link
-                            className="btn btn-secondary btn-sm"
-                            to={`/nameservers/batches/${batch.id}`}
+                        </td>
+                        <td>
+                          <div className="batch-cell-stack">
+                            {waiting ? (
+                              <span className={`status ${BATCH_STATUS_CLASS.stopped}`}>
+                                <span className="status-dot" />
+                                待继续
+                              </span>
+                            ) : (
+                              <BatchStatusBadge status={batch.status} />
+                            )}
+                            {waiting ? (
+                              <span className="subtle">当前批已完成，等待打开详情页继续</span>
+                            ) : batch.pauseCode ? (
+                              <span className="subtle" title={batch.pauseMessage ?? undefined}>
+                                {BATCH_PAUSE_LABELS[batch.pauseCode]}
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td>
+                          <div
+                            className="batch-target-ns"
+                            title={batch.targetNameservers.join(", ")}
                           >
-                            {waiting
-                              ? "打开并继续"
-                              : isBatchActive(batch.status)
-                                ? "查看进度"
-                                : "查看详情"}
-                          </Link>
-                          {isBatchResumable(batch.status) ? (
-                            <button
-                              className="btn btn-primary btn-sm"
-                              type="button"
-                              disabled={continuing}
-                              onClick={() => void continueBatch(batch.id)}
+                            {batch.targetNameservers.join(", ")}
+                          </div>
+                          <span className="subtle">
+                            {batch.totalBatches} 批 · 每批 {batch.batchSize} 个
+                          </span>
+                        </td>
+                        <td className="mono">{batch.totalDomains.toLocaleString("zh-CN")}</td>
+                        <td>
+                          <div className="batch-progress">
+                            <span className="batch-progress-label">
+                              {live.processed} / {batch.totalDomains}
+                            </span>
+                            <div
+                              className="progress"
+                              role="progressbar"
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={percent}
+                              aria-valuetext={`已处理 ${live.processed} / ${batch.totalDomains} 个域名`}
                             >
-                              {continuing ? (
-                                <>
-                                  <Icon name="loader" size={13} className="spin" /> 继续中
-                                </>
-                              ) : (
-                                "继续"
-                              )}
-                            </button>
-                          ) : null}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </section>
+                              <span style={{ width: `${percent}%` }} />
+                            </div>
+                            {live.summary.skipped > 0 ? (
+                              <span className="subtle">未执行 {live.summary.skipped}</span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td>
+                          <span className="batch-counts">
+                            <span className="ok">{live.summary.succeeded}</span>
+                            <span className="bad">{live.summary.failed}</span>
+                            <span className="unknown">{live.summary.unknown}</span>
+                          </span>
+                        </td>
+                        <td className="col-actions">
+                          <span className="account-actions">
+                            <Link
+                              className="btn btn-secondary btn-sm"
+                              to={`/nameservers/batches/${batch.id}`}
+                            >
+                              {waiting
+                                ? "打开并继续"
+                                : isBatchActive(batch.status)
+                                  ? "查看进度"
+                                  : "查看详情"}
+                            </Link>
+                            {isBatchResumable(batch.status) ? (
+                              <button
+                                className="btn btn-primary btn-sm"
+                                type="button"
+                                disabled={continuing}
+                                onClick={() => void continueBatch(batch.id)}
+                              >
+                                {continuing ? (
+                                  <>
+                                    <Icon name="loader" size={13} className="spin" /> 继续中
+                                  </>
+                                ) : (
+                                  "继续"
+                                )}
+                              </button>
+                            ) : null}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </section>
+            <TableOverlayScrollbars
+              targetRef={tableScrollRef}
+              horizontalLabel="横向滚动批次历史列表"
+              verticalLabel="纵向滚动批次历史列表"
+            />
+          </div>
           <TableFooter
             summary={
               <>

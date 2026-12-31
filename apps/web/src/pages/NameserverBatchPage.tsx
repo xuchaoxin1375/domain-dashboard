@@ -24,6 +24,7 @@ import { PageHeader } from "../components/PageHeader.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ColumnResizer } from "../components/table/ColumnResizer.js";
 import { TableFooter } from "../components/table/TableFooter.js";
+import { TableOverlayScrollbars } from "../components/table/TableOverlayScrollbars.js";
 import { TablePagination } from "../components/table/TablePagination.js";
 import {
   FillerBodyCell,
@@ -144,6 +145,7 @@ export function NameserverBatchPage() {
   const [resultPageSizeOverride, setResultPageSizeOverride] = useState<ListPageSize | null>(null);
   const resultPageSize = resultPageSizeOverride ?? defaultListPageSize;
   const lastDriveKey = useRef<string | null>(null);
+  const resultTableScrollRef = useRef<HTMLElement>(null);
   const { widths: resultWidths, setWidth: setResultWidth } = useColumnWidths(
     RESULT_WIDTHS_STORAGE_KEY,
     NAMESERVER_BATCH_RESULT_COLUMNS,
@@ -820,81 +822,98 @@ export function NameserverBatchPage() {
           }
         />
       ) : (
-        <div className="table-card">
-          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
-          <section className="table-scroll" tabIndex={0} aria-label="逐域名处理明细，可横向滚动">
-            <table
-              className="data-table"
-              style={{ minWidth: tableMinWidth(NAMESERVER_BATCH_RESULT_COLUMNS, resultWidths, 0) }}
+        <div className="table-card table-viewport-card">
+          <div className="table-scroll-frame">
+            <section
+              ref={resultTableScrollRef}
+              className="table-scroll"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
+              tabIndex={0}
+              aria-label="逐域名处理明细，可横向滚动"
             >
-              <caption className="sr-only">逐域名处理明细</caption>
-              <ResizableColgroup columns={NAMESERVER_BATCH_RESULT_COLUMNS} widths={resultWidths} />
-              <thead>
-                <tr>
-                  {NAMESERVER_BATCH_RESULT_COLUMNS.map((column, index) => {
-                    const width = resultWidths[column.key];
+              <table
+                className="data-table"
+                style={{
+                  minWidth: tableMinWidth(NAMESERVER_BATCH_RESULT_COLUMNS, resultWidths, 0),
+                }}
+              >
+                <caption className="sr-only">逐域名处理明细</caption>
+                <ResizableColgroup
+                  columns={NAMESERVER_BATCH_RESULT_COLUMNS}
+                  widths={resultWidths}
+                />
+                <thead>
+                  <tr>
+                    {NAMESERVER_BATCH_RESULT_COLUMNS.map((column, index) => {
+                      const width = resultWidths[column.key];
+                      return (
+                        <th key={column.key} scope="col" className="data-col" style={{ width }}>
+                          <span className="th-label" title={column.label}>
+                            {column.label}
+                          </span>
+                          <ColumnResizer
+                            label={column.label}
+                            width={width}
+                            min={column.min}
+                            max={column.max}
+                            defaultWidth={column.width}
+                            onChange={(value) => setResultWidth(column.key, value)}
+                            isLast={index === NAMESERVER_BATCH_RESULT_COLUMNS.length - 1}
+                          />
+                        </th>
+                      );
+                    })}
+                    <FillerHeaderCell />
+                  </tr>
+                </thead>
+                <tbody>
+                  {resultPageItems.map((item) => {
+                    const errorText = formatOperationItemError(item);
+                    const readbackText = item.readback?.nameservers.join(", ") || "—";
                     return (
-                      <th key={column.key} scope="col" className="data-col" style={{ width }}>
-                        <span className="th-label" title={column.label}>
-                          {column.label}
-                        </span>
-                        <ColumnResizer
-                          label={column.label}
-                          width={width}
-                          min={column.min}
-                          max={column.max}
-                          defaultWidth={column.width}
-                          onChange={(value) => setResultWidth(column.key, value)}
-                          isLast={index === NAMESERVER_BATCH_RESULT_COLUMNS.length - 1}
-                        />
-                      </th>
+                      <tr key={item.id}>
+                        <td>
+                          <span className="mono">{item.serial}</span>
+                        </td>
+                        <td>
+                          <code className="import-cell-text mono" title={item.domainName}>
+                            {item.domainName}
+                          </code>
+                        </td>
+                        <td>
+                          <span
+                            className="import-cell-text mono"
+                            title={`第 ${item.batchIndex + 1} 批`}
+                          >
+                            第 {item.batchIndex + 1} 批
+                          </span>
+                        </td>
+                        <td>
+                          <ResultState status={item.status} />
+                        </td>
+                        <td>
+                          <span className="import-cell-text mono" title={readbackText}>
+                            {readbackText}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="import-cell-text" title={errorText}>
+                            {errorText}
+                          </span>
+                        </td>
+                        <FillerBodyCell />
+                      </tr>
                     );
                   })}
-                  <FillerHeaderCell />
-                </tr>
-              </thead>
-              <tbody>
-                {resultPageItems.map((item) => {
-                  const errorText = formatOperationItemError(item);
-                  const readbackText = item.readback?.nameservers.join(", ") || "—";
-                  return (
-                    <tr key={item.id}>
-                      <td>
-                        <span className="mono">{item.serial}</span>
-                      </td>
-                      <td>
-                        <code className="import-cell-text mono" title={item.domainName}>
-                          {item.domainName}
-                        </code>
-                      </td>
-                      <td>
-                        <span
-                          className="import-cell-text mono"
-                          title={`第 ${item.batchIndex + 1} 批`}
-                        >
-                          第 {item.batchIndex + 1} 批
-                        </span>
-                      </td>
-                      <td>
-                        <ResultState status={item.status} />
-                      </td>
-                      <td>
-                        <span className="import-cell-text mono" title={readbackText}>
-                          {readbackText}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="import-cell-text" title={errorText}>
-                          {errorText}
-                        </span>
-                      </td>
-                      <FillerBodyCell />
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </section>
+                </tbody>
+              </table>
+            </section>
+            <TableOverlayScrollbars
+              targetRef={resultTableScrollRef}
+              horizontalLabel="横向滚动逐域名处理明细"
+              verticalLabel="纵向滚动逐域名处理明细"
+            />
+          </div>
           <TableFooter
             summary={
               <>

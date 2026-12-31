@@ -51,8 +51,8 @@
 
 - 本地分页状态：`page`、`pageSizeOverride`；`defaultListPageSize = resolveDefaultListPageSize(useSettings().data)`（读取失败回退 50），`pageSize = pageSizeOverride ?? defaultListPageSize`；每页选项 `LIST_PAGE_SIZE_OPTIONS`（10/20/50/100），切换只设置本次视图覆盖并回第 1 页。
 - 派生：`totalPages = max(1, ceil(filtered.length / pageSize))`；`safePage = clampPage(page, totalPages)`；`pageItems = filtered.slice((safePage-1)*pageSize, safePage*pageSize)`；当数据变化导致 `page > totalPages` 时渲染使用夹取后的页码（状态可由 effect 同步回 `safePage` 或直接使用 safePage 派生）。
-- 表尾：使用共享 `TableFooter` 作为 `.table-card` 最后一个直接子元素，`summary` 为 `第 start–end 条，共 filteredTotal 条`（0 条时“共 0 条”），`pageSize` 传入当前值/选项/回调，`pagination` 传入 `TablePagination`（`label="注册局查询结果分页"`，批量与历史详情分别提供可访问名称），`scrollbar` 传入 `<TableScrollbar targetRef={scrollRef} label="横向滚动注册局查询结果" />`；`footerRef={setStickyFooterElement}` 交给 `useStickyFooterHeight`，把 `--sticky-footer-height` 写到结果卡片容器（或 `.table-card` 的 style）供卡内批量条停靠。
-- 表卡片 `.table-card` 使用既有 `overflow: clip`；表格滚动区 `.table-scroll` 保持 `tabIndex={0}` 与可访问名称；不启用页面吸顶表头/工具栏；不隐藏原生横滚条（仅主表当前隐藏原生条；代理条显隐按 `TableScrollbar` 既有逻辑，有溢出才显示）。本次不新增一次性 CSS，保留原生横滚条并让代理条位于吸底表尾；代理条不承担唯一滚动入口，键盘仍走 `.table-scroll`。
+- 表尾：使用共享 `TableFooter` 作为 `.table-card` 最后一个直接子元素，`summary` 为 `第 start–end 条，共 filteredTotal 条`（0 条时“共 0 条”），`pageSize` 传入当前值/选项/回调，`pagination` 传入 `TablePagination`（`label="注册局查询结果分页"`，批量与历史详情分别提供可访问名称），保留 `TableFooter` 默认吸底（`table-footer-sticky`），表尾位于独立滚动区之外（视口足够时落在卡片底部不遮挡滚动条，视口过矮页面滚动时仍吸在视口底部）；`footerRef={setStickyFooterElement}` 交给 `useStickyFooterHeight`，把 `--sticky-footer-height` 写到结果卡片容器（或 `.table-card` 的 style）供卡内批量条停靠。
+- 表卡片 `.table-card.whois-result-card.table-viewport-card` 使用 `overflow: clip` 并作为独立滚动视口：`.table-scroll-frame` 包裹 `.table-scroll`，`.table-scroll` 为 `overflow: auto` + `max-height: var(--table-scroll-max-height)`（`TableOverlayScrollbars` 按视口计算写入）并隐藏原生滚动条，`thead th` 在滚动区内 `position: sticky` 吸顶；右沿纵向 + 底沿横向为自定义覆盖式滑块（按溢出显隐、`tabIndex={-1}`）；表尾保留默认吸底并位于滚动区下方（视口足够时落在卡片底部不遮挡滚动条，视口过矮页面滚动时仍吸在视口底部）；不启用页面吸顶表头/工具栏；键盘与触控板/触屏滚动仍走 `.table-scroll[tabindex="0"]`。
 - 空筛选结果不渲染分页表尾（无假分页/假表尾）；任务运行中 items 持续轮询更新，筛选与分页保持响应，若某状态项被重试/完成改变导致结果数减少，页码夹取到末页。
 
 ### 选择与作用域
@@ -122,7 +122,8 @@ flowchart TB
   B --> C["filterWhoisResultItems<br/>仅缩小可见集合；已选保留"]
   C --> D["本地分页<br/>pageSize 默认设置 / 当次覆盖<br/>筛选或每页变化回第 1 页"]
   D --> E["WhoisResultTable 当前页<br/>44px 粘左选择列 + 共享列宽/顺序"]
-  D --> F["TableFooter<br/>范围统计 + 每页 + TablePagination<br/>TableScrollbar 代理横滚"]
+  E --> OV["TableOverlayScrollbars<br/>底沿横向 + 右沿纵向覆盖式滑块"]
+  D --> F["TableFooter（sticky=false）<br/>范围统计 + 每页 + TablePagination"]
   E --> G["选择状态 Set&lt;domain&gt;<br/>当前页表头三态 / 行勾选 / 跨页保留"]
   C --> H["工具栏“选择范围”菜单<br/>全选/取消/反选/仅选当前筛选结果（M）"]
   H --> G

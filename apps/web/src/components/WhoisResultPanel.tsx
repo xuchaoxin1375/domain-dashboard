@@ -48,7 +48,6 @@ import { type FilterGroupTab, FilterGroupTabsPanel } from "./table/FilterGroupTa
 import { SelectionScopeMenu, SelectionScopeTrigger } from "./table/SelectionScopeMenu.js";
 import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
-import { TableScrollbar } from "./table/TableScrollbar.js";
 import { useColumnAutoFit } from "./table/useColumnAutoFit.js";
 import { type WhoisResultPrefsController, WhoisResultTable } from "./WhoisResultTable.js";
 import { WHOIS_STATUS_LABELS } from "./WhoisStatusBadge.js";
@@ -822,7 +821,6 @@ export function WhoisResultPanel({
                   onPageChange={(next) => setPage(next)}
                 />
               }
-              scrollbar={<TableScrollbar targetRef={scrollRef} label={`横向滚动${label}`} />}
             />
           ) : null
         }

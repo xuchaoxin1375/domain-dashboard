@@ -91,8 +91,8 @@ import {
   SelectionScopeTrigger,
 } from "../components/table/SelectionScopeMenu.js";
 import { TableFooter } from "../components/table/TableFooter.js";
+import { TableOverlayScrollbars } from "../components/table/TableOverlayScrollbars.js";
 import { TablePagination } from "../components/table/TablePagination.js";
-import { TableScrollbar } from "../components/table/TableScrollbar.js";
 import {
   ToolbarInlineAction,
   ToolbarMoreSheet,
@@ -1805,56 +1805,59 @@ export function DomainsPage() {
       : !tableShown
         ? "当前没有可调整列宽的表格数据"
         : null;
-  const { stickyDockRef, tableScrollRef, setTableScrollElement } = useStickyTableHead(
-    !isNarrow && viewMode === "table" && tableShown,
-  );
+  // 表格改为独立滚动视口（表头在滚动区内吸顶），不再启用页面级吸顶表头。
+  const { stickyDockRef, tableScrollRef, setTableScrollElement } = useStickyTableHead(false);
 
   const tableCard = (
     <div className="domains-table-region">
-      <div className="table-card domains-table-card">
-        <DomainTable
-          items={pageItems}
-          selected={selected}
-          activeId={activeDomainId}
-          prefs={prefs}
-          sort={filters.sort}
-          order={filters.order}
-          selectAllLabel={
-            allPageSelected
-              ? `取消本页已选 ${pageItems.length} 个域名`
-              : `选择本页全部 ${pageItems.length} 个域名`
-          }
-          onSort={(sort) =>
-            updateParams({
-              sort,
-              order: filters.sort === sort && filters.order === "asc" ? "desc" : "asc",
-              page: "1",
-            })
-          }
-          onOpen={openDrawer}
-          onToggleSelect={toggleSelect}
-          onTogglePage={togglePage}
-          onCopy={copyDomain}
-          viewMode={viewMode}
-          cardDisplayMode={cardDisplayMode}
-          rowActions={buildDomainActions}
-          activeFilterColumn={columnFilter}
-          filterValueCounts={filterValueCounts}
-          onToggleFilter={toggleColumnFilter}
-          onFilterButtonRef={registerFilterAnchor}
-          scrollRef={setTableScrollElement}
-          tableRef={tableRef}
-          onAutoFitColumn={(key) => fit.fitColumn(key)}
-        />
+      <div className="table-card domains-table-card table-viewport-card">
+        <div className="table-scroll-frame">
+          <DomainTable
+            items={pageItems}
+            selected={selected}
+            activeId={activeDomainId}
+            prefs={prefs}
+            sort={filters.sort}
+            order={filters.order}
+            selectAllLabel={
+              allPageSelected
+                ? `取消本页已选 ${pageItems.length} 个域名`
+                : `选择本页全部 ${pageItems.length} 个域名`
+            }
+            onSort={(sort) =>
+              updateParams({
+                sort,
+                order: filters.sort === sort && filters.order === "asc" ? "desc" : "asc",
+                page: "1",
+              })
+            }
+            onOpen={openDrawer}
+            onToggleSelect={toggleSelect}
+            onTogglePage={togglePage}
+            onCopy={copyDomain}
+            viewMode={viewMode}
+            cardDisplayMode={cardDisplayMode}
+            rowActions={buildDomainActions}
+            activeFilterColumn={columnFilter}
+            filterValueCounts={filterValueCounts}
+            onToggleFilter={toggleColumnFilter}
+            onFilterButtonRef={registerFilterAnchor}
+            scrollRef={setTableScrollElement}
+            tableRef={tableRef}
+            onAutoFitColumn={(key) => fit.fitColumn(key)}
+          />
+          {viewMode === "table" ? (
+            <TableOverlayScrollbars
+              targetRef={tableScrollRef}
+              horizontalLabel="横向滚动域名列表"
+              verticalLabel="纵向滚动域名列表"
+            />
+          ) : null}
+        </div>
         {bulkBar}
         <TableFooter
           className="domains-table-footer"
           footerRef={setStickyFooterElement}
-          scrollbar={
-            viewMode === "table" ? (
-              <TableScrollbar targetRef={tableScrollRef} label="横向滚动域名列表" />
-            ) : undefined
-          }
           summary={
             <>
               第 {viewTotal === 0 ? 0 : start + 1}–{Math.min(start + pageSize, viewTotal)} 条，共{" "}

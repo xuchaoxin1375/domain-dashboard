@@ -312,9 +312,63 @@ svg {
   border-radius: var(--radius-xs);
 }
 
-*:not(.table-scrollbar-track) {
+*:not(html) {
   scrollbar-width: thin;
   scrollbar-color: var(--c-border-strong) transparent;
+}
+
+/* 页面右沿纵向滚动条（仿飞书在线表格）：隐藏原生根滚动条，改用自定义 DOM 圆角滑块。
+   Edge/Chrome 的悬浮原生滚动条静止时会隐藏，长表页面看不到纵向滚动条；自定义滑块常驻且不依赖原生渲染。 */
+html {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
+.page-scrollbar {
+  position: fixed;
+  top: var(--topbar-h);
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.page-scrollbar[hidden] {
+  display: none;
+}
+
+.page-scrollbar-track {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.page-scrollbar-thumb {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  width: 8px;
+  border-radius: 999px;
+  background: var(--c-border-strong);
+  cursor: grab;
+  will-change: transform;
+}
+
+.page-scrollbar-track:hover .page-scrollbar-thumb,
+.page-scrollbar-thumb:hover,
+.page-scrollbar-track[data-dragging="true"] .page-scrollbar-thumb {
+  background: var(--c-text-3);
+}
+
+.page-scrollbar-track[data-dragging="true"] .page-scrollbar-thumb {
+  cursor: grabbing;
 }
 
 .sr-only {
@@ -5926,72 +5980,249 @@ body:has(.table-footer-sticky) .toast-region {
   bottom: 84px;
 }
 
-/* The proxy scrollbar lives in the sticky footer; hide the native bar on these two tables. */
-.domains-table-card .table-scroll,
-.accounts-table-card .table-scroll {
+/* 表格独立滚动视口（仿飞书/WPS 在线表格）：表格卡片自带纵横滚动区，右沿纵向 + 底沿横向滚动条常驻，
+   表尾位于滚动区之外不被遮挡；原生滚动条隐藏，自定义滚动条槽（白底细边 + 6px 滑块 + 两端步进箭头）
+   不覆盖表格内容，并避让冻结常驻区域（纵向从吸顶表头下缘开始，横向位于左右粘性列之间）。 */
+.table-viewport-card {
+  --table-scrollbar-lane: 16px;
+  --table-scrollbar-inset-top: 0px;
+  --table-scrollbar-inset-left: 0px;
+  --table-scrollbar-inset-right: 0px;
+  position: relative;
+}
+
+body:has(.table-viewport-card) .toast-region {
+  bottom: 84px;
+}
+
+.table-scroll-frame {
+  position: relative;
+  min-width: 0;
+}
+
+.table-viewport-card .table-scroll-frame {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--table-scrollbar-lane);
+  grid-template-rows: auto;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.table-viewport-card .table-scroll-frame > .table-scroll {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  overflow: auto;
+  max-height: var(--table-scroll-max-height, none);
   scrollbar-width: none;
+  overscroll-behavior: contain;
 }
 
-.domains-table-card .table-scroll::-webkit-scrollbar,
-.accounts-table-card .table-scroll::-webkit-scrollbar {
+.table-viewport-card .table-scroll-frame > .table-scroll::-webkit-scrollbar {
   display: none;
 }
 
-.table-scrollbar {
-  width: 100%;
-  padding: 3px 0;
+/* 内部纵向滚动时表头吸顶在滚动区顶部，横向滚动仍由 .table-scroll 原生处理并与列对齐。 */
+.table-viewport-card .table-scroll-frame > .table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   background: var(--c-surface);
-  box-sizing: border-box;
 }
 
-.table-scrollbar[hidden] {
+.table-viewport-card .table-scroll-frame > .table-scroll thead .col-check,
+.table-viewport-card .table-scroll-frame > .table-scroll thead .col-actions {
+  z-index: 5;
+}
+
+/* 滚动条槽位各自占独立区域：纵向槽在滚动区右侧单独一列，横向槽在滚动区下方单独一行，均不覆盖表格内容。 */
+.table-viewport-card .table-scroll-frame > .table-overlay-scrollbar-y {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.table-viewport-card .table-scroll-frame > .table-overlay-scrollbar-x {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+/* 横向槽通过 portal 挂到吸底表尾顶部槽位（表尾吸底/批量条停靠时仍可见），无表尾时回退到 frame 第二行。 */
+.table-footer-scrollbar {
+  position: relative;
+}
+
+.table-footer-scrollbar:empty {
   display: none;
 }
 
-.table-scrollbar-track {
-  width: 100%;
-  height: 12px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  /* 通用滚动条规则会被后代继承并让 Chromium 忽略下方自定义滚动条样式，这里显式复位。 */
-  scrollbar-width: auto;
-  scrollbar-color: auto;
+.table-footer-scrollbar .table-overlay-scrollbar-x .table-overlay-lane {
+  right: calc(var(--table-scrollbar-inset-right, 0px) + var(--table-scrollbar-lane));
 }
 
-@supports not selector(::-webkit-scrollbar) {
-  .table-scrollbar-track {
-    scrollbar-width: thin;
-    scrollbar-color: var(--c-border-strong) transparent;
-  }
-}
-
-.table-scrollbar-track::-webkit-scrollbar {
-  height: 12px;
-}
-
-.table-scrollbar-track::-webkit-scrollbar-button {
-  display: none;
-}
-
-.table-scrollbar-track::-webkit-scrollbar-track {
+.table-overlay-scrollbar {
+  position: relative;
   background: transparent;
 }
 
-.table-scrollbar-track::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 999px;
-  background-color: var(--c-border-strong);
-  background-clip: content-box;
+.table-overlay-scrollbar[hidden] {
+  display: none;
 }
 
-.table-scrollbar-track::-webkit-scrollbar-thumb:hover {
-  background-color: var(--c-text-3);
-  background-clip: content-box;
+.table-overlay-scrollbar-x {
+  height: 16px;
 }
 
-.table-scrollbar-spacer {
-  height: 1px;
+.table-overlay-scrollbar-y {
+  width: 16px;
+}
+
+/* 白底细边滚动条槽：通过测量得到的 inset 变量避让表头与粘性固定列。 */
+.table-overlay-lane {
+  position: absolute;
+  display: flex;
+  overflow: hidden;
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-xs);
+}
+
+.table-overlay-scrollbar-x .table-overlay-lane {
+  top: 0;
+  right: var(--table-scrollbar-inset-right, 0px);
+  bottom: 0;
+  left: var(--table-scrollbar-inset-left, 0px);
+  flex-direction: row;
+}
+
+.table-overlay-scrollbar-y .table-overlay-lane {
+  top: var(--table-scrollbar-inset-top, 0px);
+  right: 0;
+  bottom: var(--table-scrollbar-y-bottom, 0px);
+  left: 0;
+  flex-direction: column;
+}
+
+.table-overlay-arrow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--c-border-strong);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) linear,
+    color var(--dur-fast) linear;
+}
+
+.table-overlay-arrow:hover:not(:disabled) {
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+}
+
+.table-overlay-arrow:active:not(:disabled) {
+  color: var(--c-text);
+}
+
+.table-overlay-arrow:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: -2px;
+}
+
+.table-overlay-arrow:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.table-overlay-arrow-icon {
+  display: block;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-color: transparent;
+}
+
+.table-overlay-arrow-icon-left {
+  border-width: 4px 5px 4px 0;
+  border-right-color: currentColor;
+}
+
+.table-overlay-arrow-icon-right {
+  border-width: 4px 0 4px 5px;
+  border-left-color: currentColor;
+}
+
+.table-overlay-arrow-icon-up {
+  border-width: 0 5px 4px 5px;
+  border-bottom-color: currentColor;
+}
+
+.table-overlay-arrow-icon-down {
+  border-width: 4px 5px 0 5px;
+  border-top-color: currentColor;
+}
+
+.table-overlay-track {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.table-overlay-thumb {
+  position: absolute;
+  border-radius: 3px;
+  background: var(--c-border-strong);
+  cursor: grab;
+  will-change: transform;
+}
+
+.table-overlay-scrollbar-x .table-overlay-thumb {
+  top: 4px;
+  left: 0;
+  height: 6px;
+}
+
+.table-overlay-scrollbar-y .table-overlay-thumb {
+  top: 0;
+  left: 4px;
+  width: 6px;
+}
+
+.table-overlay-track:hover .table-overlay-thumb,
+.table-overlay-thumb:hover,
+.table-overlay-track[data-dragging="true"] .table-overlay-thumb {
+  background: var(--c-text-3);
+}
+
+.table-overlay-track[data-dragging="true"] {
+  cursor: grabbing;
+}
+
+.table-overlay-track[data-dragging="true"] .table-overlay-thumb {
+  cursor: grabbing;
+}
+
+/* 无溢出时常驻淡显：滑块占满轨道且不可拖动（滚动条槽位保留，布局不跳动）。 */
+.table-overlay-track[data-idle="true"] {
+  cursor: default;
+}
+
+.table-overlay-track[data-idle="true"] .table-overlay-thumb {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.table-overlay-track[data-idle="true"]:hover .table-overlay-thumb {
+  background: var(--c-border-strong);
 }
 
 @media (min-width: 641px) {

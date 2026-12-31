@@ -132,3 +132,5 @@
 - 2026-12-27：新建 Draft 规格，记录用户确认的范围（完整 P1：查找 + 选择批量）与形态（简单工具栏，不吸顶）。
 - 2026-12-27：用户纠正筛选器必须遵循 Excel 或 Cloudflare 标准，选定 Excel 轻量版并补充 skills 反平铺/空间控制指导。撤回原简单工具栏状态/来源下拉方案；AC-02、AC-06、AC-07、T-02/T-03 与设计说明同步修订为共享列头值筛/窄屏底部抽屉/chips/清除/导出；旧实现验收证据不适用。
 - 2026-12-27：T-01..T-03 完成，shared/server/web 测试、`pnpm build`、OpenAPI 生成、改动文件 Biome 与实际入口 8765 走查通过；全仓 `pnpm check` 的 lint 仅被既有未跟踪用户文件 `prototype/filter-popover-draft.html` 阻塞；重试所选界面点击因临时任务无失败/超时项未实测，已由前端单测与服务端测试覆盖；状态更新为 Implemented。同日用户验收通过，随后提交并同步。
+- 2026-12-31：结果表保留表尾 `scrollbar` 槽位的代理横向滚动条并隐藏 `.whois-result-card .table-scroll` 原生横滚条：短表只保留一条滚动条，长表滚动时滚动条随吸底表尾常驻不被底栏遮挡；`TableScrollbar` 改为自定义指针滑块（无嵌套原生滚动容器、rAF 同步）以消除拖动滞后；详见 [表格吸底横向滚动条设计](../design/table-sticky-horizontal-scrollbar.md)。
+- 2026-12-31：结果表接入表格独立滚动视口（`TableOverlayScrollbars`），滚动条槽对齐 WPS 参考（16px 白底细边槽 + 步进箭头 + 6px 圆角滑块）并避让冻结常驻区域：纵向从表头下缘开始，横向左起粘左选择列右缘、右至粘右操作列左缘（结果表无操作列时到滚动区右缘）。

@@ -24,6 +24,7 @@ import {
 } from "./AppLifecycle.js";
 import { LoadingScreen } from "./LoadingScreen.js";
 import { PageErrorBoundary } from "./PageErrorBoundary.js";
+import { PageScrollbar } from "./PageScrollbar.js";
 import { Sidebar, type SidebarNavGroup } from "./Sidebar.js";
 import { SyncRunProvider, useSyncRunContext } from "./SyncRunProvider.js";
 import { ThemeMenu } from "./ThemeMenu.js";
@@ -498,6 +499,7 @@ function AppShellContent({ lifecycle }: { lifecycle: AppLifecycleController }) {
           </PageErrorBoundary>
         </div>
       </main>
+      <PageScrollbar />
     </div>
   );
 }

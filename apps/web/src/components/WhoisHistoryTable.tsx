@@ -1,11 +1,13 @@
 import type { WhoisHistorySummary } from "@domain-dashboard/shared";
 import type { ReactNode } from "react";
+import { useRef } from "react";
 import { formatDateTime, formatDuration } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { tableMinWidth } from "../lib/table-geometry.js";
 import { WHOIS_HISTORY_COLUMNS, type WhoisHistoryColumnKey } from "../lib/table-prefs.js";
 import { useColumnWidths } from "../lib/use-column-widths.js";
 import { ColumnResizer } from "./table/ColumnResizer.js";
+import { TableOverlayScrollbars } from "./table/TableOverlayScrollbars.js";
 import { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "./table/TableParts.js";
 import { WhoisJobStatusBadge } from "./WhoisStatusBadge.js";
 
@@ -96,128 +98,141 @@ export function WhoisHistoryTable({
   footer?: ReactNode;
 }) {
   const { widths, setWidth } = useColumnWidths(HISTORY_WIDTHS_STORAGE_KEY, WHOIS_HISTORY_COLUMNS);
+  const scrollRef = useRef<HTMLElement>(null);
 
   return (
-    <div className="table-card">
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable */}
-      <section className="table-scroll" tabIndex={0} aria-label="注册局查询历史列表，可横向滚动">
-        <table
-          className="data-table"
-          style={{
-            minWidth: tableMinWidth(
-              WHOIS_HISTORY_COLUMNS,
-              widths,
-              SELECT_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH,
-            ),
-          }}
+    <div className="table-card table-viewport-card">
+      <div className="table-scroll-frame">
+        <section
+          ref={scrollRef}
+          className="table-scroll"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontally scrollable table region must be keyboard reachable
+          tabIndex={0}
+          aria-label="注册局查询历史列表，可横向滚动"
         >
-          <caption className="sr-only">注册局查询历史列表</caption>
-          <ResizableColgroup
-            columns={WHOIS_HISTORY_COLUMNS}
-            widths={widths}
-            leadingWidth={SELECT_COLUMN_WIDTH}
-            trailingWidth={ACTIONS_COLUMN_WIDTH}
-          />
-          <thead>
-            <tr>
-              <th scope="col" className="col-check">
-                <input
-                  className="page-check"
-                  type="checkbox"
-                  aria-label={
-                    pageAllSelected
-                      ? `取消本页已选 ${items.length} 个历史记录`
-                      : `选择本页全部 ${items.length} 个历史记录`
-                  }
-                  title={
-                    pageAllSelected
-                      ? `取消本页已选 ${items.length} 个历史记录`
-                      : `选择本页全部 ${items.length} 个历史记录`
-                  }
-                  checked={pageAllSelected}
-                  disabled={items.length === 0}
-                  ref={(element) => {
-                    if (element) element.indeterminate = pageSomeSelected && !pageAllSelected;
-                  }}
-                  onChange={onTogglePage}
-                />
-              </th>
-              {WHOIS_HISTORY_COLUMNS.map((column, index) => {
-                const width = widths[column.key] ?? column.width;
+          <table
+            className="data-table"
+            style={{
+              minWidth: tableMinWidth(
+                WHOIS_HISTORY_COLUMNS,
+                widths,
+                SELECT_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH,
+              ),
+            }}
+          >
+            <caption className="sr-only">注册局查询历史列表</caption>
+            <ResizableColgroup
+              columns={WHOIS_HISTORY_COLUMNS}
+              widths={widths}
+              leadingWidth={SELECT_COLUMN_WIDTH}
+              trailingWidth={ACTIONS_COLUMN_WIDTH}
+            />
+            <thead>
+              <tr>
+                <th scope="col" className="col-check">
+                  <input
+                    className="page-check"
+                    type="checkbox"
+                    aria-label={
+                      pageAllSelected
+                        ? `取消本页已选 ${items.length} 个历史记录`
+                        : `选择本页全部 ${items.length} 个历史记录`
+                    }
+                    title={
+                      pageAllSelected
+                        ? `取消本页已选 ${items.length} 个历史记录`
+                        : `选择本页全部 ${items.length} 个历史记录`
+                    }
+                    checked={pageAllSelected}
+                    disabled={items.length === 0}
+                    ref={(element) => {
+                      if (element) element.indeterminate = pageSomeSelected && !pageAllSelected;
+                    }}
+                    onChange={onTogglePage}
+                  />
+                </th>
+                {WHOIS_HISTORY_COLUMNS.map((column, index) => {
+                  const width = widths[column.key] ?? column.width;
+                  return (
+                    <th key={column.key} scope="col" className="data-col" style={{ width }}>
+                      <span className="th-label" title={column.label}>
+                        {column.label}
+                      </span>
+                      <ColumnResizer
+                        label={column.label}
+                        width={width}
+                        min={column.min}
+                        max={column.max}
+                        defaultWidth={column.width}
+                        onChange={(value) => setWidth(column.key, value)}
+                        isLast={index === WHOIS_HISTORY_COLUMNS.length - 1}
+                      />
+                    </th>
+                  );
+                })}
+                <FillerHeaderCell />
+                <th scope="col" className="col-actions">
+                  <span className="sr-only">操作</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const selected = selectedIds.has(item.id);
                 return (
-                  <th key={column.key} scope="col" className="data-col" style={{ width }}>
-                    <span className="th-label" title={column.label}>
-                      {column.label}
-                    </span>
-                    <ColumnResizer
-                      label={column.label}
-                      width={width}
-                      min={column.min}
-                      max={column.max}
-                      defaultWidth={column.width}
-                      onChange={(value) => setWidth(column.key, value)}
-                      isLast={index === WHOIS_HISTORY_COLUMNS.length - 1}
-                    />
-                  </th>
+                  <tr
+                    key={item.id}
+                    className={`is-clickable${selected ? " is-selected" : ""}`}
+                    onClick={(event) => {
+                      if (
+                        (event.target as HTMLElement).closest(
+                          "button, a, input, select, textarea, label, summary",
+                        )
+                      ) {
+                        return;
+                      }
+                      if (window.getSelection()?.toString().trim()) return;
+                      onOpen(item.id);
+                    }}
+                  >
+                    <td className="col-check">
+                      <input
+                        className="row-check"
+                        type="checkbox"
+                        aria-label={`选择历史记录 ${item.id}`}
+                        checked={selected}
+                        onClick={(event) => event.stopPropagation()}
+                        onChange={() => onToggleSelect(item.id)}
+                      />
+                    </td>
+                    {WHOIS_HISTORY_COLUMNS.map((column) => renderCell(item, column.key))}
+                    <FillerBodyCell />
+                    <td className="col-actions">
+                      <button
+                        className="icon-btn"
+                        type="button"
+                        aria-label={`查看历史任务 ${item.id} 详情`}
+                        title="查看详情"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpen(item.id);
+                        }}
+                      >
+                        <Icon name="eye" size={16} />
+                      </button>
+                    </td>
+                  </tr>
                 );
               })}
-              <FillerHeaderCell />
-              <th scope="col" className="col-actions">
-                <span className="sr-only">操作</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => {
-              const selected = selectedIds.has(item.id);
-              return (
-                <tr
-                  key={item.id}
-                  className={`is-clickable${selected ? " is-selected" : ""}`}
-                  onClick={(event) => {
-                    if (
-                      (event.target as HTMLElement).closest(
-                        "button, a, input, select, textarea, label, summary",
-                      )
-                    ) {
-                      return;
-                    }
-                    if (window.getSelection()?.toString().trim()) return;
-                    onOpen(item.id);
-                  }}
-                >
-                  <td className="col-check">
-                    <input
-                      className="row-check"
-                      type="checkbox"
-                      aria-label={`选择历史记录 ${item.id}`}
-                      checked={selected}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={() => onToggleSelect(item.id)}
-                    />
-                  </td>
-                  {WHOIS_HISTORY_COLUMNS.map((column) => renderCell(item, column.key))}
-                  <FillerBodyCell />
-                  <td className="col-actions">
-                    <button
-                      className="icon-btn"
-                      type="button"
-                      aria-label={`查看历史任务 ${item.id} 详情`}
-                      title="查看详情"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onOpen(item.id);
-                      }}
-                    >
-                      <Icon name="eye" size={16} />
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </section>
+            </tbody>
+          </table>
+        </section>
+        <TableOverlayScrollbars
+          targetRef={scrollRef}
+          horizontalLabel="横向滚动注册局查询历史"
+          verticalLabel="纵向滚动注册局查询历史"
+        />
+      </div>
       {footer}
     </div>
   );

@@ -13,7 +13,7 @@ export interface TableFooterProps {
   /** 通常传入 `TablePagination`；也可在分页前使用 `children` 放置额外控件。 */
   pagination?: ReactNode;
   pageSize?: TableFooterPageSize;
-  /** 可选的顶部代理横向滚动条槽位，例如 `TableScrollbar`。 */
+  /** 可选的顶部滚动条槽位；表格独立滚动视口的横向槽也由 TableOverlayScrollbars 自动挂载到这里。 */
   scrollbar?: ReactNode;
   /** 传给 `useStickyFooterHeight` 的表尾 ref。 */
   footerRef?: Ref<HTMLDivElement>;
@@ -151,7 +151,7 @@ export function TableFooter({
 
   return (
     <div className={classes} ref={setFooterElement}>
-      {scrollbar}
+      <div className="table-footer-scrollbar">{scrollbar}</div>
       <div className="table-footer-main">
         <span className="table-footer-summary">{summary}</span>
         <div className="table-footer-actions">
