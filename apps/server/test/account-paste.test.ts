@@ -504,6 +504,112 @@ describe("account paste validation", () => {
     expect(JSON.stringify(result)).not.toContain("old-pass");
   });
 
+  it("keeps richer local profile when the paste only repeats identity or leaves profile columns blank", () => {
+    writeFileSync(
+      path.join(directory, "openprovider.csv"),
+      "provider,account,password,email,account_id,label\n" +
+        "op1,pass1,op1@example.com,333466,op1\n" +
+        "op2,pass2,op2@example.com,333467,op2\n",
+      "utf8",
+    );
+    const existing = [
+      live({
+        id: "live-op-1",
+        providerId: "openprovider",
+        label: "op1",
+        credentials: {
+          apiKey: "op1",
+          apiSecret: "pass1",
+          endpoint: "https://api.openprovider.eu/v1",
+        },
+        profile: {
+          loginName: "op1",
+          email: "op1@example.com",
+          name: null,
+          externalId: "333466",
+        },
+      }),
+      live({
+        id: "live-op-2",
+        providerId: "openprovider",
+        label: "op2",
+        credentials: {
+          apiKey: "op2",
+          apiSecret: "pass2",
+          endpoint: "https://api.openprovider.eu/v1",
+        },
+        profile: {
+          loginName: "op2",
+          email: "op2@example.com",
+          name: null,
+          externalId: "333467",
+        },
+      }),
+    ];
+    const columns = ["provider", "account", "password", "account_id", "label"];
+    const result = validateAccountPaste(
+      directory,
+      table(columns, [
+        // account_id 列存在但本行留空：不得把本地 API 同步的 externalId 当成被清空。
+        tableRow(columns, {
+          provider: "openprovider",
+          account: "op1",
+          password: "pass1",
+        }),
+        // 明确填写且与本地一致的 account_id 同样是未变化。
+        tableRow(columns, {
+          provider: "openprovider",
+          account: "op2",
+          password: "pass2",
+          account_id: "333467",
+        }),
+      ]),
+      existing,
+    );
+    expect(result.rows.map((row) => row.action)).toEqual(["unchanged", "unchanged"]);
+    expect(result.rows.map((row) => row.message)).toEqual([
+      "配置与本地账号一致，无需应用。",
+      "配置与本地账号一致，无需应用。",
+    ]);
+    expect(result.summary).toMatchObject({ create: 0, update: 0, unchanged: 2 });
+  });
+
+  it("does not treat case-only OpenProvider login differences as profile or credential changes", () => {
+    writeFileSync(
+      path.join(directory, "openprovider.csv"),
+      "provider,account,password,email,account_id,label\nop@example.com,pass1,op@example.com,333466,op\n",
+      "utf8",
+    );
+    const existing = [
+      live({
+        id: "live-op-case",
+        providerId: "openprovider",
+        label: "op",
+        credentials: {
+          apiKey: "op@example.com",
+          apiSecret: "pass1",
+          endpoint: "https://api.openprovider.eu/v1",
+        },
+        profile: {
+          loginName: "op@example.com",
+          email: "op@example.com",
+          name: null,
+          externalId: "333466",
+        },
+      }),
+    ];
+    const result = validateAccountPaste(
+      directory,
+      table(["provider", "account"], [["openprovider", "OP@Example.com"]]),
+      existing,
+    );
+    expect(result.rows[0]).toMatchObject({
+      action: "unchanged",
+      message: "配置与本地账号一致，无需应用。",
+    });
+    expect(result.summary).toMatchObject({ update: 0, unchanged: 1 });
+  });
+
   it("marks provider rows invalid and reports batch errors when targets cannot be resolved", () => {
     writeFileSync(
       path.join(directory, "hostinger.csv"),
@@ -625,6 +731,32 @@ describe("account paste apply", () => {
       credentials: input.credentials,
       domainInventory: input.domainInventory ?? [],
       profile: { loginName: input.loginName },
+    });
+    return account.id;
+  }
+
+  function createOpenProviderLiveAccount(input: {
+    label: string;
+    loginName: string;
+    password: string;
+    email: string;
+    externalId: string;
+    endpoint?: string;
+  }): string {
+    const account = createImportedLiveAccount(database, config, {
+      provider: "openprovider",
+      label: input.label,
+      credentials: {
+        apiKey: input.loginName,
+        apiSecret: input.password,
+        ...(input.endpoint ? { endpoint: input.endpoint } : {}),
+      },
+      domainInventory: [],
+      profile: {
+        loginName: input.loginName,
+        email: input.email,
+        externalId: input.externalId,
+      },
     });
     return account.id;
   }
@@ -935,6 +1067,234 @@ describe("account paste apply", () => {
       apiKey: "keep-key",
       apiSecret: "",
     });
+  });
+
+  it("updates explicit account profile fields while preserving unprovided CSV and DB values", () => {
+    const original =
+      "provider,account,password,email,account_id,endpoint,label\n" +
+      "openprovider,op,pass1,op@example.com,333466,https://api.openprovider.eu/v1,OP\n";
+    writeCsv("openprovider.csv", original);
+    const id = createOpenProviderLiveAccount({
+      label: "OP",
+      loginName: "op",
+      password: "pass1",
+      email: "op@example.com",
+      externalId: "333466",
+      endpoint: "https://api.openprovider.eu/v1",
+    });
+    const columns = ["provider", "account", "password", "account_id", "label"];
+    const tableData = table(columns, [
+      tableRow(columns, {
+        provider: "openprovider",
+        account: "op",
+        password: "pass1",
+        account_id: "999",
+      }),
+    ]);
+    const validated = validateAccountPaste(accountsDirectory, tableData, existingAccounts());
+    expect(validated.rows[0]).toMatchObject({
+      action: "update",
+      message: expect.stringContaining("仅账号资料变化"),
+    });
+    const result = applyAccountPaste(database, config, accountsDirectory, {
+      table: tableData,
+      selectedRows: [1],
+      expectedTargets: expectedTargetsFor(validated, [1]),
+    });
+    expect(result.applied).toMatchObject({ created: 0, updated: 1 });
+    expect(readFileSync(csvPath("openprovider.csv"), "utf8")).toBe(
+      "provider,account,password,email,account_id,endpoint,label\n" +
+        "openprovider,op,pass1,op@example.com,999,https://api.openprovider.eu/v1,OP\n",
+    );
+    const row = database.sqlite
+      .prepare(
+        "SELECT id, label, login_name, profile_email, external_id FROM provider_accounts WHERE id = ?",
+      )
+      .get(id) as {
+      id: string;
+      label: string;
+      login_name: string | null;
+      profile_email: string | null;
+      external_id: string | null;
+    };
+    expect(row).toEqual({
+      id,
+      label: "OP",
+      login_name: "op",
+      profile_email: "op@example.com",
+      external_id: "999",
+    });
+    expect(existingAccounts().find((item) => item.id === id)?.credentials).toMatchObject({
+      apiKey: "op",
+      apiSecret: "pass1",
+      endpoint: "https://api.openprovider.eu/v1",
+    });
+  });
+
+  it("keeps local profile and CSV account_id when a label-only update leaves account_id blank", () => {
+    const original =
+      "provider,account,password,email,account_id,endpoint,label\n" +
+      "openprovider,op,pass1,op@example.com,333466,https://api.openprovider.eu/v1,OP\n";
+    writeCsv("openprovider.csv", original);
+    const id = createOpenProviderLiveAccount({
+      label: "OP",
+      loginName: "op",
+      password: "pass1",
+      email: "op@example.com",
+      externalId: "333466",
+      endpoint: "https://api.openprovider.eu/v1",
+    });
+    const columns = ["provider", "account", "label", "account_id"];
+    const tableData = table(columns, [
+      tableRow(columns, {
+        provider: "openprovider",
+        account: "op",
+        label: "OP Renamed",
+      }),
+    ]);
+    const validated = validateAccountPaste(accountsDirectory, tableData, existingAccounts());
+    expect(validated.rows[0]).toMatchObject({
+      action: "update",
+      message: expect.stringContaining("仅账号显示名变化"),
+    });
+    const result = applyAccountPaste(database, config, accountsDirectory, {
+      table: tableData,
+      selectedRows: [1],
+      expectedTargets: expectedTargetsFor(validated, [1]),
+    });
+    expect(result.applied).toMatchObject({ created: 0, updated: 1 });
+    expect(readFileSync(csvPath("openprovider.csv"), "utf8")).toBe(
+      "provider,account,password,email,account_id,endpoint,label\n" +
+        "openprovider,op,pass1,op@example.com,333466,https://api.openprovider.eu/v1,OP Renamed\n",
+    );
+    const row = database.sqlite
+      .prepare("SELECT profile_email, external_id, label FROM provider_accounts WHERE id = ?")
+      .get(id) as { profile_email: string | null; external_id: string | null; label: string };
+    expect(row).toEqual({
+      profile_email: "op@example.com",
+      external_id: "333466",
+      label: "OP Renamed",
+    });
+  });
+
+  it("fills missing credential columns from local credentials when updating only one field", () => {
+    writeCsv(
+      "spaceship.csv",
+      "account,api_key,api_secret,label\nalice,old-key,old-secret,Alice Live\n",
+    );
+    const id = createLiveAccount({
+      provider: "spaceship",
+      label: "Alice Live",
+      loginName: "alice",
+      credentials: { apiKey: "old-key", apiSecret: "old-secret" },
+    });
+    const columns = ["provider", "account", "api_key"];
+    const tableData = table(columns, [
+      tableRow(columns, { provider: "spaceship", account: "alice", api_key: "new-key" }),
+    ]);
+    const validated = validateAccountPaste(accountsDirectory, tableData, existingAccounts());
+    expect(validated.rows[0]).toMatchObject({
+      action: "update",
+      message: expect.stringContaining("凭据有明确变化"),
+    });
+    const result = applyAccountPaste(database, config, accountsDirectory, {
+      table: tableData,
+      selectedRows: [1],
+      expectedTargets: expectedTargetsFor(validated, [1]),
+    });
+    expect(result.applied).toMatchObject({ created: 0, updated: 1 });
+    expect(readFileSync(csvPath("spaceship.csv"), "utf8")).toBe(
+      "account,api_key,api_secret,label,provider\n" +
+        "alice,new-key,old-secret,Alice Live,spaceship\n",
+    );
+    expect(existingAccounts().find((item) => item.id === id)?.credentials).toMatchObject({
+      apiKey: "new-key",
+      apiSecret: "old-secret",
+    });
+    const row = database.sqlite
+      .prepare("SELECT id, label FROM provider_accounts WHERE id = ?")
+      .get(id) as { id: string; label: string };
+    expect(row).toEqual({ id, label: "Alice Live" });
+  });
+
+  it("clears the old alternative token column when updating the other token field", () => {
+    writeCsv("namesilo.csv", "account,api_key,api_token,label\nbob,old-key,old-token,Bob Live\n");
+    const id = createLiveAccount({
+      provider: "namesilo",
+      label: "Bob Live",
+      loginName: "bob",
+      credentials: { apiKey: "old-key", apiSecret: "" },
+    });
+    const columns = ["provider", "account", "api_token"];
+    const tableData = table(columns, [
+      tableRow(columns, {
+        provider: "namesilo",
+        account: "bob",
+        api_token: "new-token",
+      }),
+    ]);
+    const validated = validateAccountPaste(accountsDirectory, tableData, existingAccounts());
+    expect(validated.rows[0]).toMatchObject({
+      action: "update",
+      message: expect.stringContaining("凭据有明确变化"),
+    });
+    const result = applyAccountPaste(database, config, accountsDirectory, {
+      table: tableData,
+      selectedRows: [1],
+      expectedTargets: expectedTargetsFor(validated, [1]),
+    });
+    expect(result.applied).toMatchObject({ created: 0, updated: 1 });
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(
+      "account,api_key,api_token,label,provider\n" + "bob,,new-token,Bob Live,namesilo\n",
+    );
+    expect(existingAccounts().find((item) => item.id === id)?.credentials).toMatchObject({
+      apiKey: "new-token",
+      apiSecret: "",
+    });
+  });
+
+  it("switches OpenProvider credentials and clears the conflicting old credential column", () => {
+    writeCsv(
+      "openprovider.csv",
+      "provider,account,password,endpoint,email,account_id,label\n" +
+        "openprovider,op,old-pass,https://api.openprovider.eu/v1,op@example.com,333466,OP\n",
+    );
+    const id = createOpenProviderLiveAccount({
+      label: "OP",
+      loginName: "op",
+      password: "old-pass",
+      email: "op@example.com",
+      externalId: "333466",
+      endpoint: "https://api.openprovider.eu/v1",
+    });
+    const columns = ["provider", "account", "api_token"];
+    const tableData = table(columns, [
+      tableRow(columns, { provider: "openprovider", account: "op", api_token: "token-new" }),
+    ]);
+    const validated = validateAccountPaste(accountsDirectory, tableData, existingAccounts());
+    expect(validated.rows[0]).toMatchObject({
+      action: "update",
+      message: expect.stringContaining("凭据有明确变化"),
+    });
+    const result = applyAccountPaste(database, config, accountsDirectory, {
+      table: tableData,
+      selectedRows: [1],
+      expectedTargets: expectedTargetsFor(validated, [1]),
+    });
+    expect(result.applied).toMatchObject({ created: 0, updated: 1 });
+    expect(readFileSync(csvPath("openprovider.csv"), "utf8")).toBe(
+      "provider,account,password,endpoint,email,account_id,label,api_token\n" +
+        "openprovider,op,,https://api.openprovider.eu/v1,op@example.com,333466,OP,token-new\n",
+    );
+    expect(existingAccounts().find((item) => item.id === id)?.credentials).toMatchObject({
+      apiKey: "token-new",
+      apiSecret: "",
+      endpoint: "https://api.openprovider.eu/v1",
+    });
+    const row = database.sqlite
+      .prepare("SELECT profile_email, external_id, label FROM provider_accounts WHERE id = ?")
+      .get(id) as { profile_email: string | null; external_id: string | null; label: string };
+    expect(row).toEqual({ profile_email: "op@example.com", external_id: "333466", label: "OP" });
   });
 
   it("rejects non-selected-row subsets, stale targets and invalid selections without writing", () => {

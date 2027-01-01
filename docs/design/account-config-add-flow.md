@@ -90,7 +90,7 @@ stateDiagram-v2
   1. 客户端校验表单；失败则聚焦首个错误字段，不发请求。
   2. 调用 `POST /api/v1/import/accounts/paste/validate`，请求表只含当前注册商相关列与一行数据；若批次错误或该行 `action="invalid"`，在表单内显示错误消息（保留输入），不调用应用接口。
   3. 若 `action="unchanged"`：显示信息提示“配置与本地账号一致，无需应用。”，不写 CSV、不改库，保留输入与视图。
-  4. 若 `action="create"` 或 `"update"`：从响应 `targets` 取该行 `targetFile` 对应目标（文件、哈希/存在性），调用 `POST /api/v1/import/accounts/paste/apply`，`selectedRows=[1]`、`expectedTargets` 仅包含该目标；写入遵循既有规则（已有 CSV 覆盖前生成 `.bak`、新目标按规范名创建、整行替换/追加、事务更新本地 live 账号、失败整体回滚）。
+  4. 若 `action="create"` 或 `"update"`：从响应 `targets` 取该行 `targetFile` 对应目标（文件、哈希/存在性），调用 `POST /api/v1/import/accounts/paste/apply`，`selectedRows=[1]`、`expectedTargets` 仅包含该目标；写入遵循既有规则（已有 CSV 覆盖前生成 `.bak`、新目标按规范名创建；新建行追加，更新行只覆盖明确填写的非空字段并保留未提供旧值，见 [SPEC-0068](../specs/0068-account-paste-provided-fields.md)；事务更新本地 live 账号、失败整体回滚）。
   5. 成功：用响应 `result.list` 刷新弹窗数据，切到目标文件页签并清空搜索、选择、行状态、待移除选择与确认状态；关闭新增视图；在顶部显示结果提示并 Toast（新建/更新数量与目标文件、备份或新建说明），新建时显示既有“同步新增账号域名（N）”提示并调用 `onImported()`。不测试连接、不同步域名。
 - 失败与恢复：
   - `CONFIG_CHANGED`：提示配置已变化且未写入任何文件，保留表单输入，用户可修改后再次点击“保存并导入”（重新校验并应用）；不自动覆盖目标文件。

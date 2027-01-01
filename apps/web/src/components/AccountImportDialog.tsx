@@ -2951,7 +2951,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
             </section>
             <p className="field-help">
               确认后一次性合并写回配置 CSV 并在单个数据库事务中更新本地 live
-              账号；替换旧配置会保留账号
+              账号；更新只覆盖明确填写的非空字段，未提供字段保留本地值，并保留账号
               ID、域名缓存与上次同步时间，凭据变化时状态重置为未检查；仅资料/显示名变化保留连接状态。配置变化返回
               409 且不写入；写文件或数据库失败整体回滚。不展示凭据值；不测试连接、不同步域名。
             </p>
@@ -3102,7 +3102,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
             />
           )}
           <p className="field-help">
-            默认自动勾选全部“新建/更新”行，可手动取消或调整；未变化、已去重与已跳过行不可应用。只应用当前搜索内已勾选的行；筛选外已勾选保留但不参与本次。
+            默认自动勾选全部“新建/更新”行，可手动取消或调整；未变化、已去重与已跳过行不可应用。只应用当前搜索内已勾选的行；筛选外已勾选保留但不参与本次。更新只覆盖明确填写的非空字段，留空或未提供的字段保留本地已有值。
           </p>
         </div>
       );
@@ -3132,8 +3132,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               ))}
             </select>
             <span className="field-help">
-              整批默认注册商；表格 provider
-              列非空值逐行覆盖。详细字段与操作说明见网格工具栏“字段说明”。
+              整批默认注册商；表格 provider 列非空值逐行覆盖。每列表头的 ⓘ
+              可查看字段说明；更新已有账号时，留空字段保留本地值。
             </span>
           </div>
           <div className="account-paste-history-toolbar" role="toolbar" aria-label="粘贴编辑历史">

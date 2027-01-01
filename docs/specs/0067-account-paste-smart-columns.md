@@ -88,3 +88,4 @@
 - 2027-01-01：按用户图标规范反馈对齐：字段 `ⓘ` 使用项目统一 `Icon` 组件 16px（16/18/20 档），按钮复用共享 `.th-info`（32×32 命中区，触屏 44×44），浮层关闭按钮 `.filter-help-close` 默认 24×24、触屏 44×44，移除自建 `.account-paste-grid-info-btn` 样式。
 - 2027-01-01：按用户桌面体验反馈补充悬停预览：桌面 `(hover: hover) and (pointer: fine)` 悬停 `ⓘ` 约 160ms 打开字段浮层、移出约 220ms 收起、移入浮层保持、悬停不抢焦点；仍保留点击固定/关闭、键盘 Enter/Space 与触屏点击打开，不将 hover 作为唯一入口。
 - 2027-01-01：修复部分提示气泡溢出弹窗/窗口：`useAnchoredPopover` 在原生弹窗内按 `.modal-body` 左右边界夹取（`computeAnchoredPopoverHorizontal` 新增可选 `leftBoundary`），保留 `.glass-panel` 毛玻璃背景；新增单测与 7 组视口探测。
+- 2027-01-01：字段说明文案随 [SPEC-0068](0068-account-paste-provided-fields.md) 补充“更新时留空保留本地值”，并移除编辑视图对已删除的工具栏总说明的引用；表头 `ⓘ` 结构、悬停/点击与气泡行为不变。

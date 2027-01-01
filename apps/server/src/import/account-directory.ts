@@ -688,13 +688,12 @@ function credentialKey(
     provider === "openprovider" ? (credentials.endpoint ?? DEFAULT_OPENPROVIDER_BASE) : "";
   const wixAccountId = provider === "wix" ? (credentials.accountId ?? "") : "";
   const inventory = provider === "wix" ? domainInventory : [];
-  return JSON.stringify([
-    credentials.apiKey,
-    credentials.apiSecret,
-    endpoint,
-    wixAccountId,
-    inventory,
-  ]);
+  // OpenProvider 用户名/密码登录时 apiKey 是登录名，大小写差异不构成凭据变化。
+  const apiKey =
+    provider === "openprovider" && credentials.apiSecret
+      ? credentials.apiKey.toLowerCase()
+      : credentials.apiKey;
+  return JSON.stringify([apiKey, credentials.apiSecret, endpoint, wixAccountId, inventory]);
 }
 
 export function credentialsEqual(

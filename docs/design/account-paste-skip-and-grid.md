@@ -47,7 +47,8 @@ flowchart TD
 - 服务端逐行校验保持现有 `AccountPasteAction` 契约：缺必填字段、格式非法、重复 live 等仍为 `invalid`；UI 将 `invalid` 文案显示为“已跳过”，摘要显示“N 个已跳过”，不可勾选但其余 `create/update` 行正常可选、可应用。
 - 已有唯一 live 账号的更新行：
   - 粘贴表中存在的凭据列留空时，用本地凭据（`api_key/api_secret/api_token/password/account_id/endpoint/domains` 对应字段）补齐后再校验；OpenProvider 仅在密码与 Token 都为空时沿用原凭据方式。
-  - 粘贴表完全缺少某凭据列或必填列时，若该行未显式填写冲突凭据，直接沿用本地凭据与 Wix 域名清单；写回已有 CSV 时对这些未映射的凭据列复制原行值，保证 CSV 与本地账号一致。
+  - 粘贴表完全缺少某凭据列或必填列时，若该行未显式填写冲突凭据，直接沿用本地凭据与 Wix 域名清单；缺少的凭据列只在内存中补齐，不改变请求表头或 CSV 表头。更新行未明确填写的资料/凭据字段一律保留本地值（2027-01-01 按 [SPEC-0068](../specs/0068-account-paste-provided-fields.md) 扩展）。
+  - 写回已有 CSV 时，更新行未提供或留空的旧列复制原行值；与最终凭据方式冲突的旧凭据列除外（如 OpenProvider 密码→Token 时清空旧密码列），保证 CSV 与本地账号一致。
   - 显式填写了非法值（如不支持的 OpenProvider endpoint、非法 Wix 域名）不静默回退为旧凭据，仍标为跳过并显示错误。
 - 新账号仍必须字段完整；缺凭据或必填字段的行不会写入 CSV 或本地账号，但不会阻止其他行。
 

@@ -280,6 +280,8 @@ pnpm start
 - [批量粘贴网格滚动与缺字段行补齐/跳过（SPEC-0066）](docs/specs/0066-account-paste-skip-and-grid.md)
 - [批量粘贴动态字段列与可应用行自动勾选设计](docs/design/account-paste-smart-columns.md)
 - [批量粘贴动态字段列与可应用行自动勾选（SPEC-0067）](docs/specs/0067-account-paste-smart-columns.md)
+- [批量粘贴只更新明确填写字段设计](docs/design/account-paste-provided-fields.md)
+- [批量粘贴只更新明确填写字段并保留本地旧值（SPEC-0068）](docs/specs/0068-account-paste-provided-fields.md)
 - [表格列宽自适应与批量操作浮条主题材质设计](docs/design/table-column-fit-bulk-dock.md)
 - [表格列宽自适应与批量操作浮条主题材质（SPEC-0058）](docs/specs/0058-table-column-fit-bulk-dock.md)
 - [表格分页与底部批量条停靠设计](docs/design/table-pagination-bottom-dock.md)

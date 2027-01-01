@@ -15,7 +15,7 @@ import {
   PROVIDER_LABELS,
   type ProviderId,
 } from "@domain-dashboard/shared";
-import { profileDiffers, profileFromColumns } from "../accounts/profile.js";
+import { normalizeProfileValue, profileFromColumns } from "../accounts/profile.js";
 import { listAccountRows } from "../accounts/repository.js";
 import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
@@ -35,7 +35,6 @@ import {
   fileHash,
   normalize,
   type ParsedImportRow,
-  parseProfileFields,
   providerFrom,
   readImportDirectory,
 } from "./account-directory.js";
@@ -52,6 +51,8 @@ import { applyParsedImportRow } from "./row-save.js";
 export interface AccountPasteLogger {
   error(details: Record<string, unknown>, message: string): void;
 }
+
+type ExplicitAuthField = "api_key" | "api_token" | "password";
 
 interface PasteRowInternal {
   row: number;
@@ -70,7 +71,7 @@ interface PasteRowInternal {
   profileOnly: boolean;
   labelChanged: boolean;
   identityKey: string | null;
-  preserveExistingCredentialColumns: boolean;
+  explicitCredentialFields: ReadonlySet<ExplicitAuthField>;
   rawValues: string[];
 }
 
@@ -140,6 +141,18 @@ const WIX_COLUMN_KEYS = aliasKeySet(
 );
 const OPENPROVIDER_PASSWORD_COLUMN_KEYS = aliasKeySet(PASSWORD_ALIASES, ENDPOINT_ALIASES);
 const OPENPROVIDER_TOKEN_COLUMN_KEYS = aliasKeySet(API_TOKEN_ALIASES, ENDPOINT_ALIASES);
+const OPENPROVIDER_COLUMN_KEYS = aliasKeySet(PASSWORD_ALIASES, API_TOKEN_ALIASES, ENDPOINT_ALIASES);
+const API_KEY_COLUMN_KEY = normalize("api_key");
+const API_TOKEN_COLUMN_KEY = normalize("api_token");
+
+function providerUsesTokenAlternatives(provider: ProviderId): boolean {
+  return (
+    provider === "hostinger" ||
+    provider === "namesilo" ||
+    provider === "ultahost" ||
+    provider === "wix"
+  );
+}
 
 function credentialColumnKeysFor(
   provider: ProviderId,
@@ -152,6 +165,14 @@ function credentialColumnKeysFor(
       ? OPENPROVIDER_PASSWORD_COLUMN_KEYS
       : OPENPROVIDER_TOKEN_COLUMN_KEYS;
   }
+  return TOKEN_COLUMN_KEYS;
+}
+
+/** 该注册商下所有可能承载凭据的列；用于更新时保留未填写字段、清掉与当前凭据方式冲突的旧列。 */
+function providerCredentialColumnKeys(provider: ProviderId): Set<string> {
+  if (provider === "spaceship" || provider === "dynadot") return KEY_SECRET_COLUMN_KEYS;
+  if (provider === "wix") return WIX_COLUMN_KEYS;
+  if (provider === "openprovider") return OPENPROVIDER_COLUMN_KEYS;
   return TOKEN_COLUMN_KEYS;
 }
 
@@ -183,17 +204,35 @@ function hasExplicitCredentialInput(values: string[], columns: ReturnType<typeof
   return false;
 }
 
-function fillBlankCredentialCell(
+function hasCredentialValue(
+  values: readonly string[],
+  columns: ReturnType<typeof buildColumns>,
+  aliases: readonly string[],
+): boolean {
+  const index = column(columns, ...aliases);
+  return index >= 0 && (values[index] ?? "").trim() !== "";
+}
+
+/**
+ * 填入本地已有凭据，供更新行只补充用户未明确提供的字段。
+ * 列不存在时按规范列名追加到临时值表末尾，避免“列整列留空”时无法沿用已有凭据。
+ */
+function fillCredentialValue(
   values: string[],
   columns: ReturnType<typeof buildColumns>,
   aliases: readonly string[],
-  value: string,
+  canonicalHeader: string,
+  value: string | null | undefined,
 ): boolean {
   if (!value) return false;
   const index = column(columns, ...aliases);
-  if (index < 0) return false;
-  if (cell(values, index) !== "") return false;
-  values[index] = value;
+  if (index >= 0) {
+    if (cell(values, index) !== "") return false;
+    values[index] = value;
+    return true;
+  }
+  values.push(value);
+  columns[normalize(canonicalHeader)] = values.length - 1;
   return true;
 }
 
@@ -202,46 +241,57 @@ function mergeExistingCredentialValues(
   values: readonly string[],
   columns: ReturnType<typeof buildColumns>,
   existing: ExistingImportAccount,
-): { values: string[]; used: boolean } {
+): { values: string[]; columns: ReturnType<typeof buildColumns> } {
   const credentials = existing.credentials;
-  if (!credentials) return { values: [...values], used: false };
   const next = [...values];
-  let used = false;
-  const fill = (aliases: readonly string[], value: string) => {
-    if (fillBlankCredentialCell(next, columns, aliases, value)) used = true;
-  };
-  const fillPreferred = (
-    primary: readonly string[],
-    fallback: readonly string[],
-    value: string,
+  const nextColumns = { ...columns };
+  if (!credentials) return { values: next, columns: nextColumns };
+  const fill = (
+    aliases: readonly string[],
+    canonicalHeader: string,
+    value: string | null | undefined,
   ) => {
-    if (column(columns, ...primary) >= 0) fill(primary, value);
-    else fill(fallback, value);
+    fillCredentialValue(next, nextColumns, aliases, canonicalHeader, value);
   };
 
   if (provider === "spaceship" || provider === "dynadot") {
-    fill(API_KEY_ALIASES, credentials.apiKey);
-    fill(API_SECRET_ALIASES, credentials.apiSecret);
+    fill(API_KEY_ALIASES, "api_key", credentials.apiKey);
+    fill(API_SECRET_ALIASES, "api_secret", credentials.apiSecret);
   } else if (provider === "hostinger") {
-    fillPreferred(API_TOKEN_ALIASES, API_KEY_ALIASES, credentials.apiKey);
-  } else if (provider === "namesilo" || provider === "ultahost") {
-    fillPreferred(API_KEY_ALIASES, API_TOKEN_ALIASES, credentials.apiKey);
-  } else if (provider === "wix") {
-    fillPreferred(API_KEY_ALIASES, API_TOKEN_ALIASES, credentials.apiKey);
-    fill(ACCOUNT_ID_ALIASES, credentials.accountId ?? "");
-    fill(DOMAINS_ALIASES, (existing.domainInventory ?? []).join(","));
-  } else if (provider === "openprovider") {
-    const passwordIndex = column(columns, ...PASSWORD_ALIASES);
-    const tokenIndex = column(columns, ...API_TOKEN_ALIASES);
-    const hasPassword = passwordIndex >= 0 && cell(next, passwordIndex) !== "";
-    const hasToken = tokenIndex >= 0 && cell(next, tokenIndex) !== "";
-    if (!hasPassword && !hasToken) {
-      if (credentials.apiSecret) fill(PASSWORD_ALIASES, credentials.apiSecret);
-      else fill(API_TOKEN_ALIASES, credentials.apiKey);
+    if (
+      !hasCredentialValue(next, nextColumns, API_TOKEN_ALIASES) &&
+      !hasCredentialValue(next, nextColumns, API_KEY_ALIASES)
+    ) {
+      fill(API_TOKEN_ALIASES, "api_token", credentials.apiKey);
     }
-    fill(ENDPOINT_ALIASES, credentials.endpoint ?? "");
+  } else if (provider === "namesilo" || provider === "ultahost") {
+    if (
+      !hasCredentialValue(next, nextColumns, API_KEY_ALIASES) &&
+      !hasCredentialValue(next, nextColumns, API_TOKEN_ALIASES)
+    ) {
+      fill(API_KEY_ALIASES, "api_key", credentials.apiKey);
+    }
+  } else if (provider === "wix") {
+    if (
+      !hasCredentialValue(next, nextColumns, API_KEY_ALIASES) &&
+      !hasCredentialValue(next, nextColumns, API_TOKEN_ALIASES)
+    ) {
+      fill(API_KEY_ALIASES, "api_key", credentials.apiKey);
+    }
+    fill(ACCOUNT_ID_ALIASES, "account_id", credentials.accountId ?? "");
+    if (!hasCredentialValue(next, nextColumns, DOMAINS_ALIASES)) {
+      fill(DOMAINS_ALIASES, "domains", (existing.domainInventory ?? []).join(","));
+    }
+  } else if (provider === "openprovider") {
+    const hasPassword = hasCredentialValue(next, nextColumns, PASSWORD_ALIASES);
+    const hasToken = hasCredentialValue(next, nextColumns, API_TOKEN_ALIASES);
+    if (!hasPassword && !hasToken) {
+      if (credentials.apiSecret) fill(PASSWORD_ALIASES, "password", credentials.apiSecret);
+      else fill(API_TOKEN_ALIASES, "api_token", credentials.apiKey);
+    }
+    fill(ENDPOINT_ALIASES, "endpoint", credentials.endpoint ?? "");
   }
-  return { values: next, used };
+  return { values: next, columns: nextColumns };
 }
 
 function emptySummary(): AccountPasteSummary {
@@ -349,6 +399,47 @@ function prepareTable(table: AccountPasteTable): PreparedTable {
   return { headers, dataRows, columns, errors };
 }
 
+/**
+ * 批量粘贴把“空单元格/未提供的列”视为未填写：只有非空值才作为更新依据，
+ * 避免用最少字段覆盖本地已有的邮箱、客户 ID 等更完整资料。
+ */
+function parseProvidedProfileFields(
+  values: string[],
+  columns: ReturnType<typeof buildColumns>,
+): Partial<AccountProfile> {
+  const profile: Partial<AccountProfile> = {};
+  const set = (key: keyof AccountProfile, aliases: readonly string[]) => {
+    const index = column(columns, ...aliases);
+    if (index < 0) return;
+    const value = normalizeProfileValue(cell(values, index));
+    if (value !== null) profile[key] = value;
+  };
+  set("loginName", ["account", "username", "user", "login", "email"]);
+  set("email", ["email"]);
+  set("name", ["name"]);
+  set("externalId", ["account_id"]);
+  return profile;
+}
+
+/** 登录名与邮箱只比较大小写不敏感值；账号身份本身已忽略大小写，仅大小写差异不算资料更新。 */
+function pasteProfileDiffers(current: AccountProfile, next: Partial<AccountProfile>): boolean {
+  for (const key of Object.keys(next) as Array<keyof AccountProfile>) {
+    const value = normalizeProfileValue(next[key]);
+    if (value === null) continue;
+    const currentValue = normalizeProfileValue(current[key]);
+    if (currentValue === value) continue;
+    if (
+      (key === "loginName" || key === "email") &&
+      currentValue !== null &&
+      currentValue.toLowerCase() === value.toLowerCase()
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 function analyzePaste(
   directory: string,
   table: AccountPasteTable,
@@ -406,7 +497,7 @@ function analyzePaste(
     if (explicitLabel.length > MAX_LABEL_LENGTH) {
       reasons.push(`显示名（label）超过 ${MAX_LABEL_LENGTH} 字符。`);
     }
-    const profile = parseProfileFields(values, columns);
+    const profile = parseProvidedProfileFields(values, columns);
     const identityKey =
       provider && account && account.length <= MAX_ACCOUNT_LENGTH
         ? accountIdentityKey(provider, account)
@@ -415,8 +506,18 @@ function analyzePaste(
     const singleExisting =
       provider && matches.length === 1 && matches[0]?.credentials ? matches[0] : null;
     const explicitCredentialInput = hasExplicitCredentialInput(values, columns);
+    const explicitCredentialFields = new Set<ExplicitAuthField>();
+    if (hasCredentialValue(values, columns, API_KEY_ALIASES)) {
+      explicitCredentialFields.add("api_key");
+    }
+    if (hasCredentialValue(values, columns, API_TOKEN_ALIASES)) {
+      explicitCredentialFields.add("api_token");
+    }
+    if (hasCredentialValue(values, columns, PASSWORD_ALIASES)) {
+      explicitCredentialFields.add("password");
+    }
     let resolvedValues = [...values];
-    let preserveExistingCredentialColumns = false;
+    let resolvedColumns = columns;
     let credentialResult: ReturnType<typeof credentialsFor> | null = null;
     if (provider) {
       if (singleExisting) {
@@ -428,8 +529,8 @@ function analyzePaste(
           singleExisting,
         );
         resolvedValues = merged.values;
-        if (merged.used) preserveExistingCredentialColumns = true;
-        credentialResult = credentialsFor(provider, resolvedValues, columns);
+        resolvedColumns = merged.columns;
+        credentialResult = credentialsFor(provider, resolvedValues, resolvedColumns);
         if (!credentialResult.credentials && !explicitCredentialInput && existingCredentials) {
           credentialResult = {
             credentials: existingCredentials,
@@ -437,40 +538,9 @@ function analyzePaste(
             message: null,
             domainInventory: singleExisting.domainInventory ?? [],
           };
-          preserveExistingCredentialColumns = true;
-        }
-        const resolvedCredentials = credentialResult.credentials;
-        if (resolvedCredentials) {
-          const domainsIndex = column(columns, ...DOMAINS_ALIASES);
-          const hasExplicitDomains = domainsIndex >= 0 && cell(values, domainsIndex) !== "";
-          if (provider === "wix" && !hasExplicitDomains) {
-            credentialResult = {
-              ...credentialResult,
-              domainInventory: singleExisting.domainInventory ?? [],
-            };
-            if (domainsIndex < 0) preserveExistingCredentialColumns = true;
-          }
-          if (provider === "openprovider") {
-            const endpointIndex = column(columns, ...ENDPOINT_ALIASES);
-            const hasExplicitEndpoint = endpointIndex >= 0 && cell(values, endpointIndex) !== "";
-            if (
-              !hasExplicitEndpoint &&
-              existingCredentials?.endpoint &&
-              !resolvedCredentials.endpoint
-            ) {
-              credentialResult = {
-                ...credentialResult,
-                credentials: {
-                  ...resolvedCredentials,
-                  endpoint: existingCredentials.endpoint,
-                },
-              };
-              if (endpointIndex < 0) preserveExistingCredentialColumns = true;
-            }
-          }
         }
       } else {
-        credentialResult = credentialsFor(provider, resolvedValues, columns);
+        credentialResult = credentialsFor(provider, resolvedValues, resolvedColumns);
       }
       if (credentialResult && !credentialResult.credentials) {
         reasons.push(credentialResult.message ?? "凭据不完整或格式不正确。");
@@ -494,7 +564,7 @@ function analyzePaste(
       profileOnly: false,
       labelChanged: false,
       identityKey,
-      preserveExistingCredentialColumns,
+      explicitCredentialFields,
       rawValues: resolvedValues,
     });
   });
@@ -548,13 +618,20 @@ function analyzePaste(
         live.domainInventory ?? [],
         row.domainInventory,
       );
-    const profileChanged =
-      credentialsUnchanged &&
-      profileDiffers(
-        live.profile ?? profileFromColumns({}),
-        row.profile,
-        Object.keys(row.profile) as Array<keyof AccountProfile>,
-      );
+    const liveProfile = live.profile ?? profileFromColumns({});
+    // 登录名/邮箱只差大小写时不写回，避免借由其他更新顺带改写本地资料。
+    for (const key of ["loginName", "email"] as const) {
+      const currentValue = normalizeProfileValue(liveProfile[key]);
+      const nextValue = normalizeProfileValue(row.profile[key]);
+      if (
+        currentValue !== null &&
+        nextValue !== null &&
+        currentValue.toLowerCase() === nextValue.toLowerCase()
+      ) {
+        delete row.profile[key];
+      }
+    }
+    const profileChanged = credentialsUnchanged && pasteProfileDiffers(liveProfile, row.profile);
     const unchanged = credentialsUnchanged && !profileChanged && !labelChanged;
     if (unchanged) {
       row.action = "unchanged";
@@ -570,6 +647,8 @@ function analyzePaste(
       row.message = profileChanged
         ? "仅账号资料变化：应用后只更新资料并保留连接状态、同步时间与错误记录。"
         : "仅账号显示名变化：应用后只更新显示名并保留连接状态、同步时间与错误记录。";
+    } else {
+      row.message = "凭据有明确变化：应用时只更新明确填写的字段，其他字段保留本地值。";
     }
   }
 
@@ -714,18 +793,32 @@ function replacementValues(
   existingValues?: readonly string[],
 ): string[] {
   const values = new Array<string>(finalHeader.length).fill("");
-  const mappedTargets = new Set<number>();
   pasteHeaders.forEach((_, pasteIndex) => {
     const targetIndex = mapping[pasteIndex];
     if (targetIndex === null || targetIndex === undefined) return;
-    mappedTargets.add(targetIndex);
     values[targetIndex] = (row.rawValues[pasteIndex] ?? "").trim();
   });
-  if (row.preserveExistingCredentialColumns && existingValues && row.provider) {
+  // 更新行只覆盖明确填写（非空）的字段；未提供、未映射或留空的列保留旧值。
+  // 与最终凭据方式冲突的旧凭据列除外（如 OpenProvider 从密码改为 Token 时清空旧密码列）。
+  if (row.action === "update" && existingValues && row.provider) {
+    const credentialKeys = providerCredentialColumnKeys(row.provider);
     const allowedKeys = credentialColumnKeysFor(row.provider, row.credentialKind);
+    const tokenAlternatives = providerUsesTokenAlternatives(row.provider);
+    const explicit = row.explicitCredentialFields;
+    const conflicts = (key: string) => {
+      if (credentialKeys.has(key) && !allowedKeys.has(key)) return true;
+      if (!tokenAlternatives) return false;
+      if (key === API_KEY_COLUMN_KEY && explicit.has("api_token") && !explicit.has("api_key")) {
+        return true;
+      }
+      if (key === API_TOKEN_COLUMN_KEY && explicit.has("api_key") && !explicit.has("api_token")) {
+        return true;
+      }
+      return false;
+    };
     finalHeader.forEach((header, targetIndex) => {
-      if (mappedTargets.has(targetIndex)) return;
-      if (!allowedKeys.has(normalize(header))) return;
+      if (values[targetIndex] !== "") return;
+      if (conflicts(normalize(header))) return;
       values[targetIndex] = (existingValues[targetIndex] ?? "").trim();
     });
   }

@@ -99,14 +99,16 @@ export const ACCOUNT_PASTE_FIELD_HELP: Record<AccountPasteField, string> = {
   label:
     "可选。仅作列表显示名，不参与账号身份匹配；省略时已有账号保留原显示名，新账号默认等于账号。",
   password:
-    "始终可填写，不会阻止应用。OpenProvider 密码登录方式与 API Token 二选一；其他注册商不要求该字段，留空即可。",
+    "始终可填写，不会阻止应用。OpenProvider 密码登录方式与 API Token 二选一；其他注册商不要求该字段，留空即可。更新已有账号时，留空会保留本地密码。",
   api_key: "凭据。Spaceship、Dynadot、NameSilo、Ultahost、Wix 使用；Wix 还需填写 Account ID。",
   api_secret: "凭据。Spaceship、Dynadot 与 API Key 配对使用。",
   api_token:
     "凭据。Hostinger 使用；OpenProvider 可与密码二选一；NameSilo 与 Ultahost 也兼容该列名。",
-  account_id: "凭据。Wix 必填的账号 ID。",
-  endpoint: "仅 OpenProvider 使用；可选 API 地址，只支持官方生产或沙箱主机。",
-  domains: "仅 Wix 使用；可选域名清单，多个域名用英文逗号分隔。",
+  account_id:
+    "Wix 必填的 Account ID；OpenProvider 非空时作为客户 ID 资料。更新已有账号时，留空保留本地值，不会清空。",
+  endpoint:
+    "仅 OpenProvider 使用；可选 API 地址，只支持官方生产或沙箱主机。更新已有账号时，留空保留本地地址。",
+  domains: "仅 Wix 使用；可选域名清单，多个域名用英文逗号分隔。更新时留空保留本地域名清单。",
 };
 
 const ACCOUNT_PASTE_COLUMN_HEADER_ALIASES: Record<AccountPasteField, readonly string[]> = {
