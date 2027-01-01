@@ -4,4 +4,4 @@ export {
   type ColumnHeaderDragProps,
   type ColumnOrderDragController,
   useColumnOrderDrag,
-} from "@table-kit/ui";
+} from "table-kit-ui";

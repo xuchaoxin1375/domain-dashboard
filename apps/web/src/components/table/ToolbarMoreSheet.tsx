@@ -5,4 +5,4 @@ export {
   ToolbarInlineAction,
   ToolbarMoreSheet,
   type ToolbarMoreSheetItem,
-} from "@table-kit/ui";
+} from "table-kit-ui";

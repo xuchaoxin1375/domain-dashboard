@@ -1,1 +1,1 @@
-export { ActionLimitButton, type ActionLimitButtonProps } from "@table-kit/ui";
+export { ActionLimitButton, type ActionLimitButtonProps } from "table-kit-ui";

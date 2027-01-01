@@ -1,1 +1,1 @@
-export { type FilterGroupTab, FilterGroupTabsPanel } from "@table-kit/ui";
+export { type FilterGroupTab, FilterGroupTabsPanel } from "table-kit-ui";

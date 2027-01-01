@@ -2,4 +2,4 @@ export {
   type CardDetailAction,
   type CardDetailField,
   CardDetailPanel,
-} from "@table-kit/ui";
+} from "table-kit-ui";

@@ -9,4 +9,4 @@ export {
   resolveBulkEntryFocusTarget,
   resolveBulkModeState,
   shouldOverflowBulkActions,
-} from "@table-kit/core";
+} from "table-kit-core";

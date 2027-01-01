@@ -1,1 +1,1 @@
-export { useAnchoredPopover } from "@table-kit/ui";
+export { useAnchoredPopover } from "table-kit-ui";

@@ -2,4 +2,4 @@ export {
   normalizeOrderedFilterValues,
   summarizeFilterValues,
   toggleOrderedFilterValue,
-} from "@table-kit/core";
+} from "table-kit-core";

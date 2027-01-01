@@ -1,1 +1,1 @@
-export { FilterSortBar } from "@table-kit/ui";
+export { FilterSortBar } from "table-kit-ui";

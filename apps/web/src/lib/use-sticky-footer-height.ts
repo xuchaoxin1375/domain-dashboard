@@ -1,1 +1,1 @@
-export { useStickyFooterHeight } from "@table-kit/ui";
+export { useStickyFooterHeight } from "table-kit-ui";

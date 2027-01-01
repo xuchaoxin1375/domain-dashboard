@@ -1,1 +1,1 @@
-export { FilterPopoverFooter } from "@table-kit/ui";
+export { FilterPopoverFooter } from "table-kit-ui";

@@ -1,1 +1,1 @@
-export { PopoverResizeHandle } from "@table-kit/ui";
+export { PopoverResizeHandle } from "table-kit-ui";

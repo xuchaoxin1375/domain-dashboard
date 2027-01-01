@@ -1,1 +1,1 @@
-export { Dialog } from "@table-kit/ui";
+export { Dialog } from "table-kit-ui";

@@ -1,1 +1,1 @@
-export { CardDisplayModeToggle } from "@table-kit/ui";
+export { CardDisplayModeToggle } from "table-kit-ui";

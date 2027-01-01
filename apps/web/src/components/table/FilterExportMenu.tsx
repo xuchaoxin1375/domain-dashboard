@@ -1,1 +1,1 @@
-export { FilterExportMenu } from "@table-kit/ui";
+export { FilterExportMenu } from "table-kit-ui";

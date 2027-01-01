@@ -1,6 +1,6 @@
 # 可复用表格组件
 
-这里是表格能力分层的原语层，不是一套“全功能表格”。本目录中的通用原语已通过 `@table-kit/core` 与 `@table-kit/ui` 重导出，宿主仅保留域名专属的 `DomainCardListOptions` 与本说明；路径保持不变以兼容既有页面导入。页面按场景组合：
+这里是表格能力分层的原语层，不是一套“全功能表格”。本目录中的通用原语已通过 `table-kit-core` 与 `table-kit-ui` 重导出，宿主仅保留域名专属的 `DomainCardListOptions` 与本说明；路径保持不变以兼容既有页面导入。页面按场景组合：
 
 - `ColumnResizer`：表头分隔线拖动、方向键 8px / Shift 32px、Home/End、Enter 恢复默认、双击通过可选 `onAutoFit` 按当前页内容自适应当前列、Esc 取消；未提供 `onAutoFit` 时双击回退恢复默认（兼容其他可调列表格）；数据表和表格式选择器共用。
 - `useColumnOrderDrag`：表头整格拖动调整数据列顺序（横向移动 ≥5px 触发、忽略 `.col-resizer`/`.th-info`/`.th-filter`/表单控件、拖动结束抑制一次 click、Esc/blur/pointercancel 取消、靠近滚动容器边缘自动横滚、返回表头 `data-column-key`/`data-column-dragging`/`data-column-drop` 属性与 `aria-live` 文案）；三张主数据表与表格式选择器共用，触屏不启用。共享 CSS 状态为 `body.col-reordering`、`th[data-column-dragging="true"]`、`th[data-column-drop="before"|"after"]`。

@@ -7,4 +7,4 @@ export {
   BulkActionMenuTrigger,
   BulkActionTrigger,
   buildBulkMenuActions,
-} from "@table-kit/ui";
+} from "table-kit-ui";

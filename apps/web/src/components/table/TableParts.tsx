@@ -1,1 +1,1 @@
-export { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "@table-kit/ui";
+export { FillerBodyCell, FillerHeaderCell, ResizableColgroup } from "table-kit-ui";

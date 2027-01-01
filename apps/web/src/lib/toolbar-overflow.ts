@@ -1,1 +1,1 @@
-export { planToolbarOverflow, type ToolbarOverflowPlan } from "@table-kit/core";
+export { planToolbarOverflow, type ToolbarOverflowPlan } from "table-kit-core";

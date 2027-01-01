@@ -1,1 +1,1 @@
-export { FilterConditionChips } from "@table-kit/ui";
+export { FilterConditionChips } from "table-kit-ui";

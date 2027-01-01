@@ -163,9 +163,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@table-kit/core': file:vendor/table-kit/table-kit-core-0.3.0.tgz
-  '@table-kit/ui': file:vendor/table-kit/table-kit-ui-0.3.0.tgz
-  '@table-kit/presets': file:vendor/table-kit/table-kit-presets-0.3.0.tgz
+  table-kit-core: file:vendor/table-kit/table-kit-core-0.3.0.tgz
+  table-kit-ui: file:vendor/table-kit/table-kit-ui-0.3.0.tgz
+  table-kit-presets: file:vendor/table-kit/table-kit-presets-0.3.0.tgz
 
 importers:
 
@@ -280,12 +280,6 @@ importers:
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@table-kit/core':
-        specifier: file:../../vendor/table-kit/table-kit-core-0.3.0.tgz
-        version: file:vendor/table-kit/table-kit-core-0.3.0.tgz
-      '@table-kit/ui':
-        specifier: file:../../vendor/table-kit/table-kit-ui-0.3.0.tgz
-        version: file:vendor/table-kit/table-kit-ui-0.3.0.tgz(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: 5.108.7
         version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
@@ -301,6 +295,12 @@ importers:
       react-router:
         specifier: 8.5.4
         version: 8.5.4(@types/react-dom@19.0.1)(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      table-kit-core:
+        specifier: file:../../vendor/table-kit/table-kit-core-0.3.0.tgz
+        version: file:vendor/table-kit/table-kit-core-0.3.0.tgz
+      table-kit-ui:
+        specifier: file:../../vendor/table-kit/table-kit-ui-0.3.0.tgz
+        version: file:vendor/table-kit/table-kit-ui-0.3.0.tgz(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@tailwindcss/vite':
         specifier: 4.3.5
@@ -1249,17 +1249,6 @@ packages:
   '@tabby_ai/hijri-converter@1.0.5':
     resolution: {integrity: sha512-r5bClKrcIusDoo049dSL8CawnHR6mRdDwhlQuIgZRNty68q0x8k3Lf1BtPAMxRf/GgnHBnIO4ujd3+GQdLWzxQ==}
     engines: {node: '>=16.0.0'}
-
-  '@table-kit/core@file:vendor/table-kit/table-kit-core-0.3.0.tgz':
-    resolution: {integrity: sha512-ODqR8e1iUh54MFd9Bvbm9GFZr2r6qpqEUyd9lS/mU/+v9CgwHYOvGL1ybfxJPLnddH62gLF/syX6hWOfjYmIZw==, tarball: file:vendor/table-kit/table-kit-core-0.3.0.tgz}
-    version: 0.3.0
-
-  '@table-kit/ui@file:vendor/table-kit/table-kit-ui-0.3.0.tgz':
-    resolution: {integrity: sha512-dhWYWyXoi7R1i8DWtBX2ulMAzRqfH7kB62CM1gUpoACre3SfdEiwgai8tIcy5KWGAVfq5cS99M/2nLDTDf/2qg==, tarball: file:vendor/table-kit/table-kit-ui-0.3.0.tgz}
-    version: 0.3.0
-    peerDependencies:
-      react: ^19.0.0
-      react-dom: ^19.0.0
 
   '@tailwindcss/node@4.3.5':
     resolution: {integrity: sha512-yT53FzV4ke0cr/BguDxhWMpm5MJu1O2muzk+tKw6lKHjODAsYArBbWwFbJiaksfzFv1tpkO9QHGzmfs1hJT66g==}
@@ -3067,6 +3056,17 @@ packages:
     resolution: {integrity: sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==}
     engines: {node: '>=8'}
 
+  table-kit-core@file:vendor/table-kit/table-kit-core-0.3.0.tgz:
+    resolution: {integrity: sha512-Kh6gIxxIsjxgBqkMmNYKWrzwsPFazpGHa5II/HJpIaR4a4I3yYLjFn5TD3+W65kNKqt98BxDNVmDoYWIpSlKbw==, tarball: file:vendor/table-kit/table-kit-core-0.3.0.tgz}
+    version: 0.3.0
+
+  table-kit-ui@file:vendor/table-kit/table-kit-ui-0.3.0.tgz:
+    resolution: {integrity: sha512-yTvSJ5ReCltUygzTowLQ06Zp8XbtrGAxcK4t7VJHYrpTUio2fbaOrJFAEUYVGyswczD95LzBWn2F33TL9mCdqw==, tarball: file:vendor/table-kit/table-kit-ui-0.3.0.tgz}
+    version: 0.3.0
+    peerDependencies:
+      react: ^19.0.0
+      react-dom: ^19.0.0
+
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
 
@@ -4086,14 +4086,6 @@ snapshots:
       defer-to-connect: 2.0.1
 
   '@tabby_ai/hijri-converter@1.0.5': {}
-
-  '@table-kit/core@file:vendor/table-kit/table-kit-core-0.3.0.tgz': {}
-
-  '@table-kit/ui@file:vendor/table-kit/table-kit-ui-0.3.0.tgz(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@table-kit/core': file:vendor/table-kit/table-kit-core-0.3.0.tgz
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
 
   '@tailwindcss/node@4.3.5':
     dependencies:
@@ -5847,6 +5839,14 @@ snapshots:
   supports-color@7.2.0:
     dependencies:
       has-flag: 4.0.0
+
+  table-kit-core@file:vendor/table-kit/table-kit-core-0.3.0.tgz: {}
+
+  table-kit-ui@file:vendor/table-kit/table-kit-ui-0.3.0.tgz(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      table-kit-core: file:vendor/table-kit/table-kit-core-0.3.0.tgz
 
   tailwindcss@4.3.5: {}
 

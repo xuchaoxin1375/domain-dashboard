@@ -1,1 +1,1 @@
-export { CardListOptions, type CardSortOption } from "@table-kit/ui";
+export { CardListOptions, type CardSortOption } from "table-kit-ui";

@@ -9,4 +9,4 @@ export {
   type OptionSortState,
   selectableFilterOptions,
   sortFilterOptions,
-} from "@table-kit/core";
+} from "table-kit-core";

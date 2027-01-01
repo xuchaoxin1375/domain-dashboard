@@ -1,1 +1,1 @@
-export { useBulkMode } from "@table-kit/ui";
+export { useBulkMode } from "table-kit-ui";

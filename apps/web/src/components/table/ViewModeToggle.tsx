@@ -1,1 +1,1 @@
-export { ViewModeToggle } from "@table-kit/ui";
+export { ViewModeToggle } from "table-kit-ui";

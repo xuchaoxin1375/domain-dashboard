@@ -1,1 +1,1 @@
-export { FilterHelpPopover } from "@table-kit/ui";
+export { FilterHelpPopover } from "table-kit-ui";

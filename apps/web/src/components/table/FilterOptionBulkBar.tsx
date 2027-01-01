@@ -1,1 +1,1 @@
-export { FilterOptionBulkBar } from "@table-kit/ui";
+export { FilterOptionBulkBar } from "table-kit-ui";

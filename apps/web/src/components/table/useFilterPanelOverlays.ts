@@ -1,1 +1,1 @@
-export { useFilterPanelOverlays } from "@table-kit/ui";
+export { useFilterPanelOverlays } from "table-kit-ui";

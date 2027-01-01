@@ -2,4 +2,4 @@ export {
   type ColumnFilterOption,
   FilterOptionList,
   type FilterOptionListProps,
-} from "@table-kit/ui";
+} from "table-kit-ui";

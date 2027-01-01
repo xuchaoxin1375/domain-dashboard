@@ -1,1 +1,1 @@
-export * from "@table-kit/core";
+export * from "table-kit-core";

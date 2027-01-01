@@ -11,4 +11,4 @@ export {
   type SelectionSummary,
   summarizeSelection,
   toggleSelectionIds,
-} from "@table-kit/core";
+} from "table-kit-core";

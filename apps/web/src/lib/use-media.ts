@@ -1,1 +1,1 @@
-export { useMediaQuery } from "@table-kit/ui";
+export { useMediaQuery } from "table-kit-ui";

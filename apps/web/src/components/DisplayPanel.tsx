@@ -1,1 +1,1 @@
-export { DisplayPanel } from "@table-kit/ui";
+export { DisplayPanel } from "table-kit-ui";

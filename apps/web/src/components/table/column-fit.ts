@@ -1,1 +1,1 @@
-export { measureTableColumnWidths } from "@table-kit/ui";
+export { measureTableColumnWidths } from "table-kit-ui";

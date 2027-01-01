@@ -3,4 +3,4 @@ export {
   focusRowActionBubbleAction,
   ROW_ACTION_BUBBLE_WIDTH,
   RowActionBubble,
-} from "@table-kit/ui";
+} from "table-kit-ui";

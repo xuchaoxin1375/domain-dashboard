@@ -5,7 +5,7 @@ export {
   readStoredCardDisplayMode,
   resolveCardDisplayMode,
   writeStoredCardDisplayMode,
-} from "@table-kit/core";
+} from "table-kit-core";
 
 export const DOMAINS_CARD_DISPLAY_MODE_STORAGE_KEY =
   "domain-dashboard.domains-card-display-mode.v1";

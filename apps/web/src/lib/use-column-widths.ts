@@ -1,1 +1,1 @@
-export { useColumnWidths } from "@table-kit/ui";
+export { useColumnWidths } from "table-kit-ui";

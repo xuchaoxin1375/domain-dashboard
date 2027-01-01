@@ -1,4 +1,4 @@
 export {
   FilterBottomSheet,
   type FilterSheetCloseReason,
-} from "@table-kit/ui";
+} from "table-kit-ui";

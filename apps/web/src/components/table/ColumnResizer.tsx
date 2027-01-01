@@ -1,1 +1,1 @@
-export { ColumnResizer, type ColumnResizerProps } from "@table-kit/ui";
+export { ColumnResizer, type ColumnResizerProps } from "table-kit-ui";

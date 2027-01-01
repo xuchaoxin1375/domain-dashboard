@@ -3,4 +3,4 @@ export {
   type SwipeRevealRowApi,
   type SwipeRevealRowStyle,
   useSwipeRevealRow,
-} from "@table-kit/ui";
+} from "table-kit-ui";

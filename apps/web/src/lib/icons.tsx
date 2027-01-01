@@ -1,1 +1,1 @@
-export { Icon, type IconName } from "@table-kit/ui";
+export { Icon, type IconName } from "table-kit-ui";

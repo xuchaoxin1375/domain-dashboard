@@ -3,4 +3,4 @@ export {
   type AnchoredPopoverHorizontal,
   type AnchoredPopoverHorizontalInput,
   computeAnchoredPopoverHorizontal,
-} from "@table-kit/core";
+} from "table-kit-core";

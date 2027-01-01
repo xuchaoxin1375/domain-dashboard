@@ -1,1 +1,1 @@
-export { TableOverlayScrollbars, type TableOverlayScrollbarsProps } from "@table-kit/ui";
+export { TableOverlayScrollbars, type TableOverlayScrollbarsProps } from "table-kit-ui";

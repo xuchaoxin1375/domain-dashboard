@@ -4,4 +4,4 @@ export {
   type RowContextMenuItem,
   type RowContextMenuSeparator,
   RowMenuActionItems,
-} from "@table-kit/ui";
+} from "table-kit-ui";

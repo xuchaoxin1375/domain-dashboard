@@ -5,4 +5,4 @@ export {
   headerFitWidth,
   sumColumnWidths,
   tableMinWidth,
-} from "@table-kit/core";
+} from "table-kit-core";

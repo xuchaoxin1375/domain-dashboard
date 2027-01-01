@@ -1,1 +1,1 @@
-export { TablePagination } from "@table-kit/ui";
+export { TablePagination } from "table-kit-ui";

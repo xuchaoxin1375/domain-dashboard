@@ -1,1 +1,1 @@
-export { type UseCardDisplayModeResult, useCardDisplayMode } from "@table-kit/ui";
+export { type UseCardDisplayModeResult, useCardDisplayMode } from "table-kit-ui";

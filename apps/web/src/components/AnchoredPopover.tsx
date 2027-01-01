@@ -1,1 +1,1 @@
-export { AnchoredPopover, type PopoverDismissReason } from "@table-kit/ui";
+export { AnchoredPopover, type PopoverDismissReason } from "table-kit-ui";

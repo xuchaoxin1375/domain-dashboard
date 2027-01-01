@@ -1,1 +1,1 @@
-export { type ColumnAutoFitController, useColumnAutoFit } from "@table-kit/ui";
+export { type ColumnAutoFitController, useColumnAutoFit } from "table-kit-ui";

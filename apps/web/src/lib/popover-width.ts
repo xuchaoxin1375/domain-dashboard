@@ -5,4 +5,4 @@ export {
   type PopoverWidthConfig,
   parseStoredPopoverWidth,
   savePopoverWidth,
-} from "@table-kit/ui";
+} from "table-kit-ui";
