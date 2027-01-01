@@ -121,3 +121,4 @@
 | [SPEC-0067](0067-account-paste-smart-columns.md) | 批量粘贴智能字段列、表头字段说明与可应用行自动勾选 | Implemented | 2027-01-01 | [设计说明](../design/account-paste-smart-columns.md) |
 | [SPEC-0068](0068-account-paste-provided-fields.md) | 批量粘贴只更新明确填写字段并保留本地旧值 | Implemented | 2027-01-01 | [设计说明](../design/account-paste-provided-fields.md) |
 | [SPEC-0069](0069-account-paste-force-save-missing-credentials.md) | 批量粘贴“不检查完整性并保存”滑动开关（仅放宽缺凭据） | Implemented | 2027-01-01 | [设计说明](../design/account-paste-force-save-missing-credentials.md) |
+| [SPEC-0070](0070-table-bulk-mode.md) | 表格批量操作模式、常驻入口与复选框显隐 | Accepted | 2027-01-01 | [设计说明](../design/table-bulk-mode.md) |

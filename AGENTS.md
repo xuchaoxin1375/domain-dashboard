@@ -32,6 +32,7 @@
 | 表单/字段 | `.form-stack`/`.form-grid`/`.field`/`.field-label`/`.field-help`/`.field-error` | `AccountImportDialog.tsx` 单账号添加视图、`SettingsPage.tsx`、`SyncScopeDialog.tsx` |
 | 提示与状态 | [ToastProvider.tsx](apps/web/src/components/ToastProvider.tsx)；[EmptyState.tsx](apps/web/src/components/EmptyState.tsx)；[StatusBadge.tsx](apps/web/src/components/StatusBadge.tsx)；[AccountStatusBadge.tsx](apps/web/src/components/AccountStatusBadge.tsx)；[ProviderBadge.tsx](apps/web/src/components/ProviderBadge.tsx)；[Chip.tsx](apps/web/src/components/Chip.tsx) | `DomainsPage.tsx`、`AccountsPage.tsx`、`WhoisResultPanel.tsx` |
 | 表格/列表 | `apps/web/src/components/table/` 共享原语；`.data-table` | `AccountsPage.tsx`、`DomainsPage.tsx`/`DomainTable.tsx`、`AccountImportDialog.tsx`、`SyncScopeDialog.tsx`、`WhoisResultPanel.tsx`/`WhoisHistoryTable.tsx` |
+| 批量操作模式与复选框显隐 | 设计见 [表格批量操作模式、常驻入口与复选框显隐设计](docs/design/table-bulk-mode.md) / [SPEC-0070](docs/specs/0070-table-bulk-mode.md)；拟扩展 `BulkActionBar` 与共享入口/`.col-check` 复选框显隐协议（设计已确认，待实现） | 参考 `SelectionScopeMenu.tsx`、`ToolbarMoreSheet.tsx`、四张主表现有批量条与卡片接线 |
 
 ## 验证入口与修改前后检查
 
@@ -78,6 +79,7 @@
 - 默认全选与仅视图筛选同时存在时，筛选后必须同屏显示筛选内/筛选外已选数量，并提供一步“仅对当前筛选结果操作（N）”（或让筛选直接收窄范围并明示）；不得要求用户先“清空已选”再“全选当前结果”才能只处理筛选结果，也不得在筛选结果已全选时只显示会取消全选的“取消当前结果”。
 - 摘要、主按钮、确认框、请求体与实际任务项/导出内容必须一致；按钮文案写清动作、对象与数量，不能把全量作用写成模糊的“刷新”，也不能让筛选结果与作用范围长期不一致。
 - 验收必须走用户自然路径并核对最终作用对象：至少覆盖“只做筛选后直接提交”（不点清空/反选等辅助按钮）、按筛选收窄、单选/部分选择、清空、空结果及启动失败保留状态；截获或读取最终请求体、任务条目、导出内容或删除对象，断言集合与数量同可见摘要/主按钮一致。纯函数测试、可见行数或“筛选后已选仍为全量”等实现现状不构成通过证据。
+- 批量操作模式、复选框默认隐藏/悬停与键盘聚焦临时显示、批量态常驻显示及选择范围并入批量模式二级菜单的设计与验收边界见 [设计说明](docs/design/table-bulk-mode.md) / [SPEC-0070](docs/specs/0070-table-bulk-mode.md)；实现与验收须覆盖零选中打开引导浮条、悬停/聚焦显示不改变列宽/行高、批量态复选框常驻、选择范围菜单项与最终作用对象一致。
 - 若既有规格或验收记录把此类行为偏差记为 `PASS`（例如“筛选后仍 25/25”），先按规格/门禁缺陷处理并记录待修，不得继续引用该记录证明相关 AC 已验收。
 
 ## 常驻服务与运行模式保护
