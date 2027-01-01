@@ -25,6 +25,9 @@ function webBuildIdPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), webBuildIdPlugin()],
+  resolve: {
+    dedupe: ["react", "react-dom"],
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

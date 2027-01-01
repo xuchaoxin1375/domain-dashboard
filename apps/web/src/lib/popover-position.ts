@@ -1,53 +1,7 @@
+export {
+  type AnchoredPopoverHorizontal,
+  type AnchoredPopoverHorizontalInput,
+  computeAnchoredPopoverHorizontal,
+} from "@table-kit/core";
+
 export const ANCHORED_POPOVER_REFRESH_EVENT = "domain-dashboard:refresh-anchored-popover";
-
-export interface AnchoredPopoverHorizontalInput {
-  anchorLeft: number | null;
-  containerLeft: number | null;
-  containerWidth: number;
-  isNarrow: boolean;
-  maxWidth: number;
-  margin: number;
-  narrowInset: number;
-  viewportWidth: number;
-  rightBoundary: number;
-  /** 可选的左边界（视口坐标），用于把气泡限制在弹窗等容器内。 */
-  leftBoundary?: number;
-}
-
-export interface AnchoredPopoverHorizontal {
-  left: number;
-  width: number;
-}
-
-/**
- * 计算锚定气泡的水平位置与宽度（视口坐标）。
- * rightBoundary 是气泡右缘不可越过的边界，例如推开式抽屉的左缘。
- */
-export function computeAnchoredPopoverHorizontal({
-  anchorLeft,
-  containerLeft,
-  containerWidth,
-  isNarrow,
-  maxWidth,
-  margin,
-  narrowInset,
-  viewportWidth,
-  rightBoundary,
-  leftBoundary,
-}: AnchoredPopoverHorizontalInput): AnchoredPopoverHorizontal {
-  if (isNarrow && containerLeft !== null) {
-    const width = Math.max(0, Math.min(maxWidth, containerWidth - narrowInset * 2));
-    return { left: containerLeft + narrowInset, width };
-  }
-
-  const minLeft = Math.max(margin, leftBoundary ?? margin);
-  const boundedRight = Math.max(minLeft + margin, Math.min(viewportWidth, rightBoundary));
-  const width = Math.max(
-    0,
-    Math.min(maxWidth, viewportWidth - margin * 2, boundedRight - minLeft - margin),
-  );
-  const desiredLeft = anchorLeft ?? boundedRight - margin - width;
-  const maxLeft = Math.max(minLeft, boundedRight - width - margin);
-  const left = Math.min(Math.max(desiredLeft, minLeft), maxLeft);
-  return { left, width };
-}
