@@ -1,6 +1,11 @@
 import { LIST_PAGE_SIZE_OPTIONS, type WhoisBatchItem } from "@domain-dashboard/shared";
 import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSettings } from "../api/queries.js";
+import {
+  type BulkGuideListState,
+  bulkGuideDisabledReason,
+  bulkGuideSubText,
+} from "../lib/bulk-mode.js";
 import { downloadFilterCountsCsv, type FilterCountsExportPayload } from "../lib/filter-export.js";
 import {
   normalizeOrderedFilterValues,
@@ -18,6 +23,7 @@ import {
 } from "../lib/selection.js";
 import { whoisResultSelectionStorageKey } from "../lib/selection-storage.js";
 import { WHOIS_OPTIONAL_COLUMNS, WHOIS_RESULT_COLUMNS } from "../lib/table-prefs.js";
+import { useBulkMode } from "../lib/use-bulk-mode.js";
 import { useMediaQuery } from "../lib/use-media.js";
 import { usePersistentSelectionIds } from "../lib/use-persistent-selection.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
@@ -42,7 +48,11 @@ import {
 import { Chip } from "./Chip.js";
 import { DisplayPanel } from "./DisplayPanel.js";
 import { useToast } from "./ToastProvider.js";
-import { BulkActionBar, type BulkActionMenuItem } from "./table/BulkActionBar.js";
+import {
+  BulkActionBar,
+  type BulkActionMenuItem,
+  BulkActionTrigger,
+} from "./table/BulkActionBar.js";
 import { type ColumnFilterOption, ColumnFilterPopover } from "./table/ColumnFilterPopover.js";
 import { type FilterGroupTab, FilterGroupTabsPanel } from "./table/FilterGroupTabsPanel.js";
 import { SelectionScopeMenu, SelectionScopeTrigger } from "./table/SelectionScopeMenu.js";
@@ -114,6 +124,7 @@ export function WhoisResultPanel({
   const [displayOpen, setDisplayOpen] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false);
   const scopeMenuId = useId();
+  const bulkBarId = useId();
   const [columnFilter, setColumnFilter] = useState<WhoisColumnFilterKey | null>(null);
   const [fallbackFilterOpen, setFallbackFilterOpen] = useState(false);
   const filterAnchorsRef = useRef<Record<WhoisColumnFilterKey, HTMLButtonElement | null>>({
@@ -122,10 +133,15 @@ export function WhoisResultPanel({
   });
   const fallbackFilterTriggerRef = useRef<HTMLButtonElement>(null);
   const scopeTriggerRef = useRef<HTMLButtonElement>(null);
+  const bulkInlineTriggerRef = useRef<HTMLButtonElement>(null);
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLElement>(null);
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
   const lastJobKeyRef = useRef(jobKey);
+  const bulkMode = useBulkMode({
+    selectedCount: selectedDomains.size,
+    inlineTriggerRef: bulkInlineTriggerRef,
+  });
 
   useEffect(() => {
     if (lastJobKeyRef.current === jobKey) return;
@@ -355,15 +371,24 @@ export function WhoisResultPanel({
     setScopeOpen(false);
   }
 
+  function openSelectionScope() {
+    setScopeOpen(true);
+    setColumnFilter(null);
+    setFallbackFilterOpen(false);
+    setDisplayOpen(false);
+  }
+
   function toggleSelectionScope() {
     if (scopeOpen) {
       setScopeOpen(false);
       return;
     }
-    setScopeOpen(true);
-    setColumnFilter(null);
-    setFallbackFilterOpen(false);
-    setDisplayOpen(false);
+    openSelectionScope();
+  }
+
+  function openSelectionScopeFromNarrow(anchor: HTMLButtonElement) {
+    scopeTriggerRef.current = anchor;
+    openSelectionScope();
   }
 
   function exportColumnCounts(payload: FilterCountsExportPayload) {
@@ -429,6 +454,7 @@ export function WhoisResultPanel({
   function clearSelection() {
     if (actionPending) return;
     setSelectedDomains(new Set());
+    bulkMode.resetAfterEmpty();
   }
 
   async function handleRetrySelected() {
@@ -436,6 +462,7 @@ export function WhoisResultPanel({
     try {
       await onRetrySelected(retryableDomains);
       setSelectedDomains(new Set());
+      bulkMode.resetAfterEmpty();
     } catch {
       /* 父级已提示错误，保留选择供再次操作 */
     }
@@ -523,58 +550,128 @@ export function WhoisResultPanel({
     },
   ];
 
-  const bulkBar =
-    selectedCount > 0 ? (
-      <BulkActionBar
-        ariaLabel="注册局查询结果批量操作"
-        countText={`已选 ${selectedCount} 条`}
-        subParts={bulkSubParts}
-        srText={bulkSummaryText}
-        actions={bulkMobileActions}
-        desktopActions={
-          <>
+  const guideDisabledReason = bulkGuideDisabledReason("域名");
+  const bulkGuideMobileActions: BulkActionMenuItem[] = [
+    ...(onRetrySelected
+      ? [
+          {
+            id: "retry-selected",
+            label: "重试所选（0）",
+            icon: "refresh" as const,
+            disabled: true,
+            disabledReason: guideDisabledReason,
+            onSelect: () => {},
+          },
+        ]
+      : []),
+    {
+      id: "export-selected",
+      label: "导出所选 CSV（0）",
+      icon: "fileDown",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+  ];
+  const bulkGuideDesktopActions = (
+    <>
+      {onRetrySelected ? (
+        <button
+          className="btn btn-primary btn-sm"
+          type="button"
+          disabled
+          title={guideDisabledReason}
+          onClick={() => {}}
+        >
+          <Icon name="refresh" size={13} /> 重试所选（0）
+        </button>
+      ) : null}
+      <button
+        className={onRetrySelected ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
+        type="button"
+        disabled
+        title={guideDisabledReason}
+        onClick={() => {}}
+      >
+        <Icon name="fileDown" size={13} /> 导出所选 CSV（0）
+      </button>
+    </>
+  );
+  const guideListState: BulkGuideListState =
+    running && items.length === 0
+      ? "loading"
+      : items.length === 0 || filteredItems.length === 0
+        ? "empty"
+        : "ready";
+  const guideSubText = bulkGuideSubText({ state: guideListState, objectNoun: "域名" });
+
+  const bulkBar = bulkMode.batchActive ? (
+    <BulkActionBar
+      id={bulkBarId}
+      dockRef={bulkMode.dockRef}
+      ariaLabel="注册局查询结果批量操作"
+      countText={`已选 ${selectedCount} 条`}
+      subParts={bulkSubParts}
+      srText={bulkSummaryText}
+      actions={bulkMobileActions}
+      guideMode={bulkMode.guideMode}
+      guideSubText={guideSubText}
+      guideActions={bulkGuideMobileActions}
+      guideDesktopActions={bulkGuideDesktopActions}
+      onCollapse={bulkMode.collapse}
+      selectionScope={
+        <SelectionScopeTrigger
+          buttonRef={scopeTriggerRef}
+          open={scopeOpen}
+          controlsId={scopeMenuId}
+          onClick={toggleSelectionScope}
+        />
+      }
+      onOpenSelectionScope={openSelectionScopeFromNarrow}
+      desktopActions={
+        <>
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            disabled={actionPending}
+            onClick={clearSelection}
+          >
+            清除选择
+          </button>
+          {onRetrySelected ? (
             <button
-              className="btn btn-secondary btn-sm"
+              className="btn btn-primary btn-sm"
               type="button"
-              disabled={actionPending}
-              onClick={clearSelection}
-            >
-              清除选择
-            </button>
-            {onRetrySelected ? (
-              <button
-                className="btn btn-primary btn-sm"
-                type="button"
-                disabled={retryDisabled}
-                title={retryTitle}
-                onClick={() => void handleRetrySelected()}
-              >
-                <Icon
-                  name={retrying ? "loader" : "refresh"}
-                  size={13}
-                  className={retrying ? "spin" : undefined}
-                />
-                {retrying ? "正在重试…" : `重试所选（${retryableDomains.length}）`}
-              </button>
-            ) : null}
-            <button
-              className={onRetrySelected ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
-              type="button"
-              disabled={exportDisabled}
-              title={exportTitle}
-              onClick={() => void handleExportSelected()}
+              disabled={retryDisabled}
+              title={retryTitle}
+              onClick={() => void handleRetrySelected()}
             >
               <Icon
-                name={exporting ? "loader" : "fileDown"}
+                name={retrying ? "loader" : "refresh"}
                 size={13}
-                className={exporting ? "spin" : undefined}
+                className={retrying ? "spin" : undefined}
               />
-              {exporting ? "正在导出…" : `导出所选 CSV（${selectedDomainsList.length}）`}
+              {retrying ? "正在重试…" : `重试所选（${retryableDomains.length}）`}
             </button>
-          </>
-        }
-      />
-    ) : null;
+          ) : null}
+          <button
+            className={onRetrySelected ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
+            type="button"
+            disabled={exportDisabled}
+            title={exportTitle}
+            onClick={() => void handleExportSelected()}
+          >
+            <Icon
+              name={exporting ? "loader" : "fileDown"}
+              size={13}
+              className={exporting ? "spin" : undefined}
+            />
+            {exporting ? "正在导出…" : `导出所选 CSV（${selectedDomainsList.length}）`}
+          </button>
+        </>
+      }
+    />
+  ) : null;
 
   const emptyState = (
     <div className="import-empty" style={{ border: 0, borderRadius: 0 }}>
@@ -648,13 +745,12 @@ export function WhoisResultPanel({
           ) : null}
           <span className="field-help">{resultCountText}</span>
           <div className="toolbar-spacer" />
-          <SelectionScopeTrigger
-            buttonRef={scopeTriggerRef}
-            open={scopeOpen}
-            controlsId={scopeMenuId}
+          <BulkActionTrigger
+            buttonRef={bulkInlineTriggerRef}
+            controlsId={bulkBarId}
+            expanded={bulkMode.batchActive}
             className="btn btn-secondary"
-            iconSize={15}
-            onClick={toggleSelectionScope}
+            onClick={() => bulkMode.open("inline")}
           />
           <button
             ref={displayTriggerRef}
@@ -786,6 +882,7 @@ export function WhoisResultPanel({
         selectionDisabled={actionPending}
         scrollRef={scrollRef}
         cardStyle={cardStyle}
+        batchActive={bulkMode.batchActive}
         bulkBar={bulkBar}
         emptyState={emptyState}
         label={label}

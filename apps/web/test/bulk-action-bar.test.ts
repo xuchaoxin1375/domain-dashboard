@@ -5,6 +5,8 @@ import {
   BulkActionBar,
   BulkActionMenu,
   BulkActionMenuTrigger,
+  BulkActionTrigger,
+  buildBulkMenuActions,
 } from "../src/components/table/BulkActionBar.js";
 
 describe("BulkActionBar", () => {
@@ -140,5 +142,137 @@ describe("BulkActionBar", () => {
     expect(html).toContain("Excel 工作簿（默认）");
     expect(html).not.toContain("<dialog");
     expect(html).not.toContain("filter-sheet");
+  });
+});
+
+describe("BulkActionTrigger", () => {
+  it("renders a native button with fixed accessible name and expanded semantics", () => {
+    const collapsed = renderToStaticMarkup(
+      createElement(BulkActionTrigger, {
+        controlsId: "bulk-dock",
+        expanded: false,
+        onClick: vi.fn(),
+      }),
+    );
+    expect(collapsed).toContain('type="button"');
+    expect(collapsed).toContain("bulk-action-trigger");
+    expect(collapsed).toContain('aria-label="批量操作"');
+    expect(collapsed).toContain('aria-expanded="false"');
+    expect(collapsed).not.toContain("aria-controls");
+    expect(collapsed).toContain("进入批量操作并查看可用的批量动作");
+    expect(collapsed).toContain("批量操作");
+
+    const expanded = renderToStaticMarkup(
+      createElement(BulkActionTrigger, {
+        controlsId: "bulk-dock",
+        expanded: true,
+        onClick: vi.fn(),
+      }),
+    );
+    expect(expanded).toContain('aria-expanded="true"');
+    expect(expanded).toContain('aria-controls="bulk-dock"');
+  });
+});
+
+describe("BulkActionBar guide mode", () => {
+  it("renders guide summary, scope trigger, disabled actions and collapse on desktop", () => {
+    const html = renderToStaticMarkup(
+      createElement(BulkActionBar, {
+        id: "bulk-dock",
+        ariaLabel: "批量操作",
+        countText: "已选 0 个域名",
+        subParts: ["当前筛选内 0 个"],
+        narrow: false,
+        guideMode: true,
+        guideSubText: "勾选行，或使用“选择范围”选择要操作的域名",
+        actions: [],
+        guideActions: [
+          {
+            id: "whois",
+            label: "注册局查询（0）",
+            disabled: true,
+            disabledReason: "请先选择域名",
+            onSelect: vi.fn(),
+          },
+        ],
+        guideDesktopActions: createElement(
+          "button",
+          { type: "button", disabled: true, title: "请先选择域名" },
+          "注册局查询（0）",
+        ),
+        desktopActions: createElement("button", { type: "button" }, "正常动作"),
+        selectionScope: createElement("button", { type: "button" }, "选择范围"),
+        onOpenSelectionScope: vi.fn(),
+        onCollapse: vi.fn(),
+      }),
+    );
+    expect(html).toContain('id="bulk-dock"');
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain('data-guide="true"');
+    expect(html).toContain('role="toolbar"');
+    expect(html).toContain("已选 0 个域名");
+    expect(html).toContain("勾选行，或使用“选择范围”选择要操作的域名");
+    expect(html).toContain("bulk-scope");
+    expect(html).toContain("选择范围");
+    expect(html).toContain("注册局查询（0）");
+    expect(html).toContain('aria-label="收起批量操作浮条"');
+    expect(html).toContain("收起");
+    expect(html).not.toContain("正常动作");
+    expect(html.indexOf("bulk-scope")).toBeLessThan(html.indexOf("bulk-actions"));
+  });
+
+  it("renders compact narrow guide with collapse control and no desktop actions", () => {
+    const html = renderToStaticMarkup(
+      createElement(BulkActionBar, {
+        id: "bulk-dock",
+        ariaLabel: "账号批量操作",
+        countText: "已选 0 个账号",
+        narrow: true,
+        guideMode: true,
+        guideSubText: "勾选卡片，或使用“选择范围”选择要操作的账号",
+        actions: [],
+        guideActions: [
+          {
+            id: "refresh",
+            label: "刷新所选（0）",
+            disabled: true,
+            disabledReason: "请先选择账号",
+            onSelect: vi.fn(),
+          },
+        ],
+        desktopActions: createElement("button", { type: "button" }, "桌面动作"),
+        onOpenSelectionScope: vi.fn(),
+        onCollapse: vi.fn(),
+      }),
+    );
+    expect(html).toContain("bulk-menu-trigger");
+    expect(html).toContain("bulk-collapse-trigger");
+    expect(html).toContain('aria-label="收起批量操作浮条"');
+    expect(html).toContain("已选 0 个账号");
+    expect(html).not.toContain("bulk-actions");
+    expect(html).not.toContain("bulk-scope");
+    expect(html).not.toContain("桌面动作");
+  });
+});
+
+describe("buildBulkMenuActions", () => {
+  it("prepends the enabled selection-scope item and keeps action order", () => {
+    const anchor = {} as HTMLButtonElement;
+    const onOpen = vi.fn();
+    const actions = [
+      { id: "delete", label: "删除所选（0）", disabled: true, onSelect: vi.fn() },
+      { id: "export", label: "导出所选 CSV（0）", disabled: true, onSelect: vi.fn() },
+    ];
+    const menu = buildBulkMenuActions(actions, onOpen, () => anchor);
+    expect(menu.map((item) => item.id)).toEqual(["selection-scope", "delete", "export"]);
+    expect(menu[0]?.label).toBe("选择范围…");
+    expect(menu[0]?.description).toContain("全选或反选当前筛选结果");
+    menu[0]?.onSelect();
+    expect(onOpen).toHaveBeenCalledWith(anchor);
+  });
+
+  it("returns actions unchanged without a selection-scope handler", () => {
+    const actions = [{ id: "export", label: "导出", onSelect: vi.fn() }];
+    expect(buildBulkMenuActions(actions, undefined, () => null)).toBe(actions);
   });
 });

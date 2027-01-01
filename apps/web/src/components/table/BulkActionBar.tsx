@@ -1,11 +1,15 @@
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { shouldOverflowBulkActions } from "../../lib/bulk-mode.js";
 import { Icon, type IconName } from "../../lib/icons.js";
 import { useMediaQuery } from "../../lib/use-media.js";
 import { AnchoredPopover, type PopoverDismissReason } from "../AnchoredPopover.js";
@@ -27,6 +31,60 @@ function isActionDisabled(item: BulkActionMenuItem): boolean {
   return Boolean(item.disabled || item.disabledReason);
 }
 
+/** 窄屏动作菜单：把“选择范围…”固定在首项，其余批量动作保持宿主原顺序。 */
+export function buildBulkMenuActions(
+  actions: readonly BulkActionMenuItem[],
+  onOpenSelectionScope: ((anchor: HTMLButtonElement) => void) | undefined,
+  getAnchor: () => HTMLButtonElement | null,
+): readonly BulkActionMenuItem[] {
+  if (!onOpenSelectionScope) return actions;
+  return [
+    {
+      id: "selection-scope",
+      label: "选择范围…",
+      icon: "checkSquare",
+      description: "可全选或反选当前筛选结果、反选本页",
+      onSelect: () => {
+        const anchor = getAnchor();
+        if (anchor) onOpenSelectionScope(anchor);
+      },
+    },
+    ...actions,
+  ];
+}
+
+/** 主数据表工具栏/更多操作中的常驻“批量操作”入口；零选中也可点击进入引导态。 */
+export function BulkActionTrigger({
+  controlsId,
+  expanded,
+  onClick,
+  buttonRef,
+  className = "btn btn-secondary btn-sm",
+  iconSize = 15,
+}: {
+  controlsId?: string;
+  expanded: boolean;
+  onClick: () => void;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
+  className?: string;
+  iconSize?: number;
+}) {
+  return (
+    <button
+      ref={buttonRef}
+      className={`${className} bulk-action-trigger`}
+      type="button"
+      aria-label="批量操作"
+      aria-controls={expanded ? controlsId : undefined}
+      aria-expanded={expanded}
+      title="进入批量操作并查看可用的批量动作"
+      onClick={onClick}
+    >
+      <Icon name="sliders" size={iconSize} /> <span>批量操作</span>
+    </button>
+  );
+}
+
 /** 窄屏批量浮条的“操作”触发按钮；桌面端不渲染。 */
 export function BulkActionMenuTrigger({
   open,
@@ -34,12 +92,14 @@ export function BulkActionMenuTrigger({
   onClick,
   buttonRef,
   label,
+  text = "操作",
 }: {
   open: boolean;
   controlsId?: string;
   onClick: () => void;
   buttonRef?: { readonly current: HTMLButtonElement | null };
   label: string;
+  text?: string;
 }) {
   return (
     <button
@@ -53,7 +113,7 @@ export function BulkActionMenuTrigger({
       title={label}
       onClick={onClick}
     >
-      <Icon name="sliders" size={15} /> 操作
+      <Icon name="sliders" size={15} /> {text}
     </button>
   );
 }
@@ -224,6 +284,8 @@ function BulkActionMenuPanel({
  * 窄屏（≤800px）默认只保留摘要与“操作”按钮，按需展开上方锚定动作菜单。
  */
 export function BulkActionBar({
+  id,
+  dockRef,
   ariaLabel,
   countText,
   subParts = [],
@@ -231,7 +293,16 @@ export function BulkActionBar({
   desktopActions,
   actions,
   narrow,
+  guideMode = false,
+  guideSubText,
+  guideActions,
+  guideDesktopActions,
+  onCollapse,
+  selectionScope,
+  onOpenSelectionScope,
 }: {
+  id?: string;
+  dockRef?: RefObject<HTMLElement | null>;
   ariaLabel: string;
   countText: string;
   subParts?: readonly string[];
@@ -240,37 +311,168 @@ export function BulkActionBar({
   actions: readonly BulkActionMenuItem[];
   /** 显式指定窄屏紧凑呈现；省略时按 800px 媒体查询判断。 */
   narrow?: boolean;
+  /** 零选中引导态：显示选择引导与“收起”，动作由宿主按原顺序传入禁用版本。 */
+  guideMode?: boolean;
+  guideSubText?: string;
+  guideActions?: readonly BulkActionMenuItem[];
+  guideDesktopActions?: ReactNode;
+  onCollapse?: () => void;
+  /** 桌面批量浮条内、摘要之后的“选择范围”触发节点。 */
+  selectionScope?: ReactNode;
+  /** 窄屏“操作”菜单首项“选择范围…”的二级菜单入口，传入“操作”按钮作为锚点。 */
+  onOpenSelectionScope?: (anchor: HTMLButtonElement) => void;
 }) {
   const mediaNarrow = useMediaQuery(BULK_MENU_NARROW_QUERY);
   const isNarrow = narrow ?? mediaNarrow;
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
-  const summaryText = [countText, ...subParts].join(" · ");
+  const internalBarRef = useRef<HTMLElement>(null);
+  const barRef = dockRef ?? internalBarRef;
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const scopeRef = useRef<HTMLDivElement>(null);
+  const collapseRef = useRef<HTMLButtonElement>(null);
+  const actionsMeasureRef = useRef<HTMLDivElement>(null);
+  const [overflowActions, setOverflowActions] = useState(false);
+  const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
+  const desktopMenuId = useId();
+  const desktopMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const isGuide = guideMode;
+  const effectiveSubParts = isGuide ? (guideSubText ? [guideSubText] : []) : subParts;
+  const effectiveActions = isGuide ? (guideActions ?? actions) : actions;
+  const effectiveDesktopActions = isGuide
+    ? (guideDesktopActions ?? desktopActions)
+    : desktopActions;
+  const effectiveSrText = isGuide
+    ? `${countText}${guideSubText ? ` · ${guideSubText}` : ""}`
+    : srText;
+  const summaryText = [countText, ...effectiveSubParts].join(" · ");
+  const menuActions = buildBulkMenuActions(
+    effectiveActions,
+    onOpenSelectionScope,
+    () => triggerRef.current,
+  );
+  const collapseLabel = "收起批量操作浮条";
+  const collapseButton =
+    isGuide && onCollapse ? (
+      <button
+        ref={collapseRef}
+        className={
+          isNarrow
+            ? "btn btn-secondary bulk-collapse-trigger"
+            : "btn btn-secondary btn-sm bulk-collapse-trigger"
+        }
+        type="button"
+        aria-label={collapseLabel}
+        title={collapseLabel}
+        onClick={onCollapse}
+      >
+        <Icon name="x" size={12} /> 收起
+      </button>
+    ) : null;
+
+  const measureOverflow = useCallback(() => {
+    if (isNarrow) {
+      setOverflowActions(false);
+      return;
+    }
+    const bar = barRef.current;
+    const measureEl = actionsMeasureRef.current;
+    if (!bar || !measureEl) return;
+    const card = bar.closest<HTMLElement>(".table-card");
+    const available = card
+      ? Math.max(0, card.clientWidth - 16)
+      : Math.max(
+          0,
+          (document.querySelector<HTMLElement>(".main")?.clientWidth ?? window.innerWidth) - 24,
+        );
+    const summaryWidth = summaryRef.current?.getBoundingClientRect().width ?? 0;
+    const scopeWidth = scopeRef.current?.getBoundingClientRect().width ?? 0;
+    const collapseWidth = collapseRef.current?.getBoundingClientRect().width ?? 0;
+    const actionsWidth = measureEl.getBoundingClientRect().width;
+    const style = getComputedStyle(bar);
+    const gap = Number.parseFloat(style.columnGap || style.gap || "14") || 14;
+    const padding =
+      (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+    const border =
+      (Number.parseFloat(style.borderLeftWidth) || 0) +
+      (Number.parseFloat(style.borderRightWidth) || 0);
+    setOverflowActions(
+      shouldOverflowBulkActions({
+        availableWidth: available,
+        summaryWidth,
+        scopeWidth,
+        actionsWidth,
+        collapseWidth,
+        gap,
+        padding,
+        border,
+      }),
+    );
+  }, [barRef, isNarrow]);
 
   useEffect(() => {
     if (!isNarrow) setMenuOpen(false);
   }, [isNarrow]);
 
+  useEffect(() => {
+    if (isNarrow || !overflowActions) setDesktopMenuOpen(false);
+  }, [isNarrow, overflowActions]);
+
+  useLayoutEffect(() => {
+    measureOverflow();
+  });
+
+  useEffect(() => {
+    if (isNarrow) return;
+    const bar = barRef.current;
+    if (!bar) return;
+    const target =
+      bar.closest<HTMLElement>(".table-card") ??
+      document.querySelector<HTMLElement>(".main") ??
+      bar.parentElement;
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measureOverflow);
+    if (observer && target) observer.observe(target);
+    window.addEventListener("resize", measureOverflow);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measureOverflow);
+    };
+  }, [barRef, isNarrow, measureOverflow]);
+
   return (
-    <section className="bulk-bar glass-dock" role="toolbar" aria-label={ariaLabel}>
-      {srText ? (
+    <section
+      id={id}
+      ref={barRef}
+      tabIndex={-1}
+      className="bulk-bar glass-dock"
+      role="toolbar"
+      aria-label={ariaLabel}
+      data-guide={isGuide ? "true" : undefined}
+    >
+      {effectiveSrText ? (
         <span className="sr-only" role="status" aria-live="polite">
-          {srText}
+          {effectiveSrText}
         </span>
       ) : null}
-      <div className="bulk-summary">
+      <div className="bulk-summary" ref={summaryRef}>
         <span className="bulk-count">{countText}</span>
-        {subParts.length > 0 ? (
+        {effectiveSubParts.length > 0 ? (
           <>
             <span className="bulk-summary-sep" aria-hidden="true">
               {" "}
               ·{" "}
             </span>
-            <span className="bulk-sub">{subParts.join(" · ")}</span>
+            <span className="bulk-sub">{effectiveSubParts.join(" · ")}</span>
           </>
         ) : null}
       </div>
+      {!isNarrow && selectionScope ? (
+        <div className="bulk-scope" ref={scopeRef}>
+          {selectionScope}
+        </div>
+      ) : null}
       {isNarrow ? (
         <>
           <BulkActionMenuTrigger
@@ -280,6 +482,7 @@ export function BulkActionBar({
             label={ariaLabel}
             onClick={() => setMenuOpen((open) => !open)}
           />
+          {collapseButton}
           <BulkActionMenu
             id={menuId}
             open={menuOpen}
@@ -287,12 +490,44 @@ export function BulkActionBar({
             onOpenChange={setMenuOpen}
             label={ariaLabel}
             summaryText={summaryText}
-            actions={actions}
+            actions={menuActions}
           />
         </>
       ) : (
-        <div className="bulk-actions">{desktopActions}</div>
+        <div className="bulk-actions">
+          {overflowActions ? (
+            <>
+              <BulkActionMenuTrigger
+                open={desktopMenuOpen}
+                controlsId={desktopMenuId}
+                buttonRef={desktopMenuTriggerRef}
+                label="更多批量操作"
+                text="更多"
+                onClick={() => setDesktopMenuOpen((open) => !open)}
+              />
+              <BulkActionMenu
+                id={desktopMenuId}
+                open={desktopMenuOpen}
+                anchorRef={desktopMenuTriggerRef}
+                onOpenChange={setDesktopMenuOpen}
+                label={ariaLabel}
+                summaryText={summaryText}
+                actions={effectiveActions}
+              />
+            </>
+          ) : (
+            effectiveDesktopActions
+          )}
+          {collapseButton}
+        </div>
       )}
+      {!isNarrow ? (
+        <div className="bulk-actions-measure" aria-hidden="true" inert>
+          <div className="bulk-actions-measure-inner" ref={actionsMeasureRef}>
+            {effectiveDesktopActions}
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

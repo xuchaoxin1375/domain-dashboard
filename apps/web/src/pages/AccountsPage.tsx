@@ -57,7 +57,11 @@ import { SyncRunPanel } from "../components/SyncRunPanel.js";
 import { useSyncRunContext } from "../components/SyncRunProvider.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ActionLimitButton } from "../components/table/ActionLimitButton.js";
-import { BulkActionBar, type BulkActionMenuItem } from "../components/table/BulkActionBar.js";
+import {
+  BulkActionBar,
+  type BulkActionMenuItem,
+  BulkActionTrigger,
+} from "../components/table/BulkActionBar.js";
 import { CardListOptions } from "../components/table/CardListOptions.js";
 import {
   type ColumnFilterOption,
@@ -134,6 +138,11 @@ import {
 import { accountProfileCellDisplay } from "../lib/account-profile-display.js";
 import { sortAccountTableRows } from "../lib/account-table-sort.js";
 import {
+  type BulkGuideListState,
+  bulkGuideDisabledReason,
+  bulkGuideSubText,
+} from "../lib/bulk-mode.js";
+import {
   ACCOUNTS_CARD_DISPLAY_MODE_STORAGE_KEY,
   type CardDisplayMode,
 } from "../lib/card-display-mode.js";
@@ -163,6 +172,7 @@ import {
   useAccountTablePrefs,
 } from "../lib/table-prefs.js";
 import { planToolbarOverflow } from "../lib/toolbar-overflow.js";
+import { useBulkMode } from "../lib/use-bulk-mode.js";
 import { useCardDisplayMode } from "../lib/use-card-display-mode.js";
 import { usePersistentSelectionIds } from "../lib/use-persistent-selection.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
@@ -257,14 +267,15 @@ export function AccountsPage() {
   const toolbarTier = useToolbarTier(toolbarRef, ACCOUNT_TOOLBAR_TIER_THRESHOLDS);
   const showInlineToolbarActions = !isNarrow && toolbarTier !== "compact";
   const showInlineViewSwitch = !isNarrow && toolbarTier === "wide";
-  const showInlineSelectionScope = showInlineToolbarActions;
   const fallbackColumnFilterAvailable = isNarrow || cardView;
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
   const [displayOpen, setDisplayOpen] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false);
   const scopeMenuId = useId();
+  const bulkBarId = useId();
   const displayTriggerRef = useRef<HTMLButtonElement>(null);
   const scopeInlineTriggerRef = useRef<HTMLButtonElement>(null);
+  const bulkInlineTriggerRef = useRef<HTMLButtonElement>(null);
   const [columnFilter, setColumnFilter] = useState<AccountColumnFilterKey | null>(null);
   const filterAnchorsRef = useRef<
     Partial<Record<AccountColumnFilterKey, HTMLButtonElement | null>>
@@ -274,7 +285,7 @@ export function AccountsPage() {
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [pendingMoreAction, setPendingMoreAction] = useState<
-    "condition" | "column" | "display" | "scope" | null
+    "condition" | "column" | "display" | "bulk" | null
   >(null);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const actionTriggerRef = useRef<HTMLButtonElement>(null);
@@ -289,6 +300,13 @@ export function AccountsPage() {
   const [filterPanelVersion, setFilterPanelVersion] = useState(0);
   const pendingChipFocusRef = useRef<number | null>(null);
   const [selectedIds, setSelectedIds] = usePersistentSelectionIds(ACCOUNTS_SELECTION_STORAGE_KEY);
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const bulkMode = useBulkMode({
+    selectedCount: selectedIds.size,
+    inlineTriggerRef: bulkInlineTriggerRef,
+    moreTriggerRef,
+  });
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [forceConfirmOpen, setForceConfirmOpen] = useState(false);
   const [forceTargets, setForceTargets] = useState<
@@ -416,18 +434,21 @@ export function AccountsPage() {
         setFallbackFilterOpen(false);
         setFilterOpen(false);
         setScopeOpen(false);
-      } else if (action === "scope") {
-        setScopeOpen(true);
+      } else if (action === "bulk") {
+        setScopeOpen(false);
         setColumnFilter(null);
         setFallbackFilterOpen(false);
         setDisplayOpen(false);
         setFilterOpen(false);
+        bulkMode.open("more");
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [filters.filter, moreOpen, pendingMoreAction]);
+  }, [bulkMode.open, filters.filter, moreOpen, pendingMoreAction]);
 
   const accounts = accountsQuery.data?.items ?? [];
+  const pageLoading = accountsQuery.isPending || statsQuery.isPending || settingsQuery.isPending;
+  const pageError = accountsQuery.isError || statsQuery.isError;
   const runItemByAccount = useMemo(
     () => new Map((run?.items ?? []).map((item) => [item.accountId, item])),
     [run],
@@ -531,7 +552,7 @@ export function AccountsPage() {
     .join("|");
   const pageIds = pageAccounts.map((account) => account.id);
   const selectedOnPage = pageIds.filter((id) => selectedIds.has(id)).length;
-  const tableShown = accounts.length > 0 && pageAccounts.length > 0;
+  const tableShown = !pageLoading && !pageError && accounts.length > 0 && pageAccounts.length > 0;
   const toolbarCountText = `共 ${total.toLocaleString("zh-CN")} 个账号${
     hasFilters ? `（全部 ${accounts.length} 个）` : ""
   }`;
@@ -594,28 +615,6 @@ export function AccountsPage() {
     updateParams({ sort: undefined, order: undefined, page: "1" });
   }, [prefs.visibleColumns, filters.sort, updateParams]);
 
-  if (accountsQuery.isPending || statsQuery.isPending || settingsQuery.isPending) {
-    return <LoadingScreen label="正在加载账号…" />;
-  }
-  if (accountsQuery.isError || statsQuery.isError) {
-    return (
-      <div className="error-state">
-        <span className="error-icon">
-          <Icon name="alertCircle" size={20} />
-        </span>
-        <h3>账号列表加载失败</h3>
-        <p>本地数据库暂时不可读，重试不会修改已有账号。</p>
-        <button
-          className="btn btn-primary"
-          type="button"
-          onClick={() => void accountsQuery.refetch()}
-        >
-          <Icon name="refresh" size={15} /> 重试
-        </button>
-      </div>
-    );
-  }
-
   const healthy = accounts.filter((account) => account.status === "connected").length;
   const errorCount = accounts.filter((account) => account.status === "error").length;
   const skippedCount = accounts.filter(
@@ -626,7 +625,12 @@ export function AccountsPage() {
     if (target.reason) forceBreakdown[target.reason] += 1;
     else forceBreakdown.none += 1;
   }
-  const buckets = statsQuery.data.buckets;
+  const buckets = statsQuery.data?.buckets ?? {
+    active: 0,
+    accountBlocked: 0,
+    stopped: 0,
+    total: 0,
+  };
 
   function handleImported() {
     invalidateAccountConfigQueries(queryClient);
@@ -735,7 +739,7 @@ export function AccountsPage() {
     }
   }
 
-  function requestMoreAction(action: "condition" | "column" | "display" | "scope") {
+  function requestMoreAction(action: "condition" | "column" | "display" | "bulk") {
     actionTriggerRef.current = moreTriggerRef.current;
     setMoreOpen(false);
     setPendingMoreAction(action);
@@ -782,7 +786,7 @@ export function AccountsPage() {
     openDisplayPanelFromToolbar(displayTriggerRef.current);
   }
 
-  function openScopeMenuFromToolbar(trigger: HTMLButtonElement | null) {
+  function openSelectionScope(trigger: HTMLButtonElement | null) {
     actionTriggerRef.current = trigger ?? moreTriggerRef.current;
     setMoreOpen(false);
     setPendingMoreAction(null);
@@ -798,7 +802,7 @@ export function AccountsPage() {
       setScopeOpen(false);
       return;
     }
-    openScopeMenuFromToolbar(scopeInlineTriggerRef.current);
+    openSelectionScope(scopeInlineTriggerRef.current);
   }
 
   function toggleSearchPanel() {
@@ -1106,6 +1110,7 @@ export function AccountsPage() {
   function clearSelection() {
     setSelectedIds(new Set());
     setBulkError(null);
+    bulkMode.resetAfterEmpty();
   }
 
   async function refreshSelected() {
@@ -1118,8 +1123,11 @@ export function AccountsPage() {
       onError: (message) => setBulkError(message),
     });
     if (started) {
-      setSelectedIds((current) => removeSelectionIds(current, new Set(targetIds)));
+      const targetSet = new Set(targetIds);
+      const nextSelection = removeSelectionIds(selectedIdsRef.current, targetSet);
+      setSelectedIds((current) => removeSelectionIds(current, targetSet));
       setBulkError(null);
+      if (nextSelection.size === 0) bulkMode.resetAfterEmpty();
     }
   }
 
@@ -1157,8 +1165,11 @@ export function AccountsPage() {
     if (started) {
       setForceConfirmOpen(false);
       setForceTargets([]);
-      setSelectedIds((current) => removeSelectionIds(current, new Set(targetIds)));
+      const targetSet = new Set(targetIds);
+      const nextSelection = removeSelectionIds(selectedIdsRef.current, targetSet);
+      setSelectedIds((current) => removeSelectionIds(current, targetSet));
       setBulkError(null);
+      if (nextSelection.size === 0) bulkMode.resetAfterEmpty();
     }
   }
 
@@ -1169,7 +1180,10 @@ export function AccountsPage() {
     setBulkError(null);
     try {
       const result = await setSyncPaused.mutateAsync({ accountIds, paused });
-      setSelectedIds((current) => removeSelectionIds(current, new Set(accountIds)));
+      const targetSet = new Set(accountIds);
+      const nextSelection = removeSelectionIds(selectedIdsRef.current, targetSet);
+      setSelectedIds((current) => removeSelectionIds(current, targetSet));
+      if (nextSelection.size === 0) bulkMode.resetAfterEmpty();
       notify(
         "ok",
         paused ? "已跳过全量刷新" : "已恢复全量刷新",
@@ -1371,15 +1385,15 @@ export function AccountsPage() {
             onSelect: () => requestMoreAction("display"),
           },
         ]),
-    ...(showInlineSelectionScope
+    ...(showInlineToolbarActions
       ? []
       : [
           {
-            id: "selection-scope",
-            label: "选择范围",
-            icon: "checkSquare" as const,
-            description: "全选或反选当前筛选结果、反选本页；筛选外已选时可仅选当前筛选结果",
-            onSelect: () => requestMoreAction("scope"),
+            id: "bulk-action",
+            label: "批量操作",
+            icon: "sliders" as const,
+            description: "进入批量操作并查看可用的批量动作",
+            onSelect: () => requestMoreAction("bulk"),
           },
         ]),
     ...(!showInlineToolbarActions && filteredAccounts.length > 0
@@ -1465,86 +1479,194 @@ export function AccountsPage() {
     },
   ];
 
-  const bulkBar =
-    selectedAccounts.length > 0 ? (
-      <BulkActionBar
-        ariaLabel="账号批量操作"
-        countText={`已选 ${selectedAccounts.length} 个账号`}
-        subParts={bulkSubParts}
-        actions={bulkMobileActions}
-        desktopActions={
-          <>
-            <div className="split-btn">
-              <ActionLimitButton
-                className="btn btn-primary btn-sm split-btn-main"
-                type="button"
-                limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
-                title={
-                  bulkSyncDisabled
-                    ? bulkSyncDisabledReason || "当前不可刷新所选账号"
-                    : "按当前跳过规则刷新当前筛选内已勾选的真实账号，不修改名称服务器"
-                }
-                disabled={bulkSyncDisabled}
-                onClick={() => void refreshSelected()}
-              >
-                <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
-              </ActionLimitButton>
-              <ActionLimitButton
-                className="btn btn-secondary btn-sm split-btn-toggle"
-                type="button"
-                aria-label="强制刷新所选…"
-                limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
-                title={
-                  bulkSyncDisabled
-                    ? bulkSyncDisabledReason || "当前不可强制刷新所选账号"
-                    : "强制刷新所选…：忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
-                }
-                disabled={bulkSyncDisabled}
-                onClick={openForceConfirm}
-              >
-                <Icon name="alert" size={15} />
-              </ActionLimitButton>
-            </div>
+  const guideDisabledReason = bulkGuideDisabledReason("账号");
+  const bulkGuideMobileActions: BulkActionMenuItem[] = [
+    {
+      id: "refresh-selected",
+      label: "刷新所选（0）",
+      icon: "refresh",
+      description: "按当前跳过规则刷新当前筛选内已勾选的真实账号，不修改名称服务器",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+    {
+      id: "force-refresh-selected",
+      label: "强制刷新所选…",
+      icon: "alert",
+      description: "忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+    {
+      id: "pause-selected",
+      label: "跳过全量刷新（0）",
+      description: "将当前筛选内已勾选的真实账号设为跳过全量刷新",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+    {
+      id: "resume-selected",
+      label: "恢复全量刷新（0）",
+      description: "恢复当前筛选内已勾选的真实账号参与全量刷新",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+  ];
+  const bulkGuideDesktopActions = (
+    <>
+      <div className="split-btn">
+        <ActionLimitButton
+          className="btn btn-primary btn-sm split-btn-main"
+          type="button"
+          limitReason={guideDisabledReason}
+          title={guideDisabledReason}
+          onClick={() => {}}
+        >
+          <Icon name="refresh" size={15} /> 刷新所选（0）
+        </ActionLimitButton>
+        <ActionLimitButton
+          className="btn btn-secondary btn-sm split-btn-toggle"
+          type="button"
+          aria-label="强制刷新所选…"
+          limitReason={guideDisabledReason}
+          title={guideDisabledReason}
+          onClick={() => {}}
+        >
+          <Icon name="alert" size={15} />
+        </ActionLimitButton>
+      </div>
+      <ActionLimitButton
+        className="btn btn-secondary btn-sm"
+        type="button"
+        limitReason={guideDisabledReason}
+        title={guideDisabledReason}
+        onClick={() => {}}
+      >
+        跳过全量刷新（0）
+      </ActionLimitButton>
+      <ActionLimitButton
+        className="btn btn-secondary btn-sm"
+        type="button"
+        limitReason={guideDisabledReason}
+        title={guideDisabledReason}
+        onClick={() => {}}
+      >
+        恢复全量刷新（0）
+      </ActionLimitButton>
+    </>
+  );
+  const guideListState: BulkGuideListState = pageLoading
+    ? "loading"
+    : pageError
+      ? "error"
+      : accounts.length === 0 || filteredAccounts.length === 0 || pageAccounts.length === 0
+        ? "empty"
+        : "ready";
+  const guideSubText = bulkGuideSubText({
+    state: guideListState,
+    objectNoun: "账号",
+    cardView,
+  });
+
+  const bulkBar = bulkMode.batchActive ? (
+    <BulkActionBar
+      id={bulkBarId}
+      dockRef={bulkMode.dockRef}
+      ariaLabel="账号批量操作"
+      countText={`已选 ${selectedAccounts.length} 个账号`}
+      subParts={bulkSubParts}
+      actions={bulkMobileActions}
+      guideMode={bulkMode.guideMode}
+      guideSubText={guideSubText}
+      guideActions={bulkGuideMobileActions}
+      guideDesktopActions={bulkGuideDesktopActions}
+      onCollapse={bulkMode.collapse}
+      selectionScope={
+        <SelectionScopeTrigger
+          buttonRef={scopeInlineTriggerRef}
+          open={scopeOpen}
+          controlsId={scopeMenuId}
+          onClick={toggleInlineSelectionScope}
+        />
+      }
+      onOpenSelectionScope={(anchor) => openSelectionScope(anchor)}
+      desktopActions={
+        <>
+          <div className="split-btn">
             <ActionLimitButton
-              className="btn btn-secondary btn-sm"
+              className="btn btn-primary btn-sm split-btn-main"
               type="button"
               limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
-              disabled={bulkSyncDisabled}
               title={
                 bulkSyncDisabled
-                  ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
-                  : "将当前筛选内已勾选的真实账号设为跳过全量刷新"
+                  ? bulkSyncDisabledReason || "当前不可刷新所选账号"
+                  : "按当前跳过规则刷新当前筛选内已勾选的真实账号，不修改名称服务器"
               }
-              aria-busy={pausePending || undefined}
-              onClick={() => void updateSelectedPaused(true)}
+              disabled={bulkSyncDisabled}
+              onClick={() => void refreshSelected()}
             >
-              跳过全量刷新（{selectedLiveCount}）
+              <Icon name="refresh" size={15} /> 刷新所选（{selectedLiveCount}）
             </ActionLimitButton>
             <ActionLimitButton
-              className="btn btn-secondary btn-sm"
+              className="btn btn-secondary btn-sm split-btn-toggle"
               type="button"
+              aria-label="强制刷新所选…"
               limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
-              disabled={bulkSyncDisabled}
               title={
                 bulkSyncDisabled
-                  ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
-                  : "恢复当前筛选内已勾选的真实账号参与全量刷新"
+                  ? bulkSyncDisabledReason || "当前不可强制刷新所选账号"
+                  : "强制刷新所选…：忽略手动跳过、认证失败阻断与新鲜度阈值，直接请求注册商"
               }
-              aria-busy={pausePending || undefined}
-              onClick={() => void updateSelectedPaused(false)}
+              disabled={bulkSyncDisabled}
+              onClick={openForceConfirm}
             >
-              恢复全量刷新（{selectedLiveCount}）
+              <Icon name="alert" size={15} />
             </ActionLimitButton>
-            <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
-              <Icon name="x" size={12} /> 清除选择
-            </button>
-          </>
-        }
-      />
-    ) : null;
+          </div>
+          <ActionLimitButton
+            className="btn btn-secondary btn-sm"
+            type="button"
+            limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
+            disabled={bulkSyncDisabled}
+            title={
+              bulkSyncDisabled
+                ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
+                : "将当前筛选内已勾选的真实账号设为跳过全量刷新"
+            }
+            aria-busy={pausePending || undefined}
+            onClick={() => void updateSelectedPaused(true)}
+          >
+            跳过全量刷新（{selectedLiveCount}）
+          </ActionLimitButton>
+          <ActionLimitButton
+            className="btn btn-secondary btn-sm"
+            type="button"
+            limitReason={accountBatchOverLimit ? accountBatchLimitReason : undefined}
+            disabled={bulkSyncDisabled}
+            title={
+              bulkSyncDisabled
+                ? bulkSyncDisabledReason || "当前不可更新全量刷新设置"
+                : "恢复当前筛选内已勾选的真实账号参与全量刷新"
+            }
+            aria-busy={pausePending || undefined}
+            onClick={() => void updateSelectedPaused(false)}
+          >
+            恢复全量刷新（{selectedLiveCount}）
+          </ActionLimitButton>
+          <button className="btn btn-secondary btn-sm" type="button" onClick={clearSelection}>
+            <Icon name="x" size={12} /> 清除选择
+          </button>
+        </>
+      }
+    />
+  ) : null;
   return (
     <div
-      className={`page ${selectedAccounts.length > 0 ? "page-with-bulk" : ""}`}
+      className={`page ${bulkMode.batchActive ? "page-with-bulk" : ""}`}
       style={
         stickyFooterHeight > 0
           ? ({ "--sticky-footer-height": `${stickyFooterHeight}px` } as CSSProperties)
@@ -1578,48 +1700,52 @@ export function AccountsPage() {
 
       <PendingInitialSyncBanner />
 
-      <div className="summary-strip">
-        <div className="summary-item">
-          <strong>{accounts.length}</strong> 个账号
-        </div>
-        <div className="summary-item">
-          <strong>{buckets.active.toLocaleString("zh-CN")}</strong> 活跃账号域名（去重）
-        </div>
-        <div className="summary-item">
-          <strong>{buckets.accountBlocked.toLocaleString("zh-CN")}</strong> 账号认证失败（去重）
-        </div>
-        <div className="summary-item">
-          <strong>{buckets.stopped.toLocaleString("zh-CN")}</strong> 被停止解析（去重）
-        </div>
-        <div className="summary-item">
-          <strong>{healthy}</strong> 正常连接
-        </div>
-        <div className="summary-item">
-          <strong>{errorCount}</strong> 需要处理
-        </div>
-        {skippedCount > 0 ? (
-          <div className="summary-item">
-            <strong>{skippedCount}</strong> 跳过全量
+      {!pageLoading && !pageError ? (
+        <>
+          <div className="summary-strip">
+            <div className="summary-item">
+              <strong>{accounts.length}</strong> 个账号
+            </div>
+            <div className="summary-item">
+              <strong>{buckets.active.toLocaleString("zh-CN")}</strong> 活跃账号域名（去重）
+            </div>
+            <div className="summary-item">
+              <strong>{buckets.accountBlocked.toLocaleString("zh-CN")}</strong> 账号认证失败（去重）
+            </div>
+            <div className="summary-item">
+              <strong>{buckets.stopped.toLocaleString("zh-CN")}</strong> 被停止解析（去重）
+            </div>
+            <div className="summary-item">
+              <strong>{healthy}</strong> 正常连接
+            </div>
+            <div className="summary-item">
+              <strong>{errorCount}</strong> 需要处理
+            </div>
+            {skippedCount > 0 ? (
+              <div className="summary-item">
+                <strong>{skippedCount}</strong> 跳过全量
+              </div>
+            ) : null}
           </div>
-        ) : null}
-      </div>
 
-      <div className="alert alert-info" style={{ marginBottom: 16 }}>
-        <Icon name="info" size={16} />
-        <div>
-          <strong>真实接入</strong>：Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost 和
-          Dynadot 账号会调用真实 API 同步域名。 Spaceship 读取需要 <code>domains:read</code>，执行
-          NS 变更需要 <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider
-          支持用户名/密码或 API Token；NameSilo 使用 API Key；Wix 使用 Account ID + API
-          Key，会自动读取该 Wix 账号下购买的域名与到期/续费信息，无需域名清单；Ultahost 使用 API
-          Key（
-          <code>x-api-key</code>），官方 API 不返回当前名称服务器与转移锁，NS 变更支持 2–5
-          个但写入后无法回读确认。Ultahost 直连如被 Cloudflare 挑战，请在 <code>.env</code> 配置{" "}
-          <code>ULTAHOST_PROXY</code>（本机可用
-          <code>http://127.0.0.1:7897</code>）。Dynadot 使用 API Key + API Secret（RESTful v2
-          签名认证），基于官方文档接入，尚未用真实账号验证；NS 变更支持 2–6 个并回读确认。
-        </div>
-      </div>
+          <div className="alert alert-info" style={{ marginBottom: 16 }}>
+            <Icon name="info" size={16} />
+            <div>
+              <strong>真实接入</strong>：Spaceship、Hostinger、OpenProvider、NameSilo、Wix、Ultahost
+              和 Dynadot 账号会调用真实 API 同步域名。 Spaceship 读取需要 <code>domains:read</code>
+              ，执行 NS 变更需要 <code>domains:write</code>； Hostinger 使用 API Token；OpenProvider
+              支持用户名/密码或 API Token；NameSilo 使用 API Key；Wix 使用 Account ID + API
+              Key，会自动读取该 Wix 账号下购买的域名与到期/续费信息，无需域名清单；Ultahost 使用 API
+              Key（
+              <code>x-api-key</code>），官方 API 不返回当前名称服务器与转移锁，NS 变更支持 2–5
+              个但写入后无法回读确认。Ultahost 直连如被 Cloudflare 挑战，请在 <code>.env</code> 配置{" "}
+              <code>ULTAHOST_PROXY</code>（本机可用
+              <code>http://127.0.0.1:7897</code>）。Dynadot 使用 API Key + API Secret（RESTful v2
+              签名认证），基于官方文档接入，尚未用真实账号验证；NS 变更支持 2–6 个并回读确认。
+            </div>
+          </div>
+        </>
+      ) : null}
 
       <div className="table-toolbar-dock" ref={stickyDockRef}>
         <div className="toolbar-card">
@@ -1702,12 +1828,12 @@ export function AccountsPage() {
                   <Icon name="columns" size={14} />
                   <span>显示选项</span>
                 </button>
-                <SelectionScopeTrigger
-                  buttonRef={scopeInlineTriggerRef}
-                  open={scopeOpen}
-                  controlsId={scopeMenuId}
+                <BulkActionTrigger
+                  buttonRef={bulkInlineTriggerRef}
+                  controlsId={bulkBarId}
+                  expanded={bulkMode.batchActive}
                   className="btn btn-secondary btn-sm toolbar-inline-action"
-                  onClick={toggleInlineSelectionScope}
+                  onClick={() => bulkMode.open("inline")}
                 />
                 <SplitButton
                   buttonClassName="btn-secondary"
@@ -2000,7 +2126,27 @@ export function AccountsPage() {
         </div>
       ) : null}
 
-      {accounts.length === 0 ? (
+      {pageLoading ? (
+        <LoadingScreen label="正在加载账号…" />
+      ) : pageError ? (
+        <div className="error-state">
+          <span className="error-icon">
+            <Icon name="alertCircle" size={20} />
+          </span>
+          <h3>账号列表加载失败</h3>
+          <p>本地数据库暂时不可读，重试不会修改已有账号。</p>
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={() => {
+              void accountsQuery.refetch();
+              void statsQuery.refetch();
+            }}
+          >
+            <Icon name="refresh" size={15} /> 重试
+          </button>
+        </div>
+      ) : accounts.length === 0 ? (
         <div className="empty-state">
           <span className="empty-icon">
             <Icon name="users" size={22} />
@@ -2023,7 +2169,10 @@ export function AccountsPage() {
           }
         />
       ) : (
-        <div className="table-card accounts-table-card table-viewport-card">
+        <div
+          className="table-card accounts-table-card table-viewport-card"
+          data-bulk-mode={bulkMode.batchActive ? "true" : "false"}
+        >
           <span className="sr-only" role="status" aria-live="polite">
             {drag.liveMessage}
           </span>

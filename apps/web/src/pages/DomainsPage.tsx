@@ -69,7 +69,11 @@ import { SplitButton } from "../components/SplitButton.js";
 import { StatusHelpDialog } from "../components/StatusHelpButton.js";
 import { useToast } from "../components/ToastProvider.js";
 import { ActionLimitButton } from "../components/table/ActionLimitButton.js";
-import { BulkActionBar, type BulkActionMenuItem } from "../components/table/BulkActionBar.js";
+import {
+  BulkActionBar,
+  type BulkActionMenuItem,
+  BulkActionTrigger,
+} from "../components/table/BulkActionBar.js";
 import {
   type ColumnFilterOption,
   ColumnFilterPopover,
@@ -102,6 +106,11 @@ import { useColumnAutoFit } from "../components/table/useColumnAutoFit.js";
 import { ViewModeToggle } from "../components/table/ViewModeToggle.js";
 import { UnlistedDomainRegistryReference } from "../components/UnlistedDomainRegistryReference.js";
 import { accountDataLabel } from "../lib/accounts.js";
+import {
+  type BulkGuideListState,
+  bulkGuideDisabledReason,
+  bulkGuideSubText,
+} from "../lib/bulk-mode.js";
 import {
   type CardDisplayMode,
   DOMAINS_CARD_DISPLAY_MODE_STORAGE_KEY,
@@ -155,6 +164,7 @@ import {
 import { DOMAINS_SELECTION_STORAGE_KEY, readStoredSelectionIds } from "../lib/selection-storage.js";
 import { OPTIONAL_COLUMNS, TABLE_COLUMNS, useTablePrefs } from "../lib/table-prefs.js";
 import { planToolbarOverflow } from "../lib/toolbar-overflow.js";
+import { useBulkMode } from "../lib/use-bulk-mode.js";
 import { useCardDisplayMode } from "../lib/use-card-display-mode.js";
 import { usePersistentSelectionIds } from "../lib/use-persistent-selection.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
@@ -254,7 +264,6 @@ export function DomainsPage() {
   const toolbarTier = useToolbarTier(toolbarRef);
   const showInlineToolbarActions = !isNarrow && toolbarTier !== "compact";
   const showInlineViewSwitch = !isNarrow && toolbarTier === "wide";
-  const showInlineSelectionScope = showInlineToolbarActions;
   const cardView = viewMode === "card";
   const fallbackColumnFilterAvailable = isNarrow || cardView;
   const { notify, dismiss } = useToast();
@@ -281,7 +290,7 @@ export function DomainsPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [pendingMoreAction, setPendingMoreAction] = useState<
-    "condition" | "column" | "display" | "scope" | "status-help" | null
+    "condition" | "column" | "display" | "bulk" | "status-help" | null
   >(null);
   const [statusHelpOpen, setStatusHelpOpen] = useState(false);
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
@@ -329,11 +338,18 @@ export function DomainsPage() {
   const [displayOpen, setDisplayOpen] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false);
   const scopeMenuId = useId();
+  const bulkBarId = useId();
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const conditionInlineTriggerRef = useRef<HTMLButtonElement>(null);
   const displayInlineTriggerRef = useRef<HTMLButtonElement>(null);
   const scopeInlineTriggerRef = useRef<HTMLButtonElement>(null);
+  const bulkInlineTriggerRef = useRef<HTMLButtonElement>(null);
   const actionTriggerRef = useRef<HTMLButtonElement>(null);
+  const bulkMode = useBulkMode({
+    selectedCount: selected.size,
+    inlineTriggerRef: bulkInlineTriggerRef,
+    moreTriggerRef,
+  });
   const [filterOpen, setFilterOpen] = useState(false);
   const conditionChipsRowRef = useRef<HTMLDivElement>(null);
   const pendingConditionChipFocusRef = useRef<number | null>(null);
@@ -570,7 +586,7 @@ export function DomainsPage() {
     setSearchPanelOpen(false);
   }
 
-  function requestMoreAction(action: "condition" | "column" | "display" | "scope" | "status-help") {
+  function requestMoreAction(action: "condition" | "column" | "display" | "bulk" | "status-help") {
     actionTriggerRef.current = moreTriggerRef.current;
     setMoreOpen(false);
     setPendingMoreAction(action);
@@ -617,7 +633,7 @@ export function DomainsPage() {
     openDisplayPanelFromToolbar(displayInlineTriggerRef.current);
   }
 
-  function openScopeMenuFromToolbar(trigger: HTMLButtonElement | null) {
+  function openSelectionScope(trigger: HTMLButtonElement | null) {
     actionTriggerRef.current = trigger ?? moreTriggerRef.current;
     setMoreOpen(false);
     setPendingMoreAction(null);
@@ -633,7 +649,7 @@ export function DomainsPage() {
       setScopeOpen(false);
       return;
     }
-    openScopeMenuFromToolbar(scopeInlineTriggerRef.current);
+    openSelectionScope(scopeInlineTriggerRef.current);
   }
 
   function handleViewModeChange(mode: ListViewMode) {
@@ -915,18 +931,19 @@ export function DomainsPage() {
         setFallbackFilterOpen(false);
         setFilterOpen(false);
         setScopeOpen(false);
-      } else if (action === "scope") {
-        setScopeOpen(true);
+      } else if (action === "bulk") {
+        setScopeOpen(false);
         setColumnFilter(null);
         setFallbackFilterOpen(false);
         setDisplayOpen(false);
         setFilterOpen(false);
+        bulkMode.open("more");
       } else if (action === "status-help") {
         setStatusHelpOpen(true);
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [appliedConditionState, domainFilterPanelSpec, moreOpen, pendingMoreAction]);
+  }, [appliedConditionState, bulkMode.open, domainFilterPanelSpec, moreOpen, pendingMoreAction]);
 
   useEffect(() => {
     const pendingIndex = pendingConditionChipFocusRef.current;
@@ -1168,6 +1185,7 @@ export function DomainsPage() {
     setSelectedDetails(new Map());
     setSelectedOnly(false);
     setSelectionError(null);
+    bulkMode.resetAfterEmpty();
   }
 
   function copyDomain(domain: DomainSummary) {
@@ -1702,98 +1720,211 @@ export function DomainsPage() {
     },
   ];
 
-  const bulkBar =
-    selected.size > 0 ? (
-      <BulkActionBar
-        ariaLabel="批量操作"
-        countText={`已选 ${selected.size} 个域名`}
-        subParts={bulkSubParts}
-        actions={bulkMobileActions}
-        desktopActions={
-          <>
-            {restoreFailed ? (
-              <button
-                className="btn btn-secondary btn-sm"
-                type="button"
-                onClick={retrySelectionRestore}
-              >
-                重试
-              </button>
-            ) : null}
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              aria-pressed={selectedOnly}
-              disabled={selectionRestoreStatus !== "idle"}
-              title={restoreActionReason ?? undefined}
-              onClick={toggleSelectedOnlyView}
-            >
-              <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
-              {selectedOnly ? "退出已选视图" : "仅看已选"}
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              disabled={selectionBusy}
-              onClick={clearSelection}
-            >
-              <Icon name="x" size={12} /> 清除选择
-            </button>
-            <ActionLimitButton
-              className="btn btn-secondary btn-sm"
-              type="button"
-              limitReason={
-                restoreActionReason ?? (whoisQueryOverLimit ? whoisQueryLimitReason : undefined)
-              }
-              title={`为已选 ${selected.size} 个域名打开注册局查询`}
-              onClick={() => openWhoisQuery()}
-            >
-              <Icon name="search" size={13} /> 注册局查询（{selected.size}）
-            </ActionLimitButton>
-            <button
-              className="btn btn-primary btn-sm"
-              type="button"
-              aria-haspopup="dialog"
-              disabled={selectionRestoreStatus !== "idle"}
-              title={
-                restoreActionReason ??
-                (selected.size > MAX_NAMESERVER_SELECTION
-                  ? `已选超过 ${MAX_NAMESERVER_SELECTION} 个域名，可打开弹窗查看阻断原因`
-                  : `为已选 ${selected.size} 个域名批量变更名称服务器`)
-              }
-              onClick={() => setNameserverDialogOpen(true)}
-            >
-              <Icon name="network" size={13} /> 变更名称服务器
-            </button>
-            <SplitButton
-              buttonClassName="btn-secondary btn-sm"
-              menuPlacement="top"
-              label={exportMutation.isPending ? "正在导出…" : "导出已选 XLSX"}
-              icon="fileDown"
-              menuLabel="选择导出已选格式"
-              primaryTitle="导出全部已勾选域名，不受当前搜索、筛选或仅看已选视图影响"
-              disabled={exportMutation.isPending}
-              onPrimary={() => void exportSelectedNow("xlsx")}
-              items={[
-                {
-                  id: "export-selected-xlsx",
-                  label: "导出已选 XLSX",
-                  description: "Excel 工作簿（默认）",
-                  badge: "默认",
-                  onSelect: () => void exportSelectedNow("xlsx"),
-                },
-                {
-                  id: "export-selected-csv",
-                  label: "导出已选 CSV",
-                  description: "UTF-8 BOM，兼容表格工具",
-                  onSelect: () => void exportSelectedNow("csv"),
-                },
-              ]}
-            />
-          </>
-        }
+  const guideDisabledReason = bulkGuideDisabledReason("域名");
+  const bulkGuideMobileActions: BulkActionMenuItem[] = [
+    {
+      id: "whois-query",
+      label: "注册局查询（0）",
+      icon: "search",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+    {
+      id: "change-nameservers",
+      label: "变更名称服务器",
+      icon: "network",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+    {
+      id: "export-selected-xlsx",
+      label: "导出已选 XLSX",
+      icon: "fileDown",
+      description: "Excel 工作簿（默认）",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+    {
+      id: "export-selected-csv",
+      label: "导出已选 CSV",
+      icon: "fileDown",
+      description: "UTF-8 BOM，兼容表格工具",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+  ];
+  const bulkGuideDesktopActions = (
+    <>
+      <ActionLimitButton
+        className="btn btn-secondary btn-sm"
+        type="button"
+        limitReason={guideDisabledReason}
+        title={guideDisabledReason}
+        onClick={() => {}}
+      >
+        <Icon name="search" size={13} /> 注册局查询（0）
+      </ActionLimitButton>
+      <button
+        className="btn btn-primary btn-sm"
+        type="button"
+        disabled
+        title={guideDisabledReason}
+        onClick={() => {}}
+      >
+        <Icon name="network" size={13} /> 变更名称服务器
+      </button>
+      <SplitButton
+        buttonClassName="btn-secondary btn-sm"
+        menuPlacement="top"
+        label="导出已选 XLSX"
+        icon="fileDown"
+        menuLabel="选择导出已选格式"
+        menuTitle={guideDisabledReason}
+        primaryTitle={guideDisabledReason}
+        disabled
+        onPrimary={() => {}}
+        items={[
+          {
+            id: "export-selected-xlsx",
+            label: "导出已选 XLSX",
+            description: "Excel 工作簿（默认）",
+            badge: "默认",
+            onSelect: () => {},
+          },
+          {
+            id: "export-selected-csv",
+            label: "导出已选 CSV",
+            description: "UTF-8 BOM，兼容表格工具",
+            onSelect: () => {},
+          },
+        ]}
       />
-    ) : null;
+    </>
+  );
+  const guideListState: BulkGuideListState = query.isPending
+    ? "loading"
+    : query.isError && items.length === 0
+      ? "error"
+      : pageItems.length === 0
+        ? "empty"
+        : "ready";
+  const guideSubText = bulkGuideSubText({
+    state: guideListState,
+    objectNoun: "域名",
+    cardView,
+  });
+
+  const bulkBar = bulkMode.batchActive ? (
+    <BulkActionBar
+      id={bulkBarId}
+      dockRef={bulkMode.dockRef}
+      ariaLabel="批量操作"
+      countText={`已选 ${selected.size} 个域名`}
+      subParts={bulkSubParts}
+      actions={bulkMobileActions}
+      guideMode={bulkMode.guideMode}
+      guideSubText={guideSubText}
+      guideActions={bulkGuideMobileActions}
+      guideDesktopActions={bulkGuideDesktopActions}
+      onCollapse={bulkMode.collapse}
+      selectionScope={
+        <SelectionScopeTrigger
+          buttonRef={scopeInlineTriggerRef}
+          open={scopeOpen}
+          controlsId={scopeMenuId}
+          onClick={toggleInlineSelectionScope}
+        />
+      }
+      onOpenSelectionScope={(anchor) => openSelectionScope(anchor)}
+      desktopActions={
+        <>
+          {restoreFailed ? (
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              onClick={retrySelectionRestore}
+            >
+              重试
+            </button>
+          ) : null}
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            aria-pressed={selectedOnly}
+            disabled={selectionRestoreStatus !== "idle"}
+            title={restoreActionReason ?? undefined}
+            onClick={toggleSelectedOnlyView}
+          >
+            <Icon name={selectedOnly ? "x" : "eye"} size={12} />{" "}
+            {selectedOnly ? "退出已选视图" : "仅看已选"}
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            disabled={selectionBusy}
+            onClick={clearSelection}
+          >
+            <Icon name="x" size={12} /> 清除选择
+          </button>
+          <ActionLimitButton
+            className="btn btn-secondary btn-sm"
+            type="button"
+            limitReason={
+              restoreActionReason ?? (whoisQueryOverLimit ? whoisQueryLimitReason : undefined)
+            }
+            title={`为已选 ${selected.size} 个域名打开注册局查询`}
+            onClick={() => openWhoisQuery()}
+          >
+            <Icon name="search" size={13} /> 注册局查询（{selected.size}）
+          </ActionLimitButton>
+          <button
+            className="btn btn-primary btn-sm"
+            type="button"
+            aria-haspopup="dialog"
+            disabled={selectionRestoreStatus !== "idle"}
+            title={
+              restoreActionReason ??
+              (selected.size > MAX_NAMESERVER_SELECTION
+                ? `已选超过 ${MAX_NAMESERVER_SELECTION} 个域名，可打开弹窗查看阻断原因`
+                : `为已选 ${selected.size} 个域名批量变更名称服务器`)
+            }
+            onClick={() => setNameserverDialogOpen(true)}
+          >
+            <Icon name="network" size={13} /> 变更名称服务器
+          </button>
+          <SplitButton
+            buttonClassName="btn-secondary btn-sm"
+            menuPlacement="top"
+            label={exportMutation.isPending ? "正在导出…" : "导出已选 XLSX"}
+            icon="fileDown"
+            menuLabel="选择导出已选格式"
+            primaryTitle="导出全部已勾选域名，不受当前搜索、筛选或仅看已选视图影响"
+            disabled={exportMutation.isPending}
+            onPrimary={() => void exportSelectedNow("xlsx")}
+            items={[
+              {
+                id: "export-selected-xlsx",
+                label: "导出已选 XLSX",
+                description: "Excel 工作簿（默认）",
+                badge: "默认",
+                onSelect: () => void exportSelectedNow("xlsx"),
+              },
+              {
+                id: "export-selected-csv",
+                label: "导出已选 CSV",
+                description: "UTF-8 BOM，兼容表格工具",
+                onSelect: () => void exportSelectedNow("csv"),
+              },
+            ]}
+          />
+        </>
+      }
+    />
+  ) : null;
 
   const tableShown = selectedOnly
     ? viewTotal > 0
@@ -1810,7 +1941,10 @@ export function DomainsPage() {
 
   const tableCard = (
     <div className="domains-table-region">
-      <div className="table-card domains-table-card table-viewport-card">
+      <div
+        className="table-card domains-table-card table-viewport-card"
+        data-bulk-mode={bulkMode.batchActive ? "true" : "false"}
+      >
         <div className="table-scroll-frame">
           <DomainTable
             items={pageItems}
@@ -1958,15 +2092,15 @@ export function DomainsPage() {
             onSelect: () => requestMoreAction("display"),
           },
         ]),
-    ...(showInlineSelectionScope
+    ...(showInlineToolbarActions
       ? []
       : [
           {
-            id: "selection-scope",
-            label: "选择范围",
-            icon: "checkSquare" as const,
-            description: "全选或反选当前筛选结果、反选本页；筛选外已选时可仅选当前筛选结果",
-            onSelect: () => requestMoreAction("scope"),
+            id: "bulk-action",
+            label: "批量操作",
+            icon: "sliders" as const,
+            description: "进入批量操作并查看可用的批量动作",
+            onSelect: () => requestMoreAction("bulk"),
           },
         ]),
     {
@@ -1976,21 +2110,6 @@ export function DomainsPage() {
       description: "粘贴或导入域名清单，批量勾选",
       onSelect: () => setPasteOpen(true),
     },
-    ...(showInlineSelectionScope && total > 0
-      ? [
-          {
-            id: "select-filtered",
-            label: selectionSummary.allFilteredSelected
-              ? `取消当前筛选已选（${total}）`
-              : `全选当前筛选结果（${total}）`,
-            icon: selectionSummary.allFilteredSelected
-              ? ("checkSquare" as const)
-              : ("square" as const),
-            description: "对当前筛选结果跨页生效，保留筛选外已选",
-            onSelect: toggleFilteredSelection,
-          },
-        ]
-      : []),
     ...(cardView
       ? [
           ...(pageItems.length > 0
@@ -2020,7 +2139,7 @@ export function DomainsPage() {
 
   return (
     <div
-      className={`page ${selected.size > 0 ? "page-with-bulk" : ""}`}
+      className={`page ${bulkMode.batchActive ? "page-with-bulk" : ""}`}
       data-view-mode={viewMode}
       style={
         stickyFooterHeight > 0
@@ -2277,12 +2396,12 @@ export function DomainsPage() {
                   <Icon name="columns" size={14} />
                   <span>显示选项</span>
                 </button>
-                <SelectionScopeTrigger
-                  buttonRef={scopeInlineTriggerRef}
-                  open={scopeOpen}
-                  controlsId={scopeMenuId}
+                <BulkActionTrigger
+                  buttonRef={bulkInlineTriggerRef}
+                  controlsId={bulkBarId}
+                  expanded={bulkMode.batchActive}
                   className="btn btn-secondary btn-sm toolbar-inline-action"
-                  onClick={toggleInlineSelectionScope}
+                  onClick={() => bulkMode.open("inline")}
                 />
               </>
             ) : null}

@@ -26,6 +26,11 @@ import {
   useWhoisHistory,
   useWhoisHistoryJob,
 } from "../api/queries.js";
+import {
+  type BulkGuideListState,
+  bulkGuideDisabledReason,
+  bulkGuideSubText,
+} from "../lib/bulk-mode.js";
 import { formatDateTime } from "../lib/format.js";
 import { Icon } from "../lib/icons.js";
 import { parseListPageSize, resolveDefaultListPageSize } from "../lib/list-page-size.js";
@@ -41,13 +46,18 @@ import {
   WHOIS_HISTORY_SELECTION_STORAGE_KEY,
 } from "../lib/selection-storage.js";
 import { useWhoisResultTablePrefs } from "../lib/table-prefs.js";
+import { useBulkMode } from "../lib/use-bulk-mode.js";
 import { usePersistentSelectionIds } from "../lib/use-persistent-selection.js";
 import { useStickyFooterHeight } from "../lib/use-sticky-footer-height.js";
 import { Dialog } from "./Dialog.js";
 import { EmptyState } from "./EmptyState.js";
 import { useToast } from "./ToastProvider.js";
 import { ActionLimitButton } from "./table/ActionLimitButton.js";
-import { BulkActionBar, type BulkActionMenuItem } from "./table/BulkActionBar.js";
+import {
+  BulkActionBar,
+  type BulkActionMenuItem,
+  BulkActionTrigger,
+} from "./table/BulkActionBar.js";
 import { SelectionScopeMenu, SelectionScopeTrigger } from "./table/SelectionScopeMenu.js";
 import { TableFooter } from "./table/TableFooter.js";
 import { TablePagination } from "./table/TablePagination.js";
@@ -140,9 +150,15 @@ export function WhoisHistoryPanel({
   filterSignatureRef.current = filterSignature;
   const cancelRef = useRef<HTMLButtonElement>(null);
   const scopeTriggerRef = useRef<HTMLButtonElement>(null);
+  const bulkInlineTriggerRef = useRef<HTMLButtonElement>(null);
   const searchInputId = useId();
   const scopeMenuId = useId();
+  const bulkBarId = useId();
   const [setStickyFooterElement, stickyFooterHeight] = useStickyFooterHeight();
+  const bulkMode = useBulkMode({
+    selectedCount: selectedIds.size,
+    inlineTriggerRef: bulkInlineTriggerRef,
+  });
 
   const updateParams = useCallback(
     (values: Record<string, string | undefined>) => {
@@ -331,10 +347,12 @@ export function WhoisHistoryPanel({
     setRestoreRetryNonce((value) => value + 1);
   }
 
-  function clearSelection() {
+  function clearSelection(options: { focusEntry?: boolean } = {}) {
     cancelSelectionRestore();
     setSelectedIds(new Set());
     setSelectionError(null);
+    if (options.focusEntry === false) bulkMode.reset();
+    else bulkMode.resetAfterEmpty();
   }
 
   function toggleSelection(id: string) {
@@ -421,7 +439,7 @@ export function WhoisHistoryPanel({
   }
 
   function openDetail(id: string) {
-    clearSelection();
+    clearSelection({ focusEntry: false });
     updateParams({ historyJob: id });
   }
 
@@ -438,6 +456,7 @@ export function WhoisHistoryPanel({
 
   async function confirmDelete() {
     if (!confirm || deleting) return;
+    const hadBulkMode = bulkMode.batchActive;
     setConfirmError(null);
     try {
       if (confirm.kind === "batch") {
@@ -449,6 +468,8 @@ export function WhoisHistoryPanel({
         setSelectedIds(new Set());
         notify("ok", "已清理查询历史", `已清理 ${result.deleted} 条记录。`);
       }
+      if (hadBulkMode) bulkMode.resetAfterEmpty();
+      else bulkMode.reset();
       setConfirm(null);
     } catch (error) {
       setConfirmError(errorMessage(error, "删除失败，请稍后重试。"));
@@ -478,6 +499,23 @@ export function WhoisHistoryPanel({
     selectionError,
     selectionBusy ? "正在读取当前筛选结果…" : null,
   ].filter((part): part is string => Boolean(part));
+  function openSelectionScope() {
+    setScopeOpen(true);
+  }
+
+  function toggleSelectionScope() {
+    if (scopeOpen) {
+      setScopeOpen(false);
+      return;
+    }
+    openSelectionScope();
+  }
+
+  function openSelectionScopeFromNarrow(anchor: HTMLButtonElement) {
+    scopeTriggerRef.current = anchor;
+    openSelectionScope();
+  }
+
   const deleteDisabled = deleting || restoreStatus !== "idle" || deleteOverLimit;
   const deleteDisabledReason = deleteOverLimit
     ? deleteLimitReason
@@ -513,7 +551,7 @@ export function WhoisHistoryPanel({
         : selectionBusy
           ? "正在读取当前筛选结果…"
           : null,
-      onSelect: clearSelection,
+      onSelect: () => clearSelection(),
     },
     {
       id: "delete-selected",
@@ -524,10 +562,41 @@ export function WhoisHistoryPanel({
       onSelect: requestBatchDelete,
     },
   ];
+  const guideDisabledReason = bulkGuideDisabledReason("历史记录");
+  const bulkGuideMobileActions: BulkActionMenuItem[] = [
+    {
+      id: "delete-selected",
+      label: "删除所选（0）",
+      icon: "trash",
+      disabled: true,
+      disabledReason: guideDisabledReason,
+      onSelect: () => {},
+    },
+  ];
+  const bulkGuideDesktopActions = (
+    <ActionLimitButton
+      className="btn btn-primary btn-sm"
+      type="button"
+      limitReason={guideDisabledReason}
+      title={guideDisabledReason}
+      onClick={() => {}}
+    >
+      <Icon name="trash" size={13} /> 删除所选（0）
+    </ActionLimitButton>
+  );
+  const guideListState: BulkGuideListState =
+    listQuery.isPending || (settingsQuery.isPending && explicitPageSize === undefined)
+      ? "loading"
+      : listQuery.isError && !listQuery.data
+        ? "error"
+        : items.length === 0
+          ? "empty"
+          : "ready";
+  const guideSubText = bulkGuideSubText({ state: guideListState, objectNoun: "历史记录" });
 
   return (
     <div
-      className={selectedCount > 0 ? "page-with-bulk" : undefined}
+      className={bulkMode.batchActive ? "page-with-bulk" : undefined}
       style={
         stickyFooterHeight > 0
           ? ({ "--sticky-footer-height": `${stickyFooterHeight}px` } as CSSProperties)
@@ -606,12 +675,12 @@ export function WhoisHistoryPanel({
           <span className="toolbar-count" role="status">
             共 {total.toLocaleString("zh-CN")} 条{hasFilters ? "（已筛选）" : ""}
           </span>
-          <SelectionScopeTrigger
-            buttonRef={scopeTriggerRef}
-            open={scopeOpen}
-            controlsId={scopeMenuId}
+          <BulkActionTrigger
+            buttonRef={bulkInlineTriggerRef}
+            controlsId={bulkBarId}
+            expanded={bulkMode.batchActive}
             className="btn btn-secondary"
-            onClick={() => setScopeOpen((open) => !open)}
+            onClick={() => bulkMode.open("inline")}
           />
           <button
             className="btn btn-danger"
@@ -741,6 +810,7 @@ export function WhoisHistoryPanel({
           pageSomeSelected={somePageSelected}
           onTogglePage={togglePageSelection}
           onOpen={openDetail}
+          batchActive={bulkMode.batchActive}
           footer={
             <TableFooter
               footerRef={setStickyFooterElement}
@@ -777,13 +847,29 @@ export function WhoisHistoryPanel({
         尝试路径，不保存原始响应与完整联系人对象。
       </p>
 
-      {selectedCount > 0 ? (
+      {bulkMode.batchActive ? (
         <BulkActionBar
+          id={bulkBarId}
+          dockRef={bulkMode.dockRef}
           ariaLabel="注册局查询历史批量操作"
           countText={`已选 ${selectedCount} 条`}
           subParts={bulkSubParts}
           srText={`已选 ${selectedCount} 条${bulkSubParts.length > 0 ? ` · ${bulkSubParts.join(" · ")}` : ""}`}
           actions={bulkMobileActions}
+          guideMode={bulkMode.guideMode}
+          guideSubText={guideSubText}
+          guideActions={bulkGuideMobileActions}
+          guideDesktopActions={bulkGuideDesktopActions}
+          onCollapse={bulkMode.collapse}
+          selectionScope={
+            <SelectionScopeTrigger
+              buttonRef={scopeTriggerRef}
+              open={scopeOpen}
+              controlsId={scopeMenuId}
+              onClick={toggleSelectionScope}
+            />
+          }
+          onOpenSelectionScope={openSelectionScopeFromNarrow}
           desktopActions={
             <>
               {summaryError || restoreFailed ? (
@@ -803,7 +889,7 @@ export function WhoisHistoryPanel({
                 className="btn btn-secondary btn-sm"
                 type="button"
                 disabled={deleting || selectionBusy}
-                onClick={clearSelection}
+                onClick={() => clearSelection()}
               >
                 清除选择
               </button>

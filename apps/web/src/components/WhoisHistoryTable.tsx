@@ -86,6 +86,7 @@ export function WhoisHistoryTable({
   pageSomeSelected,
   onTogglePage,
   onOpen,
+  batchActive = false,
   footer,
 }: {
   items: WhoisHistorySummary[];
@@ -95,13 +96,14 @@ export function WhoisHistoryTable({
   pageSomeSelected: boolean;
   onTogglePage: () => void;
   onOpen: (id: string) => void;
+  batchActive?: boolean;
   footer?: ReactNode;
 }) {
   const { widths, setWidth } = useColumnWidths(HISTORY_WIDTHS_STORAGE_KEY, WHOIS_HISTORY_COLUMNS);
   const scrollRef = useRef<HTMLElement>(null);
 
   return (
-    <div className="table-card table-viewport-card">
+    <div className="table-card table-viewport-card" data-bulk-mode={batchActive ? "true" : "false"}>
       <div className="table-scroll-frame">
         <section
           ref={scrollRef}

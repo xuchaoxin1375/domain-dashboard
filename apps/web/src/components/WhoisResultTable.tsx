@@ -204,6 +204,7 @@ export function WhoisResultTable({
   selectionDisabled = false,
   scrollRef,
   cardStyle,
+  batchActive = false,
   bulkBar,
   footer,
   emptyState,
@@ -227,6 +228,7 @@ export function WhoisResultTable({
   selectionDisabled?: boolean;
   scrollRef?: RefObject<HTMLElement | null>;
   cardStyle?: CSSProperties;
+  batchActive?: boolean;
   bulkBar?: ReactNode;
   footer?: ReactNode;
   emptyState?: ReactNode;
@@ -250,7 +252,11 @@ export function WhoisResultTable({
   });
 
   return (
-    <div className="table-card whois-result-card table-viewport-card" style={cardStyle}>
+    <div
+      className="table-card whois-result-card table-viewport-card"
+      style={cardStyle}
+      data-bulk-mode={batchActive ? "true" : "false"}
+    >
       <span className="sr-only" role="status" aria-live="polite">
         {drag.liveMessage}
       </span>

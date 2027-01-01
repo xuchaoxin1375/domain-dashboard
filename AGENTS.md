@@ -32,7 +32,7 @@
 | 表单/字段 | `.form-stack`/`.form-grid`/`.field`/`.field-label`/`.field-help`/`.field-error` | `AccountImportDialog.tsx` 单账号添加视图、`SettingsPage.tsx`、`SyncScopeDialog.tsx` |
 | 提示与状态 | [ToastProvider.tsx](apps/web/src/components/ToastProvider.tsx)；[EmptyState.tsx](apps/web/src/components/EmptyState.tsx)；[StatusBadge.tsx](apps/web/src/components/StatusBadge.tsx)；[AccountStatusBadge.tsx](apps/web/src/components/AccountStatusBadge.tsx)；[ProviderBadge.tsx](apps/web/src/components/ProviderBadge.tsx)；[Chip.tsx](apps/web/src/components/Chip.tsx) | `DomainsPage.tsx`、`AccountsPage.tsx`、`WhoisResultPanel.tsx` |
 | 表格/列表 | `apps/web/src/components/table/` 共享原语；`.data-table` | `AccountsPage.tsx`、`DomainsPage.tsx`/`DomainTable.tsx`、`AccountImportDialog.tsx`、`SyncScopeDialog.tsx`、`WhoisResultPanel.tsx`/`WhoisHistoryTable.tsx` |
-| 批量操作模式与复选框显隐 | 设计见 [表格批量操作模式、常驻入口与复选框显隐设计](docs/design/table-bulk-mode.md) / [SPEC-0070](docs/specs/0070-table-bulk-mode.md)；拟扩展 `BulkActionBar` 与共享入口/`.col-check` 复选框显隐协议（设计已确认，待实现） | 参考 `SelectionScopeMenu.tsx`、`ToolbarMoreSheet.tsx`、四张主表现有批量条与卡片接线 |
+| 批量操作模式与复选框显隐 | 设计见 [表格批量操作模式、常驻入口与复选框显隐设计](docs/design/table-bulk-mode.md) / [SPEC-0070](docs/specs/0070-table-bulk-mode.md)；共享 `BulkActionTrigger`、`useBulkMode`、`BulkActionBar` 引导态与 `.table-card[data-bulk-mode]` 复选框显隐协议（已实现，待用户验收） | 参考 `SelectionScopeMenu.tsx`、`ToolbarMoreSheet.tsx`、四张主表批量条与卡片接线 |
 
 ## 验证入口与修改前后检查
 

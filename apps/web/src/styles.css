@@ -1617,7 +1617,8 @@ fieldset.split-btn {
 }
 
 /* toolbar selection scope menu: shared shell on anchored popover + row-context-menu */
-.selection-scope-trigger[aria-expanded="true"] {
+.selection-scope-trigger[aria-expanded="true"],
+.bulk-action-trigger[aria-expanded="true"] {
   background: var(--c-surface-3);
 }
 
@@ -5557,6 +5558,32 @@ body.col-reordering * {
   opacity: 0.4;
 }
 
+/* 主数据表批量模式：复选框默认隐藏但保留 44px 选择列与 Tab 顺序；
+   精确指针悬停行/表头、键盘聚焦或选中时临时显示，批量态常驻。 */
+.table-card[data-bulk-mode="false"] .row-check,
+.table-card[data-bulk-mode="false"] .page-check {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.table-card[data-bulk-mode="false"] tbody tr:focus-within .row-check,
+.table-card[data-bulk-mode="false"] .data-card:focus-within .row-check,
+.table-card[data-bulk-mode="false"] thead tr:focus-within .page-check,
+.table-card[data-bulk-mode="false"] tbody tr.is-selected .row-check,
+.table-card[data-bulk-mode="false"] .data-card.is-selected .row-check {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .table-card[data-bulk-mode="false"] tbody tr:hover .row-check,
+  .table-card[data-bulk-mode="false"] .data-card:hover .row-check,
+  .table-card[data-bulk-mode="false"] thead tr:hover .page-check {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .domain-cell {
   display: flex;
   align-items: center;
@@ -6387,10 +6414,35 @@ body.sidebar-collapsed .bulk-bar {
   color: var(--c-on-primary);
 }
 
+.bulk-scope {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
 .bulk-actions {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.bulk-actions-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.bulk-actions-measure-inner {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  white-space: nowrap;
 }
 
 .bulk-bar .btn {
@@ -10088,6 +10140,8 @@ body.sidebar-collapsed .table-card .bulk-bar {
   transform: none;
   animation: none;
   flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 8px;
   white-space: normal;
   box-sizing: border-box;
 }
@@ -10162,6 +10216,18 @@ body.sidebar-collapsed .table-card .bulk-bar {
 
   .bulk-bar .bulk-menu-trigger[aria-expanded="true"] {
     background: var(--c-surface-3);
+  }
+
+  .bulk-bar .bulk-collapse-trigger {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+    border-radius: 999px;
   }
 
   .page-with-bulk {

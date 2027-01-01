@@ -1,6 +1,6 @@
 ## SPEC-0070 表格批量操作模式、常驻入口与复选框显隐
 
-- 状态：Accepted（2027-01-01 用户确认设计；实现待排期；本轮仅更新规范与设计文档，未实现）
+- 状态：Implemented（2027-01-01 已实现并通过自验，待用户验收）
 - 日期：2027-01-01
 - 关联：[设计说明（表格批量操作模式、常驻入口与复选框显隐设计）](../design/table-bulk-mode.md)、[前端表格设计与开发规范](../design/frontend-table-design.md)、[可复用表格组件](../../apps/web/src/components/table/README.md)、[设计令牌与组件规则](../../DESIGN.md)、[SPEC-0056](0056-table-selection-scope.md)、[SPEC-0059](0059-table-selection-persistence.md)、[SPEC-0060](0060-mobile-bulk-action-dock.md)、[SPEC-0061](0061-secondary-popup-glass.md)
 
@@ -38,6 +38,7 @@
   - 引导态动作全部禁用且原因统一为“请先选择{对象}”，但“选择范围”保持可用；隐藏 `清除选择`、`仅看已选` 与异常恢复重试，提供“收起”；选中后恢复既有动作、计数与启用/禁用规则。
   - 工具栏/更多操作不再保留独立“选择范围”按钮与重复的直接选择范围快捷项；选择范围仅在批量浮条（桌面）或操作菜单首项打开的二级菜单（窄屏）中出现；卡片视图“更多操作”的“选择本页全部/取消本页已选”作为表头复选框等价入口保留。
   - 入口点击只打开或聚焦浮条，不切换关闭；关闭引导由“收起”或清除选择/动作成功清空完成；清空/收起后入口或“更多”触发按钮回焦。
+  - 桌面批量条优先单行展示全部批量动作；当摘要、“选择范围”、动作与“收起”在可用宽度内放不下时，自动把批量动作收进浮条内“更多”菜单（复用 `BulkActionMenu`/`AnchoredPopover`，与手机端同思路），保持摘要、“选择范围”、“更多”、“收起”单行紧凑居中且按钮完整不压缩、不裁切；极窄桌面若仍换行则每行水平居中作为兜底。窄屏继续使用摘要 + “操作”/“收起”按钮。
 - 错误与恢复：
   - 列表加载中、加载失败、空结果或筛选无匹配时入口仍可用，引导副文案说明当前状态，动作保持禁用；数据重试/恢复/筛选变化后文案更新，不触发额外请求或选择修改。
   - 已选状态的恢复中/失败、忙碌、超限与确认流程完全沿用既有规则，不进入引导态。
@@ -74,19 +75,19 @@
   - 范围：`apps/web/src/components/table/BulkActionBar.tsx`（或同目录共享入口组件）、共享表格 CSS 状态（不新增近似表格样式）、`apps/web/src/components/table/README.md` 与对应 web 单测；不改后端、设置、持久化
   - 完成：共享入口按钮语义/`aria-*`、复选框默认隐藏与 hover/focus-within/批量态常驻协议、引导摘要/副文案/禁用原因/收起、桌面浮条选择范围触发与窄屏动作菜单首项接入、引导态与正常态渲染、回焦；单测通过
   - 验证：定向 web 单测、Biome、typecheck
-  - 证据：未执行（设计阶段）
-  - 状态：PLANNED
-  - 下一步：按已确认的 SPEC-0070 开始实现并补测试
-  - 阻塞：等待实现排期
+  - 证据：E1（新增 `apps/web/src/lib/bulk-mode.ts`、`use-bulk-mode.ts`，`BulkActionBar.tsx` 新增 `BulkActionTrigger`/`buildBulkMenuActions`/引导态/桌面 `selectionScope`/窄屏 `onOpenSelectionScope`/回焦容器，并增加隐藏测量容器与 `shouldOverflowBulkActions` 桌面自适应“更多”收纳；`styles.css` 新增 `.table-card[data-bulk-mode]` 复选框显隐协议、引导收起按钮、测量容器与居中兜底；`bulk-action-bar.test.ts` 新增 5 项、`table-bulk-mode.test.ts` 新增 16 项，定向 4 文件 33 项通过）
+  - 状态：VERIFIED
+  - 下一步：无
+  - 阻塞：无
 - T-02：四张主表接入、选择范围入口迁移与工具栏分档
   - AC：AC-01、AC-02、AC-03、AC-04、AC-05、AC-06、AC-07
   - 依赖：T-01
   - 范围：`DomainsPage.tsx`、`AccountsPage.tsx`、`WhoisResultPanel.tsx`、`WhoisHistoryPanel.tsx`、`DomainTable.tsx`、`AccountCardList.tsx`、`WhoisResultTable.tsx`、`WhoisHistoryTable.tsx` 及工具栏分档/更多项配置；不改同步范围弹层等非主表
   - 完成：四表与卡片视图复选框显隐、入口位置/分档/更多交接、移除独立选择范围入口与重复快捷项、批量态浮条选择范围二级菜单、`guideOpen` 状态机与清空/成功清空回焦；既有动作与选择持久化不回归
   - 验证：web 测试、typecheck、实际入口 1280/390/320 走查与量测
-  - 证据：未执行（设计阶段）
-  - 状态：PLANNED
-  - 下一步：T-01 完成后接入四张主表与卡片视图
+  - 证据：E2/E4（四张主表与域名/账号卡片视图接入 `BulkActionTrigger`/`BulkActionBar` 引导态/`SelectionScopeMenu` 二级入口与 `data-bulk-mode`；移除独立选择范围按钮与域名页重复快捷项，保留卡片本页选择；实际入口 1280/390/320 走查见 E4）
+  - 状态：VERIFIED
+  - 下一步：无
   - 阻塞：无
 - T-03：文档同步与交付验收
   - AC：AC-08
@@ -94,24 +95,31 @@
   - 范围：`DESIGN.md`、`docs/design/frontend-table-design.md`、`apps/web/src/components/table/README.md`、`AGENTS.md`、根 `README.md`、`docs/specs/README.md`、本规格与设计说明
   - 完成：文档与实现一致；`pnpm check`、`pnpm build` 与实际入口走查通过并记录证据
   - 验证：`pnpm check`、`pnpm build`、实际入口走查、日志检查
-  - 证据：未执行（设计阶段）
-  - 状态：PLANNED
-  - 下一步：T-02 完成后同步文档并执行完整门禁
+  - 证据：E1/E2/E3/E4（`pnpm check` 退出码 0、`pnpm build` 含首屏预算通过；文档同步；实际入口保模式走查、截图、控制台与服务端日志检查通过）
+  - 状态：VERIFIED
+  - 下一步：待用户验收
   - 阻塞：无
 
 ### RTM
 
 | AC | 正确结果依据 | 实现位置 | 验证方式 | 证据 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| AC-01 | 用户确认复选框默认隐藏/悬停临时显示/44px 列保留；DESIGN.md 非 hover-only 与表格协议 | 共享表格 CSS/单元格、四表接线 | test/manual | 未执行（设计阶段） | NOT_RUN |
-| AC-02 | 既有勾选后浮条契约与用户确认悬停显示 | 四表选择状态与浮条条件 | test/manual | 未执行（设计阶段） | NOT_RUN |
-| AC-03 | 用户确认工具栏只保留批量操作并替代选择范围位置 | 共享入口、四表工具栏/更多项 | test/manual | 未执行（设计阶段） | NOT_RUN |
-| AC-04 | 用户确认零选中打开浮条并引导选择；设计说明入口/引导规格 | `BulkActionBar.tsx`、共享入口、四表接线 | test/manual | 未执行（设计阶段） | NOT_RUN |
-| AC-05 | 用户确认选择范围并入批量模式二级菜单；SPEC-0056 菜单契约 | `SelectionScopeMenu`、`BulkActionBar`、四表接线 | test/manual | 未执行（设计阶段） | NOT_RUN |
-| AC-06 | 用户确认批量模式与引导态取舍；SPEC-0059 持久化契约 | 四表状态机、共享浮条 | test/manual | 未执行（设计阶段） | NOT_RUN |
-| AC-07 | SPEC-0060 窄屏协议、空/加载/失败列表状态与用户可发现性范围 | `BulkActionBar`/`BulkActionMenu`、四表接线 | test/manual | 未执行（设计阶段） | NOT_RUN |
-| AC-08 | SPEC-0056/0059/0060 与 DESIGN.md 既有不变量、项目交付门禁 | 四表回归、测试、文档、实际入口 | test/manual | 未执行（设计阶段） | NOT_RUN |
+| AC-01 | 用户确认复选框默认隐藏/悬停临时显示/44px 列保留；DESIGN.md 非 hover-only 与表格协议 | `styles.css` `.table-card[data-bulk-mode]`、四表 `data-bulk-mode` 接线 | web 单测 + 实际入口量测 | E1（`table-bulk-mode.test.ts` 校验 44px `.col-check`、默认 `opacity:0`/`pointer-events:none`、`(hover:hover) and (pointer:fine)` 行/表头/卡片 hover 与 `:focus-within` 选择器）；E4（域名 1280 默认 `data-bulk-mode=false`、`col-check=44px`、行高 44、表头/行 checkbox opacity 0，悬停行/表头显示、聚焦显示 outline、离开/失焦隐藏；390 触屏无 hover；域名卡片 hover 高度 194.16 不变、账号卡片 1280 hover 高度 269.97 不变；四表列宽 44px 保留） | PASS |
+| AC-02 | 既有勾选后浮条契约与用户确认悬停显示 | 四表选择状态、`useBulkMode` 两态判定、`.table-card[data-bulk-mode]` | web 单测 + 实际入口 | E1（`resolveBulkModeState` 覆盖默认/引导/已选/取消两态）；E4（域名悬停勾选首行即出现正常浮条“已选 1 个域名”且整列复选框 opacity 1；手动取消后浮条卸载、`data-bulk-mode=false`；账号卡片在批量态勾选进入正常浮条；历史/查询结果选择范围选中后进入正常浮条并更新按钮数量） | PASS |
+| AC-03 | 用户确认工具栏只保留批量操作并替代选择范围位置 | `BulkActionTrigger`、四表工具栏/更多项、`ToolbarMoreSheet` 交接 | web 单测 + 实际入口分档 | E1（`BulkActionTrigger` 原生按钮/可访问名/`aria-expanded`/`aria-controls` 仅在展开时输出，`buildBulkMenuActions` 首项注入）；E4（域名 1594/1280 行内、860 紧凑档与 390 窄屏在“更多操作”、账号 1280 行内/390 在更多、注册局结果/历史工具栏行内；工具栏与更多操作无独立“选择范围”按钮，域名页无重复“全选当前筛选结果”快捷项；卡片本页选择保留） | PASS |
+| AC-04 | 用户确认零选中打开浮条并引导选择；设计说明入口/引导规格 | `BulkActionBar` 引导态、`BulkActionTrigger`、四表 `guideActions`/`guideDesktopActions`/`onCollapse` | web 单测 + 实际入口 | E1（引导态桌面/窄屏摘要、引导副文案、选择范围、禁用动作与“收起”渲染测试；`bulkGuideSubText` 覆盖有数据/卡片/加载/失败/空结果文案；`bulkGuideDisabledReason` 覆盖对象原因）；E4（四表 1280 零选中点击入口打开引导浮条并聚焦 dock、`data-guide=true`、入口 `aria-expanded=true` 且 `aria-controls` 指向浮条 id、动作按原顺序禁用并显示“请先选择{对象}”、隐藏清除/仅看已选/重试、显示“收起批量操作浮条”；390/320 操作菜单首项“选择范围…”可用、其余动作 `aria-disabled=true` 且原因可见；域名/账号/历史筛选无匹配时显示空结果副文案；加载/失败文案由单测覆盖，未在浏览器模拟响应） | PASS |
+| AC-05 | 用户确认选择范围并入批量模式二级菜单；SPEC-0056 菜单契约 | `SelectionScopeMenu`、`BulkActionBar` 桌面 `selectionScope` 与窄屏菜单首项 | web 单测 + 实际入口 | E1（`buildBulkMenuActions` 首项顺序/文案/锚点回调测试；`SelectionScopeMenu` 既有测试通过）；E4（域名 1280 引导态浮条内选择范围打开原菜单，零选中可选“反选本页（50）”并原位切正常态；域名 390 操作菜单首项打开二级菜单时动作菜单已关闭、两项不同时存在，菜单在 320/390 视口内；账号 1280、历史 1280/390、结果 1280 同样可打开并选择；Esc 关闭回焦“操作”按钮/触发按钮；菜单项、计数、副文案与禁用原因未改） | PASS |
+| AC-06 | 用户确认批量模式与引导态取舍；SPEC-0059 持久化契约 | `useBulkMode`、四表 `clearSelection`/成功清空接线、`data-bulk-mode` | web 单测 + 实际入口 | E1（`resolveBulkEntryFocusTarget` 覆盖行内/更多/跨断点回退，`resolveBulkModeState` 覆盖两态）；E4（经入口打开引导后勾选再手动取消回到引导态；未开引导的悬停勾选手动取消后浮条隐藏且复选框恢复隐藏；点击入口且浮条已可见时聚焦 dock 不隐藏；点击“清除选择”后浮条卸载、复选框隐藏、焦点回入口；域名刷新恢复 1 条持久化选择时显示正常浮条与常驻复选框、入口展开；引导态刷新后不恢复且无 guide/bulk-mode 存储；切换卡片视图保持 `guideOpen` 并更新引导副文案；动作成功清空回焦路径已接线，未在真实数据上执行同步/删除类动作） | PASS |
+| AC-07 | SPEC-0060 窄屏协议、空/加载/失败列表状态与用户可发现性范围 | `BulkActionBar` 窄屏紧凑态、`BulkActionMenu`、四表接线与卡片 CSS | web 单测 + 实际入口 390/320 | E1（窄屏引导态“操作”+“收起”渲染测试；CSS 卡片 hover/focus 协议）；E4（域名 390/320、账号 390、历史 390、结果 390 紧凑摘要 + 44px“操作”按钮 + 引导态 44px“收起”；320 浮条 l21/r299、390 浮条 l12/r378 等均在视口内，页面 `scrollWidth==clientWidth` 无横向溢出；操作菜单首项“选择范围…”可用，其余动作可聚焦、`aria-disabled=true` 且显示“请先选择{对象}”；卡片视图摘要“勾选卡片…”，卡片高度不因复选框显隐变化；域名/账号/历史筛选无匹配时入口仍可用并显示空结果副文案；加载/失败文案由单测覆盖） | PASS |
+| AC-08 | SPEC-0056/0059/0060 与 DESIGN.md 既有不变量、项目交付门禁 | 四表回归、测试、文档、实际入口与日志 | `pnpm check`、`pnpm build`、实际入口 1280/390/320 走查 | E1（`pnpm check` 退出码 0：typecheck、Biome 0 error、UI 一致性扫描通过，shared 14/83、server 73/549+2 skipped、desktop 5/21、web 60/340、ops 30、windows 5、electron 6、ui 5；`pnpm build` 首屏预算通过）；E2（实际入口 `ops status --json`：running/status/database ok、mode=lan、bindHost=0.0.0.0、port=8765、authMode=password、buildChanged=false；PID 14020 `MainWindowHandle=0`；控制台错误 0、服务端日志无 error）；E3（文档与索引同步）；E4（1280/1594/860/801/390/320 四表与域名/账号卡片视图、截图与量测；桌面引导浮条 1594 行内单行、1280 自动收纳为“更多”且单行高 52px/宽 616px/居中、菜单含全部禁用动作与原因并回焦；极窄桌面居中兜底） | PASS |
+
+### 验证记录
+
+- 自动化：`pnpm check` 退出码 0（typecheck、Biome 0 error（既有 warnings 来自 prototype/既有样式）、UI 一致性扫描 177 文件通过；shared 14 文件/83 项、server 73 文件/549 通过 + 2 skipped、desktop 5 文件/21 项、web 60 文件/340 项、ops 30、windows 5、electron 6、ui 5）；`pnpm build` 退出码 0（`apps/web` 构建 + `check-budget` 通过，首屏 `assets/index-BmFfZIC6.js` 395.65 kB minified / 122.03 kB gzip）；定向 web 测试 4 文件/33 项通过；改动文件 Biome 检查通过。
+- 实际入口：`http://127.0.0.1:8765/` 保持 `lan` / `password` 模式加载最新构建（`buildChanged=false`），PID 14020 无窗口（`MainWindowHandle=0`），隐藏/脱离 shell 启动；四张主表与域名/账号卡片视图完成默认隐藏、悬停行/表头、键盘聚焦、入口分档与更多交接、引导浮条、选择范围二级菜单、两态切换、清空/收起回焦、持久化恢复与 390/320 无横向溢出检查；桌面引导浮条 1594 行内单行、1280 自动收纳为“更多”且单行（高 52px/宽 616px/居中）、菜单含全部禁用动作与原因并回焦，860/801 同样保持单行；控制台错误 0、服务端 out/err 日志无 error。截图与量测位于仓库外 `C:/Users/Administrator/AppData/Local/Temp/opencode/dd-bulk-evidence/`（已实际查看 `domains-default-1594.png`、`domains-1280-guide-overflow-final.png` 等）。
+- 未运行项与边界：加载中/加载失败引导文案由共享纯函数单测覆盖，未在浏览器模拟延迟/失败响应；批量同步/删除等动作成功清空回焦路径已接线，未在真实数据上执行破坏性/外部请求动作；未做完整无障碍专项审查或 Firefox/Safari/真实触屏设备测试；验收产生的浏览器标签组与临时选择已清理，未改动既有运行/认证模式。
 
 ### 规格变更记录
 
 - 2027-01-01：新建 SPEC-0070。用户反馈批量操作入口可发现性可改进，并补充复选框默认隐藏/悬停或批量模式常驻、选择范围并入批量操作子模块与二级菜单、skills 规范一并改进；经确认采用“悬停行/表头 + 批量模式常驻”“批量模式下选择范围二级菜单”“保留 44px 列占位”“设计确认后更新 `admin-console-design`”，完成设计与规格并获用户确认（Accepted），页面实现待排期。
+- 2027-01-01：实现共享入口/引导态/复选框显隐协议、四张主表与卡片视图接入、选择范围入口迁移、文档同步与自验；用户反馈桌面批量浮条在宽度有限换行时两侧空旷，希望自适应或收进“更多”菜单（与手机端同思路）。已实现桌面自适应溢出：宽度足够时单行展示全部动作，放不下时自动把批量动作收进浮条内“更多”菜单（`BulkActionMenu`/`AnchoredPopover`，隐藏测量容器 + `shouldOverflowBulkActions`），摘要/选择范围/更多/收起保持单行紧凑居中，极窄桌面保留居中兜底；1280 引导浮条复核为单行高 52px、宽 616px，1594 保持行内全部动作；状态更新为 Implemented（待用户验收）。
