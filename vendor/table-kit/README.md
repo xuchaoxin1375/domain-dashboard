@@ -2,7 +2,7 @@
 
 本目录保存共享表格套件 `@table-kit/*` 的本地打包产物，使 `domain-dashboard` 单独克隆后无需同级源码仓库即可安装与构建。
 
-当前版本：`0.1.0`（`@table-kit/core`、`@table-kit/ui`、`@table-kit/presets`）。
+当前版本：`0.1.1`（`@table-kit/core`、`@table-kit/ui`、`@table-kit/presets`）。
 
 更新步骤：
 
