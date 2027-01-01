@@ -419,6 +419,91 @@ describe("account paste validation", () => {
     expect(longCell.errors.join(" ")).toContain("超过 65535 字符");
   });
 
+  it("keeps valid rows applicable when some rows miss required fields", () => {
+    const result = validateAccountPaste(
+      directory,
+      table(
+        ["provider", "account", "label", "api_key", "api_token", "api_secret"],
+        [
+          ["namesilo", "alice", "Alice", "key-1", "", ""],
+          ["", "missing-provider", "No Provider", "key-2", "", ""],
+          ["namesilo", "", "No Account", "key-3", "", ""],
+          ["hostinger", "host-missing-token", "No Token", "", "", ""],
+          ["namesilo", "bob", "Bob", "key-4", "", ""],
+        ],
+      ),
+      [],
+    );
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.rows.map((row) => row.action)).toEqual([
+      "create",
+      "invalid",
+      "invalid",
+      "invalid",
+      "create",
+    ]);
+    expect(result.rows[1]?.message).toContain("缺少注册商");
+    expect(result.rows[2]?.message).toContain("缺少账号");
+    expect(result.rows[3]?.message).toContain("缺少 api_token");
+    expect(result.summary).toMatchObject({ create: 2, invalid: 3 });
+  });
+
+  it("reuses existing live credentials for update rows when credential fields are missing", () => {
+    const existing = [
+      live({
+        id: "live-space",
+        providerId: "spaceship",
+        label: "Alice Live",
+        credentials: { apiKey: "old-key", apiSecret: "old-secret" },
+        profile: { loginName: "alice", email: null, name: null, externalId: null },
+      }),
+      live({
+        id: "live-op",
+        providerId: "openprovider",
+        label: "OP Live",
+        credentials: { apiKey: "opuser", apiSecret: "old-pass" },
+        profile: { loginName: "opuser", email: null, name: null, externalId: null },
+      }),
+    ];
+    const result = validateAccountPaste(
+      directory,
+      table(
+        [
+          "provider",
+          "account",
+          "label",
+          "password",
+          "api_key",
+          "api_secret",
+          "api_token",
+          "endpoint",
+        ],
+        [
+          ["spaceship", "alice", "Alice Renamed", "", "", "", "", ""],
+          ["openprovider", "opuser", "OP Renamed", "", "", "", "", ""],
+          ["openprovider", "opuser", "OP Bad", "", "", "", "", "https://evil.example/v1"],
+        ],
+      ),
+      existing,
+    );
+    expect(result.rows[0]).toMatchObject({
+      action: "update",
+      message: expect.stringContaining("仅账号显示名变化"),
+    });
+    expect(result.rows[1]).toMatchObject({
+      action: "update",
+      message: expect.stringContaining("仅账号显示名变化"),
+    });
+    expect(result.rows[2]).toMatchObject({
+      action: "invalid",
+      message: expect.stringContaining("endpoint 主机不受支持"),
+    });
+    expect(JSON.stringify(result)).not.toContain("old-key");
+    expect(JSON.stringify(result)).not.toContain("old-secret");
+    expect(JSON.stringify(result)).not.toContain("old-pass");
+  });
+
   it("marks provider rows invalid and reports batch errors when targets cannot be resolved", () => {
     writeFileSync(
       path.join(directory, "hostinger.csv"),
@@ -777,6 +862,78 @@ describe("account paste apply", () => {
       configAccounts: 3,
       mockAccounts: 1,
       domains: 61,
+    });
+  });
+
+  it("preserves existing CSV credential columns when updating rows with missing credentials", () => {
+    const spaceshipOriginal =
+      "account,api_key,api_secret,label\n" + "alice,old-key,old-secret,Alice Live\n";
+    const namesiloOriginal = "account,api_key,label\r\n" + "bob,keep-key,Bob Live\r\n";
+    writeCsv("spaceship.csv", spaceshipOriginal);
+    writeCsv("namesilo.csv", namesiloOriginal);
+    const spaceshipId = createLiveAccount({
+      provider: "spaceship",
+      label: "Alice Live",
+      loginName: "alice",
+      credentials: { apiKey: "old-key", apiSecret: "old-secret" },
+    });
+    const namesiloId = createLiveAccount({
+      provider: "namesilo",
+      label: "Bob Live",
+      loginName: "bob",
+      credentials: { apiKey: "keep-key", apiSecret: "" },
+    });
+    const tableData = table(
+      ["provider", "account", "label", "api_key"],
+      [
+        tableRow(["provider", "account", "label", "api_key"], {
+          provider: "spaceship",
+          account: "alice",
+          label: "Alice Renamed",
+        }),
+        tableRow(["provider", "account", "label", "api_key"], {
+          provider: "namesilo",
+          account: "bob",
+          label: "Bob Renamed",
+          api_key: "",
+        }),
+      ],
+    );
+    const validated = validateAccountPaste(accountsDirectory, tableData, existingAccounts());
+    expect(validated.rows.map((row) => row.action)).toEqual(["update", "update"]);
+    expect(JSON.stringify(validated)).not.toContain("old-key");
+    expect(JSON.stringify(validated)).not.toContain("old-secret");
+    expect(JSON.stringify(validated)).not.toContain("keep-key");
+
+    const result = applyAccountPaste(database, config, accountsDirectory, {
+      table: tableData,
+      selectedRows: [1, 2],
+      expectedTargets: expectedTargetsFor(validated, [1, 2]),
+    });
+    expect(result.applied).toMatchObject({ created: 0, updated: 2 });
+    expect(readFileSync(csvPath("spaceship.csv"), "utf8")).toBe(
+      "account,api_key,api_secret,label,provider\n" +
+        "alice,old-key,old-secret,Alice Renamed,spaceship\n",
+    );
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(
+      "account,api_key,label,provider\r\n" + "bob,keep-key,Bob Renamed,namesilo\r\n",
+    );
+    const spaceshipRow = database.sqlite
+      .prepare("SELECT id, label FROM provider_accounts WHERE id = ?")
+      .get(spaceshipId) as { id: string; label: string };
+    expect(spaceshipRow).toEqual({ id: spaceshipId, label: "Alice Renamed" });
+    const namesiloRow = database.sqlite
+      .prepare("SELECT id, label FROM provider_accounts WHERE id = ?")
+      .get(namesiloId) as { id: string; label: string };
+    expect(namesiloRow).toEqual({ id: namesiloId, label: "Bob Renamed" });
+    const existingAfter = existingAccounts();
+    expect(existingAfter.find((item) => item.id === spaceshipId)?.credentials).toEqual({
+      apiKey: "old-key",
+      apiSecret: "old-secret",
+    });
+    expect(existingAfter.find((item) => item.id === namesiloId)?.credentials).toEqual({
+      apiKey: "keep-key",
+      apiSecret: "",
     });
   });
 

@@ -17,6 +17,63 @@ export type AccountPasteField = (typeof ACCOUNT_PASTE_TEMPLATE_COLUMNS)[number];
 
 export const ACCOUNT_PASTE_DEFAULT_GRID_ROWS = 5;
 
+export const ACCOUNT_PASTE_BASE_FIELDS: readonly AccountPasteField[] = [
+  "account",
+  "password",
+  "label",
+  "provider",
+];
+
+export const ACCOUNT_PASTE_PROVIDER_FIELDS: Record<string, readonly AccountPasteField[]> = {
+  spaceship: ["account", "label", "api_key", "api_secret"],
+  hostinger: ["account", "label", "api_token"],
+  openprovider: ["account", "label", "password", "api_token", "endpoint"],
+  namesilo: ["account", "label", "api_key"],
+  wix: ["account", "label", "api_key", "account_id", "domains"],
+  ultahost: ["account", "label", "api_key"],
+  dynadot: ["account", "label", "api_key", "api_secret"],
+};
+
+/** “显示全部字段”和补充数据列时的展示优先级：账号 → 凭据 → 可选字段 → 显示名 → 注册商。 */
+export const ACCOUNT_PASTE_DISPLAY_ORDER: readonly AccountPasteField[] = [
+  "account",
+  "api_key",
+  "api_secret",
+  "api_token",
+  "password",
+  "account_id",
+  "endpoint",
+  "domains",
+  "label",
+  "provider",
+];
+
+/**
+ * 批量网格可见列按用户关心优先级展示：账号 → 注册商凭据 → 显示名 → 注册商；
+ * password 始终作为可填列显示（即使当前注册商不需要，也不隐藏、不阻止录入）；
+ * 数据中已出现非空值的字段自动补充；“显示全部字段”返回全部 10 列（按展示优先级）。
+ */
+export function accountPasteVisibleFields(options: {
+  providerDefault: string;
+  rows: readonly (readonly string[])[];
+  showAllFields: boolean;
+}): AccountPasteField[] {
+  if (options.showAllFields) return [...ACCOUNT_PASTE_DISPLAY_ORDER];
+  const visible = new Set<AccountPasteField>(ACCOUNT_PASTE_BASE_FIELDS);
+  const providerFields =
+    ACCOUNT_PASTE_PROVIDER_FIELDS[options.providerDefault.trim().toLowerCase()];
+  if (providerFields) {
+    for (const field of providerFields) visible.add(field);
+  }
+  options.rows.forEach((row) => {
+    ACCOUNT_PASTE_TEMPLATE_COLUMNS.forEach((field, index) => {
+      if ((row[index] ?? "").trim() !== "") visible.add(field);
+    });
+  });
+
+  return ACCOUNT_PASTE_DISPLAY_ORDER.filter((field) => visible.has(field));
+}
+
 export const ACCOUNT_PASTE_FIELD_LABELS: Record<AccountPasteField, string> = {
   provider: "注册商",
   account: "账号",
@@ -28,6 +85,28 @@ export const ACCOUNT_PASTE_FIELD_LABELS: Record<AccountPasteField, string> = {
   account_id: "Account ID",
   endpoint: "Endpoint",
   domains: "Domains",
+};
+
+/** 表头中文为主、括号内保留标准字段名，便于同时理解含义和对应 CSV 列名。 */
+export function accountPasteFieldHeader(field: AccountPasteField): string {
+  return `${ACCOUNT_PASTE_FIELD_LABELS[field]}（${field}）`;
+}
+
+/** “字段说明”面板的逐字段含义、必填规则与适用注册商。 */
+export const ACCOUNT_PASTE_FIELD_HELP: Record<AccountPasteField, string> = {
+  provider: "默认取顶部默认注册商；此列非空时逐行覆盖默认值，留空回退默认值。",
+  account: "必填。登录名或账号标识；与注册商共同确定账号身份（忽略首尾空白与大小写）。",
+  label:
+    "可选。仅作列表显示名，不参与账号身份匹配；省略时已有账号保留原显示名，新账号默认等于账号。",
+  password:
+    "始终可填写，不会阻止应用。OpenProvider 密码登录方式与 API Token 二选一；其他注册商不要求该字段，留空即可。",
+  api_key: "凭据。Spaceship、Dynadot、NameSilo、Ultahost、Wix 使用；Wix 还需填写 Account ID。",
+  api_secret: "凭据。Spaceship、Dynadot 与 API Key 配对使用。",
+  api_token:
+    "凭据。Hostinger 使用；OpenProvider 可与密码二选一；NameSilo 与 Ultahost 也兼容该列名。",
+  account_id: "凭据。Wix 必填的账号 ID。",
+  endpoint: "仅 OpenProvider 使用；可选 API 地址，只支持官方生产或沙箱主机。",
+  domains: "仅 Wix 使用；可选域名清单，多个域名用英文逗号分隔。",
 };
 
 const ACCOUNT_PASTE_COLUMN_HEADER_ALIASES: Record<AccountPasteField, readonly string[]> = {
@@ -457,9 +536,9 @@ export type BuildPastedAccountTableResult =
 /**
  * 将固定标准字段网格组装为 AccountPasteTable：
  * - 全空行忽略；
- * - 除 provider 外，全空列自动忽略，不进入表头也不写回 CSV；
+ * - `provider` 与 `account` 始终输出，其余全空列自动忽略，不进入表头也不写回 CSV；
  * - provider 列非空单元格逐行覆盖顶部默认注册商，空单元格回退默认值；
- * - 至少需要一行 account；缺失注册商时指出具体数据行号。
+ * - 个别行缺 provider/account 不阻止整批，交由服务端逐行标记为跳过并显示原因。
  */
 export function buildPastedAccountTable(options: {
   providerDefault: string;
@@ -467,7 +546,6 @@ export function buildPastedAccountTable(options: {
 }): BuildPastedAccountTableResult {
   const columnCount = ACCOUNT_PASTE_TEMPLATE_COLUMNS.length;
   const providerIndex = ACCOUNT_PASTE_TEMPLATE_COLUMNS.indexOf("provider");
-  const accountIndex = ACCOUNT_PASTE_TEMPLATE_COLUMNS.indexOf("account");
   const dataRows = options.rows.filter((row) => row.some((cell) => (cell ?? "").trim() !== ""));
   if (dataRows.length === 0) {
     return {
@@ -496,30 +574,15 @@ export function buildPastedAccountTable(options: {
       }
     }
   }
-  const hasAccount = dataRows.some((row) => (row[accountIndex] ?? "").trim() !== "");
-  if (!hasAccount) {
-    const message = "请填写 account（账号）列，至少一行账号数据。";
-    return { ok: false, error: message, fieldErrors: { account: message } };
-  }
 
   const defaultProvider = options.providerDefault.trim();
-  const resolvedProviders: string[] = [];
-  const missingProviderRows: number[] = [];
-  for (let rowIndex = 0; rowIndex < dataRows.length; rowIndex += 1) {
-    const pastedProvider = (dataRows[rowIndex]?.[providerIndex] ?? "").trim();
-    const resolved = pastedProvider !== "" ? pastedProvider : defaultProvider;
-    if (resolved === "") missingProviderRows.push(rowIndex + 1);
-    resolvedProviders.push(resolved);
-  }
-  if (missingProviderRows.length > 0) {
-    const listed = missingProviderRows.slice(0, 5).join("、");
-    const suffix = missingProviderRows.length > 5 ? ` 等 ${missingProviderRows.length} 行` : "";
-    const message = `第 ${listed}${suffix} 缺少注册商：请在顶部选择默认注册商，或在 provider 列补齐。`;
-    return { ok: false, error: message, fieldErrors: { provider: message } };
-  }
+  const resolvedProviders = dataRows.map((row) => {
+    const pastedProvider = (row[providerIndex] ?? "").trim();
+    return pastedProvider !== "" ? pastedProvider : defaultProvider;
+  });
 
   const outputFields = ACCOUNT_PASTE_TEMPLATE_COLUMNS.filter((field, index) => {
-    if (field === "provider") return true;
+    if (field === "provider" || field === "account") return true;
     return dataRows.some((row) => (row[index] ?? "").trim() !== "");
   });
   const rows = dataRows.map((row, rowIndex) =>

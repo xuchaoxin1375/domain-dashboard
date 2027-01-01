@@ -83,10 +83,28 @@ export function useAnchoredPopover({
         Number.parseFloat(
           getComputedStyle(document.documentElement).getPropertyValue("--topbar-h"),
         ) || 56;
-      const minTop = topbarHeight + margin;
+      const insideOpenDialog =
+        container instanceof HTMLDialogElement &&
+        container.open &&
+        containerRect !== null &&
+        containerRect.height > 0;
+      const dialogBody = insideOpenDialog ? panel.closest(".modal-body") : null;
+      const dialogBodyRect = dialogBody?.getBoundingClientRect() ?? null;
+      const minTop = insideOpenDialog
+        ? Math.max(margin, (dialogBodyRect?.top ?? containerRect.top) + 8)
+        : topbarHeight + margin;
+      const maxBottom = insideOpenDialog
+        ? Math.min(viewportHeight - margin, (dialogBodyRect?.bottom ?? containerRect.bottom) - 8)
+        : viewportHeight - margin;
+      const horizontalLeftBoundary = insideOpenDialog
+        ? Math.max(margin, (dialogBodyRect?.left ?? containerRect.left) + 8)
+        : undefined;
+      const horizontalRightBoundary = insideOpenDialog
+        ? Math.min(rightBoundary, (dialogBodyRect?.right ?? containerRect.right) - 8 + margin)
+        : rightBoundary;
 
       if (sidePlacement && anchorRect) {
-        const availableHeight = Math.max(0, Math.floor(viewportHeight - minTop - margin));
+        const availableHeight = Math.max(0, Math.floor(maxBottom - minTop));
         const sideWidth = Math.min(
           maxWidth,
           Math.max(0, rightBoundary - margin * 2),
@@ -153,9 +171,10 @@ export function useAnchoredPopover({
           margin,
           narrowInset,
           viewportWidth,
-          rightBoundary,
+          rightBoundary: horizontalRightBoundary,
+          leftBoundary: horizontalLeftBoundary,
         });
-        const spaceBelow = viewportHeight - (anchorRect.bottom + gap) - margin;
+        const spaceBelow = maxBottom - (anchorRect.bottom + gap) - margin;
         const spaceAbove = anchorRect.top - gap - minTop;
         const naturalHeight = panel.scrollHeight;
         const fitsBelow = spaceBelow >= naturalHeight;
@@ -201,12 +220,13 @@ export function useAnchoredPopover({
         margin,
         narrowInset,
         viewportWidth,
-        rightBoundary,
+        rightBoundary: horizontalRightBoundary,
+        leftBoundary: horizontalLeftBoundary,
       });
 
       const spaceBelow = anchorRect
-        ? viewportHeight - (anchorRect.bottom + gap) - margin
-        : viewportHeight - margin - minTop;
+        ? maxBottom - (anchorRect.bottom + gap) - margin
+        : maxBottom - margin - minTop;
       const spaceAbove = anchorRect ? anchorRect.top - gap - minTop : 0;
       const naturalHeight = panel.scrollHeight;
       const fitsAbove = spaceAbove >= naturalHeight;

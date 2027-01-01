@@ -17,13 +17,13 @@ import {
   PROVIDERS,
   resolveDomainAccountDisplayStatus,
 } from "@domain-dashboard/shared";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   applyAccountImportRow,
   applyAccountImportUpload,
   applyAccountPaste,
-  createAccountImportRow,
   getAccountImportList,
   removeAccount,
   resetAccountImport,
@@ -34,8 +34,19 @@ import {
 } from "../api/client.js";
 import { useAccounts } from "../api/queries.js";
 import {
+  buildSingleAccountTable,
+  createEmptySingleAccountForm,
+  SINGLE_ACCOUNT_PROVIDERS,
+  type SingleAccountFieldErrors,
+  type SingleAccountFieldValues,
+  singleAccountExtraFields,
+  validateSingleAccountForm,
+} from "../lib/account-add.js";
+import {
   ACCOUNT_PASTE_TEMPLATE_COLUMNS,
+  type AccountPasteField,
   type AccountPasteGridChangeMeta,
+  accountPasteVisibleFields,
   buildPastedAccountTable,
   createEmptyPasteGridRows,
   pasteTableRowCount,
@@ -106,13 +117,15 @@ interface DisplayRow {
 }
 
 interface RowEditorState {
-  mode: "edit" | "create";
   file: AccountImportFile;
-  rowNumber: number | null;
+  rowNumber: number;
   values: string[];
 }
 
 type ImportMode = "sync" | "clean";
+
+type AddTab = "single" | "batch";
+type SingleSavePhase = "idle" | "validating" | "applying";
 
 type UploadPhase = "choose" | "validating" | "result" | "invalid" | "applying";
 type UploadSelectionKind = "csv" | "folder" | "zip";
@@ -643,7 +656,15 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     title: string;
     message: string;
   } | null>(null);
-  const [pasteOpen, setPasteOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [addTab, setAddTab] = useState<AddTab>("single");
+  const [singleForm, setSingleForm] = useState<SingleAccountFieldValues>(() =>
+    createEmptySingleAccountForm(),
+  );
+  const [singleErrors, setSingleErrors] = useState<SingleAccountFieldErrors>({});
+  const [singleError, setSingleError] = useState<string | null>(null);
+  const [singleNotice, setSingleNotice] = useState<string | null>(null);
+  const [singlePhase, setSinglePhase] = useState<SingleSavePhase>("idle");
   const [pastePhase, setPastePhase] = useState<PastePhase>("edit");
   const [pasteEdit, setPasteEdit] = useState<AccountPasteEditContent>(() =>
     createAccountPasteEditContent(),
@@ -656,6 +677,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const [pasteValidatedTable, setPasteValidatedTable] = useState<AccountPasteTable | null>(null);
   const [pasteValidation, setPasteValidation] = useState<AccountPasteValidation | null>(null);
   const [pasteQuery, setPasteQuery] = useState("");
+  const [pasteShowAllFields, setPasteShowAllFields] = useState(false);
   const [pasteSelectedRows, setPasteSelectedRows] = useState<Set<number>>(new Set());
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [pasteConflict, setPasteConflict] = useState(false);
@@ -666,6 +688,15 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   } | null>(null);
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const focusHandledRef = useRef<string | null>(null);
+  const addTriggerRef = useRef<HTMLButtonElement>(null);
+  const singleFieldRefs = useRef<
+    Partial<Record<AccountPasteField, HTMLInputElement | HTMLSelectElement | null>>
+  >({});
+  const singleRunRef = useRef(0);
+  const addTabRefs = useRef<Record<AddTab, HTMLButtonElement | null>>({
+    single: null,
+    batch: null,
+  });
   const directoryValidation = useAccountDirectoryValidation();
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
@@ -721,8 +752,15 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         setUploadError(null);
         setUploadConflict(false);
         setUploadNotice(null);
+        singleRunRef.current += 1;
+        setAddOpen(false);
+        setAddTab("single");
+        setSingleForm(createEmptySingleAccountForm());
+        setSingleErrors({});
+        setSingleError(null);
+        setSingleNotice(null);
+        setSinglePhase("idle");
         pasteRunRef.current += 1;
-        setPasteOpen(false);
         setPastePhase("edit");
         pasteHistoryRef.current = createAccountPasteEditHistory();
         setPasteEdit(pasteHistoryRef.current.present);
@@ -734,6 +772,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         setPasteValidatedTable(null);
         setPasteValidation(null);
         setPasteQuery("");
+        setPasteShowAllFields(false);
         setPasteSelectedRows(new Set());
         setPasteError(null);
         setPasteConflict(false);
@@ -782,6 +821,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       runRef.current += 1;
       uploadRunRef.current += 1;
       pasteRunRef.current += 1;
+      singleRunRef.current += 1;
     };
   }, [open, loadLatest]);
 
@@ -792,6 +832,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const editingRow = rowEditor !== null;
   const uploadBusy = uploadPhase === "validating" || uploadPhase === "applying";
   const pasteBusy = pastePhase === "validating" || pastePhase === "applying";
+  const singleBusy = singlePhase !== "idle";
   const busy =
     loading ||
     reloading ||
@@ -804,7 +845,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     cleanBusy ||
     rowSaving ||
     uploadBusy ||
-    pasteBusy;
+    pasteBusy ||
+    singleBusy;
   const pendingSyncAccounts = useMemo(
     () => selectAccountsPendingInitialSync(accountsQuery.data?.items ?? []),
     [accountsQuery.data],
@@ -822,7 +864,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     if (!open) return;
     const refreshOnFocus = () => {
       if (document.visibilityState !== "visible") return;
-      if (busy || confirmingAny || editingRow || uploadOpen || pasteOpen) return;
+      if (busy || confirmingAny || editingRow || uploadOpen || addOpen) return;
       void loadLatest(true);
     };
     window.addEventListener("focus", refreshOnFocus);
@@ -831,7 +873,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [open, busy, confirmingAny, editingRow, uploadOpen, pasteOpen, loadLatest]);
+  }, [open, busy, confirmingAny, editingRow, uploadOpen, addOpen, loadLatest]);
 
   useEffect(() => {
     if (!data) return;
@@ -963,6 +1005,15 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const hasFilter = query.trim() !== "";
 
   const pasteNonEmptyRowCount = useMemo(() => pasteTableRowCount(pasteEdit.rows), [pasteEdit.rows]);
+  const pasteVisibleFields = useMemo(
+    () =>
+      accountPasteVisibleFields({
+        providerDefault: pasteEdit.providerDefault,
+        rows: pasteEdit.rows,
+        showAllFields: pasteShowAllFields,
+      }),
+    [pasteEdit.providerDefault, pasteEdit.rows, pasteShowAllFields],
+  );
   const pasteRowsInValidation = useMemo(() => pasteValidation?.rows ?? [], [pasteValidation]);
   const filteredPasteRows = useMemo(() => {
     const needle = pasteQuery.trim().toLowerCase();
@@ -1080,23 +1131,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     if (file.error || busy) return;
     const masked = new Set(file.preview.maskedColumns);
     setRowEditor({
-      mode: "edit",
       file,
       rowNumber: item.rowNumber,
       values: file.preview.columns.map((_, index) =>
         masked.has(index) ? "" : (item.values[index] ?? ""),
       ),
-    });
-    setRowError(null);
-  }
-
-  function openCreateRow(file: AccountImportFile) {
-    if (file.error || file.preview.columns.length === 0 || busy) return;
-    setRowEditor({
-      mode: "create",
-      file,
-      rowNumber: null,
-      values: file.preview.columns.map(() => ""),
     });
     setRowError(null);
   }
@@ -1122,19 +1161,12 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     setRowSaving(true);
     setRowError(null);
     try {
-      const result =
-        editor.mode === "edit"
-          ? await updateAccountImportRow({
-              file: editor.file.name,
-              fileHash: editor.file.fileHash,
-              row: editor.rowNumber as number,
-              values: editor.values,
-            })
-          : await createAccountImportRow({
-              file: editor.file.name,
-              fileHash: editor.file.fileHash,
-              values: editor.values,
-            });
+      const result = await updateAccountImportRow({
+        file: editor.file.name,
+        fileHash: editor.file.fileHash,
+        row: editor.rowNumber,
+        values: editor.values,
+      });
       const saved = result.saved;
       setRowEditor(null);
       setData(result.list);
@@ -2142,10 +2174,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     setPasteConflict(false);
   }
 
-  function resetPasteState() {
+  function resetPasteState(providerDefault = "") {
     pasteRunRef.current += 1;
-    pasteHistoryRef.current = createAccountPasteEditHistory();
-    setPasteOpen(false);
+    pasteHistoryRef.current = createAccountPasteEditHistory(providerDefault);
     setPastePhase("edit");
     setPasteEdit(pasteHistoryRef.current.present);
     setPasteCanUndo(false);
@@ -2156,20 +2187,182 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     setPasteValidatedTable(null);
     setPasteValidation(null);
     setPasteQuery("");
+    setPasteShowAllFields(false);
     setPasteSelectedRows(new Set());
     setPasteError(null);
     setPasteConflict(false);
   }
 
-  function openPasteView() {
-    if (busy || pasteOpen || uploadOpen) return;
-    resetPasteState();
-    setPasteOpen(true);
+  function resetSingleAddState(providerDefault = "") {
+    singleRunRef.current += 1;
+    setSingleForm(createEmptySingleAccountForm(providerDefault));
+    setSingleErrors({});
+    setSingleError(null);
+    setSingleNotice(null);
+    setSinglePhase("idle");
   }
 
-  function closePasteView() {
-    if (pasteBusy) return;
+  function openAddView() {
+    if (busy || addOpen || uploadOpen || !activeFileData) return;
+    const providerDefault = activeFileData.provider ?? "";
+    resetPasteState(providerDefault);
+    resetSingleAddState(providerDefault);
+    setAddTab("single");
+    setAddOpen(true);
+  }
+
+  function closeAddView() {
+    if (pasteBusy || singleBusy) return;
     resetPasteState();
+    resetSingleAddState();
+    setAddTab("single");
+    setAddOpen(false);
+    window.setTimeout(() => addTriggerRef.current?.focus(), 0);
+  }
+
+  function switchAddTab(tab: AddTab) {
+    if (pasteBusy || singleBusy || addTab === tab) return;
+    setAddTab(tab);
+  }
+
+  function handleAddTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, tab: AddTab) {
+    if (event.key === "Escape") return;
+    const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    const order: AddTab[] = ["single", "batch"];
+    let next: AddTab = tab;
+    if (event.key === "ArrowLeft")
+      next = order[(order.indexOf(tab) + order.length - 1) % order.length] ?? tab;
+    else if (event.key === "ArrowRight")
+      next = order[(order.indexOf(tab) + 1) % order.length] ?? tab;
+    else if (event.key === "Home") next = order[0] ?? tab;
+    else if (event.key === "End") next = order[order.length - 1] ?? tab;
+    if (pasteBusy || singleBusy) return;
+    setAddTab(next);
+    addTabRefs.current[next]?.focus();
+  }
+
+  function updateSingleField(field: AccountPasteField, value: string) {
+    setSingleForm((current) => ({ ...current, [field]: value }));
+    if (field === "provider") {
+      setSingleErrors({});
+      setSingleNotice(null);
+    } else if (singleErrors[field]) {
+      setSingleErrors((current) => {
+        const next = { ...current };
+        delete next[field];
+        return next;
+      });
+    }
+    if (singleError) setSingleError(null);
+    if (singleNotice) setSingleNotice(null);
+  }
+
+  function focusSingleField(field: AccountPasteField) {
+    singleFieldRefs.current[field]?.focus();
+  }
+
+  async function submitSingleAccount() {
+    if (singleBusy) return;
+    const errors = validateSingleAccountForm(singleForm);
+    setSingleErrors(errors);
+    setSingleNotice(null);
+    const order: AccountPasteField[] = [
+      "provider",
+      "account",
+      "label",
+      ...singleAccountExtraFields(singleForm.provider).map((item) => item.field),
+    ];
+    const firstError = order.find((field) => Boolean(errors[field]));
+    if (firstError) {
+      setSingleError(null);
+      focusSingleField(firstError);
+      return;
+    }
+    const built = buildSingleAccountTable(singleForm);
+    if (!built.ok) {
+      setSingleError(built.error);
+      return;
+    }
+    setSingleError(null);
+    const runId = ++singleRunRef.current;
+    setSinglePhase("validating");
+    try {
+      const validation = await validateAccountPaste({ table: built.table });
+      if (singleRunRef.current !== runId) return;
+      const row = validation.rows[0];
+      if (!row) {
+        setSingleError(validation.errors.join("；") || "校验未返回结果，请检查后重试。");
+        setSinglePhase("idle");
+        return;
+      }
+      if (validation.errors.length > 0 || row.action === "invalid" || row.action === "deduped") {
+        setSingleError(
+          row.message || validation.errors.join("；") || "配置校验失败，请检查后重试。",
+        );
+        setSinglePhase("idle");
+        return;
+      }
+      if (row.action === "unchanged") {
+        setSingleNotice(row.message ?? "配置与本地账号一致，无需应用。");
+        setSinglePhase("idle");
+        return;
+      }
+      const target = validation.targets.find((item) => item.file === row.targetFile);
+      if (!target) {
+        setSingleError("目标文件信息不完整，请稍后重试。");
+        setSinglePhase("idle");
+        return;
+      }
+      setSinglePhase("applying");
+      const result = await applyAccountPaste({
+        table: built.table,
+        selectedRows: [row.row],
+        expectedTargets: [{ file: target.file, fileHash: target.fileHash }],
+      });
+      if (singleRunRef.current !== runId) return;
+      setData(result.list);
+      setActiveFile(target.file);
+      setQuery("");
+      setSelected(new Set());
+      setStates({});
+      setSelectedRemoved(new Set());
+      setRemovalErrors({});
+      setRemoveDialogTargets([]);
+      setApplyPlan(null);
+      setApplyError(null);
+      setCleanPlan(null);
+      setCleanError(null);
+      setRowEditor(null);
+      setRowError(null);
+      setError(null);
+      setPostImportSyncNotice(result.applied.created > 0);
+      setQuickSyncError(null);
+      const created = result.applied.created;
+      const updated = result.applied.updated;
+      const appliedFile = result.applied.files[0];
+      const title = created > 0 ? "已新增账号" : "已更新账号";
+      const backupText = appliedFile?.backupFile
+        ? `（备份 ${appliedFile.backupFile}）`
+        : "（新建）";
+      const detail = `目标：${appliedFile?.targetFile ?? target.file}${backupText}。已写回配置 CSV 并更新本地 live 账号（新建 ${created}、更新 ${updated}）；尚未测试或同步域名。`;
+      resetPasteState();
+      resetSingleAddState();
+      setAddTab("single");
+      setAddOpen(false);
+      setUploadNotice({ title, message: detail });
+      notify("ok", title, detail);
+      onImported();
+    } catch (caught) {
+      if (singleRunRef.current !== runId) return;
+      if (caught instanceof ApiError && caught.code === "CONFIG_CHANGED") {
+        setSingleError("配置已变化，未写入任何文件；请检查后再次点击“保存并导入”。");
+      } else {
+        setSingleError(errorMessage(caught));
+      }
+      setSinglePhase("idle");
+    }
   }
 
   function commitPasteContent(
@@ -2215,7 +2408,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   );
 
   useEffect(() => {
-    if (!open || !pasteOpen || pastePhase !== "edit" || pasteBusy) return;
+    if (!open || !addOpen || addTab !== "batch" || pastePhase !== "edit" || pasteBusy) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey) return;
       if (!(event.ctrlKey || event.metaKey)) return;
@@ -2230,12 +2423,17 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, pasteOpen, pastePhase, pasteBusy, stepPasteHistory]);
+  }, [open, addOpen, addTab, pastePhase, pasteBusy, stepPasteHistory]);
 
   function handlePasteProviderDefaultChange(value: string) {
     if (pasteBusy) return;
     const present = pasteHistoryRef.current.present;
     commitPasteContent({ ...present, providerDefault: value });
+  }
+
+  function handleTogglePasteShowAllFields() {
+    if (pasteBusy) return;
+    setPasteShowAllFields((value) => !value);
   }
 
   function handlePasteRowsChange(rows: string[][], meta: AccountPasteGridChangeMeta) {
@@ -2316,7 +2514,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       if (pasteRunRef.current !== runId) return;
       setPasteValidatedTable(built.table);
       setPasteValidation(result);
-      setPasteSelectedRows(new Set());
+      setPasteSelectedRows(new Set(result.rows.filter(isPasteApplicable).map((row) => row.row)));
       setPasteQuery("");
       setPastePhase("preview");
     } catch (caught) {
@@ -2412,6 +2610,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       setPostImportSyncNotice(result.applied.created > 0);
       setQuickSyncError(null);
       resetPasteState();
+      resetSingleAddState();
+      setAddTab("single");
+      setAddOpen(false);
       const fileSummary = result.applied.files
         .map(
           (file) =>
@@ -2435,6 +2636,251 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       setPasteError(message);
       setPastePhase("preview");
     }
+  }
+
+  function renderAddTabs() {
+    const tabsBusy = pasteBusy || singleBusy;
+    return (
+      <div className="import-tabs account-add-tabs" role="tablist" aria-label="新增账号配置方式">
+        {(["single", "batch"] as const).map((tab) => {
+          const selected = addTab === tab;
+          return (
+            <button
+              key={tab}
+              ref={(element) => {
+                addTabRefs.current[tab] = element;
+              }}
+              id={`account-add-tab-${tab}`}
+              className="import-tab"
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={`account-add-panel-${tab}`}
+              tabIndex={selected ? 0 : -1}
+              disabled={tabsBusy}
+              onClick={() => switchAddTab(tab)}
+              onKeyDown={(event) => handleAddTabKeyDown(event, tab)}
+            >
+              <Icon name={tab === "single" ? "plus" : "table"} size={14} />
+              <span className="import-tab-name">
+                {tab === "single" ? "单个账号添加" : "批量模式"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderSingleAddView() {
+    const extraFields = singleAccountExtraFields(singleForm.provider);
+    const requiredMark = (
+      <span className="account-add-required" aria-hidden="true">
+        {" "}
+        *
+      </span>
+    );
+    const optionalMark = <span className="account-add-optional">（可选）</span>;
+    const describedBy = (field: AccountPasteField, helpId: string) =>
+      singleErrors[field] ? `${helpId} account-add-${field}-error` : helpId;
+    return (
+      <div
+        className="account-paste-view account-single-add-view"
+        role="tabpanel"
+        id="account-add-panel-single"
+        aria-labelledby="account-add-tab-single"
+      >
+        <div className="form-stack">
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="account-add-provider">注册商{requiredMark}</label>
+              <select
+                id="account-add-provider"
+                className="select"
+                value={singleForm.provider}
+                disabled={singleBusy}
+                aria-required="true"
+                aria-invalid={singleErrors.provider ? "true" : undefined}
+                aria-describedby={describedBy("provider", "account-add-provider-help")}
+                ref={(element) => {
+                  singleFieldRefs.current.provider = element;
+                }}
+                onChange={(event) => updateSingleField("provider", event.target.value)}
+              >
+                <option value="">请选择注册商</option>
+                {SINGLE_ACCOUNT_PROVIDERS.map((provider) => (
+                  <option key={provider} value={provider}>
+                    {PROVIDER_LABELS[provider]}
+                  </option>
+                ))}
+              </select>
+              <span className="field-help" id="account-add-provider-help">
+                只列出当前支持导入的注册商；保存时会自动匹配已有配置 CSV 或按规范文件名新建。
+              </span>
+              {singleErrors.provider ? (
+                <p className="field-error" id="account-add-provider-error" role="alert">
+                  {singleErrors.provider}
+                </p>
+              ) : null}
+            </div>
+            <div className="field">
+              <label htmlFor="account-add-account">账号{requiredMark}</label>
+              <input
+                id="account-add-account"
+                type="text"
+                value={singleForm.account}
+                disabled={singleBusy}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="例如 alice@example.com 或账号标识"
+                aria-required="true"
+                aria-invalid={singleErrors.account ? "true" : undefined}
+                aria-describedby={describedBy("account", "account-add-account-help")}
+                ref={(element) => {
+                  singleFieldRefs.current.account = element;
+                }}
+                onChange={(event) => updateSingleField("account", event.target.value)}
+              />
+              <span className="field-help" id="account-add-account-help">
+                登录名或账号标识（account）；与注册商共同确定唯一账号，修改账号会视为新账号。
+                OpenProvider 同时作为用户名。
+              </span>
+              {singleErrors.account ? (
+                <p className="field-error" id="account-add-account-error" role="alert">
+                  {singleErrors.account}
+                </p>
+              ) : null}
+            </div>
+            <div className="field">
+              <label htmlFor="account-add-label">显示名{optionalMark}</label>
+              <input
+                id="account-add-label"
+                type="text"
+                value={singleForm.label}
+                disabled={singleBusy}
+                autoComplete="off"
+                placeholder="例如 主账号"
+                aria-invalid={singleErrors.label ? "true" : undefined}
+                aria-describedby={describedBy("label", "account-add-label-help")}
+                ref={(element) => {
+                  singleFieldRefs.current.label = element;
+                }}
+                onChange={(event) => updateSingleField("label", event.target.value)}
+              />
+              <span className="field-help" id="account-add-label-help">
+                显示名（label），最多 80
+                个字符；可省略，省略时已有账号保留原显示名，新账号默认使用账号。
+              </span>
+              {singleErrors.label ? (
+                <p className="field-error" id="account-add-label-error" role="alert">
+                  {singleErrors.label}
+                </p>
+              ) : null}
+            </div>
+            {extraFields.map((spec) => {
+              const field = spec.field;
+              const error = singleErrors[field];
+              const helpId = `account-add-${field}-help`;
+              const mark =
+                spec.requirement === "required" ? (
+                  requiredMark
+                ) : spec.requirement === "one-of" ? (
+                  <span className="account-add-optional">（二选一）</span>
+                ) : (
+                  optionalMark
+                );
+              return (
+                <div className="field" key={field}>
+                  <label htmlFor={`account-add-${field}`}>
+                    {spec.label}
+                    {mark}
+                  </label>
+                  <input
+                    id={`account-add-${field}`}
+                    type={spec.password ? "password" : "text"}
+                    value={singleForm[field]}
+                    disabled={singleBusy}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={spec.placeholder}
+                    aria-required={spec.requirement === "required" ? "true" : undefined}
+                    aria-invalid={error ? "true" : undefined}
+                    aria-describedby={describedBy(field, helpId)}
+                    ref={(element) => {
+                      singleFieldRefs.current[field] = element;
+                    }}
+                    onChange={(event) => updateSingleField(field, event.target.value)}
+                  />
+                  <span className="field-help" id={helpId}>
+                    {spec.help}
+                  </span>
+                  {error ? (
+                    <p className="field-error" id={`account-add-${field}-error`} role="alert">
+                      {error}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          {singleError ? (
+            <div className="inline-error" role="alert">
+              <Icon name="alert" size={15} />
+              <span>{singleError}</span>
+            </div>
+          ) : null}
+          {singleNotice ? (
+            <div className="account-paste-feedback" role="status">
+              <Icon name="info" size={14} />
+              <span>{singleNotice}</span>
+            </div>
+          ) : null}
+          <p className="field-help">
+            凭据字段使用密码输入且不回显；保存并导入会写回配置目录 CSV 并立即更新本地 live
+            账号（凭据同时加密保存到本地）；覆盖已有 CSV 前自动备份，写文件或数据库失败整体回滚。
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  function renderSingleAddFooter() {
+    const phaseLabel =
+      singlePhase === "validating"
+        ? "正在校验账号配置…"
+        : singlePhase === "applying"
+          ? "正在写回 CSV 并更新本地账号…"
+          : "保存并导入会写回配置 CSV 并立即更新本地 live 账号，不测试连接、不同步域名；已有文件覆盖前自动备份。";
+    const submitLabel =
+      singlePhase === "validating"
+        ? "正在校验…"
+        : singlePhase === "applying"
+          ? "保存并导入中…"
+          : "保存并导入";
+    return (
+      <div className="import-footer">
+        <span className="field-help" style={{ marginRight: "auto" }}>
+          {phaseLabel}
+        </span>
+        <button
+          className="btn btn-ghost"
+          type="button"
+          disabled={singleBusy}
+          onClick={closeAddView}
+        >
+          取消
+        </button>
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={singleBusy}
+          title="按当前注册商写回配置 CSV 并立即更新本地账号（不测试连接、不同步域名）"
+          onClick={() => void submitSingleAccount()}
+        >
+          {submitLabel}
+        </button>
+      </div>
+    );
   }
 
   function renderPasteView() {
@@ -2521,7 +2967,12 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     }
     if (pastePhase === "validating") {
       return (
-        <div className="import-body account-paste-view">
+        <div
+          className="account-paste-view"
+          role="tabpanel"
+          id="account-add-panel-batch"
+          aria-labelledby="account-add-tab-batch"
+        >
           <div className="import-loading">
             <Icon name="loader" size={15} className="spin" /> 正在校验粘贴表，请稍候…
           </div>
@@ -2531,7 +2982,12 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     if (pastePhase === "preview" && pasteValidation) {
       const validation = pasteValidation;
       return (
-        <div className="import-body account-paste-view">
+        <div
+          className="account-paste-view"
+          role="tabpanel"
+          id="account-add-panel-batch"
+          aria-labelledby="account-add-tab-batch"
+        >
           <div className="import-summary">
             <span>总行数 {validation.rows.length}</span>
             <span>{validation.summary.create} 个新建</span>
@@ -2543,7 +2999,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               <span>{validation.summary.deduped} 个已去重</span>
             ) : null}
             {validation.summary.invalid > 0 ? (
-              <span>{validation.summary.invalid} 个需修正</span>
+              <span>{validation.summary.invalid} 个已跳过</span>
             ) : null}
             {validation.targets.length > 0 ? (
               <span>{validation.targets.length} 个目标文件</span>
@@ -2646,22 +3102,18 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
             />
           )}
           <p className="field-help">
-            仅“新建/更新”行可勾选；未变化、已去重与需修正行不可应用。只应用当前搜索内已勾选的行；筛选外已勾选保留但不参与本次。
+            默认自动勾选全部“新建/更新”行，可手动取消或调整；未变化、已去重与已跳过行不可应用。只应用当前搜索内已勾选的行；筛选外已勾选保留但不参与本次。
           </p>
         </div>
       );
     }
     return (
-      <div className="import-body account-paste-view account-paste-edit-view">
-        <div className="alert alert-info">
-          <Icon name="info" size={16} />
-          <div>
-            <strong>批量粘贴账号</strong>：打开即标准字段表格，选中单元格后按 <code>Ctrl+V</code>{" "}
-            粘贴单列、多行多列或含表头表格（首行是字段名/别名时自动按表头映射），也可逐格编辑；空列在预览/应用时自动忽略。
-            <code>label</code> 仅作显示名。校验预览后只应用勾选行；确认后合并写回配置目录 CSV
-            并更新本地 live 账号，覆盖前自动备份，不测试连接、不同步域名。Mock 不参与。
-          </div>
-        </div>
+      <div
+        className="account-paste-view account-paste-edit-view"
+        role="tabpanel"
+        id="account-add-panel-batch"
+        aria-labelledby="account-add-tab-batch"
+      >
         <div className="account-paste-controls">
           <div className="account-paste-provider-field">
             <label htmlFor="account-paste-provider-default">默认注册商（provider）</label>
@@ -2680,7 +3132,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               ))}
             </select>
             <span className="field-help">
-              整批账号默认使用该注册商；表格 provider 列非空值逐行覆盖默认值，空单元格回退默认值。
+              整批默认注册商；表格 provider
+              列非空值逐行覆盖。详细字段与操作说明见网格工具栏“字段说明”。
             </span>
           </div>
           <div className="account-paste-history-toolbar" role="toolbar" aria-label="粘贴编辑历史">
@@ -2712,8 +3165,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         </div>
         <AccountPasteGridLoader
           columns={ACCOUNT_PASTE_TEMPLATE_COLUMNS}
+          visibleColumns={pasteVisibleFields}
           initialRows={pasteEdit.rows}
           resetKey={pasteResetKey}
+          showAllFields={pasteShowAllFields}
+          onToggleShowAllFields={handleTogglePasteShowAllFields}
           onRowsChange={handlePasteRowsChange}
           onPasteError={handlePastePasteError}
           onClear={handlePasteClearGrid}
@@ -2857,12 +3313,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
             ? "请先在表格中粘贴或输入至少一行账号数据。"
             : "校验并预览后只应用勾选行；只写配置 CSV 与本地 live 账号，不测试连接、不同步域名。"}
         </span>
-        <button
-          className="btn btn-ghost"
-          type="button"
-          disabled={pasteBusy}
-          onClick={closePasteView}
-        >
+        <button className="btn btn-ghost" type="button" disabled={pasteBusy} onClick={closeAddView}>
           取消
         </button>
         <button
@@ -2908,10 +3359,12 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     ? applyPlan.rows.filter((row) => row.action === "update").length
     : 0;
 
-  const dialogTitle = pasteOpen
-    ? pastePhase === "confirm" || pastePhase === "applying"
+  const addBatchConfirming =
+    addOpen && addTab === "batch" && (pastePhase === "confirm" || pastePhase === "applying");
+  const dialogTitle = addOpen
+    ? addBatchConfirming
       ? "确认应用粘贴导入"
-      : "批量粘贴导入"
+      : "新增账号配置"
     : uploadOpen
       ? "导入账号配置（覆盖旧配置）"
       : confirmingClean
@@ -2923,14 +3376,14 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               ? "确认移除账号"
               : `确认移除 ${removeTargets.length} 个账号`
             : rowEditor
-              ? rowEditor.mode === "edit"
-                ? "编辑配置行"
-                : "新增配置行"
+              ? "编辑配置行"
               : "账号配置";
-  const dialogSubtitle = pasteOpen
-    ? pastePhase === "confirm" || pastePhase === "applying"
+  const dialogSubtitle = addOpen
+    ? addBatchConfirming
       ? "仅应用当前搜索内已勾选的新建/更新行；合并写回配置 CSV 并更新本地 live 账号，覆盖前自动备份，失败整体回滚。"
-      : "在标准字段表格中粘贴或编辑 → 校验预览 → 只应用勾选行 → 合并写回 CSV 并更新本地账号；覆盖前自动备份，不测试连接、不同步域名。"
+      : addTab === "batch"
+        ? "在标准字段表格中粘贴或编辑 → 校验预览 → 只应用勾选行 → 合并写回 CSV 并更新本地账号；覆盖前自动备份，不测试连接、不同步域名。"
+        : "按标准字段添加单个账号：选择注册商并填写账号与凭据；保存并导入会写回配置目录 CSV 并立即更新本地账号，不测试连接、不同步域名。"
     : uploadOpen
       ? "从客户端选择 CSV 文件、文件夹或 ZIP 包，校验注册商字段后覆盖配置目录对应文件并自动备份旧文件；只写 CSV，不会自动更新本地账号。"
       : confirmingClean
@@ -2940,8 +3393,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
           : confirmingRemoval
             ? "仅删除本地数据，不影响注册商后台的域名，也不会执行 NS 变更。"
             : rowEditor
-              ? `${rowEditor.file.name}${rowEditor.rowNumber ? ` 第 ${rowEditor.rowNumber} 行` : "（新增行）"} · 按原始 CSV 列编辑；凭据列留空保持原值；保存并导入会写回 CSV 并立即更新本地账号，不测试连接、不同步域名。`
-              : "以配置目录 CSV 为账号真源：可编辑或新增配置行、从客户端导入 CSV 覆盖旧配置、批量粘贴导入，预览新增、更新、未变化、冲突、缺少凭据与待移除账号；编辑/新增保存并导入、粘贴导入确认会同时写回 CSV 并更新本地账号；上传覆盖只写 CSV；不测试连接、不同步域名。";
+              ? `${rowEditor.file.name} 第 ${rowEditor.rowNumber} 行 · 按原始 CSV 列编辑；凭据列留空保持原值；保存并导入会写回 CSV 并立即更新本地账号，不测试连接、不同步域名。`
+              : "以配置目录 CSV 为账号真源：可通过当前文件页签上的“新增账号配置”添加单个账号或批量粘贴导入、编辑现有配置行、从客户端导入 CSV 覆盖旧配置，预览新增、更新、未变化、冲突、缺少凭据与待移除账号；保存/应用会同时写回 CSV 并更新本地账号；上传覆盖只写 CSV；不测试连接、不同步域名。";
 
   const applyConfirmLabel = applyBusy
     ? "正在导入所选配置行…"
@@ -2962,9 +3415,19 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   }
 
   function handleDialogClose() {
-    if (removeBusy || applyBusy || cleanBusy || rowSaving || uploadBusy || pasteBusy) return;
-    if (pasteOpen) {
-      closePasteView();
+    if (
+      removeBusy ||
+      applyBusy ||
+      cleanBusy ||
+      rowSaving ||
+      uploadBusy ||
+      pasteBusy ||
+      singleBusy
+    ) {
+      return;
+    }
+    if (addOpen) {
+      closeAddView();
       return;
     }
     if (uploadOpen) {
@@ -3000,10 +3463,14 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       subtitle={dialogSubtitle}
       width={1180}
       className="modal-import"
-      closeDisabled={uploadBusy || pasteBusy}
+      closeDisabled={uploadBusy || pasteBusy || singleBusy}
       footer={
-        pasteOpen ? (
-          renderPasteFooter()
+        addOpen ? (
+          addTab === "single" ? (
+            renderSingleAddFooter()
+          ) : (
+            renderPasteFooter()
+          )
         ) : uploadOpen ? (
           renderUploadFooter()
         ) : confirmingClean && cleanPlan ? (
@@ -3222,8 +3689,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         )
       }
     >
-      {pasteOpen ? (
-        renderPasteView()
+      {addOpen ? (
+        <div className="import-body account-add-view">
+          {addBatchConfirming ? null : renderAddTabs()}
+          {addTab === "single" ? renderSingleAddView() : renderPasteView()}
+        </div>
       ) : uploadOpen ? (
         renderUploadView()
       ) : confirmingClean && cleanPlan ? (
@@ -3339,10 +3809,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
               <Icon name="info" size={15} />
               <div>
                 按 <code>{rowEditor.file.name}</code> 的原始 CSV 列编辑。
-                {rowEditor.mode === "edit"
-                  ? " 凭据列不回填原值，留空表示保留原值；非凭据列留空会清空该列。"
-                  : " 新增行会追加到文件末尾，凭据列需要填写。"}
-                保存并导入会在写回 CSV 后立即更新本地账号，不测试连接、不同步域名。
+                凭据列不回填原值，留空表示保留原值；非凭据列留空会清空该列。 保存并导入会在写回 CSV
+                后立即更新本地账号，不测试连接、不同步域名。
               </div>
             </div>
             <div className="form-grid">
@@ -3350,12 +3818,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                 const label = raw.trim() || `列 ${index + 1}`;
                 const masked = rowEditor.file.preview.maskedColumns.includes(index);
                 const fieldId = `import-row-field-${index}`;
-                const hint =
-                  masked && rowEditor.mode === "edit"
-                    ? "（留空保持原值）"
-                    : masked
-                      ? "（凭据）"
-                      : "";
+                const hint = masked ? "（留空保持原值）" : "";
                 return (
                   <div className="field" key={fieldId}>
                     <label htmlFor={fieldId}>
@@ -3368,9 +3831,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                       value={rowEditor.values[index] ?? ""}
                       autoComplete="off"
                       disabled={rowSaving}
-                      placeholder={
-                        masked ? (rowEditor.mode === "edit" ? "留空保持原值" : "请输入凭据") : ""
-                      }
+                      placeholder={masked ? "留空保持原值" : ""}
                       onChange={(event) => updateRowEditorValue(index, event.target.value)}
                     />
                   </div>
@@ -3493,15 +3954,6 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                     onClick={openUploadView}
                   >
                     <Icon name="importFile" size={13} /> 导入账号配置…
-                  </button>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    type="button"
-                    disabled={busy}
-                    title="粘贴含表头的账号表格，校验并只应用勾选行；合并写回配置目录 CSV 并更新本地账号"
-                    onClick={openPasteView}
-                  >
-                    <Icon name="table" size={13} /> 批量粘贴…
                   </button>
                 </div>
               </>
@@ -3754,23 +4206,20 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                     ) : null}
                     {!isRemovedTab && activeFileData ? (
                       <button
+                        ref={addTriggerRef}
                         className="btn btn-secondary btn-sm"
                         type="button"
-                        disabled={
-                          busy ||
-                          Boolean(activeFileData.error) ||
-                          activeFileData.preview.columns.length === 0
-                        }
+                        disabled={busy || Boolean(activeFileData.error)}
                         title={
                           activeFileData.error
                             ? activeFileData.error
-                            : activeFileData.preview.columns.length === 0
-                              ? "该文件没有表头，无法新增配置行"
-                              : "按当前 CSV 表头在文件末尾新增一行（保存并导入）"
+                            : busy
+                              ? "正在处理配置操作，请稍候"
+                              : "为当前文件对应的注册商添加单个账号或批量导入账号配置（写回 CSV 并更新本地账号）"
                         }
-                        onClick={() => openCreateRow(activeFileData)}
+                        onClick={openAddView}
                       >
-                        <Icon name="plus" size={13} /> 新增配置行
+                        <Icon name="plus" size={13} /> 新增账号配置
                       </button>
                     ) : null}
                   </div>
@@ -3870,8 +4319,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                       ) : null}
                       <p className="field-help">
                         表格直接渲染 CSV
-                        原始列，凭据列显示为掩码；“编辑/新增配置行”点击保存并导入后会把该行写回 CSV
-                        并立即更新本地账号与凭据（凭据列留空保持原值），不测试连接、不同步域名；勾选当前文件与搜索范围内的行后点击“应用所选”，仅导入当前筛选内已勾选行，筛选外/其他文件已选不参与；逐行“导入”仍可用。导入后的账号尚未测试或同步。每次打开、切回窗口或点击“重新读取”都会读取磁盘上的最新
+                        原始列，凭据列显示为掩码；点击行内编辑保存并导入后会把该行写回 CSV
+                        并立即更新本地账号与凭据（凭据列留空保持原值），不测试连接、不同步域名；新增账号请使用当前文件页签工具栏的“新增账号配置”（单个账号添加或批量模式）；勾选当前文件与搜索范围内的行后点击“应用所选”，仅导入当前筛选内已勾选行，筛选外/其他文件已选不参与；逐行“导入”仍可用。导入后的账号尚未测试或同步。每次打开、切回窗口或点击“重新读取”都会读取磁盘上的最新
                         CSV。
                       </p>
                     </>

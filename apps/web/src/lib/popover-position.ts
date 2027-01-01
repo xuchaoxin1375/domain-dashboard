@@ -10,6 +10,8 @@ export interface AnchoredPopoverHorizontalInput {
   narrowInset: number;
   viewportWidth: number;
   rightBoundary: number;
+  /** 可选的左边界（视口坐标），用于把气泡限制在弹窗等容器内。 */
+  leftBoundary?: number;
 }
 
 export interface AnchoredPopoverHorizontal {
@@ -31,19 +33,21 @@ export function computeAnchoredPopoverHorizontal({
   narrowInset,
   viewportWidth,
   rightBoundary,
+  leftBoundary,
 }: AnchoredPopoverHorizontalInput): AnchoredPopoverHorizontal {
   if (isNarrow && containerLeft !== null) {
     const width = Math.max(0, Math.min(maxWidth, containerWidth - narrowInset * 2));
     return { left: containerLeft + narrowInset, width };
   }
 
-  const boundedRight = Math.max(margin, Math.min(viewportWidth, rightBoundary));
+  const minLeft = Math.max(margin, leftBoundary ?? margin);
+  const boundedRight = Math.max(minLeft + margin, Math.min(viewportWidth, rightBoundary));
   const width = Math.max(
     0,
-    Math.min(maxWidth, viewportWidth - margin * 2, boundedRight - margin * 2),
+    Math.min(maxWidth, viewportWidth - margin * 2, boundedRight - minLeft - margin),
   );
   const desiredLeft = anchorLeft ?? boundedRight - margin - width;
-  const maxLeft = Math.max(margin, boundedRight - width - margin);
-  const left = Math.min(Math.max(desiredLeft, margin), maxLeft);
+  const maxLeft = Math.max(minLeft, boundedRight - width - margin);
+  const left = Math.min(Math.max(desiredLeft, minLeft), maxLeft);
   return { left, width };
 }

@@ -20,6 +20,15 @@ function withAccount(account: string) {
 }
 
 describe("account paste edit history", () => {
+  it("initializes the default provider for a fresh edit session", () => {
+    expect(createAccountPasteEditHistory().present.providerDefault).toBe("");
+    expect(createAccountPasteEditContent("namesilo").providerDefault).toBe("namesilo");
+    expect(createAccountPasteEditHistory("namesilo").present).toMatchObject({
+      providerDefault: "namesilo",
+      rows: createAccountPasteEditContent("namesilo").rows,
+    });
+  });
+
   it("commits grid snapshots, coalesces continuous typing and keeps paste as separate steps", () => {
     let history = createAccountPasteEditHistory();
     history = commitAccountPasteEdit(history, withAccount("a"), {

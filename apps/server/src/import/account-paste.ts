@@ -70,6 +70,7 @@ interface PasteRowInternal {
   profileOnly: boolean;
   labelChanged: boolean;
   identityKey: string | null;
+  preserveExistingCredentialColumns: boolean;
   rawValues: string[];
 }
 
@@ -116,6 +117,132 @@ const PASTE_HEADER_ALIASES: Record<string, readonly string[]> = {
   endpoint: ["endpoint", "login_url", "url"],
   domains: ["domains", "domain_list", "domainlist", "domain_inventory"],
 };
+
+const API_KEY_ALIASES = ["api_key", "apikey", "key", "api"] as const;
+const API_SECRET_ALIASES = ["api_secret", "apisecret", "secret"] as const;
+const API_TOKEN_ALIASES = ["api_token", "apitoken", "token", "access_token"] as const;
+const PASSWORD_ALIASES = ["password", "pass"] as const;
+const ACCOUNT_ID_ALIASES = ["account_id", "accountid", "wix_account_id"] as const;
+const ENDPOINT_ALIASES = ["endpoint", "login_url", "url"] as const;
+const DOMAINS_ALIASES = ["domains", "domain_list", "domainlist", "domain_inventory"] as const;
+
+function aliasKeySet(...groups: readonly (readonly string[])[]): Set<string> {
+  return new Set(groups.flat().map((alias) => normalize(alias)));
+}
+
+const KEY_SECRET_COLUMN_KEYS = aliasKeySet(API_KEY_ALIASES, API_SECRET_ALIASES);
+const TOKEN_COLUMN_KEYS = aliasKeySet(API_KEY_ALIASES, API_TOKEN_ALIASES);
+const WIX_COLUMN_KEYS = aliasKeySet(
+  API_KEY_ALIASES,
+  API_TOKEN_ALIASES,
+  ACCOUNT_ID_ALIASES,
+  DOMAINS_ALIASES,
+);
+const OPENPROVIDER_PASSWORD_COLUMN_KEYS = aliasKeySet(PASSWORD_ALIASES, ENDPOINT_ALIASES);
+const OPENPROVIDER_TOKEN_COLUMN_KEYS = aliasKeySet(API_TOKEN_ALIASES, ENDPOINT_ALIASES);
+
+function credentialColumnKeysFor(
+  provider: ProviderId,
+  kind: AccountImportCredentialKind,
+): Set<string> {
+  if (provider === "spaceship" || provider === "dynadot") return KEY_SECRET_COLUMN_KEYS;
+  if (provider === "wix") return WIX_COLUMN_KEYS;
+  if (provider === "openprovider") {
+    return kind === "username-password"
+      ? OPENPROVIDER_PASSWORD_COLUMN_KEYS
+      : OPENPROVIDER_TOKEN_COLUMN_KEYS;
+  }
+  return TOKEN_COLUMN_KEYS;
+}
+
+function credentialKindFor(
+  provider: ProviderId,
+  credentials: Credentials,
+): AccountImportCredentialKind {
+  if (provider === "spaceship" || provider === "dynadot") return "key-secret";
+  if (provider === "wix") return "account-id-token";
+  if (provider === "openprovider") {
+    return credentials.apiSecret ? "username-password" : "token";
+  }
+  return "token";
+}
+
+function hasExplicitCredentialInput(values: string[], columns: ReturnType<typeof buildColumns>) {
+  for (const aliases of [
+    API_KEY_ALIASES,
+    API_SECRET_ALIASES,
+    API_TOKEN_ALIASES,
+    PASSWORD_ALIASES,
+    ACCOUNT_ID_ALIASES,
+    ENDPOINT_ALIASES,
+    DOMAINS_ALIASES,
+  ]) {
+    const index = column(columns, ...aliases);
+    if (index >= 0 && cell(values, index) !== "") return true;
+  }
+  return false;
+}
+
+function fillBlankCredentialCell(
+  values: string[],
+  columns: ReturnType<typeof buildColumns>,
+  aliases: readonly string[],
+  value: string,
+): boolean {
+  if (!value) return false;
+  const index = column(columns, ...aliases);
+  if (index < 0) return false;
+  if (cell(values, index) !== "") return false;
+  values[index] = value;
+  return true;
+}
+
+function mergeExistingCredentialValues(
+  provider: ProviderId,
+  values: readonly string[],
+  columns: ReturnType<typeof buildColumns>,
+  existing: ExistingImportAccount,
+): { values: string[]; used: boolean } {
+  const credentials = existing.credentials;
+  if (!credentials) return { values: [...values], used: false };
+  const next = [...values];
+  let used = false;
+  const fill = (aliases: readonly string[], value: string) => {
+    if (fillBlankCredentialCell(next, columns, aliases, value)) used = true;
+  };
+  const fillPreferred = (
+    primary: readonly string[],
+    fallback: readonly string[],
+    value: string,
+  ) => {
+    if (column(columns, ...primary) >= 0) fill(primary, value);
+    else fill(fallback, value);
+  };
+
+  if (provider === "spaceship" || provider === "dynadot") {
+    fill(API_KEY_ALIASES, credentials.apiKey);
+    fill(API_SECRET_ALIASES, credentials.apiSecret);
+  } else if (provider === "hostinger") {
+    fillPreferred(API_TOKEN_ALIASES, API_KEY_ALIASES, credentials.apiKey);
+  } else if (provider === "namesilo" || provider === "ultahost") {
+    fillPreferred(API_KEY_ALIASES, API_TOKEN_ALIASES, credentials.apiKey);
+  } else if (provider === "wix") {
+    fillPreferred(API_KEY_ALIASES, API_TOKEN_ALIASES, credentials.apiKey);
+    fill(ACCOUNT_ID_ALIASES, credentials.accountId ?? "");
+    fill(DOMAINS_ALIASES, (existing.domainInventory ?? []).join(","));
+  } else if (provider === "openprovider") {
+    const passwordIndex = column(columns, ...PASSWORD_ALIASES);
+    const tokenIndex = column(columns, ...API_TOKEN_ALIASES);
+    const hasPassword = passwordIndex >= 0 && cell(next, passwordIndex) !== "";
+    const hasToken = tokenIndex >= 0 && cell(next, tokenIndex) !== "";
+    if (!hasPassword && !hasToken) {
+      if (credentials.apiSecret) fill(PASSWORD_ALIASES, credentials.apiSecret);
+      else fill(API_TOKEN_ALIASES, credentials.apiKey);
+    }
+    fill(ENDPOINT_ALIASES, credentials.endpoint ?? "");
+  }
+  return { values: next, used };
+}
 
 function emptySummary(): AccountPasteSummary {
   return { create: 0, update: 0, unchanged: 0, deduped: 0, invalid: 0 };
@@ -279,18 +406,76 @@ function analyzePaste(
     if (explicitLabel.length > MAX_LABEL_LENGTH) {
       reasons.push(`显示名（label）超过 ${MAX_LABEL_LENGTH} 字符。`);
     }
-    let credentialResult: ReturnType<typeof credentialsFor> | null = null;
-    if (provider) {
-      credentialResult = credentialsFor(provider, values, columns);
-      if (!credentialResult.credentials) {
-        reasons.push(credentialResult.message ?? "凭据不完整或格式不正确。");
-      }
-    }
     const profile = parseProfileFields(values, columns);
     const identityKey =
       provider && account && account.length <= MAX_ACCOUNT_LENGTH
         ? accountIdentityKey(provider, account)
         : null;
+    const matches = identityKey ? (liveByKey.get(identityKey) ?? []) : [];
+    const singleExisting =
+      provider && matches.length === 1 && matches[0]?.credentials ? matches[0] : null;
+    const explicitCredentialInput = hasExplicitCredentialInput(values, columns);
+    let resolvedValues = [...values];
+    let preserveExistingCredentialColumns = false;
+    let credentialResult: ReturnType<typeof credentialsFor> | null = null;
+    if (provider) {
+      if (singleExisting) {
+        const existingCredentials = singleExisting.credentials;
+        const merged = mergeExistingCredentialValues(
+          provider,
+          resolvedValues,
+          columns,
+          singleExisting,
+        );
+        resolvedValues = merged.values;
+        if (merged.used) preserveExistingCredentialColumns = true;
+        credentialResult = credentialsFor(provider, resolvedValues, columns);
+        if (!credentialResult.credentials && !explicitCredentialInput && existingCredentials) {
+          credentialResult = {
+            credentials: existingCredentials,
+            kind: credentialKindFor(provider, existingCredentials),
+            message: null,
+            domainInventory: singleExisting.domainInventory ?? [],
+          };
+          preserveExistingCredentialColumns = true;
+        }
+        const resolvedCredentials = credentialResult.credentials;
+        if (resolvedCredentials) {
+          const domainsIndex = column(columns, ...DOMAINS_ALIASES);
+          const hasExplicitDomains = domainsIndex >= 0 && cell(values, domainsIndex) !== "";
+          if (provider === "wix" && !hasExplicitDomains) {
+            credentialResult = {
+              ...credentialResult,
+              domainInventory: singleExisting.domainInventory ?? [],
+            };
+            if (domainsIndex < 0) preserveExistingCredentialColumns = true;
+          }
+          if (provider === "openprovider") {
+            const endpointIndex = column(columns, ...ENDPOINT_ALIASES);
+            const hasExplicitEndpoint = endpointIndex >= 0 && cell(values, endpointIndex) !== "";
+            if (
+              !hasExplicitEndpoint &&
+              existingCredentials?.endpoint &&
+              !resolvedCredentials.endpoint
+            ) {
+              credentialResult = {
+                ...credentialResult,
+                credentials: {
+                  ...resolvedCredentials,
+                  endpoint: existingCredentials.endpoint,
+                },
+              };
+              if (endpointIndex < 0) preserveExistingCredentialColumns = true;
+            }
+          }
+        }
+      } else {
+        credentialResult = credentialsFor(provider, resolvedValues, columns);
+      }
+      if (credentialResult && !credentialResult.credentials) {
+        reasons.push(credentialResult.message ?? "凭据不完整或格式不正确。");
+      }
+    }
     const action: AccountPasteAction = reasons.length > 0 ? "invalid" : "create";
     rows.push({
       row: rowNumber,
@@ -309,7 +494,8 @@ function analyzePaste(
       profileOnly: false,
       labelChanged: false,
       identityKey,
-      rawValues: values,
+      preserveExistingCredentialColumns,
+      rawValues: resolvedValues,
     });
   });
 
@@ -525,13 +711,24 @@ function replacementValues(
   mapping: ReadonlyArray<number | null>,
   pasteHeaders: readonly string[],
   row: PasteRowInternal,
+  existingValues?: readonly string[],
 ): string[] {
   const values = new Array<string>(finalHeader.length).fill("");
+  const mappedTargets = new Set<number>();
   pasteHeaders.forEach((_, pasteIndex) => {
     const targetIndex = mapping[pasteIndex];
     if (targetIndex === null || targetIndex === undefined) return;
+    mappedTargets.add(targetIndex);
     values[targetIndex] = (row.rawValues[pasteIndex] ?? "").trim();
   });
+  if (row.preserveExistingCredentialColumns && existingValues && row.provider) {
+    const allowedKeys = credentialColumnKeysFor(row.provider, row.credentialKind);
+    finalHeader.forEach((header, targetIndex) => {
+      if (mappedTargets.has(targetIndex)) return;
+      if (!allowedKeys.has(normalize(header))) return;
+      values[targetIndex] = (existingValues[targetIndex] ?? "").trim();
+    });
+  }
   const finalColumns = buildColumns([...finalHeader]);
   const labelIndex = column(finalColumns, "label", "account_label");
   if (labelIndex >= 0) {
@@ -587,7 +784,7 @@ function mergeExistingCsv(
       pieces.push(raw);
     } else if (!emitted.has(identity as string)) {
       const ending = /\r?\n$/.exec(raw)?.[0] ?? "";
-      const values = replacementValues(finalHeader, mapping, pasteHeaders, selected);
+      const values = replacementValues(finalHeader, mapping, pasteHeaders, selected, record.values);
       pieces.push(serializeCsvRecord(values) + ending);
       emitted.add(identity as string);
     }

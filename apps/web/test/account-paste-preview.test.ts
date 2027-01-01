@@ -64,7 +64,7 @@ describe("AccountPastePreviewTable", () => {
     expect(html).toContain("第 3 行不可应用：provider 列值不是受支持的注册商。");
     expect(html).toContain("更新");
     expect(html).toContain("已去重");
-    expect(html).toContain("需修正");
+    expect(html).toContain("已跳过");
     expect(html).toContain("spaceship.csv");
     expect(html).toContain("provider-badge provider-spaceship");
     expect(html).toContain('class="import-cell-text"');

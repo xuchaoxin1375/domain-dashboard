@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   ACCOUNT_PASTE_DEFAULT_GRID_ROWS,
+  ACCOUNT_PASTE_DISPLAY_ORDER,
+  ACCOUNT_PASTE_FIELD_HELP,
+  ACCOUNT_PASTE_FIELD_LABELS,
   ACCOUNT_PASTE_TEMPLATE_COLUMNS,
   accountPasteFieldFromHeader,
+  accountPasteFieldHeader,
+  accountPasteVisibleFields,
   applyPastedGridText,
   buildPastedAccountTable,
   createEmptyPasteGridRows,
@@ -306,6 +311,88 @@ describe("applyPastedGridText", () => {
   });
 });
 
+describe("accountPasteFieldHeader", () => {
+  it("builds Chinese-primary headers with standard field keys and documents every field", () => {
+    for (const field of ACCOUNT_PASTE_TEMPLATE_COLUMNS) {
+      expect(accountPasteFieldHeader(field)).toBe(
+        `${ACCOUNT_PASTE_FIELD_LABELS[field]}（${field}）`,
+      );
+      expect(ACCOUNT_PASTE_FIELD_HELP[field].trim().length).toBeGreaterThan(0);
+    }
+    expect(accountPasteFieldHeader("label")).toBe("显示名（label）");
+    expect(accountPasteFieldHeader("api_key")).toBe("API Key（api_key）");
+    expect(ACCOUNT_PASTE_FIELD_HELP.label).toContain("不参与账号身份匹配");
+    expect(ACCOUNT_PASTE_FIELD_HELP.password).toContain("OpenProvider");
+    expect(ACCOUNT_PASTE_FIELD_HELP.password).toContain("不会阻止应用");
+    expect(ACCOUNT_PASTE_DISPLAY_ORDER[0]).toBe("account");
+    expect(ACCOUNT_PASTE_DISPLAY_ORDER.slice(-2)).toEqual(["label", "provider"]);
+  });
+});
+
+describe("accountPasteVisibleFields", () => {
+  it("shows provider-specific fields, auto-adds fields with data and supports showing all fields", () => {
+    const emptyRows = createEmptyPasteGridRows(1);
+    expect(
+      accountPasteVisibleFields({
+        providerDefault: "hostinger",
+        rows: emptyRows,
+        showAllFields: false,
+      }),
+    ).toEqual(["account", "api_token", "password", "label", "provider"]);
+    expect(
+      accountPasteVisibleFields({
+        providerDefault: "namesilo",
+        rows: emptyRows,
+        showAllFields: false,
+      }),
+    ).toEqual(["account", "api_key", "password", "label", "provider"]);
+    expect(
+      accountPasteVisibleFields({
+        providerDefault: "spaceship",
+        rows: emptyRows,
+        showAllFields: false,
+      }),
+    ).toEqual(["account", "api_key", "api_secret", "password", "label", "provider"]);
+    expect(
+      accountPasteVisibleFields({
+        providerDefault: "wix",
+        rows: emptyRows,
+        showAllFields: false,
+      }),
+    ).toEqual(["account", "api_key", "password", "account_id", "domains", "label", "provider"]);
+    expect(
+      accountPasteVisibleFields({
+        providerDefault: "openprovider",
+        rows: emptyRows,
+        showAllFields: false,
+      }),
+    ).toEqual(["account", "api_token", "password", "endpoint", "label", "provider"]);
+    expect(
+      accountPasteVisibleFields({
+        providerDefault: "",
+        rows: emptyRows,
+        showAllFields: false,
+      }),
+    ).toEqual(["account", "password", "label", "provider"]);
+
+    const withData = [["", "alice", "", "", "key-1", "", "", "", "", ""]];
+    expect(
+      accountPasteVisibleFields({
+        providerDefault: "hostinger",
+        rows: withData,
+        showAllFields: false,
+      }),
+    ).toEqual(["account", "api_key", "api_token", "password", "label", "provider"]);
+    expect(
+      accountPasteVisibleFields({
+        providerDefault: "hostinger",
+        rows: withData,
+        showAllFields: true,
+      }),
+    ).toEqual([...ACCOUNT_PASTE_DISPLAY_ORDER]);
+  });
+});
+
 describe("buildPastedAccountTable", () => {
   it("ignores empty rows and columns, applies default provider and per-row overrides", () => {
     const rows = createEmptyPasteGridRows(5);
@@ -331,7 +418,7 @@ describe("buildPastedAccountTable", () => {
     ]);
   });
 
-  it("requires account data and reports missing provider rows with row numbers", () => {
+  it("keeps incomplete rows for server-side skipping and always emits provider/account columns", () => {
     const empty = buildPastedAccountTable({
       providerDefault: "",
       rows: createEmptyPasteGridRows(2),
@@ -343,10 +430,10 @@ describe("buildPastedAccountTable", () => {
       providerDefault: "spaceship",
       rows: [["spaceship", "", "only-label", "", "", "", "", "", "", ""]],
     });
-    expect(missingAccount.ok).toBe(false);
-    if (!missingAccount.ok) {
-      expect(missingAccount.error).toContain("account（账号）");
-      expect(missingAccount.fieldErrors.account).toBe(missingAccount.error);
+    expect(missingAccount.ok).toBe(true);
+    if (missingAccount.ok) {
+      expect(missingAccount.table.columns).toEqual(["provider", "account", "label"]);
+      expect(missingAccount.table.rows).toEqual([["spaceship", "", "only-label"]]);
     }
 
     const missingProvider = buildPastedAccountTable({
@@ -357,10 +444,29 @@ describe("buildPastedAccountTable", () => {
         ["", "carol", "", "", "", "", "", "", "", ""],
       ],
     });
-    expect(missingProvider.ok).toBe(false);
-    if (!missingProvider.ok) {
-      expect(missingProvider.error).toContain("第 1、3 缺少注册商");
-      expect(missingProvider.fieldErrors.provider).toBe(missingProvider.error);
+    expect(missingProvider.ok).toBe(true);
+    if (missingProvider.ok) {
+      expect(missingProvider.table.columns).toEqual(["provider", "account"]);
+      expect(missingProvider.table.rows).toEqual([
+        ["", "alice"],
+        ["namesilo", "bob"],
+        ["", "carol"],
+      ]);
+    }
+
+    const filledDefault = buildPastedAccountTable({
+      providerDefault: "hostinger",
+      rows: [
+        ["", "alice", "", "", "", "", "", "", "", ""],
+        ["namesilo", "bob", "", "", "", "", "", "", "", ""],
+      ],
+    });
+    expect(filledDefault.ok).toBe(true);
+    if (filledDefault.ok) {
+      expect(filledDefault.table.rows).toEqual([
+        ["hostinger", "alice"],
+        ["namesilo", "bob"],
+      ]);
     }
   });
 

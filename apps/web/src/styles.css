@@ -3250,8 +3250,8 @@ fieldset.split-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -7682,8 +7682,13 @@ dialog.modal::backdrop {
 }
 
 .account-paste-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
   width: 100%;
   min-width: 0;
+  min-height: 0;
 }
 
 .account-paste-edit-view {
@@ -7691,6 +7696,20 @@ dialog.modal::backdrop {
   min-height: 0;
   overflow-y: auto;
   padding-right: 2px;
+}
+
+.account-single-add-view {
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.account-add-required {
+  color: var(--c-danger);
+}
+
+.account-add-optional {
+  color: var(--c-text-3);
+  font-weight: 400;
 }
 
 .account-paste-controls {
@@ -7770,14 +7789,39 @@ dialog.modal::backdrop {
   margin-left: 0;
 }
 
+.account-paste-grid-toolbar .account-paste-show-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.account-paste-grid-toolbar .account-paste-show-all input {
+  margin: 0;
+}
+
 .account-paste-grid-toolbar .account-paste-grid-selection {
   margin: 0 0 0 auto;
   color: var(--c-text-3);
   font-size: 12px;
 }
 
+.account-paste-field-help-popover .popover-body {
+  padding-right: 2px;
+}
+
+.account-paste-field-help-text {
+  margin: 0;
+  color: var(--c-text-2);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
 .account-paste-grid-wrap {
-  min-height: 0;
+  flex: 1 1 0;
+  min-height: 160px;
   overflow: hidden;
   border: 1px solid var(--c-border);
   border-radius: var(--radius-sm);
@@ -7803,6 +7847,12 @@ dialog.modal::backdrop {
   font-size: 12px;
 }
 
+.account-paste-grid-wrap .dsg-container {
+  background: var(--c-surface);
+  color: var(--c-text);
+  scrollbar-color: var(--c-border-strong) var(--c-surface);
+}
+
 .account-paste-grid-wrap .dsg-input {
   color: var(--c-text);
   font: inherit;
@@ -7813,8 +7863,35 @@ dialog.modal::backdrop {
 }
 
 .account-paste-grid-wrap .dsg-cell-header-container {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   font-size: 12px;
   font-weight: 600;
+}
+
+.account-paste-grid-header-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.account-paste-grid-header-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .account-paste-grid-wrap .th-info,
+  .filter-help-close {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .account-paste-history-toolbar {
@@ -7911,6 +7988,11 @@ dialog.modal.modal-import {
 .import-tab:focus-visible {
   outline: 2px solid var(--c-focus);
   outline-offset: -2px;
+}
+
+.import-tab:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .import-tab[aria-selected="true"] {
@@ -8045,6 +8127,11 @@ dialog.modal.modal-import {
   width: min(720px, 100%);
   margin: 0 auto;
   overflow: auto;
+}
+
+.account-add-view > .remove-confirm-view {
+  flex: 1;
+  min-height: 0;
 }
 
 .remove-account-list {

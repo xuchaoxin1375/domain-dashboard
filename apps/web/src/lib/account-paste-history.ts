@@ -17,17 +17,17 @@ export interface AccountPasteEditHistory {
 export const ACCOUNT_PASTE_HISTORY_LIMIT = 50;
 export const ACCOUNT_PASTE_COALESCE_WINDOW_MS = 900;
 
-export function createAccountPasteEditContent(): AccountPasteEditContent {
+export function createAccountPasteEditContent(providerDefault = ""): AccountPasteEditContent {
   return {
-    providerDefault: "",
+    providerDefault,
     rows: createEmptyPasteGridRows(),
   };
 }
 
-export function createAccountPasteEditHistory(): AccountPasteEditHistory {
+export function createAccountPasteEditHistory(providerDefault = ""): AccountPasteEditHistory {
   return {
     past: [],
-    present: createAccountPasteEditContent(),
+    present: createAccountPasteEditContent(providerDefault),
     future: [],
     lastCoalesceKey: null,
     lastCoalesceAt: 0,

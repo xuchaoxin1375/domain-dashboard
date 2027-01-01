@@ -17,7 +17,7 @@ export function accountPasteActionLabel(action: AccountPasteAction): string {
   if (action === "update") return "更新";
   if (action === "unchanged") return "未变化";
   if (action === "deduped") return "已去重";
-  return "需修正";
+  return "已跳过";
 }
 
 export function accountPasteActionTone(action: AccountPasteAction): string {

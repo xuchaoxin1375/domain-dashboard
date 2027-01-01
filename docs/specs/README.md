@@ -116,3 +116,6 @@
 | [SPEC-0062](0062-theme-switching.md) | 面板主题切换（浅色 / 深色 / 跟随系统） | Implemented（已验收） | 2026-12-30 | [设计说明](../design/theme-switching.md) |
 | [SPEC-0063](0063-theme-switch-reveal.md) | 主题切换圆形扩散动画 | Implemented（已验收，扩散 800ms） | 2026-12-30 | [设计说明](../design/theme-switching.md) |
 | [SPEC-0064](0064-account-batch-paste-import.md) | 账号批量粘贴导入（直接 Excel 网格、撤销/重做）、去重覆盖与筛选勾选作用域 | Implemented（已验收） | 2026-12-31 | [设计说明](../design/account-batch-paste-import.md) |
+| [SPEC-0065](0065-account-config-add-flow.md) | 账号配置“新增账号配置”入口与单账号/批量双页签 | Implemented | 2027-01-01 | [设计说明](../design/account-config-add-flow.md) |
+| [SPEC-0066](0066-account-paste-skip-and-grid.md) | 批量粘贴网格滚动与缺字段行补齐/跳过 | Implemented | 2027-01-01 | [设计说明](../design/account-paste-skip-and-grid.md) |
+| [SPEC-0067](0067-account-paste-smart-columns.md) | 批量粘贴智能字段列、表头字段说明与可应用行自动勾选 | Implemented | 2027-01-01 | [设计说明](../design/account-paste-smart-columns.md) |

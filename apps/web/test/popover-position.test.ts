@@ -73,6 +73,17 @@ describe("computeAnchoredPopoverHorizontal", () => {
     ).toEqual({ left: 24, width: 342 });
   });
 
+  it("keeps the panel inside a dialog body with explicit left and right bounds", () => {
+    expect(
+      computeAnchoredPopoverHorizontal({
+        ...base,
+        anchorLeft: 1180,
+        leftBoundary: 48,
+        rightBoundary: 1228, // 1220 right limit + margin
+      }),
+    ).toEqual({ left: 856, width: 360 });
+  });
+
   it("falls back to the right side of the boundary without an anchor", () => {
     expect(
       computeAnchoredPopoverHorizontal({ ...base, anchorLeft: null, rightBoundary: 840 }),

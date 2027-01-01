@@ -1,6 +1,6 @@
 # 账号 CSV 配置编辑与移除读写模式设计
 
-- 状态：Accepted（2026-12-21 用户确认并已实现；自动化与隔离实例验证完成，实际入口登录态走查待用户验收，追踪见 SPEC-0024）；2026-12-21 部分被 [SPEC-0027](../specs/0027-account-config-direct-import.md) 取代（移除“未纳入 CSV”与 adopt 接口，编辑/新增配置行改为保存并导入直接更新本地账号）；2026-12-23 按 [SPEC-0032](../specs/0032-account-profile-and-export.md) 增加 CSV 白名单账号资料列与仅资料更新
+- 状态：Accepted（2026-12-21 用户确认并已实现；自动化与隔离实例验证完成，实际入口登录态走查待用户验收，追踪见 SPEC-0024）；2026-12-21 部分被 [SPEC-0027](../specs/0027-account-config-direct-import.md) 取代（移除“未纳入 CSV”与 adopt 接口，编辑/新增配置行改为保存并导入直接更新本地账号）；2026-12-23 按 [SPEC-0032](../specs/0032-account-profile-and-export.md) 增加 CSV 白名单账号资料列与仅资料更新；2027-01-01 新增入口部分被 [SPEC-0065](../specs/0065-account-config-add-flow.md) / [账号配置“新增账号配置”入口与单账号/批量双页签设计](account-config-add-flow.md) 替换：各文件页签工具栏“新增配置行”改为“新增账号配置”（入口保留在当前文件页签内，不提升到弹窗顶部），点击后在同弹窗显示双页签视图（单个账号添加使用标准字段表单；批量模式承载批量粘贴）；现有行按原始 CSV 列编辑保持不变
 - 日期：2026-12-21（2026-12-23 更新）
 - 关联：[SPEC-0024：账号 CSV 配置编辑与移除读写模式](../specs/0024-account-csv-config-editing.md)、[账号配置移除未纳入 CSV 与行保存直接导入设计](account-config-direct-import.md)、[账号资料字段与账号列表/导出设计](account-profile-and-export.md)、[SPEC-0027](../specs/0027-account-config-direct-import.md)、[SPEC-0032](../specs/0032-account-profile-and-export.md)、[账号配置同步与移除账号设计](account-config-sync.md)、[账号目录导入与批量同步](account-directory-import.md)、[账号筛选与批量同步操作设计](account-sync-filters-bulk.md)、[ADR-0005](../adr/0005-account-csv-source-and-no-mode.md)、[API 契约](api-contract.md)、[前端表格设计与开发规范](frontend-table-design.md)、[设计令牌与组件规则](../../DESIGN.md)
 
@@ -40,7 +40,7 @@
 
 ### 账号配置弹窗编辑与新增行
 
-- 弹窗在文件标签页提供“编辑”行操作（所有可解析行可用）与工具栏“新增配置行”按钮；两者在**同一弹窗内**切换到编辑视图，不叠加第二个弹窗。编辑视图标题为“编辑配置行”/“新增配置行”，底部为“取消/保存并导入”。
+- 弹窗在文件标签页提供“编辑”行操作（所有可解析行可用）；2027-01-01 起原工具栏“新增配置行”按钮与原始 CSV 新增分支已由 SPEC-0065 替换为同位置的“新增账号配置”按钮，点击后在同弹窗显示双页签视图（单个账号添加使用标准字段表单，批量模式复用批量粘贴）；现有行编辑仍在**同一弹窗内**切换到编辑视图，不叠加第二个弹窗，编辑视图标题为“编辑配置行”，底部为“取消/保存并导入”。
 - 编辑视图按当前 CSV 文件的原始表头渲染字段，直接编辑原始列值：
   - 非敏感列预填预览中的当前值（可修改或清空）。
   - 凭据等敏感列（沿用服务端列名识别规则）显示为密码输入，永远不回填原值；占位提示“留空保持原值”；编辑已有行时留空表示保留该列原值，填写则替换；新增行时按输入值写入。
@@ -117,7 +117,7 @@ sequenceDiagram
     participant CSV as domain_accounts/*.csv
     participant DB as SQLite
 
-    U->>D: 点击行“编辑”或“新增配置行”
+    U->>D: 点击行“编辑”或文件页签“新增账号配置”
     D->>D: 按原 CSV 表头切换编辑视图（敏感列留空不回填）
     U->>D: 修改/填写字段并点击“保存并导入”
     D->>API: POST/PATCH /api/v1/import/accounts/rows
