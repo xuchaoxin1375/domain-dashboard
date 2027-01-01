@@ -6,12 +6,13 @@
 - 关联调研：[多注册商域名管理面板调研报告](multi-registrar-domain-panel-research.md)
 - 工程档位：轻量工具、单人长期自用；按长期应用的最小基线执行，不引入多用户、分布式或 SLO 值班。
 - 当前决定：已实现 Phase 0 Mock 面板与 NS 变更闭环；默认仅本机免密，密码模式与局域网访问按需开启；同步任务中心、完整审计页与真实 API 留待后续阶段。
+- 当前实现状态：本文记录架构基线与早期里程碑；当前注册商接入、功能范围与限制以 [README.md](../README.md) 和 [注册商 API 接入状态](provider-api-notes.md) 为准。文中 Phase 0、里程碑与“待确认”内容为历史基线，不代表当前实现进度。
 
 ### 目标与非目标
 
 目标：
 
-- 在一个本地 Web 面板中查看五家注册商的域名资产、状态、到期时间与 NS 配置。
+- 在一个本地 Web 面板中查看多家注册商的域名资产、状态、到期时间与 NS 配置。
 - 支持按注册商、账号、标准状态、到期时间、TLD 筛选与统计。
 - 支持 NS 查看、批量预览、确认执行、回读校验、审计与恢复。
 - 支持上千域名的服务端分页、后台同步与 CSV/XLSX 导出。
@@ -23,7 +24,7 @@
 - 首版不把 DNS 记录管理混入 NS 委派；DNS 记录放到 P1，并单独建模。
 - 不做多用户、团队权限、公网部署、Docker、Redis、消息队列。
 - 不做域名抢注、自动续费扣款、自动修复注册局停用状态。
-- 不追求完整还原五家注册商后台的所有功能。
+- 不追求完整还原各家注册商后台的所有功能。
 
 ### 系统形态
 
@@ -33,7 +34,7 @@
 flowchart LR
   B["浏览器<br>React SPA"] --> A["Fastify<br>API + 静态资源"]
   A --> S["领域服务<br>同步 / 统计 / NS 操作"]
-  S --> P["注册商适配器<br>Spaceship / 西部 / Hostinger / OpenProvider / Truehost"]
+  S --> P["注册商适配器<br>Spaceship / Hostinger / OpenProvider / NameSilo / Wix / Ultahost / Dynadot"]
   P --> X["注册商 API"]
   S --> D[("SQLite<br>域名 / 账号 / 审计")]
   S --> J["Croner<br>定时同步"]
@@ -55,7 +56,7 @@ flowchart LR
 服务端内部按职责分模块，而不是按技术层堆文件：
 
 - `accounts`：账号增删改查、连接测试、只读/可写模式、凭据加解密。
-- `providers`：五家适配器与统一接口；每家一个目录，内部可拆分 auth、http、mappers、types。
+- `providers`：各家注册商适配器与统一接口；每家一个目录，内部可拆分 auth、http、mappers、types。
 - `domains`：域名查询、筛选、统计、详情聚合。
 - `sync`：列表同步、详情补全、同步任务状态、断点续跑。
 - `nameservers`：预览、校验、执行、回读、回滚。

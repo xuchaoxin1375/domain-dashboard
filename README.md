@@ -4,6 +4,14 @@
 
 当前版本已完成 Phase 0 的本地可验收链路，并接入 **Spaceship、Hostinger、OpenProvider、NameSilo、Ultahost、Dynadot 真实 API** 与 **Wix 真实接入**：Spaceship、Hostinger、OpenProvider、NameSilo、Ultahost 账号测试、域名同步、列表/详情/导出使用真实数据；Ultahost 官方 API 不返回当前名称服务器与转移锁、NS 写后无法回读，且直连可能触发 Cloudflare 挑战（需配置 `ULTAHOST_PROXY`），界面与文档明确提示未知结果与限制（详见 [SPEC-0012](docs/specs/0012-ultahost-live.md) 与 [API 接入状态](docs/provider-api-notes.md)）。Dynadot 已按官方 RESTful v2 文档完成只读同步与 NS 写入/回读接入（API Key + API Secret、Bearer + X-Signature、`status=all` 分页列表、写后回读）；**当前无真实账号，未做真实 API 验证**（详见 [SPEC-0041](docs/specs/0041-dynadot-live.md)）。Wix 已通过账号级 Premium Assets V2 自动发现账号下购买的域名并同步到期、自动续费、隐私与注册商有效性（实测 10 个已购域名，详见 [SPEC-0035](docs/specs/0035-wix-premium-assets.md)）；`registered-domains` 的 `GET` 回读仍因 Wix 平台权限映射返回 403，NS 写入 `PATCH` 已用真实域名验证成功并生效、回读仍不可用（写入请求未报错而无法回读时按“推测成功”记录，可用详情注册局参考核对；见 [SPEC-0011](docs/specs/0011-wix-live.md)、[SPEC-0035](docs/specs/0035-wix-premium-assets.md) 与 [API 接入状态](docs/provider-api-notes.md)）。七家注册商的 NS 变更走同一适配器；账号配置统一由配置目录 CSV 管理并在“账号配置”弹窗编辑，所有账号按可写处理；真实注册商写入路径已实现，但尚未用真实域名做变更测试（Wix 除外）。
 
+### 开发指导
+
+- 项目入口与硬门禁：[AGENTS.md](AGENTS.md)（开工必读、高频一致性红线、参考实现地图、修改前/交付前检查）
+- 设计令牌、组件与交互偏好：[DESIGN.md](DESIGN.md)
+- 表格设计与组件复用：[前端表格设计与开发规范](docs/design/frontend-table-design.md)、[可复用表格组件](apps/web/src/components/table/README.md)
+- 架构、规格与运维：[架构设计](docs/architecture.md)、[Spec 开发规范](docs/specs/README.md)、[运行手册](docs/runbook.md)
+- 路线图与阶段待办：[路线图](docs/roadmap.md)
+
 ### 快速开始
 
 前提：Node.js `24.x`、pnpm `12.x`（仓库固定 `pnpm@12.4.1`）；命令都在仓库根目录执行。用 `node -v` 与 `pnpm -v` 确认版本；未安装 pnpm 时先执行 `npm i -g pnpm@12`。Windows 11 + PowerShell 已实测，macOS/Linux 预期可用但尚未实测。SQLite 随依赖内置，Windows/macOS/Linux 的 x64/arm64 使用预编译产物，不需要单独安装数据库或 Docker；完整依赖、端口与网络要求见 [前提与依赖](docs/runbook.md#前提与依赖)。
@@ -147,7 +155,7 @@ pnpm start
 - live 注册商写入按每域名 2 秒保守节流，Mock 为 15ms；该间隔是保守估计，不是注册商承诺的配额。目前仅 Wix 用真实域名验证过一次 NS 写入（`PATCH` 生效、回读仍 403），其余注册商仍未用真实域名验证。
 - 同步任务仅保存在服务端内存：同一时间只运行一个任务，提供当前/最近一次进度、取消与重试；服务重启后丢弃未完成任务，不提供独立同步任务中心、历史任务页或定时同步。
 - Hostinger 不返回自动续费状态，列表与详情显示 `—`，XLSX/CSV 导出留空；Spaceship 与 NameSilo 返回该字段，OpenProvider 映射 `autorenew`。
-- 完整审计页、深色模式、DNS 记录、通知、续费/注册/转移/删除未实现；设置页开放同步跳过阈值、域名统计忽略认证失败账号、默认列表项目数、注册局查询全局并发数（1–32）与账号配置目录，不开放注册商账号并发、节流等其他限流参数；忽略仅按认证失败账号自动派生，不提供账号级手动忽略。账号配置可通过客户端导入为缺失注册商新建 `<provider>.csv` 或覆盖已有唯一 CSV，但不支持从界面删除 CSV 文件/备份文件，备份不自动清理且不提供一键恢复界面；手动添加账号入口已移除。
+- 完整审计页、DNS 记录、通知、续费/注册/转移/删除未实现；设置页开放同步跳过阈值、域名统计忽略认证失败账号、默认列表项目数、注册局查询全局并发数（1–32）与账号配置目录，不开放注册商账号并发、节流等其他限流参数；忽略仅按认证失败账号自动派生，不提供账号级手动忽略。账号配置可通过客户端导入为缺失注册商新建 `<provider>.csv` 或覆盖已有唯一 CSV，但不支持从界面删除 CSV 文件/备份文件，备份不自动清理且不提供一键恢复界面；手动添加账号入口已移除。
 - WHOIS/RDAP 查询不提供独立历史页路由、定时查询、跨重启恢复执行中的任务、暂停/继续/取消、执着模式、查询模式切换、历史自动清理、DNS 解析或 HTTP 探测，也不返回或持久化完整注册人/管理/技术联系人对象（仅注册商公开联系方式与滥用邮箱）；查询历史保存在本地 SQLite 且不含原始响应，服务重启后内存缓存与当前/最近一次内存任务清空，运行中历史标记为“已中断”。查询需要访问 IANA RDAP Bootstrap、各注册局 RDAP HTTPS 服务或 43 端口 WHOIS；无外网或注册局不可达时对应项显示失败或超时，不影响本地域名数据。
 - 西部数码与 Truehost 在账号页显示为待接入，需要代理/Reseller 资格。Dynadot 已按官方 RESTful v2 文档接入并开放为可用，但当前无真实账号，真实连接测试、同步与 NS 写入均**未执行**（`NOT_RUN`）；仅通过 fixture/单测与构建验收验证契约。
 - Mock 账号不访问真实注册商；真实账号的同步与 NS 变更只作用于对应注册商。

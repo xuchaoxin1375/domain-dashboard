@@ -18,11 +18,13 @@
     "typecheck": "pnpm --filter @domain-dashboard/shared build && pnpm -r typecheck",
     "lint": "biome check .",
     "openapi:generate": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/server openapi:generate",
-    "test": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/shared test && pnpm --filter @domain-dashboard/server test && pnpm --filter @domain-dashboard/desktop test && pnpm --filter @domain-dashboard/web test && pnpm test:ops && pnpm test:windows && pnpm test:electron",
+    "test": "pnpm --filter @domain-dashboard/shared build && pnpm --filter @domain-dashboard/shared test && pnpm --filter @domain-dashboard/server test && pnpm --filter @domain-dashboard/desktop test && pnpm --filter @domain-dashboard/web test && pnpm test:ops && pnpm test:windows && pnpm test:electron && pnpm test:ui",
     "test:ops": "node --test scripts/ops.test.mjs",
     "test:windows": "node --test scripts/package-windows.test.mjs",
     "test:electron": "node --test scripts/package-electron.test.mjs",
-    "check": "pnpm typecheck && pnpm lint && pnpm test"
+    "test:ui": "node --test scripts/check-ui-consistency.test.mjs",
+    "check:ui": "node scripts/check-ui-consistency.mjs",
+    "check": "pnpm typecheck && pnpm lint && pnpm check:ui && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

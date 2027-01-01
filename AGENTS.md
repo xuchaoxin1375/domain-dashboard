@@ -2,6 +2,45 @@
 
 本文件是 `domain-dashboard` 仓库的项目级入口约定；全局协作、授权与输出默认以本机全局 `AGENTS.md` 为准。项目为本地单用户域名管理控制台（Fastify + SQLite + React/Vite，pnpm workspace），运行与运维说明见 [docs/runbook.md](docs/runbook.md)。
 
+## 开工必读
+
+按改动区域先读对应文档，再动手：
+
+- 页面、组件、样式与交互（非表格）：读 [DESIGN.md](DESIGN.md) 的“组件与参考实现索引”和“交互偏好与悬停展开”；界面设计任务按需加载 `frontend-design`。
+- 表格、类表格列表、导入预览、选择器：读本文件“界面与表格改动门禁”、[DESIGN.md](DESIGN.md) 表格章节、[前端表格设计与开发规范](docs/design/frontend-table-design.md) 与 [可复用表格组件](apps/web/src/components/table/README.md)；按需加载 `admin-console-design`。
+- 服务端、API、数据、认证、同步与注册商适配器：读 [架构设计](docs/architecture.md)（当前接入与限制以 [README.md](README.md) 和 [注册商 API 接入状态](docs/provider-api-notes.md) 为准）与 [Spec 开发规范](docs/specs/README.md)；运行模式、备份与部署读 [运行手册](docs/runbook.md)。
+- 文档、路线图与验收：读 [Spec 开发规范](docs/specs/README.md) 与 [路线图与阶段待办](docs/roadmap.md)；文档写作按 `project-docs` 与 `markdown-style`。
+- 常驻服务与运维脚本：读 [运行手册](docs/runbook.md) 与本文件“常驻服务与运行模式保护”。
+
+## 高频一致性红线
+
+- 图标只用 [icons.tsx](apps/web/src/lib/icons.tsx) 的 `Icon` 与 `IconName`；禁止引入第二套图标库、在组件中散写 `<svg>` 或用 emoji 代替图标；仅图标按钮必须有可访问名与提示。
+- 按钮只用 `styles.css` 的 `.btn` 变体（`btn-primary`/`btn-secondary`/`btn-ghost`/`btn-danger`，尺寸 `btn-sm`/`btn-lg`）与 `.icon-btn`；拆分动作用 `SplitButton`，带动作上限用 `ActionLimitButton`；不另写私有按钮样式。
+- 表格与类表格列表复用 [表格规范](docs/design/frontend-table-design.md) 与 [表格组件说明](apps/web/src/components/table/README.md) 的共享原语、单元格模板和参考实现；不写近似表格、私有表头/列宽或一次性 `.xxx-table` CSS。
+- 浮层只用共享 `AnchoredPopover`、`Dialog`、`FilterBottomSheet`、`RowContextMenu` 等外壳；毛玻璃只用 `styles.css` 的 `.glass-panel`/`.glass-panel-arrow`/`.glass-dock` 预设，不新增私有 `backdrop-filter`；颜色、间距、圆角与阴影使用语义令牌。
+- 悬停展开只作精确指针的辅助预览；点击、键盘与触屏必须有等价入口，按 [DESIGN.md](DESIGN.md) 的“交互偏好与悬停展开”实现延迟、固定、关闭回焦与 `prefers-reduced-motion` 处理，不做 hover-only 功能。
+- 交互组件优先复用 `Dialog`、`AnchoredPopover`、`SplitButton`、`ActionLimitButton`、`ToastProvider`、`EmptyState`、`StatusBadge`/`AccountStatusBadge`/`ProviderBadge`、`Chip` 等共享实现。
+
+## 参考实现地图
+
+| 场景 | 标准路径/原语 | 最近参考实现 |
+| --- | --- | --- |
+| 图标 | [icons.tsx](apps/web/src/lib/icons.tsx) 的 `Icon` | 全站页面按名称使用 `Icon`；新增图标只补 `PATHS` |
+| 按钮/图标按钮 | `styles.css` 的 `.btn*`/`.icon-btn`；[SplitButton.tsx](apps/web/src/components/SplitButton.tsx)；[ActionLimitButton.tsx](apps/web/src/components/table/ActionLimitButton.tsx) | `AccountsPage.tsx`、`DomainsPage.tsx`、`AccountImportDialog.tsx` 工具栏 |
+| 弹窗/抽屉 | [Dialog.tsx](apps/web/src/components/Dialog.tsx)；[FilterBottomSheet.tsx](apps/web/src/components/table/FilterBottomSheet.tsx)；[CardDetailPanel.tsx](apps/web/src/components/table/CardDetailPanel.tsx)；[DomainDrawer.tsx](apps/web/src/components/DomainDrawer.tsx) | `AccountImportDialog.tsx`、`AccountRemoveDialog.tsx`、`NameserverChangeDialog.tsx`、`DomainDrawer.tsx` |
+| 锚定气泡/菜单 | [AnchoredPopover.tsx](apps/web/src/components/AnchoredPopover.tsx) 与 [useAnchoredPopover.ts](apps/web/src/components/useAnchoredPopover.ts)；[RowContextMenu.tsx](apps/web/src/components/table/RowContextMenu.tsx)；[ToolbarMoreSheet.tsx](apps/web/src/components/table/ToolbarMoreSheet.tsx) | `DisplayPanel.tsx`、`FilterConditionsPanel.tsx`、`SelectionScopeMenu.tsx`、`RowActionBubble.tsx` |
+| 表单/字段 | `.form-stack`/`.form-grid`/`.field`/`.field-label`/`.field-help`/`.field-error` | `AccountImportDialog.tsx` 单账号添加视图、`SettingsPage.tsx`、`SyncScopeDialog.tsx` |
+| 提示与状态 | [ToastProvider.tsx](apps/web/src/components/ToastProvider.tsx)；[EmptyState.tsx](apps/web/src/components/EmptyState.tsx)；[StatusBadge.tsx](apps/web/src/components/StatusBadge.tsx)；[AccountStatusBadge.tsx](apps/web/src/components/AccountStatusBadge.tsx)；[ProviderBadge.tsx](apps/web/src/components/ProviderBadge.tsx)；[Chip.tsx](apps/web/src/components/Chip.tsx) | `DomainsPage.tsx`、`AccountsPage.tsx`、`WhoisResultPanel.tsx` |
+| 表格/列表 | `apps/web/src/components/table/` 共享原语；`.data-table` | `AccountsPage.tsx`、`DomainsPage.tsx`/`DomainTable.tsx`、`AccountImportDialog.tsx`、`SyncScopeDialog.tsx`、`WhoisResultPanel.tsx`/`WhoisHistoryTable.tsx` |
+
+## 验证入口与修改前后检查
+
+- 环境：Node.js `24.x`、pnpm `12.x`（`package.json` 固定 `pnpm@12.4.1`）；命令在仓库根执行。
+- 验证入口：`pnpm check` 运行类型检查、Biome、UI 一致性扫描与测试；按变更可先用 `pnpm --filter @domain-dashboard/web test` 等定向测试，提交前跑完整 `pnpm check`。
+- 构建与入口：`pnpm build` 含首屏预算检查；界面/交互改动按“表格交付验收”在实际入口 `http://127.0.0.1:8765/` 查看；常驻服务按“常驻服务与运行模式保护”复核 `node scripts/ops.mjs status --json`。
+- 修改前：先读“开工必读”与对应领域指导；在计划或回复中列出参考实现、复用的共享原语、与参考实现的差异和验收项；新功能模块或跨边界改动先写设计说明/规格。
+- 交付前：逐项记录通过/失败/未执行/不适用；未运行或未查看截图不得写成通过；改动共享组件、图标/按钮/表格/交互约定或检查规则时，同次更新 `DESIGN.md`、表格规范/组件说明与本文件。
+
 ## 界面与表格改动门禁
 
 任何涉及页面、组件、弹窗、表格、类表格列表、导入预览、选择器列表、批量选择、列宽或操作列的改动，动手前必须：

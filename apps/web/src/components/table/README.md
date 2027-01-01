@@ -106,4 +106,4 @@ const scrollRef = useRef<HTMLElement>(null);
 
 ## 与 Kumo 的关系
 
-新建 Cloudflare 风格页面优先用 Kumo 组件；表格采用 Kumo Table 外壳 + 本目录的 `ColumnResizer` / `ResizableColgroup`，保留常驻分隔线、精确列宽、键盘和持久化。不要直接把 Kumo 默认 `ResizeHandle` 当作完整方案，它只是悬停可见的视觉把手。决策见 [ADR-0003](../../../../../docs/adr/0003-kumo-first.md)。
+按 [ADR-0003](../../../../../docs/adr/0003-kumo-first.md)，2026-12-14 用户确认暂缓把现有正式页迁移到 Kumo，Kumo 目前仅保留在 `/design/table-lab` 作为对照；现有正式页与表格使用原生 `<table className="data-table">` + 本目录共享原语（精确列宽、填充列、键盘、ARIA 与持久化）。恢复迁移的触发条件见 ADR-0003；迁移时按页面整体切换，不混用两套令牌或组件，并继续复用本目录的宽度与交互协议，不直接使用 Kumo 默认 `ResizeHandle` 作为完整方案。
