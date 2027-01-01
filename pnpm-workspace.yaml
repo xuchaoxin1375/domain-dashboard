@@ -20,6 +20,6 @@ minimumReleaseAgeExclude:
   - tsx@4.23.16
 
 overrides:
-  "@table-kit/core": "file:vendor/table-kit/table-kit-core-0.2.1.tgz"
-  "@table-kit/ui": "file:vendor/table-kit/table-kit-ui-0.2.1.tgz"
-  "@table-kit/presets": "file:vendor/table-kit/table-kit-presets-0.2.1.tgz"
+  "@table-kit/core": "file:vendor/table-kit/table-kit-core-0.3.0.tgz"
+  "@table-kit/ui": "file:vendor/table-kit/table-kit-ui-0.3.0.tgz"
+  "@table-kit/presets": "file:vendor/table-kit/table-kit-presets-0.3.0.tgz"
