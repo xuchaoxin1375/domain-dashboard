@@ -2657,6 +2657,7 @@ export function DomainsPage() {
               prefs={prefs}
               columns={TABLE_COLUMNS}
               optionalColumns={OPTIONAL_COLUMNS}
+              icon="globe"
               fit={fit}
               fitUnavailableReason={fitUnavailableReason}
               anchorRef={actionTriggerRef}

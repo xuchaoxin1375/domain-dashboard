@@ -68,6 +68,20 @@ function makePrefs(
         TABLE_COLUMNS.map((column) => [column.key, column.width]),
       ) as Record<ColumnKey, number>,
     },
+    defaults: {
+      columns: {
+        account: false,
+        nameservers: false,
+        autoRenew: false,
+        locked: false,
+        privacy: false,
+        lastSync: false,
+      },
+      columnOrder: TABLE_COLUMNS.map((column) => column.key),
+      widths: Object.fromEntries(
+        TABLE_COLUMNS.map((column) => [column.key, column.width]),
+      ) as Record<ColumnKey, number>,
+    },
     visibleColumns: TABLE_COLUMNS.filter(
       (column) => column.required || columns[column.key as OptionalColumnKey],
     ),
@@ -75,6 +89,7 @@ function makePrefs(
     setVisible: () => undefined,
     moveColumn: () => undefined,
     moveColumnTo: () => undefined,
+    resetColumns: () => undefined,
     resetWidths: () => undefined,
     resetOrder: () => undefined,
     reset: () => undefined,

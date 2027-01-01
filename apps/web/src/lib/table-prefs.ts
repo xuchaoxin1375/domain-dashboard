@@ -349,11 +349,13 @@ export interface TablePrefsController<
   O extends string = OptionalColumnKey,
 > {
   prefs: TablePrefsState<C["key"], O>;
+  defaults: TablePrefsState<C["key"], O>;
   visibleColumns: C[];
   setWidth(key: C["key"], value: number): void;
   setVisible(key: O, visible: boolean): void;
   moveColumn(key: C["key"], direction: -1 | 1): void;
   moveColumnTo(key: C["key"], targetKey: C["key"], edge: "before" | "after"): void;
+  resetColumns(): void;
   resetWidths(): void;
   resetOrder(): void;
   reset(): void;
@@ -495,6 +497,7 @@ function usePrefsController<C extends BaseColumnConfig<string>, O extends string
 
   return {
     prefs,
+    defaults: defaultPrefs(options),
     visibleColumns,
     setWidth(key: C["key"], value: number) {
       setPrefs((current) => ({
@@ -531,6 +534,9 @@ function usePrefsController<C extends BaseColumnConfig<string>, O extends string
           next.every((item, index) => item === current.columnOrder[index]);
         return unchanged ? current : { ...current, columnOrder: next };
       });
+    },
+    resetColumns() {
+      setPrefs((current) => ({ ...current, columns: defaultPrefs(options).columns }));
     },
     resetWidths() {
       setPrefs((current) => ({ ...current, widths: defaultPrefs(options).widths }));

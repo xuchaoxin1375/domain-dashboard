@@ -68,11 +68,22 @@ function makePrefs(hidden: readonly string[] = []): AccountTablePrefsController 
         ACCOUNT_TABLE_COLUMNS.map((column) => [column.key, column.width]),
       ) as Record<AccountColumnKey, number>,
     },
+    defaults: {
+      columns: Object.fromEntries(ACCOUNT_OPTIONAL_COLUMNS.map((key) => [key, true])) as Record<
+        (typeof ACCOUNT_OPTIONAL_COLUMNS)[number],
+        boolean
+      >,
+      columnOrder: ACCOUNT_TABLE_COLUMNS.map((column) => column.key),
+      widths: Object.fromEntries(
+        ACCOUNT_TABLE_COLUMNS.map((column) => [column.key, column.width]),
+      ) as Record<AccountColumnKey, number>,
+    },
     visibleColumns,
     setWidth: () => undefined,
     setVisible: () => undefined,
     moveColumn: () => undefined,
     moveColumnTo: () => undefined,
+    resetColumns: () => undefined,
     resetWidths: () => undefined,
     resetOrder: () => undefined,
     reset: () => undefined,

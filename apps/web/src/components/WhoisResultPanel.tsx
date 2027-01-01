@@ -838,6 +838,7 @@ export function WhoisResultPanel({
             prefs={prefs}
             columns={WHOIS_RESULT_COLUMNS}
             optionalColumns={WHOIS_OPTIONAL_COLUMNS}
+            icon="globe"
             fit={fit}
             fitUnavailableReason={
               filteredItems.length === 0 ? "当前没有可调整列宽的表格数据" : null

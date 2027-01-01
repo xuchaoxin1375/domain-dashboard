@@ -22,6 +22,11 @@ function makePrefs(hiddenNotes = true): TablePrefsController<TestColumn, TestOpt
       columnOrder: ["domain", "email", "notes"],
       widths: { domain: 200, email: 220, notes: 160 },
     },
+    defaults: {
+      columns: { email: true, notes: true },
+      columnOrder: ["domain", "email", "notes"],
+      widths: { domain: 200, email: 220, notes: 160 },
+    },
     visibleColumns: columns.filter(
       (column) => column.required || visibility[column.key as TestOptional],
     ),
@@ -29,6 +34,7 @@ function makePrefs(hiddenNotes = true): TablePrefsController<TestColumn, TestOpt
     setVisible: vi.fn(),
     moveColumn: vi.fn(),
     moveColumnTo: vi.fn(),
+    resetColumns: vi.fn(),
     resetWidths: vi.fn(),
     resetOrder: vi.fn(),
     reset: vi.fn(),
@@ -76,7 +82,7 @@ describe("DisplayPanel column fit controls", () => {
     expect(html).toContain("当前为卡片视图，切换到表格视图后可用");
     expect(html).toContain('role="note"');
     expect(html).toContain("全部自适应");
-    expect((html.match(/disabled=""/g) ?? []).length).toBe(6);
+    expect((html.match(/disabled=""/g) ?? []).length).toBe(8);
   });
 
   it("explains the unsupported fallback when no fit controller is provided", () => {
@@ -90,7 +96,7 @@ describe("DisplayPanel column fit controls", () => {
       }),
     );
     expect(html).toContain("当前表格不支持自适应列宽");
-    expect((html.match(/disabled=""/g) ?? []).length).toBe(6);
+    expect((html.match(/disabled=""/g) ?? []).length).toBe(8);
   });
 });
 
