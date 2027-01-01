@@ -18,3 +18,8 @@ minimumReleaseAgeExclude:
   - "@biomejs/cli-win32-arm64@2.6.11"
   - "@biomejs/cli-win32-x64@2.6.11"
   - tsx@4.23.16
+
+overrides:
+  "@table-kit/core": "file:vendor/table-kit/table-kit-core-0.1.0.tgz"
+  "@table-kit/ui": "file:vendor/table-kit/table-kit-ui-0.1.0.tgz"
+  "@table-kit/presets": "file:vendor/table-kit/table-kit-presets-0.1.0.tgz"
