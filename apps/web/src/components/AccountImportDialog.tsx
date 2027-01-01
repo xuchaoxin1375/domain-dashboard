@@ -48,6 +48,7 @@ import {
   type AccountPasteGridChangeMeta,
   accountPasteVisibleFields,
   buildPastedAccountTable,
+  countMissingCredentialRows,
   createEmptyPasteGridRows,
   pasteTableRowCount,
 } from "../lib/account-paste.js";
@@ -88,6 +89,7 @@ import {
   accountRemoveConfirmLabel,
 } from "./AccountRemoveDialog.js";
 import { AccountStatusBadge } from "./AccountStatusBadge.js";
+import { AnchoredPopover, type PopoverDismissReason } from "./AnchoredPopover.js";
 import { Dialog } from "./Dialog.js";
 import { DirectoryValidationFeedback } from "./DirectoryValidationFeedback.js";
 import { PendingInitialSyncNotice } from "./PendingInitialSyncNotice.js";
@@ -676,6 +678,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [pasteValidatedTable, setPasteValidatedTable] = useState<AccountPasteTable | null>(null);
   const [pasteValidation, setPasteValidation] = useState<AccountPasteValidation | null>(null);
+  const [pasteAllowMissingCredentials, setPasteAllowMissingCredentials] = useState(false);
+  const [pasteRevalidating, setPasteRevalidating] = useState(false);
+  const [pasteForceSaveInfoOpen, setPasteForceSaveInfoOpen] = useState(false);
   const [pasteQuery, setPasteQuery] = useState("");
   const [pasteShowAllFields, setPasteShowAllFields] = useState(false);
   const [pasteSelectedRows, setPasteSelectedRows] = useState<Set<number>>(new Set());
@@ -689,6 +694,8 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const focusHandledRef = useRef<string | null>(null);
   const addTriggerRef = useRef<HTMLButtonElement>(null);
+  const forceSaveInfoRef = useRef<HTMLButtonElement>(null);
+  const forceSaveInfoCloseRef = useRef<HTMLButtonElement>(null);
   const singleFieldRefs = useRef<
     Partial<Record<AccountPasteField, HTMLInputElement | HTMLSelectElement | null>>
   >({});
@@ -831,7 +838,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   const confirmingAny = confirmingRemoval || confirmingApply || confirmingClean;
   const editingRow = rowEditor !== null;
   const uploadBusy = uploadPhase === "validating" || uploadPhase === "applying";
-  const pasteBusy = pastePhase === "validating" || pastePhase === "applying";
+  const pasteBusy = pastePhase === "validating" || pastePhase === "applying" || pasteRevalidating;
   const singleBusy = singlePhase !== "idle";
   const busy =
     loading ||
@@ -2169,6 +2176,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     setPasteValidation(null);
     setPasteValidatedTable(null);
     setPasteSelectedRows(new Set());
+    setPasteAllowMissingCredentials(false);
+    setPasteRevalidating(false);
+    setPasteForceSaveInfoOpen(false);
     setPasteQuery("");
     setPasteError(null);
     setPasteConflict(false);
@@ -2186,6 +2196,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     setPasteNotice(null);
     setPasteValidatedTable(null);
     setPasteValidation(null);
+    setPasteAllowMissingCredentials(false);
+    setPasteRevalidating(false);
+    setPasteForceSaveInfoOpen(false);
     setPasteQuery("");
     setPasteShowAllFields(false);
     setPasteSelectedRows(new Set());
@@ -2399,6 +2412,9 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       setPasteNotice(null);
       setPasteValidatedTable(null);
       setPasteValidation(null);
+      setPasteAllowMissingCredentials(false);
+      setPasteRevalidating(false);
+      setPasteForceSaveInfoOpen(false);
       setPasteSelectedRows(new Set());
       setPasteQuery("");
       setPasteError(null);
@@ -2406,6 +2422,20 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     },
     [pasteBusy, pastePhase],
   );
+
+  useEffect(() => {
+    if (!pasteForceSaveInfoOpen) return;
+    forceSaveInfoCloseRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPasteForceSaveInfoOpen(false);
+      forceSaveInfoRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [pasteForceSaveInfoOpen]);
 
   useEffect(() => {
     if (!open || !addOpen || addTab !== "batch" || pastePhase !== "edit" || pasteBusy) return;
@@ -2488,12 +2518,16 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
   function handlePasteBackToEdit() {
     if (pasteBusy) return;
     setPastePhase("edit");
+    setPasteAllowMissingCredentials(false);
+    setPasteRevalidating(false);
+    setPasteForceSaveInfoOpen(false);
     setPasteError(null);
     setPasteConflict(false);
   }
 
   async function handleValidatePaste() {
     if (pasteBusy || pasteNonEmptyRowCount === 0) return;
+    setPasteForceSaveInfoOpen(false);
     const built = buildPastedAccountTable({
       providerDefault: pasteEdit.providerDefault,
       rows: pasteEdit.rows,
@@ -2510,7 +2544,10 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     setPasteError(null);
     setPasteConflict(false);
     try {
-      const result = await validateAccountPaste({ table: built.table });
+      const result = await validateAccountPaste({
+        table: built.table,
+        ...(pasteAllowMissingCredentials ? { allowMissingCredentials: true } : {}),
+      });
       if (pasteRunRef.current !== runId) return;
       setPasteValidatedTable(built.table);
       setPasteValidation(result);
@@ -2521,6 +2558,43 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       if (pasteRunRef.current !== runId) return;
       setPasteError(errorMessage(caught));
       setPastePhase(wasPreview ? "preview" : "edit");
+    }
+  }
+
+  async function handleTogglePasteAllowMissingCredentials(next: boolean) {
+    if (pasteBusy || pastePhase !== "preview" || !pasteValidation) return;
+    const previous = pasteAllowMissingCredentials;
+    if (next === previous) return;
+    const built = buildPastedAccountTable({
+      providerDefault: pasteEdit.providerDefault,
+      rows: pasteEdit.rows,
+    });
+    if (!built.ok) {
+      setPasteError(built.error);
+      setPasteNotice(null);
+      return;
+    }
+    const runId = ++pasteRunRef.current;
+    setPasteAllowMissingCredentials(next);
+    setPasteRevalidating(true);
+    setPasteError(null);
+    setPasteConflict(false);
+    try {
+      const result = await validateAccountPaste({
+        table: built.table,
+        ...(next ? { allowMissingCredentials: true } : {}),
+      });
+      if (pasteRunRef.current !== runId) return;
+      setPasteValidatedTable(built.table);
+      setPasteValidation(result);
+      setPasteSelectedRows(new Set(result.rows.filter(isPasteApplicable).map((row) => row.row)));
+      setPasteQuery("");
+    } catch (caught) {
+      if (pasteRunRef.current !== runId) return;
+      setPasteAllowMissingCredentials(previous);
+      setPasteError(errorMessage(caught));
+    } finally {
+      if (pasteRunRef.current === runId) setPasteRevalidating(false);
     }
   }
 
@@ -2554,6 +2628,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
 
   function openPasteConfirm() {
     if (pasteBusy || pasteSelectedInScope.length === 0) return;
+    setPasteForceSaveInfoOpen(false);
     setPasteError(null);
     setPasteConflict(false);
     setPastePhase("confirm");
@@ -2589,6 +2664,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
         table,
         selectedRows,
         expectedTargets,
+        ...(pasteAllowMissingCredentials ? { allowMissingCredentials: true } : {}),
       });
       if (pasteRunRef.current !== runId) return;
       const firstTarget = result.applied.files[0]?.targetFile ?? "";
@@ -2887,6 +2963,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     if (pastePhase === "confirm" || pastePhase === "applying") {
       const createCount = pasteSelectedInScope.filter((row) => row.action === "create").length;
       const updateCount = pasteSelectedInScope.filter((row) => row.action === "update").length;
+      const missingCredentialCount = countMissingCredentialRows(pasteSelectedInScope);
       return (
         <div className="remove-confirm-view">
           <div className="remove-body">
@@ -2897,6 +2974,14 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                 ：新建 {createCount} 个、更新 {updateCount}{" "}
                 个。仅当前搜索内已勾选行会被写入；覆盖已有 CSV 前自动生成同目录按日期命名的 .bak
                 备份；新建目标文件不备份。
+                {missingCredentialCount > 0 ? (
+                  <>
+                    <br />
+                    <strong>其中 {missingCredentialCount} 行缺少凭据</strong>
+                    ：将仅写入配置 CSV
+                    并创建未配置凭据的本地账号，补齐凭据前不能测试连接、同步或执行其他外部操作。
+                  </>
+                ) : null}
               </div>
             </div>
             <section className="import-apply-section" aria-label="将写入的目标文件">
@@ -2943,7 +3028,11 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
                       </span>
                     </div>
                     <span className="remove-account-count">
-                      {row.action === "create" ? "新建" : "更新"}
+                      {row.missingCredentials
+                        ? "新建 · 待补凭据"
+                        : row.action === "create"
+                          ? "新建"
+                          : "更新"}
                     </span>
                   </li>
                 ))}
@@ -2981,6 +3070,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
     }
     if (pastePhase === "preview" && pasteValidation) {
       const validation = pasteValidation;
+      const missingCredentialCount = countMissingCredentialRows(validation.rows);
       return (
         <div
           className="account-paste-view"
@@ -2992,6 +3082,7 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
             <span>总行数 {validation.rows.length}</span>
             <span>{validation.summary.create} 个新建</span>
             <span>{validation.summary.update} 个更新</span>
+            {missingCredentialCount > 0 ? <span>{missingCredentialCount} 个待补凭据</span> : null}
             {validation.summary.unchanged > 0 ? (
               <span>{validation.summary.unchanged} 个未变化</span>
             ) : null}
@@ -3261,6 +3352,14 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
       }`;
       return (
         <div className="import-footer">
+          <button
+            className="btn btn-ghost"
+            type="button"
+            disabled={pasteBusy}
+            onClick={handlePasteBackToEdit}
+          >
+            返回编辑
+          </button>
           <span className="import-selection">{selectionSummary}</span>
           {pasteSelectedAll.length > 0 ? (
             <button
@@ -3273,14 +3372,86 @@ export function AccountImportDialog({ open, focusAccountId = null, onClose, onIm
             </button>
           ) : null}
           <span className="import-footer-spacer" />
-          <button
-            className="btn btn-ghost"
-            type="button"
-            disabled={pasteBusy}
-            onClick={handlePasteBackToEdit}
-          >
-            返回编辑
-          </button>
+          <div className="account-paste-force-save">
+            <label
+              className="account-paste-force-save-toggle"
+              htmlFor="account-paste-allow-missing-credentials"
+            >
+              <input
+                id="account-paste-allow-missing-credentials"
+                type="checkbox"
+                role="switch"
+                aria-checked={pasteAllowMissingCredentials}
+                checked={pasteAllowMissingCredentials}
+                disabled={pasteBusy}
+                onChange={(event) =>
+                  void handleTogglePasteAllowMissingCredentials(event.target.checked)
+                }
+              />
+              <span>不检查完整性并保存</span>
+              {pasteRevalidating ? (
+                <span className="account-paste-force-save-busy" role="status">
+                  <Icon name="loader" size={12} className="spin" /> 正在重新校验…
+                </span>
+              ) : null}
+            </label>
+            <button
+              ref={forceSaveInfoRef}
+              className="icon-btn account-paste-force-save-info"
+              type="button"
+              aria-label="不检查完整性并保存说明"
+              aria-haspopup="dialog"
+              aria-expanded={pasteForceSaveInfoOpen}
+              aria-controls={
+                pasteForceSaveInfoOpen ? "account-paste-force-save-info-popover" : undefined
+              }
+              title="不检查完整性并保存说明"
+              onClick={() => setPasteForceSaveInfoOpen((value) => !value)}
+            >
+              <Icon name="info" size={15} />
+            </button>
+            {pasteForceSaveInfoOpen ? (
+              <AnchoredPopover
+                id="account-paste-force-save-info-popover"
+                anchorRef={forceSaveInfoRef}
+                maxWidth={340}
+                className="account-paste-force-save-info-popover"
+                label="不检查完整性并保存说明"
+                preferAbove
+                onDismiss={(reason: PopoverDismissReason) => {
+                  setPasteForceSaveInfoOpen(false);
+                  if (reason === "escape") forceSaveInfoRef.current?.focus();
+                }}
+              >
+                <div className="filter-help-head">
+                  <strong>不检查完整性并保存</strong>
+                  <button
+                    ref={forceSaveInfoCloseRef}
+                    className="filter-help-close"
+                    type="button"
+                    aria-label="关闭保存说明"
+                    title="关闭保存说明"
+                    onClick={() => {
+                      setPasteForceSaveInfoOpen(false);
+                      forceSaveInfoRef.current?.focus();
+                    }}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                </div>
+                <div className="popover-body">
+                  <p className="account-paste-field-help-text">
+                    开启后仅放宽新账号缺少凭据的行（如
+                    api_key、api_token、password），仍校验账号、注册商与凭据格式；缺少账号或注册商、凭据格式非法或冲突，以及已有账号缺凭据的行仍会跳过。
+                  </p>
+                  <p className="account-paste-field-help-text">
+                    强制保存只写入配置 CSV
+                    并创建未配置凭据的本地账号，不测试连接、不同步；补齐凭据前不能测试连接、同步或执行其他外部操作。开关默认关闭，切换后会重新校验，返回编辑后恢复关闭。
+                  </p>
+                </div>
+              </AnchoredPopover>
+            ) : null}
+          </div>
           <button
             className="btn btn-secondary"
             type="button"

@@ -87,6 +87,7 @@
 | 422 | `IMPORT_ROW_NOT_IMPORTABLE` | 该行不可导入（未变化、冲突或缺少凭据） |
 | 422 | `IMPORT_EMPTY` | 配置中没有可导入的有效行 |
 | 422 | `CREDENTIALS_INVALID` | 保存的凭据无法解密，需要重新填写 |
+| 422 | `CREDENTIALS_MISSING` | 账号缺少测试、同步或外部操作所需的凭据，需先在账号配置中补齐并保存 |
 | 422 | `DNSSEC_UNSUPPORTED` | 当前注册商、账号类型或适配器不支持关闭 DNSSEC |
 | 422 | `BILLING_UNSUPPORTED` | 仅指定注册商的真实账号支持账单查询 |
 | 422 | `NO_SYNCABLE_ACCOUNTS` | 没有可同步的 live 账号 |

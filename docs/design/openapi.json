@@ -3839,6 +3839,9 @@
                       "columns",
                       "rows"
                     ]
+                  },
+                  "allowMissingCredentials": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3938,6 +3941,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "missingCredentials": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -4111,6 +4117,9 @@
                       "columns",
                       "rows"
                     ]
+                  },
+                  "allowMissingCredentials": {
+                    "type": "boolean"
                   },
                   "selectedRows": {
                     "minItems": 1,

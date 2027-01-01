@@ -341,6 +341,7 @@ sequenceDiagram
 
 - 批量网格高度、缺字段补齐/跳过、CSV 保留未映射凭据列、默认注册商取当前文件页签的测试/隔离 E2E/实际入口只读走查记录见 [批量粘贴网格滚动与缺字段行补齐/跳过设计](account-paste-skip-and-grid.md) 与 [SPEC-0066](../specs/0066-account-paste-skip-and-grid.md)；原有批量校验/应用/去重/Mock/作用域流程由本轮 16 项隔离 E2E 与全部回归测试覆盖。
 - “只更新明确填写字段”与保留本地旧值的判定、CSV/DB 写回、凭据补齐及验证记录见 [批量粘贴只更新明确填写字段设计](account-paste-provided-fields.md) 与 [SPEC-0068](../specs/0068-account-paste-provided-fields.md)。
+- 预览页底栏“重新校验”左侧的“不检查完整性并保存”滑动开关与 info 按需说明（仅放宽新账号缺凭据）、仅缺凭据新账号判定、空凭据本地账号创建、缺凭据外部操作拦截及验证记录见 [批量粘贴缺少凭据强制保存设计](account-paste-force-save-missing-credentials.md) 与 [SPEC-0069](../specs/0069-account-paste-force-save-missing-credentials.md)。
 
 ### 替代方案与取舍
 

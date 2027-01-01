@@ -24,17 +24,30 @@ export interface ApplyParsedImportRowResult {
 }
 
 /** 将已解析的 CSV 行导入为本地 live 账号：逐行导入与行保存直接导入共用。 */
+const EMPTY_CREDENTIALS = { apiKey: "", apiSecret: "" } as const;
+
 export function applyParsedImportRow(
   database: AppDatabase,
   config: AppConfig,
   row: ParsedImportRow,
 ): ApplyParsedImportRowResult {
   const credentials = row.credentials;
-  if (!credentials || (row.action !== "create" && row.action !== "update")) {
+  const forcedMissingCredentials =
+    row.action === "create" &&
+    row.missingCredentials === true &&
+    row.hasCredentials === false &&
+    credentials === null;
+  if (
+    (!credentials && !forcedMissingCredentials) ||
+    (row.action !== "create" && row.action !== "update")
+  ) {
     throw new HttpError(422, "IMPORT_ROW_NOT_IMPORTABLE", row.message ?? "该行不能导入。");
   }
 
   if (row.action === "update" && row.existingAccountId) {
+    if (!credentials) {
+      throw new HttpError(422, "IMPORT_ROW_NOT_IMPORTABLE", row.message ?? "该行不能导入。");
+    }
     const account = row.profileOnly
       ? updateImportedLiveAccountProfile(
           database,
@@ -57,7 +70,7 @@ export function applyParsedImportRow(
   const account = createImportedLiveAccount(database, config, {
     provider: row.provider,
     label: row.label,
-    credentials,
+    credentials: credentials ?? { ...EMPTY_CREDENTIALS },
     domainInventory: row.domainInventory,
     profile: row.profile,
   });

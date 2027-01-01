@@ -229,7 +229,8 @@ export async function disableDomainDnssec(
   let credentials: ReturnType<typeof accountCredentials>;
   try {
     credentials = accountCredentials(account, config.masterKey);
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
     throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
   }
 

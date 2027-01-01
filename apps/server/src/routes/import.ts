@@ -188,7 +188,13 @@ export function registerImportRoutes(
           listAccountRows(database),
           config.masterKey,
         );
-        const result = validateAccountPaste(directory, request.body.table, existingAccounts);
+        const result = validateAccountPaste(
+          directory,
+          request.body.table,
+          existingAccounts,
+          new Date(),
+          { allowMissingCredentials: request.body.allowMissingCredentials === true },
+        );
         request.log.info(
           {
             rowCount: result.rows.length,

@@ -1024,6 +1024,7 @@ export type AccountPasteTable = z.infer<typeof accountPasteTableSchema>;
 
 export const accountPasteValidateRequestSchema = z.object({
   table: accountPasteTableSchema,
+  allowMissingCredentials: z.boolean().optional(),
 });
 export type AccountPasteValidateRequest = z.infer<typeof accountPasteValidateRequestSchema>;
 
@@ -1037,6 +1038,7 @@ export const accountPasteRowResultSchema = z.object({
   targetFile: z.string().nullable(),
   backupFile: z.string().nullable(),
   message: z.string().nullable(),
+  missingCredentials: z.boolean().optional(),
 });
 export type AccountPasteRowResult = z.infer<typeof accountPasteRowResultSchema>;
 
@@ -1078,6 +1080,7 @@ export type AccountPasteExpectedTarget = z.infer<typeof accountPasteExpectedTarg
 
 export const accountPasteApplyRequestSchema = z.object({
   table: accountPasteTableSchema,
+  allowMissingCredentials: z.boolean().optional(),
   selectedRows: z
     .array(z.number().int().positive())
     .min(1)

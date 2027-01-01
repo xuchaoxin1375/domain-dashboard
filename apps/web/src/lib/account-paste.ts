@@ -1,4 +1,8 @@
-import { ACCOUNT_PASTE_LIMITS, type AccountPasteTable } from "@domain-dashboard/shared";
+import {
+  ACCOUNT_PASTE_LIMITS,
+  type AccountPasteRowResult,
+  type AccountPasteTable,
+} from "@domain-dashboard/shared";
 
 export const ACCOUNT_PASTE_TEMPLATE_COLUMNS = [
   "provider",
@@ -519,6 +523,11 @@ export function applyPastedGridText(options: {
       maxCol: startCol + width - 1,
     },
   };
+}
+
+/** 统计强制保存的缺凭据新建行数量，用于预览摘要与确认页提示。 */
+export function countMissingCredentialRows(rows: readonly AccountPasteRowResult[]): number {
+  return rows.filter((row) => row.action === "create" && row.missingCredentials === true).length;
 }
 
 export type AccountPasteFieldErrors = Partial<Record<AccountPasteField, string>>;

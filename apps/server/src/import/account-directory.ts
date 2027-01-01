@@ -78,6 +78,8 @@ export function existingImportAccountsFromRows(
 
 export interface ParsedImportRow extends AccountImportRow {
   credentials: Credentials | null;
+  /** 仅批量粘贴开启“不检查完整性并保存”后为 true：允许在没有凭据时创建本地 live 账号。 */
+  missingCredentials?: boolean;
   domainInventory: string[];
   /** 仅包含本行 CSV 表头存在的资料键；值为归一后的文本或 null。 */
   profile: Partial<AccountProfile>;
@@ -217,6 +219,8 @@ export interface CredentialResult {
   kind: AccountImportCredentialKind;
   message: string | null;
   domainInventory: string[];
+  /** 仅因缺少必填凭据而失败；格式或互斥组合非法时为 false，不允许被强制保存放宽。 */
+  missingOnly: boolean;
 }
 
 const NO_INVENTORY: string[] = [];
@@ -235,6 +239,7 @@ export function credentialsFor(
         kind: "key-secret",
         message: "缺少 api_key 或 api_secret。",
         domainInventory: NO_INVENTORY,
+        missingOnly: true,
       };
     }
     return {
@@ -242,6 +247,7 @@ export function credentialsFor(
       kind: "key-secret",
       message: null,
       domainInventory: NO_INVENTORY,
+      missingOnly: false,
     };
   }
 
@@ -255,6 +261,7 @@ export function credentialsFor(
         kind: "token",
         message: "缺少 api_token 或 token。",
         domainInventory: NO_INVENTORY,
+        missingOnly: true,
       };
     }
     return {
@@ -262,6 +269,7 @@ export function credentialsFor(
       kind: "token",
       message: null,
       domainInventory: NO_INVENTORY,
+      missingOnly: false,
     };
   }
 
@@ -275,6 +283,7 @@ export function credentialsFor(
         kind: "token",
         message: "缺少 api_key。",
         domainInventory: NO_INVENTORY,
+        missingOnly: true,
       };
     }
     return {
@@ -282,6 +291,7 @@ export function credentialsFor(
       kind: "token",
       message: null,
       domainInventory: NO_INVENTORY,
+      missingOnly: false,
     };
   }
 
@@ -295,6 +305,7 @@ export function credentialsFor(
         kind: "token",
         message: "缺少 api_key。",
         domainInventory: NO_INVENTORY,
+        missingOnly: true,
       };
     }
     return {
@@ -302,6 +313,7 @@ export function credentialsFor(
       kind: "token",
       message: null,
       domainInventory: NO_INVENTORY,
+      missingOnly: false,
     };
   }
 
@@ -326,13 +338,22 @@ export function credentialsFor(
       message = "domains 最多支持 1000 个域名。";
     }
     if (message) {
-      return { credentials: null, kind: "account-id-token", message, domainInventory };
+      const missingOnly =
+        (!apiKey || !accountId) && invalid.length === 0 && domainInventory.length <= 1000;
+      return {
+        credentials: null,
+        kind: "account-id-token",
+        message,
+        domainInventory,
+        missingOnly,
+      };
     }
     return {
       credentials: { apiKey, apiSecret: "", accountId },
       kind: "account-id-token",
       message: null,
       domainInventory,
+      missingOnly: false,
     };
   }
 
@@ -345,6 +366,7 @@ export function credentialsFor(
         kind: "key-secret",
         message: "缺少 api_key 或 api_secret。",
         domainInventory: NO_INVENTORY,
+        missingOnly: true,
       };
     }
     return {
@@ -352,6 +374,7 @@ export function credentialsFor(
       kind: "key-secret",
       message: null,
       domainInventory: NO_INVENTORY,
+      missingOnly: false,
     };
   }
 
@@ -365,6 +388,7 @@ export function credentialsFor(
       kind: password ? "username-password" : "token",
       message: endpoint.error,
       domainInventory: NO_INVENTORY,
+      missingOnly: false,
     };
   }
   if (!token && username && password) {
@@ -377,6 +401,7 @@ export function credentialsFor(
       kind: "username-password",
       message: null,
       domainInventory: NO_INVENTORY,
+      missingOnly: false,
     };
   }
   if (token && !password) {
@@ -389,6 +414,7 @@ export function credentialsFor(
       kind: "token",
       message: null,
       domainInventory: NO_INVENTORY,
+      missingOnly: false,
     };
   }
   return {
@@ -396,6 +422,7 @@ export function credentialsFor(
     kind: "username-password",
     message: "缺少 OpenProvider 用户名/密码或 API Token。",
     domainInventory: NO_INVENTORY,
+    missingOnly: !token && !password,
   };
 }
 

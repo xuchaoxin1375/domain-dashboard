@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AccountPastePreviewTable } from "../src/components/AccountPasteView.js";
+import { countMissingCredentialRows } from "../src/lib/account-paste.js";
 
 const rows: AccountPasteRowResult[] = [
   {
@@ -69,5 +70,62 @@ describe("AccountPastePreviewTable", () => {
     expect(html).toContain("provider-badge provider-spaceship");
     expect(html).toContain('class="import-cell-text"');
     expect(html).not.toContain("col-actions");
+  });
+
+  it("counts only forced missing-credential create rows for pending-credential notices", () => {
+    const forcedRows: AccountPasteRowResult[] = [
+      {
+        row: 1,
+        provider: "namesilo",
+        account: "forced",
+        label: "Forced",
+        action: "create",
+        existingAccountId: null,
+        targetFile: "namesilo.csv",
+        backupFile: null,
+        message: "缺少 api_key；已允许强制保存：仅写入配置 CSV 并创建未配置凭据的本地账号。",
+        missingCredentials: true,
+      },
+      {
+        row: 2,
+        provider: "namesilo",
+        account: "normal",
+        label: "Normal",
+        action: "create",
+        existingAccountId: null,
+        targetFile: "namesilo.csv",
+        backupFile: null,
+        message: null,
+        missingCredentials: false,
+      },
+      {
+        row: 3,
+        provider: "namesilo",
+        account: "skipped",
+        label: "Skipped",
+        action: "invalid",
+        existingAccountId: null,
+        targetFile: null,
+        backupFile: null,
+        message: "缺少 api_key。",
+      },
+    ];
+    expect(countMissingCredentialRows(forcedRows)).toBe(1);
+    expect(countMissingCredentialRows(forcedRows.slice(1))).toBe(0);
+
+    const html = renderToStaticMarkup(
+      createElement(AccountPastePreviewTable, {
+        rows: forcedRows.slice(0, 1),
+        selected: new Set([1]),
+        busy: false,
+        allVisibleSelected: true,
+        someVisibleSelected: true,
+        onToggleVisible: vi.fn(),
+        onToggleRow: vi.fn(),
+      }),
+    );
+    expect(html).toContain("选择第 1 行 Forced");
+    expect(html).toContain("缺少 api_key；已允许强制保存");
+    expect(html).toContain("新建");
   });
 });

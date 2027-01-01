@@ -16,7 +16,7 @@ import type {
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createImportedLiveAccount } from "../src/accounts/live.js";
-import { listAccountRows } from "../src/accounts/repository.js";
+import { accountCredentials, listAccountRows } from "../src/accounts/repository.js";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import { type AppDatabase, closeDatabase, openDatabase } from "../src/db/client.js";
@@ -27,6 +27,7 @@ import {
 } from "../src/import/account-directory.js";
 import { applyAccountPaste, validateAccountPaste } from "../src/import/account-paste.js";
 import { localDateStamp } from "../src/import/account-upload.js";
+import { decryptCredentials } from "../src/security/credentials.js";
 import { createMockAccount } from "../src/services/seed.js";
 
 const VALIDATION_COLUMNS = [
@@ -652,6 +653,182 @@ describe("account paste validation", () => {
       targetFile: "spaceship.csv",
     });
     expect(result.targets.map((target) => target.provider)).toEqual(["spaceship"]);
+  });
+
+  it("force-saves only new accounts whose credentials are missing when enabled", () => {
+    const rows = [
+      tableRow(VALIDATION_COLUMNS, { provider: "spaceship", account: "space-missing" }),
+      tableRow(VALIDATION_COLUMNS, { provider: "hostinger", account: "host-missing" }),
+      tableRow(VALIDATION_COLUMNS, { provider: "namesilo", account: "ns-missing" }),
+      tableRow(VALIDATION_COLUMNS, {
+        provider: "wix",
+        account: "wix-missing-id",
+        api_key: "wix-key-forced",
+      }),
+      tableRow(VALIDATION_COLUMNS, {
+        provider: "dynadot",
+        account: "dd-missing",
+        api_key: "dd-key-forced",
+      }),
+      tableRow(VALIDATION_COLUMNS, { provider: "openprovider", account: "op-missing" }),
+      tableRow(VALIDATION_COLUMNS, { provider: "namesilo" }),
+      tableRow(VALIDATION_COLUMNS, { account: "no-provider" }),
+      tableRow(VALIDATION_COLUMNS, {
+        provider: "openprovider",
+        account: "op-bad-endpoint",
+        endpoint: "https://evil.example",
+      }),
+      tableRow(VALIDATION_COLUMNS, {
+        provider: "openprovider",
+        account: "op-conflict",
+        password: "conflict-password-value",
+        api_token: "conflict-token-value",
+      }),
+      tableRow(VALIDATION_COLUMNS, {
+        provider: "wix",
+        account: "wix-bad-domains",
+        domains: "not a domain",
+      }),
+      tableRow(VALIDATION_COLUMNS, { provider: "namesilo", account: "existing-empty" }),
+      tableRow(VALIDATION_COLUMNS, { provider: "spaceship", account: "mock-only" }),
+    ];
+    const existing: ExistingImportAccount[] = [
+      live({
+        id: "live-empty",
+        providerId: "namesilo",
+        label: "Existing Empty",
+        credentials: { apiKey: "", apiSecret: "" },
+        profile: { loginName: "existing-empty", email: null, name: null, externalId: null },
+      }),
+      live({
+        id: "mock-space",
+        providerId: "spaceship",
+        kind: "mock",
+        label: "Mock Space",
+        credentials: { apiKey: "mock-key", apiSecret: "mock-secret" },
+        profile: { loginName: "mock-only", email: null, name: null, externalId: null },
+      }),
+    ];
+    const tableData = table(VALIDATION_COLUMNS, rows);
+    const off = validateAccountPaste(directory, tableData, existing);
+    expect(off.summary).toMatchObject({ create: 0, invalid: 13 });
+    expect(off.rows.every((row) => row.action === "invalid")).toBe(true);
+    expect(off.rows.every((row) => row.missingCredentials === false)).toBe(true);
+
+    const on = validateAccountPaste(directory, tableData, existing, new Date(), {
+      allowMissingCredentials: true,
+    });
+    expect(on.valid).toBe(true);
+    expect(on.summary).toMatchObject({ create: 7, invalid: 6 });
+    for (const rowNumber of [1, 2, 3, 4, 5, 6, 13]) {
+      expect(on.rows[rowNumber - 1]).toMatchObject({
+        action: "create",
+        missingCredentials: true,
+        existingAccountId: null,
+        message: expect.stringContaining("已允许强制保存"),
+      });
+      expect(on.rows[rowNumber - 1]?.message).toContain("补齐凭据前");
+      expect(on.rows[rowNumber - 1]?.targetFile).not.toBeNull();
+    }
+    for (const rowNumber of [7, 8, 9, 10, 11, 12]) {
+      expect(on.rows[rowNumber - 1]).toMatchObject({
+        action: "invalid",
+        missingCredentials: false,
+      });
+      expect(on.rows[rowNumber - 1]?.message).toBeTruthy();
+    }
+    expect(on.rows[8]).toMatchObject({ message: expect.stringContaining("endpoint") });
+    expect(on.rows[12]?.message).toContain("api_key");
+    expect(on.rows[6]?.message).toContain("缺少账号");
+    expect(on.rows[7]?.message).toContain("缺少注册商");
+    const serialized = JSON.stringify(on);
+    for (const secret of [
+      "conflict-password-value",
+      "conflict-token-value",
+      "wix-key-forced",
+      "dd-key-forced",
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it("prefers complete-credential rows ahead of forced missing-credential duplicates", () => {
+    const full = (label: string) =>
+      tableRow(VALIDATION_COLUMNS, {
+        provider: "spaceship",
+        account: "dup-forced",
+        label,
+        api_key: "dup-complete-key",
+        api_secret: "dup-complete-secret",
+      });
+    const missing = (label: string) =>
+      tableRow(VALIDATION_COLUMNS, {
+        provider: "spaceship",
+        account: "dup-forced",
+        label,
+      });
+
+    const fullFirst = validateAccountPaste(
+      directory,
+      table(VALIDATION_COLUMNS, [full("Full First"), missing("Missing Later")]),
+      [],
+      new Date(),
+      { allowMissingCredentials: true },
+    );
+    expect(fullFirst.rows[0]).toMatchObject({
+      action: "create",
+      label: "Full First",
+      missingCredentials: false,
+    });
+    expect(fullFirst.rows[1]).toMatchObject({
+      action: "deduped",
+      message: "与第 1 行重复，保留第 1 行的完整凭据。",
+    });
+    expect(fullFirst.summary).toMatchObject({ create: 1, deduped: 1, invalid: 0 });
+
+    const missingFirst = validateAccountPaste(
+      directory,
+      table(VALIDATION_COLUMNS, [missing("Missing First"), full("Full Second")]),
+      [],
+      new Date(),
+      { allowMissingCredentials: true },
+    );
+    expect(missingFirst.rows[0]).toMatchObject({
+      action: "deduped",
+      message: "与第 2 行重复，保留第 2 行的完整凭据。",
+    });
+    expect(missingFirst.rows[1]).toMatchObject({
+      action: "create",
+      label: "Full Second",
+      missingCredentials: false,
+    });
+    expect(missingFirst.summary).toMatchObject({ create: 1, deduped: 1, invalid: 0 });
+
+    const bothMissing = validateAccountPaste(
+      directory,
+      table(VALIDATION_COLUMNS, [missing("Missing One"), missing("Missing Two")]),
+      [],
+      new Date(),
+      { allowMissingCredentials: true },
+    );
+    expect(bothMissing.rows[0]).toMatchObject({
+      action: "deduped",
+      message: "与第 2 行重复，已由较新的第 2 行替代。",
+    });
+    expect(bothMissing.rows[1]).toMatchObject({
+      action: "create",
+      label: "Missing Two",
+      missingCredentials: true,
+    });
+
+    const off = validateAccountPaste(
+      directory,
+      table(VALIDATION_COLUMNS, [full("Full First"), missing("Missing Later")]),
+      [],
+    );
+    expect(off.rows[0]).toMatchObject({ action: "create", missingCredentials: false });
+    expect(off.rows[1]).toMatchObject({ action: "invalid", missingCredentials: false });
+    expect(off.summary).toMatchObject({ create: 1, deduped: 0, invalid: 1 });
   });
 
   it("throws CONFIG_NOT_FOUND when the accounts directory is missing", () => {
@@ -1511,5 +1688,281 @@ describe("account paste apply", () => {
     });
     expect(missingDirectory.statusCode).toBe(404);
     expect(missingDirectory.json().error.code).toBe("CONFIG_NOT_FOUND");
+  });
+
+  it("requires allowMissingCredentials across routes, creates empty-credential accounts, and blocks external operations", async () => {
+    const columns = ["provider", "account", "label", "api_key"];
+    const tableData = table(columns, [
+      tableRow(columns, { provider: "namesilo", account: "forced-route", label: "Forced Route" }),
+      tableRow(columns, {
+        provider: "namesilo",
+        account: "normal-route",
+        label: "Normal Route",
+        api_key: "normal-secret",
+      }),
+    ]);
+    const original = "provider,account,label,api_key\nold,old-user,Old User,old-key\n";
+    writeCsv("namesilo.csv", original);
+
+    const withoutFlag = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/paste/validate",
+      headers,
+      payload: { table: tableData },
+    });
+    expect(withoutFlag.statusCode).toBe(200);
+    const off = withoutFlag.json() as AccountPasteValidation;
+    expect(off.rows.map((row) => row.action)).toEqual(["invalid", "create"]);
+    expect(off.rows[0]?.missingCredentials).toBe(false);
+
+    const withFlag = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/paste/validate",
+      headers,
+      payload: { table: tableData, allowMissingCredentials: true },
+    });
+    expect(withFlag.statusCode).toBe(200);
+    expect(withFlag.body).not.toContain("normal-secret");
+    const on = withFlag.json() as AccountPasteValidation;
+    expect(on.rows[0]).toMatchObject({
+      action: "create",
+      missingCredentials: true,
+      message: expect.stringContaining("缺少 api_key"),
+    });
+    expect(on.rows[0]?.message).toContain("已允许强制保存");
+    expect(on.rows[1]).toMatchObject({ action: "create", missingCredentials: false });
+    expect(on.summary).toMatchObject({ create: 2, invalid: 0 });
+
+    const rejected = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/paste/apply",
+      headers,
+      payload: {
+        table: tableData,
+        selectedRows: [1, 2],
+        expectedTargets: expectedTargetsFor(on, [1, 2]),
+      },
+    });
+    expect(rejected.statusCode).toBe(422);
+    expect(rejected.json().error.code).toBe("IMPORT_ROW_NOT_IMPORTABLE");
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(original);
+    expect(readdirSync(accountsDirectory)).toEqual(["namesilo.csv"]);
+    expect(listAccountRows(database)).toHaveLength(0);
+
+    const applied = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/paste/apply",
+      headers,
+      payload: {
+        table: tableData,
+        allowMissingCredentials: true,
+        selectedRows: [1, 2],
+        expectedTargets: expectedTargetsFor(on, [1, 2]),
+      },
+    });
+    expect(applied.statusCode).toBe(200);
+    expect(applied.body).not.toContain("normal-secret");
+    const appliedResult = applied.json() as AccountPasteApplyResult;
+    expect(appliedResult.applied).toMatchObject({ created: 2, updated: 0 });
+    expect(appliedResult.applied.files[0]?.backupFile).toMatch(
+      /^namesilo\.csv\.\d{4}-\d{2}-\d{2}\.bak$/,
+    );
+    expect(readdirSync(accountsDirectory).filter((name) => name.endsWith(".bak"))).toHaveLength(1);
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toBe(
+      "provider,account,label,api_key\n" +
+        "old,old-user,Old User,old-key\n" +
+        "namesilo,forced-route,Forced Route,\n" +
+        "namesilo,normal-route,Normal Route,normal-secret\n",
+    );
+
+    const accounts = listAccountRows(database);
+    expect(accounts).toHaveLength(2);
+    const forcedRow = accounts.find((row) => row.label === "Forced Route");
+    const normalRow = accounts.find((row) => row.label === "Normal Route");
+    if (!forcedRow || !normalRow) throw new Error("missing created accounts");
+    expect(forcedRow).toMatchObject({ providerId: "namesilo", kind: "live", status: "unknown" });
+    expect(decryptCredentials(forcedRow.credentialsCiphertext, config.masterKey)).toEqual({
+      apiKey: "",
+      apiSecret: "",
+    });
+    expect(accountCredentials(normalRow, config.masterKey)).toMatchObject({
+      apiKey: "normal-secret",
+      apiSecret: "",
+    });
+    let missingError: unknown = null;
+    try {
+      accountCredentials(forcedRow, config.masterKey);
+    } catch (error) {
+      missingError = error;
+    }
+    expect(missingError).toMatchObject({
+      statusCode: 422,
+      code: "CREDENTIALS_MISSING",
+      message: expect.stringContaining("缺少凭据"),
+    });
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(() => Promise.reject(new Error("unexpected external fetch")));
+    try {
+      const tested = await app.inject({
+        method: "POST",
+        url: `/api/v1/accounts/${forcedRow.id}/test`,
+        headers,
+        payload: {},
+      });
+      expect(tested.statusCode).toBe(422);
+      expect(tested.json().error).toMatchObject({
+        code: "CREDENTIALS_MISSING",
+        message: expect.stringContaining("缺少凭据"),
+      });
+
+      const synced = await app.inject({
+        method: "POST",
+        url: `/api/v1/accounts/${forcedRow.id}/sync`,
+        headers,
+      });
+      expect(synced.statusCode).toBe(422);
+      expect(synced.json().error).toMatchObject({
+        code: "CREDENTIALS_MISSING",
+        message: expect.stringContaining("缺少凭据"),
+      });
+
+      const billing = await app.inject({
+        method: "GET",
+        url: `/api/v1/accounts/${forcedRow.id}/billing`,
+        headers,
+      });
+      expect(billing.statusCode).toBe(422);
+      expect(billing.json().error.code).toBe("CREDENTIALS_MISSING");
+
+      const startRun = await app.inject({
+        method: "POST",
+        url: "/api/v1/sync-runs",
+        headers,
+        payload: { accountIds: [forcedRow.id], force: true },
+      });
+      expect(startRun.statusCode).toBe(202);
+      const runId = (startRun.json() as { id: string }).id;
+      type SyncRunState = {
+        status: string;
+        summary: { failed: number };
+        items: Array<{ status: string; error: string | null }>;
+      };
+      let run: SyncRunState | null = null;
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        const response = await app.inject({
+          method: "GET",
+          url: `/api/v1/sync-runs/${runId}`,
+          headers,
+        });
+        expect(response.statusCode).toBe(200);
+        run = response.json() as SyncRunState;
+        if (run.status !== "running") break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(run).toMatchObject({ summary: { failed: 1 } });
+      expect(run?.items[0]).toMatchObject({
+        status: "failed",
+        error: expect.stringContaining("缺少凭据"),
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    expect(listAccountRows(database).find((row) => row.id === forcedRow.id)?.status).toBe(
+      "unknown",
+    );
+
+    const updateTable = table(
+      ["provider", "account", "api_key"],
+      [["namesilo", "forced-route", "filled-secret"]],
+    );
+    const updateValidated = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/paste/validate",
+      headers,
+      payload: { table: updateTable },
+    });
+    expect(updateValidated.statusCode).toBe(200);
+    const updateValidation = updateValidated.json() as AccountPasteValidation;
+    expect(updateValidation.rows[0]).toMatchObject({
+      action: "update",
+      missingCredentials: false,
+      existingAccountId: forcedRow.id,
+    });
+    const updateApplied = await app.inject({
+      method: "POST",
+      url: "/api/v1/import/accounts/paste/apply",
+      headers,
+      payload: {
+        table: updateTable,
+        selectedRows: [1],
+        expectedTargets: expectedTargetsFor(updateValidation, [1]),
+      },
+    });
+    expect(updateApplied.statusCode).toBe(200);
+    const updateResult = updateApplied.json() as AccountPasteApplyResult;
+    expect(updateResult.applied).toMatchObject({ created: 0, updated: 1 });
+    expect(readFileSync(csvPath("namesilo.csv"), "utf8")).toContain(
+      "namesilo,forced-route,Forced Route,filled-secret",
+    );
+    const filledRow = listAccountRows(database).find((row) => row.id === forcedRow.id);
+    if (!filledRow) throw new Error("missing updated account");
+    expect(accountCredentials(filledRow, config.masterKey)).toMatchObject({
+      apiKey: "filled-secret",
+      apiSecret: "",
+    });
+    expect(filledRow.status).toBe("unknown");
+    expect(
+      updateResult.list.files
+        .find((file) => file.name === "namesilo.csv")
+        ?.rows.find((row) => row.label === "Forced Route"),
+    ).toMatchObject({ hasCredentials: true });
+  });
+
+  it("does not append missing credential columns when force-saving into a new target CSV", () => {
+    const columns = ["provider", "account", "label"];
+    const tableData = table(columns, [
+      tableRow(columns, { provider: "openprovider", account: "forced-op", label: "Forced OP" }),
+    ]);
+    const validated = validateAccountPaste(
+      accountsDirectory,
+      tableData,
+      existingAccounts(),
+      new Date(),
+      {
+        allowMissingCredentials: true,
+      },
+    );
+    expect(validated.rows[0]).toMatchObject({
+      action: "create",
+      missingCredentials: true,
+      targetFile: "openprovider.csv",
+    });
+    const result = applyAccountPaste(database, config, accountsDirectory, {
+      table: tableData,
+      allowMissingCredentials: true,
+      selectedRows: [1],
+      expectedTargets: expectedTargetsFor(validated, [1]),
+    });
+    expect(result.applied).toMatchObject({ created: 1, updated: 0 });
+    expect(readFileSync(csvPath("openprovider.csv"), "utf8")).toBe(
+      "provider,account,label\nopenprovider,forced-op,Forced OP\n",
+    );
+    const account = listAccountRows(database)[0];
+    if (!account) throw new Error("missing forced account");
+    expect(account).toMatchObject({ providerId: "openprovider", status: "unknown" });
+    expect(decryptCredentials(account.credentialsCiphertext, config.masterKey)).toEqual({
+      apiKey: "",
+      apiSecret: "",
+    });
+    const file = result.list.files.find((item) => item.name === "openprovider.csv");
+    expect(file?.rows.find((row) => row.label === "Forced OP")).toMatchObject({
+      action: "missing",
+      hasCredentials: false,
+      existingAccountId: account.id,
+    });
+    expect(result.list.removedAccounts.some((item) => item.accountId === account.id)).toBe(false);
   });
 });

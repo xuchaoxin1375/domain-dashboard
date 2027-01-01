@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import type { ProviderId } from "@domain-dashboard/shared";
 
 export interface Credentials {
   apiKey: string;
@@ -10,6 +11,26 @@ export interface Credentials {
 }
 
 const ALGORITHM = "aes-256-gcm";
+
+const CREDENTIAL_COMPLETENESS: Record<ProviderId, (credentials: Credentials) => boolean> = {
+  spaceship: (credentials) =>
+    credentials.apiKey.trim() !== "" && credentials.apiSecret.trim() !== "",
+  hostinger: (credentials) => credentials.apiKey.trim() !== "",
+  namesilo: (credentials) => credentials.apiKey.trim() !== "",
+  ultahost: (credentials) => credentials.apiKey.trim() !== "",
+  wix: (credentials) =>
+    credentials.apiKey.trim() !== "" && (credentials.accountId ?? "").trim() !== "",
+  dynadot: (credentials) => credentials.apiKey.trim() !== "" && credentials.apiSecret.trim() !== "",
+  // OpenProvider 同时支持用户名/密码与 Token：Token 形式 apiSecret 为空，只要 apiKey 非空即可用。
+  openprovider: (credentials) => credentials.apiKey.trim() !== "",
+  truehost: (credentials) => credentials.apiKey.trim() !== "",
+  westcn: (credentials) => credentials.apiKey.trim() !== "",
+};
+
+/** 判断已保存凭据是否满足该注册商外部 API 调用的最低要求；空凭据占位账号返回 false。 */
+export function credentialsCompleteFor(provider: ProviderId, credentials: Credentials): boolean {
+  return CREDENTIAL_COMPLETENESS[provider]?.(credentials) ?? false;
+}
 
 export function encryptCredentials(credentials: Credentials, key: Buffer): string {
   const iv = randomBytes(12);

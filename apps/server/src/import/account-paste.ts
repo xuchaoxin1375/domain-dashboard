@@ -21,6 +21,7 @@ import type { AppConfig } from "../config.js";
 import type { AppDatabase } from "../db/client.js";
 import { HttpError } from "../http/errors.js";
 import type { Credentials } from "../security/credentials.js";
+import { credentialsCompleteFor } from "../security/credentials.js";
 import {
   AccountImportError,
   accountFrom,
@@ -72,7 +73,12 @@ interface PasteRowInternal {
   labelChanged: boolean;
   identityKey: string | null;
   explicitCredentialFields: ReadonlySet<ExplicitAuthField>;
+  missingCredentials: boolean;
   rawValues: string[];
+}
+
+export interface AccountPasteAnalysisOptions {
+  allowMissingCredentials?: boolean;
 }
 
 interface PasteTargetInternal {
@@ -333,6 +339,7 @@ function toPublicRow(row: PasteRowInternal): AccountPasteRowResult {
     targetFile: row.targetFile,
     backupFile: row.backupFile,
     message: row.message,
+    missingCredentials: row.missingCredentials,
   };
 }
 
@@ -445,6 +452,7 @@ function analyzePaste(
   table: AccountPasteTable,
   existingAccounts: readonly ExistingImportAccount[],
   now: Date,
+  options: AccountPasteAnalysisOptions = {},
 ): PasteAnalysis {
   const prepared = prepareTable(table);
   if (prepared.errors.length > 0) {
@@ -519,6 +527,8 @@ function analyzePaste(
     let resolvedValues = [...values];
     let resolvedColumns = columns;
     let credentialResult: ReturnType<typeof credentialsFor> | null = null;
+    let missingCredentials = false;
+    let missingCredentialsMessage: string | null = null;
     if (provider) {
       if (singleExisting) {
         const existingCredentials = singleExisting.credentials;
@@ -531,22 +541,44 @@ function analyzePaste(
         resolvedValues = merged.values;
         resolvedColumns = merged.columns;
         credentialResult = credentialsFor(provider, resolvedValues, resolvedColumns);
-        if (!credentialResult.credentials && !explicitCredentialInput && existingCredentials) {
+        if (
+          !credentialResult.credentials &&
+          !explicitCredentialInput &&
+          existingCredentials &&
+          credentialsCompleteFor(provider, existingCredentials)
+        ) {
           credentialResult = {
             credentials: existingCredentials,
             kind: credentialKindFor(provider, existingCredentials),
             message: null,
             domainInventory: singleExisting.domainInventory ?? [],
+            missingOnly: false,
           };
         }
       } else {
         credentialResult = credentialsFor(provider, resolvedValues, resolvedColumns);
       }
       if (credentialResult && !credentialResult.credentials) {
-        reasons.push(credentialResult.message ?? "凭据不完整或格式不正确。");
+        const message = credentialResult.message ?? "凭据不完整或格式不正确。";
+        const allowForceSave =
+          options.allowMissingCredentials === true &&
+          reasons.length === 0 &&
+          matches.length === 0 &&
+          !singleExisting &&
+          Boolean(identityKey) &&
+          credentialResult.missingOnly;
+        if (allowForceSave) {
+          missingCredentials = true;
+          missingCredentialsMessage = message;
+        } else {
+          reasons.push(message);
+        }
       }
     }
     const action: AccountPasteAction = reasons.length > 0 ? "invalid" : "create";
+    const forcedMessage = missingCredentials
+      ? `${(missingCredentialsMessage ?? "缺少凭据。").replace(/。$/, "")}；已允许强制保存：仅写入配置 CSV 并创建未配置凭据的本地账号，补齐凭据前不能测试连接、同步或执行其他外部操作。`
+      : null;
     rows.push({
       row: rowNumber,
       provider,
@@ -556,7 +588,7 @@ function analyzePaste(
       existingAccountId: null,
       targetFile: null,
       backupFile: null,
-      message: reasons.length > 0 ? reasons.join(" ") : null,
+      message: reasons.length > 0 ? reasons.join(" ") : forcedMessage,
       credentials: credentialResult?.credentials ?? null,
       credentialKind: credentialResult?.kind ?? "token",
       domainInventory: credentialResult?.domainInventory ?? [],
@@ -565,11 +597,12 @@ function analyzePaste(
       labelChanged: false,
       identityKey,
       explicitCredentialFields,
+      missingCredentials,
       rawValues: resolvedValues,
     });
   });
 
-  // 有效行按身份分组，最后出现的有效行覆盖前面的有效行；无效行不参与覆盖。
+  // 有效行按身份分组：完整凭据行优先于缺少凭据的强制保存行；其余情况最后出现的有效行覆盖前面的有效行。
   const winnerByKey = new Map<string, PasteRowInternal>();
   for (const row of rows) {
     if (row.action === "invalid" || !row.identityKey) continue;
@@ -577,6 +610,8 @@ function analyzePaste(
     const explicitLabel = cell(row.rawValues, labelColumn);
     row.label =
       explicitLabel || (matches.length === 1 ? (matches[0]?.label ?? row.account) : row.account);
+    const currentWinner = winnerByKey.get(row.identityKey);
+    if (currentWinner && !currentWinner.missingCredentials && row.missingCredentials) continue;
     winnerByKey.set(row.identityKey, row);
   }
   for (const row of rows) {
@@ -584,7 +619,10 @@ function analyzePaste(
     const winner = winnerByKey.get(row.identityKey);
     if (winner && winner.row !== row.row) {
       row.action = "deduped";
-      row.message = `与第 ${winner.row} 行重复，已由较新的第 ${winner.row} 行替代。`;
+      row.message =
+        row.missingCredentials && !winner.missingCredentials
+          ? `与第 ${winner.row} 行重复，保留第 ${winner.row} 行的完整凭据。`
+          : `与第 ${winner.row} 行重复，已由较新的第 ${winner.row} 行替代。`;
       row.existingAccountId = null;
       row.profileOnly = false;
       row.labelChanged = false;
@@ -735,8 +773,9 @@ export function validateAccountPaste(
   table: AccountPasteTable,
   existingAccounts: readonly ExistingImportAccount[],
   now = new Date(),
+  options: AccountPasteAnalysisOptions = {},
 ): AccountPasteValidation {
-  return publicValidation(analyzePaste(directory, table, existingAccounts, now));
+  return publicValidation(analyzePaste(directory, table, existingAccounts, now, options));
 }
 
 function mapPasteHeadersToTarget(
@@ -971,7 +1010,13 @@ function configChanged(
 }
 
 function toParsedRow(row: PasteRowInternal, targetFile: string): ParsedImportRow {
-  if (!row.provider || !row.credentials || (row.action !== "create" && row.action !== "update")) {
+  const forcedMissingCredentials =
+    row.action === "create" && row.missingCredentials && row.credentials === null;
+  if (
+    !row.provider ||
+    (!row.credentials && !forcedMissingCredentials) ||
+    (row.action !== "create" && row.action !== "update")
+  ) {
     throw new AccountImportError(
       "IMPORT_ROW_NOT_IMPORTABLE",
       `第 ${row.row} 行不可应用：${row.message ?? "请重新校验后选择可应用行。"}`,
@@ -986,7 +1031,8 @@ function toParsedRow(row: PasteRowInternal, targetFile: string): ParsedImportRow
     action: row.action,
     existingAccountId: row.existingAccountId,
     renamedFrom: null,
-    hasCredentials: true,
+    hasCredentials: !row.missingCredentials,
+    missingCredentials: row.missingCredentials,
     credentialKind: row.credentialKind,
     message: row.message,
     credentials: row.credentials,
@@ -1006,7 +1052,9 @@ export function applyAccountPaste(
   logger?: AccountPasteLogger,
 ): AccountPasteApplyResult {
   const existingAccounts = loadExistingAccounts(database, config);
-  const analysis = analyzePaste(directory, request.table, existingAccounts, new Date());
+  const analysis = analyzePaste(directory, request.table, existingAccounts, new Date(), {
+    allowMissingCredentials: request.allowMissingCredentials === true,
+  });
   if (analysis.errors.length > 0 && analysis.rows.length === 0) {
     throw new AccountImportError("CONFIG_INVALID", analysis.errors[0] ?? "粘贴表无法解析。");
   }

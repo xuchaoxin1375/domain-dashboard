@@ -9,7 +9,12 @@ import { asc, eq } from "drizzle-orm";
 import type { AppDatabase } from "../db/client.js";
 import { providerAccounts } from "../db/schema.js";
 import { countDomainsByAccount } from "../domains/query.js";
-import { type Credentials, decryptCredentials } from "../security/credentials.js";
+import { HttpError } from "../http/errors.js";
+import {
+  type Credentials,
+  credentialsCompleteFor,
+  decryptCredentials,
+} from "../security/credentials.js";
 import { profileFromColumns, profileSourcesFromColumns } from "./profile.js";
 
 export type AccountRow = typeof providerAccounts.$inferSelect;
@@ -83,5 +88,12 @@ export function listAccountSummaries(database: AppDatabase): AccountSummary[] {
 export function accountCredentials(row: AccountRow, masterKey: Buffer): Credentials {
   const credentials = decryptCredentials(row.credentialsCiphertext, masterKey);
   if (!credentials) throw new Error("Stored credentials could not be decrypted.");
+  if (row.kind === "live" && !credentialsCompleteFor(row.providerId as ProviderId, credentials)) {
+    throw new HttpError(
+      422,
+      "CREDENTIALS_MISSING",
+      "该账号缺少凭据，请先在账号配置中补齐凭据并保存后重试。",
+    );
+  }
   return credentials;
 }

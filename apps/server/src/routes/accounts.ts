@@ -120,7 +120,8 @@ function billingAccount(
   }
   try {
     return { credentials: accountCredentials(row, config.masterKey) };
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
     throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
   }
 }
@@ -155,7 +156,8 @@ function openproviderBillingAccount(
   }
   try {
     return { credentials: accountCredentials(row, config.masterKey) };
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
     throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
   }
 }
@@ -589,7 +591,8 @@ export function registerAccountRoutes(
       let credentials: CredentialInput;
       try {
         credentials = accountCredentials(row, config.masterKey);
-      } catch {
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
         throw new HttpError(422, "CREDENTIALS_INVALID", "保存的凭据无法解密，请重新填写。");
       }
       const ctx = {
@@ -675,6 +678,7 @@ export function registerAccountRoutes(
         const result = await syncAccountDomains(database, config, id);
         request.log.info({ accountId: id, ...result }, "Provider account synced");
       } catch (error) {
+        if (error instanceof HttpError) throw error;
         throw new HttpError(
           502,
           "SYNC_FAILED",
