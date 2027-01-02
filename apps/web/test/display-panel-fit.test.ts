@@ -60,11 +60,11 @@ describe("DisplayPanel column fit controls", () => {
     expect(html).toContain('data-display-fit-column="notes"');
     expect(html).toContain("最适合域名列宽");
     expect(html).toContain("最适合备注列宽（隐藏列不可用）");
-    expect(html).toContain("（隐藏）");
+    expect(html).toContain("已隐藏");
     expect(html).toContain("隐藏列不参与自适应，重新显示后可单独设置。");
-    expect(html).toContain("200px");
-    expect(html).toContain("160–360px");
-    expect((html.match(/disabled=""/g) ?? []).length).toBe(3);
+    expect(html).toContain('title="当前列宽 200px"');
+    expect(html).toContain("范围 160–360 px");
+    expect((html.match(/disabled=""/g) ?? []).length).toBe(4);
   });
 
   it("shows a visible reason and disables every fit entry when unavailable", () => {
@@ -82,7 +82,7 @@ describe("DisplayPanel column fit controls", () => {
     expect(html).toContain("当前为卡片视图，切换到表格视图后可用");
     expect(html).toContain('role="note"');
     expect(html).toContain("全部自适应");
-    expect((html.match(/disabled=""/g) ?? []).length).toBe(8);
+    expect((html.match(/disabled=""/g) ?? []).length).toBe(9);
   });
 
   it("explains the unsupported fallback when no fit controller is provided", () => {
@@ -96,7 +96,7 @@ describe("DisplayPanel column fit controls", () => {
       }),
     );
     expect(html).toContain("当前表格不支持自适应列宽");
-    expect((html.match(/disabled=""/g) ?? []).length).toBe(8);
+    expect((html.match(/disabled=""/g) ?? []).length).toBe(9);
   });
 });
 
